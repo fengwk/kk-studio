@@ -29,8 +29,13 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -40,6 +45,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.store.WorkStore.JobWait;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -834,6 +840,191 @@ public abstract class HarnessStoreJoinContract {
   }
 
   @Test
+  void duplicateStopReceiptInBatchLeavesNoRows() {
+    Long thread = baseline.threadId();
+    UUID request = UUID.randomUUID();
+    var receipt =
+        new StoppedThreadReceipt(
+            thread, request, null, 0, List.of(), JobCancelReason.USER, null, null);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(thread).orElseThrow();
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> tx.stops().insertReceipts(thread, request, List.of(receipt, receipt)));
+        });
+    assertTrue(store.transaction(tx -> tx.stops().findReceipt(thread, request)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.stops().loadByRootRequest(thread, request)).isEmpty());
+  }
+
+  private Long seedJob(StoreTestSupport.TurnBaseline turn, boolean scheduled) {
+    return store.transaction(
+        tx -> {
+          tx.threads().lock(turn.threadId()).orElseThrow();
+          Instant now = tx.now();
+          var job =
+              new ShellJob(
+                  tx.nextId(),
+                  turn.threadId(),
+                  turn.turnStartEntryId(),
+                  ENV_1,
+                  "call-1",
+                  "Build",
+                  "{}",
+                  ShellJobStatus.READY,
+                  null,
+                  null,
+                  null,
+                  now,
+                  now,
+                  null,
+                  null,
+                  now.plusSeconds(60));
+          assertEquals(
+              ShellJobLimits.Admission.ACCEPTED,
+              scheduled ? StoreTestSupport.registerShellJob(tx, job) : tx.shellJobs().insert(job));
+          return job.id();
+        });
+  }
+
+  private void finishJob(Long thread, Long id) {
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(thread).orElseThrow();
+          var running = tx.shellJobs().lockForUpdate(id).orElseThrow().start(tx.now());
+          tx.shellJobs().update(running);
+          tx.shellJobs().update(running.finish(ShellJobStatus.SUCCEEDED, "{}", tx.now()));
+        });
+  }
+
+  private int deleteThread(Long thread) {
+    return store.transaction(
+        tx -> {
+          tx.threads().lockTree(thread);
+          tx.threads().lock(thread).orElseThrow();
+          return tx.threads().delete(List.of(thread), new DriverRegistry());
+        });
+  }
+
+  @Test
+  void unfinishedJobAloneBlocksDeletion() {
+    var turn = StoreTestSupport.seedTurnBaseline(store);
+    Long id = seedJob(turn, false);
+    assertTrue(
+        store.transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, id))).isEmpty());
+    assertThrows(IllegalStateException.class, () -> deleteThread(turn.threadId()));
+    assertTrue(store.transaction(tx -> tx.shellJobs().find(id)).isPresent());
+    assertTrue(store.transaction(tx -> tx.threads().find(turn.threadId())).isPresent());
+  }
+
+  @Test
+  void activeJobWorkBlocksTerminalJobDeletion() {
+    var turn = StoreTestSupport.seedTurnBaseline(store);
+    Long id = seedJob(turn, true);
+    finishJob(turn.threadId(), id);
+    assertThrows(IllegalStateException.class, () -> deleteThread(turn.threadId()));
+    assertTrue(
+        store
+            .transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, id)))
+            .isPresent());
+    assertTrue(store.transaction(tx -> tx.shellJobs().find(id)).isPresent());
+    assertTrue(store.transaction(tx -> tx.threads().find(turn.threadId())).isPresent());
+  }
+
+  @Test
+  void deepDeletionClearsJobWaitAndReceipts() {
+    var turn = StoreTestSupport.seedTurnBaseline(store);
+    Long thread = turn.threadId();
+    Long id = seedJob(turn, true);
+    finishJob(thread, id);
+    var job = new WorkTarget(WorkTargetType.JOB, id);
+    var wait = new WorkTarget(WorkTargetType.JOB_WAIT, thread);
+    UUID request = UUID.randomUUID();
+    var receipt =
+        new StoppedThreadReceipt(
+            thread, request, null, 0, List.of(), JobCancelReason.USER, null, null);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(thread).orElseThrow();
+          tx.work().lock(job).orElseThrow();
+          assertTrue(tx.work().delete(job));
+        });
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(thread).orElseThrow();
+          tx.stops().insertReceipts(thread, request, List.of(receipt));
+          tx.work().putJobWait(thread, new JobWait(turn.turnStartEntryId(), tx.nextId(), tx.now()));
+          tx.work().request(wait);
+        });
+    assertTrue(store.transaction(tx -> tx.work().find(wait)).isPresent());
+    assertTrue(store.transaction(tx -> tx.work().findJobWait(thread)).isPresent());
+    assertEquals(
+        List.of(receipt), store.transaction(tx -> tx.stops().loadByRootRequest(thread, request)));
+    assertEquals(1, deleteThread(thread));
+    assertTrue(store.transaction(tx -> tx.shellJobs().find(id)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.work().find(job)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.work().find(wait)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.work().findJobWait(thread)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.stops().findReceipt(thread, request)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.stops().loadByRootRequest(thread, request)).isEmpty());
+  }
+
+  @Test
+  void emptyJoinDeletionLeavesPendingJoinIntact() {
+    Long child =
+        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(child, 1L, TestIds.key(1));
+    Long id = TestIds.id(501);
+    insertJoin(child, id, 1L);
+    inTransaction(
+        store,
+        tx -> {
+          var before = tx.joins().find(id).orElseThrow();
+          assertEquals(0, tx.joins().deleteForThreads(List.of()));
+          assertEquals(before, tx.joins().find(id).orElseThrow());
+        });
+  }
+
+  @Test
+  void rejectedJoinDeletionKeepsFirstDelivered() {
+    assertRejectedJoinDeletion(TestIds.id(501));
+  }
+
+  @Test
+  void rejectedJoinDeletionKeepsSecondDelivered() {
+    assertRejectedJoinDeletion(TestIds.id(502));
+  }
+
+  private void assertRejectedJoinDeletion(Long delivered) {
+    insertCommand(baseline.threadId(), 1L, TestIds.key(1));
+    Long a = createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    Long b = createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(a, 1L, TestIds.key(2));
+    insertCommand(b, 1L, TestIds.key(3));
+    Long first = TestIds.id(501);
+    Long second = TestIds.id(502);
+    insertJoin(a, first, 1L);
+    insertJoin(b, second, 1L);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lockTree(baseline.threadId());
+          tx.threads().lock(a).orElseThrow();
+          tx.threads().lock(b).orElseThrow();
+          var join = tx.joins().find(delivered).orElseThrow();
+          tx.joins().update(join.match(baseline.rootEntryId(), null, T1).delivered(1L, T2));
+          assertThrows(
+              IllegalArgumentException.class, () -> tx.joins().deleteForThreads(List.of(a, b)));
+        });
+    assertTrue(store.transaction(tx -> tx.joins().find(first)).isPresent());
+    assertTrue(store.transaction(tx -> tx.joins().find(second)).isPresent());
+  }
+
+  @Test
   void deleteThreadsRejectsDeletionWhenReferencedByJoins() {
     // 测试意图：验证 deleteThreads 在线程存在关联 join 时拒绝删除，显式清理 join 后方可 GC 线程。
     Long childId =
@@ -1572,7 +1763,7 @@ public abstract class HarnessStoreJoinContract {
             ExecutionExitKind.REMOTE,
             parentAttempt1.executionId(),
             ENV_1,
-            T0);
+            T0.plusMillis(5));
 
     store.transaction(
         tx -> {
@@ -1604,18 +1795,30 @@ public abstract class HarnessStoreJoinContract {
             ExecutionExitKind.REMOTE,
             parentAttempt1.executionId(),
             ENV_1,
-            T0.plusMillis(5));
+            T0);
+    ExecutionExitFact remote3 =
+        fact(
+            TestIds.id(845),
+            threadId,
+            invocationId,
+            1,
+            parentAttempt1.ownerLeaseToken(),
+            ExecutionExitKind.REMOTE,
+            parentAttempt1.executionId(),
+            ENV_1,
+            T0);
 
     store.transaction(
         tx -> {
           tx.threads().lock(threadId);
+          tx.exits().register(remote3);
           tx.exits().register(remote2);
           return null;
         });
 
     List<ExecutionExitFact> multipleFacts =
         store.transaction(tx -> tx.exits().loadRemote(invocationId, 1));
-    assertEquals(List.of(remote1, remote2), multipleFacts);
+    assertEquals(List.of(remote2, remote3, remote1), multipleFacts);
   }
 
   @Test
@@ -2458,6 +2661,15 @@ public abstract class HarnessStoreJoinContract {
     ChildTurn old = insertCompletedChildTurn(child, baseline.sessionId(), baseline.rootEntryId());
     ChildTurn current = insertCompletedChildTurn(child, baseline.sessionId(), old.turnEndId());
     insertJoin(child, TestIds.id(702), 1L);
+    Long ownerChild =
+        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(ownerChild, 1L, TestIds.key(703));
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(ownerChild);
+          tx.joins().insert(settleOwnerJoin(TestIds.id(704), baseline.threadId(), ownerChild, 1L));
+        });
     inTransaction(
         store,
         tx -> {

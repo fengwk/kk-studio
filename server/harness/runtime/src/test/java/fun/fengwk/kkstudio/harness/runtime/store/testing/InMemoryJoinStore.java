@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -315,10 +316,8 @@ final class InMemoryJoinStore implements JoinStore {
         throw new IllegalStateException("thread " + threadId + " is not in a locked tree");
       }
     }
-    int count = 0;
-    var it = state.joins.entrySet().iterator();
-    while (it.hasNext()) {
-      ThreadJoin join = it.next().getValue();
+    List<Long> pendingDelete = new ArrayList<>();
+    for (ThreadJoin join : state.joins.values()) {
       if (!deleting.contains(join.childThreadId())) {
         continue;
       }
@@ -330,9 +329,9 @@ final class InMemoryJoinStore implements JoinStore {
         throw new IllegalArgumentException(
             "cannot delete join pending delivery " + join.invocationId());
       }
-      it.remove();
-      count++;
+      pendingDelete.add(join.invocationId());
     }
-    return count;
+    pendingDelete.forEach(state.joins::remove);
+    return pendingDelete.size();
   }
 }

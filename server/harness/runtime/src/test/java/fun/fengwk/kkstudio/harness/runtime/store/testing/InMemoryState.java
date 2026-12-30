@@ -13,8 +13,8 @@ import fun.fengwk.kkstudio.harness.spi.store.WorkStore;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
+import java.time.Instant;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -46,7 +46,6 @@ public final class InMemoryState {
   final Map<Long, ToolInvocation> toolInvocations = new HashMap<>();
   final Map<Long, ThreadJoin> joins = new HashMap<>();
   final Map<StopReceiptKey, StoredStopReceipt> stopReceipts = new HashMap<>();
-  final Map<StopRootKey, List<StopReceiptKey>> stopReceiptsByRoot = new HashMap<>();
   final Map<Long, WorkStore.JobWait> jobWaits = new HashMap<>();
   final Map<WorkTarget, Work> works = new HashMap<>();
   final Map<Long, ExecutionExitFact> executions = new HashMap<>();
@@ -68,7 +67,6 @@ public final class InMemoryState {
     copy.toolInvocations.putAll(source.toolInvocations);
     copy.joins.putAll(source.joins);
     copy.stopReceipts.putAll(source.stopReceipts);
-    copy.stopReceiptsByRoot.putAll(source.stopReceiptsByRoot);
     copy.works.putAll(source.works);
     copy.jobWaits.putAll(source.jobWaits);
     copy.executions.putAll(source.executions);
@@ -87,5 +85,5 @@ public final class InMemoryState {
   record StopRootKey(Long rootThreadId, UUID rootStopRequestId) {}
 
   /** 回执本体与其所属 Stop 根范围。 */
-  record StoredStopReceipt(StoppedThreadReceipt receipt, StopRootKey root) {}
+  record StoredStopReceipt(StoppedThreadReceipt receipt, StopRootKey root, Instant createdAt) {}
 }

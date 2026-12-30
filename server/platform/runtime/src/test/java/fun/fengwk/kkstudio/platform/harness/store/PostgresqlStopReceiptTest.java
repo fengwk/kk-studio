@@ -3,11 +3,13 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.postgresql.util.PSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -1237,32 +1239,54 @@ class PostgresqlStopReceiptTest {
             .isPresent());
 
     UUID req2 = UUID.randomUUID();
-    // PostgreSQL 部分唯一索引 uk_harness_thread_stop_receipt_boundary 拒绝同一边界重复绑定。
-    assertThrows(
-        RuntimeException.class,
-        () ->
-            insertReceipts(
-                tree.rootThreadId(),
-                req2,
-                List.of(
-                    new StoppedThreadReceipt(
-                        tree.rootThreadId(),
-                        req2,
-                        null,
-                        0,
-                        List.of(),
-                        JobCancelReason.USER,
-                        null,
-                        null),
-                    new StoppedThreadReceipt(
-                        tree.childThreadId(),
-                        UUID.randomUUID(),
-                        ownBoundary,
-                        0,
-                        List.of(),
-                        JobCancelReason.USER,
-                        null,
-                        null))));
+    UUID childReq2 = UUID.randomUUID();
+    var original = store.transaction(tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), req1));
+    assertEquals(2, original.size());
+    Throwable cause =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                insertReceipts(
+                    tree.rootThreadId(),
+                    req2,
+                    List.of(
+                        new StoppedThreadReceipt(
+                            tree.rootThreadId(),
+                            req2,
+                            null,
+                            0,
+                            List.of(),
+                            JobCancelReason.USER,
+                            null,
+                            null),
+                        new StoppedThreadReceipt(
+                            tree.childThreadId(),
+                            childReq2,
+                            ownBoundary,
+                            0,
+                            List.of(),
+                            JobCancelReason.USER,
+                            null,
+                            null))));
+    while (cause.getCause() != null) {
+      cause = cause.getCause();
+    }
+    var error = assertInstanceOf(PSQLException.class, cause);
+    assertEquals("23505", error.getSQLState());
+    assertEquals(
+        "uk_harness_thread_stop_receipt_boundary", error.getServerErrorMessage().getConstraint());
+    assertEquals(
+        original, store.transaction(tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), req1)));
+    assertEquals(
+        childReq,
+        store
+            .transaction(tx -> tx.stops().findByBoundary(tree.childThreadId(), ownBoundary))
+            .orElseThrow()
+            .stopRequestId());
+    assertTrue(
+        store.transaction(tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), req2)).isEmpty());
+    assertTrue(
+        store.transaction(tx -> tx.stops().findReceipt(tree.childThreadId(), childReq2)).isEmpty());
   }
 
   private Long txStopBoundary(Long sessionId, Long ownerThreadId, Long parentId) {

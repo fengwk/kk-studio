@@ -1035,16 +1035,21 @@ public abstract class HarnessStoreEntryTreeContract {
         store.transaction(tx -> tx.entries().loadBranchSettings(baseline.rootEntryId()));
     assertEquals(branchSettings(), root);
 
+    BranchSettings first = agentSettings(781);
+    BranchSettings second = agentSettings(782);
     Long firstTurnEnd =
-        insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
-    Long secondTurnEnd =
-        insertClosedInputTurn(baseline.sessionId(), firstTurnEnd, T2, branchSettings());
+        insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, first);
+    Long secondTurnEnd = insertClosedInputTurn(baseline.sessionId(), firstTurnEnd, T2, second);
 
     store.transaction(
         tx -> {
           // 中间节点也命中最近的 TURN_START settings。
-          assertEquals(branchSettings(), tx.entries().loadBranchSettings(firstTurnEnd));
-          assertEquals(branchSettings(), tx.entries().loadBranchSettings(secondTurnEnd));
+          assertEquals(
+              branchSettings(), tx.entries().loadPath(baseline.rootEntryId()).baseSettings());
+          assertEquals(first, tx.entries().loadBranchSettings(firstTurnEnd));
+          assertEquals(first, tx.entries().loadPath(firstTurnEnd).baseSettings());
+          assertEquals(second, tx.entries().loadBranchSettings(secondTurnEnd));
+          assertEquals(second, tx.entries().loadPath(secondTurnEnd).baseSettings());
           return null;
         });
   }

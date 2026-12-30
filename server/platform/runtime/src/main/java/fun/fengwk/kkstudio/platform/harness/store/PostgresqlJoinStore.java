@@ -387,6 +387,9 @@ final class PostgresqlJoinStore implements JoinStore {
     tx.checkOpen();
     Objects.requireNonNull(threadIds, "threadIds");
     List<Long> copied = List.copyOf(threadIds);
+    if (copied.isEmpty()) {
+      return 0;
+    }
     Set<Long> deleting = Set.copyOf(copied);
     for (Long threadId : copied) {
       tx.requireLocked(LockKey.thread(threadId));
