@@ -136,6 +136,20 @@ func (dir releaseFiles) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: file, Header: http.Header{}}, nil
 }
 
+// Record real server starts without replacing native process supervision.
+type releaseSupervisor struct {
+	native.Supervisor
+	started []native.ManagedProcess
+}
+
+func (s *releaseSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
+	process, err := s.Supervisor.Start(ctx, spec)
+	if err == nil {
+		s.started = append(s.started, process)
+	}
+	return process, err
+}
+
 func TestLinuxReleaseQueries(t *testing.T) {
 	dir := os.Getenv("KK_LSP_TEST_ARCHIVES")
 	if dir == "" {
@@ -151,7 +165,8 @@ func TestLinuxReleaseQueries(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ id, main, target, source, definition, config, settings string }{
-		{"typescript-language-server", "main.ts", "price.ts", "import { ZoomPrice } from './price';\nZoomPrice();\n", "export function ZoomPrice() { return 42; }\n", "tsconfig.json", `{"include":["*.ts"]}`},
+		// A named import would itself declare a ZoomPrice symbol after price.ts is deleted.
+		{"typescript-language-server", "main.ts", "price.ts", "import * as price from './price';\nprice.ZoomPrice();\n", "export function ZoomPrice() { return 42; }\n", "tsconfig.json", `{"include":["*.ts"]}`},
 		{"pyright", "main.py", "price.py", "from price import ZoomPrice\nZoomPrice()\n", "def ZoomPrice():\n    return 42\n", "pyrightconfig.json", `{"include":["."]}`},
 		{"gopls", "main.go", "price/price.go", "package main\nimport \"example.com/probe/price\"\nfunc main() { price.ZoomPrice() }\n", "package price\nfunc ZoomPrice() int { return 42 }\n", "go.mod", "module example.com/probe\n\ngo 1.26.0\n"},
 		{"clangd", "main.cpp", "price.h", "#include \"price.h\"\nint main() { return ZoomPrice(); }\n", "/* 😀 */ inline int ZoomPrice() { return 42; }\n\n", "compile_flags.txt", "-xc++\n-std=c++17\n"},
@@ -179,7 +194,7 @@ func TestLinuxReleaseQueries(t *testing.T) {
 				}
 			})
 			data := t.TempDir()
-			s := testLocal(t, LocalOptions{
+			options := LocalOptions{
 				DataDir: data, HTTPClient: &http.Client{Transport: releaseFiles(dir)}, TrustedTools: tools,
 				Environment: []string{
 					"HOME=" + home, "PATH=/usr/bin:/bin",
@@ -187,26 +202,63 @@ func TestLinuxReleaseQueries(t *testing.T) {
 					"GOCACHE=" + filepath.Join(home, "cache"), "GOPATH=" + filepath.Join(home, "go"),
 					"NODE_OPTIONS=--require=./project-preload.js",
 				},
-			}, supervisor, localManifest())
+			}
+			processes := &releaseSupervisor{Supervisor: supervisor}
+			s := testLocal(t, options, processes, localManifest())
 			info, changed, err := s.Install(ctx, tc.id)
-			if err != nil || !changed || info.Status != available {
+			if err != nil || !changed || info.Status != available || info.Source != managedSource {
 				t.Fatalf("install: %+v %v", info, err)
 			}
 			main, target := filepath.Join(root, tc.main), filepath.Join(root, tc.target)
 			before := tc.source[:strings.LastIndex(tc.source, "ZoomPrice")]
 			args := []string{main, strconv.Itoa(1 + strings.Count(before, "\n")), strconv.Itoa(len(before) - strings.LastIndexByte(before, '\n'))}
-			if _, err := s.Query(ctx, executionipc.LSPGotoDefinition, []string{target, "1", "1"}); err != nil {
-				t.Fatal(err)
+			definition := func(service *Service) string {
+				t.Helper()
+				if _, err := service.Query(ctx, executionipc.LSPGotoDefinition, []string{target, "1", "1"}); err != nil {
+					t.Fatal(err)
+				}
+				result, err := service.Query(ctx, executionipc.LSPGotoDefinition, args)
+				if err != nil || !strings.Contains(result, target+":") {
+					t.Fatalf("definition: %q %v", result, err)
+				}
+				return result
 			}
-			result, err := s.Query(ctx, executionipc.LSPGotoDefinition, args)
-			if err != nil || !strings.Contains(result, target+":") {
-				t.Fatalf("definition: %q %v", result, err)
-			}
+			result := definition(s)
 			symbols, err := s.Query(ctx, executionipc.LSPWorkspaceSymbols, []string{main, "ZoomPrice"})
 			if err != nil || !strings.Contains(symbols, "ZoomPrice") || !strings.Contains(symbols, tc.target) {
 				t.Fatalf("symbols: %q %v", symbols, err)
 			}
 			t.Logf("%s; %s", result, symbols)
+			if tc.id == "typescript-language-server" {
+				// Both files are open. Delete the definition externally, without
+				// a daemon change callback, and query from the surviving caller.
+				if !strings.Contains(symbols, pathURI(target)) {
+					t.Fatalf("missing symbol before deletion: %q", symbols)
+				}
+				if err := os.Remove(target); err != nil {
+					t.Fatal(err)
+				}
+				got, err := s.Query(ctx, executionipc.LSPWorkspaceSymbols, []string{main, "ZoomPrice"})
+				if err != nil || got != "No symbols found" {
+					t.Fatalf("symbols after deletion: %q %v", got, err)
+				}
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if len(processes.started) != 1 {
+					t.Fatalf("definition and symbol queries started %d servers, want one", len(processes.started))
+				}
+				if _, err := processes.started[0].Wait(ctx); err != nil {
+					t.Fatalf("server exit after service close: %v", err)
+				}
+
+				// Reopen the same installation so uninstall still stops a live server.
+				writeFixture(t, target, []byte(tc.definition))
+				s = testLocal(t, options, supervisor, localManifest())
+				if got := definition(s); got != result {
+					t.Fatalf("definition after restart: %q, want %q", got, result)
+				}
+			}
 			if tc.id == "clangd" {
 				// The caller and header overlays are both open. Move the
 				// definition on disk without changing size or mtime, then
