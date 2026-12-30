@@ -30,15 +30,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /** Pure bridge-step projection; scheduling and persistence belong to callers. */
 public final class LocalStepProjector {
-  private final UUID executionId;
   private final String runtime;
 
-  public LocalStepProjector(UUID executionId, String runtime) {
-    this.executionId = Objects.requireNonNull(executionId, "executionId");
+  public LocalStepProjector(String runtime) {
     if (runtime == null || runtime.isBlank()) {
       throw new IllegalArgumentException("runtime must be nonblank");
     }
@@ -564,7 +561,8 @@ public final class LocalStepProjector {
         ToolResultStatus status = mapped.status();
         results.add(
             new LocalStepAction.ToolOutcome(
-                LocalStepProtocol.invocationId(executionId, tool.callId()),
+                tool.streamEpoch(),
+                tool.seq(),
                 status,
                 new ToolResultMessageContent(
                     tool.callId(),

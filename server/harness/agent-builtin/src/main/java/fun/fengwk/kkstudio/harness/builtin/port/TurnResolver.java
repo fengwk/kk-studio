@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 
 import java.util.Objects;
 import java.util.OptionalInt;
-import java.util.UUID;
 
 /**
  * 同步、无副作用、调用方事务内的 turn 解析端口：把调用方传入的 candidate {@link EntryPath} 与准入准备结果解析为当前 Agent 的 {@link
@@ -31,10 +30,10 @@ import java.util.UUID;
 public interface TurnResolver {
 
   /** 解析一次普通模型 turn；{@code rootSessionId} 是该 Thread 不可变执行根所在会话。 */
-  Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson);
+  Result resolve(Long threadId, Long rootSessionId, EntryPath path, String preparationJson);
 
   /** 解析压缩分支自身的 turn：继承切点处的 SYSTEM 基线与工具定义；默认实现按普通请求解析。 */
-  default Result resolveCompactionBranch(UUID threadId, UUID rootSessionId, EntryPath path) {
+  default Result resolveCompactionBranch(Long threadId, Long rootSessionId, EntryPath path) {
     return resolve(threadId, rootSessionId, path, null);
   }
 
