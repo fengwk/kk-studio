@@ -179,20 +179,18 @@ func readTestRecord(t *testing.T, filename string) *journalRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var r journalRecord
-	if err := json.Unmarshal(body, &r); err != nil {
+	r, err := decodeRecord(body)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Format == 1 {
-		runID, err := id.Parse(strings.TrimSuffix(filepath.Base(filename), ".json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := r.loadEvents(filepath.Dir(filename), runID); err != nil {
-			t.Fatal(err)
-		}
+	runID, err := id.Parse(strings.TrimSuffix(filepath.Base(filename), ".json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return &r
+	if err := r.loadEvents(filepath.Dir(filename), runID); err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 func (r *dependencyRuntime) checkpoint() string {

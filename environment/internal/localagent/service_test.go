@@ -41,7 +41,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 	route := Route{uuid.New(), uuid.New()}
 	id, execution := nextTestID(), nextTestID()
-	auth := &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	auth := &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution, EnvironmentOwner: true, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", FreshSessionPrefix: "context"}
 	start := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
 	attach := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
@@ -157,6 +157,11 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 	if got := restarted.Control(ctx, otherRoute, start, true); got.State != logicalEnd || !strings.Contains(got.Terminal.GetEventJson(), "runtime_exited") || got.Exit != nil || got.AckedCursor != 2 || got.QuestionId != "" {
 		t.Fatalf("restart: %v", got)
+	}
+	changed := proto.CloneOf(attach)
+	changed.GetAttach().Authorization.EnvironmentOwner = false
+	if got := restarted.Control(ctx, otherRoute, changed, false); got.ErrorCode != "IDENTITY_CONFLICT" {
+		t.Fatalf("changed owner authorization after restart: %v", got)
 	}
 	absent := proto.CloneOf(attach)
 	absent.RunId = proto.Int64(nextTestID())

@@ -56,6 +56,7 @@ type journalRecord struct {
 type journalAuthorization struct {
 	ExecutionID      string `json:"execution_id"`
 	ControlID        string `json:"control_id"`
+	EnvironmentOwner bool   `json:"environment_owner"`
 	DaemonInstanceID string `json:"daemon_instance_id"`
 	RouteGeneration  string `json:"route_generation"`
 	IssuedAtMillis   int64  `json:"issued_at_millis"`
@@ -72,6 +73,7 @@ func (r *journalRecord) MarshalJSON() ([]byte, error) {
 	a := r.Authorization
 	return json.Marshal(journalJSON{(*journalFields)(r), journalAuthorization{
 		ExecutionID: strconv.FormatInt(a.GetExecutionId(), 10), ControlID: strconv.FormatInt(a.GetControlId(), 10),
+		EnvironmentOwner: a.GetEnvironmentOwner(),
 		DaemonInstanceID: a.GetDaemonInstanceId(), RouteGeneration: a.GetRouteGeneration(), IssuedAtMillis: a.GetIssuedAtMillis(),
 	}})
 }
@@ -97,6 +99,7 @@ func decodeRecord(body []byte) (*journalRecord, error) {
 		return nil, errors.New("invalid journal authorization identity")
 	}
 	r.Authorization = &p.LocalLaunchAuthorization{ExecutionId: executionID, ControlId: controlID,
+		EnvironmentOwner: a.EnvironmentOwner,
 		DaemonInstanceId: a.DaemonInstanceID, RouteGeneration: a.RouteGeneration, IssuedAtMillis: a.IssuedAtMillis}
 	if r.Format != 1 || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || !r.validHolds() {
 		return nil, errors.New("invalid record")
