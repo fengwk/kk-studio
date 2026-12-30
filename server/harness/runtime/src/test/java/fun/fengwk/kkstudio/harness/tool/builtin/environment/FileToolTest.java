@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.environment;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -198,8 +200,8 @@ class FileToolTest {
       FileTool tool, String argumentsJson, BoundEnvironment environment) {
     ToolExecutionContext context =
         new ToolExecutionContext(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25001L),
+            TestIds.id(25002L),
             ROOT_SESSION_ID,
             Instant.now(),
             TurnMediaCapabilities.NONE,

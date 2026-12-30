@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.codec;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -59,7 +61,7 @@ class AgentMessageJsonCodecTest {
     return MAPPER.writeValueAsString(new AgentMessageJsonCodec().encodeNode(message));
   }
 
-  private static final UUID TIER_BLOB_ID = UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01");
+  private static final UUID TIER_FILE_TOKEN = UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01");
 
   @Test
   void roundTripsAllContentTypes() {
@@ -187,10 +189,10 @@ class AgentMessageJsonCodecTest {
                         List.of(new TextMessageContent("ok")),
                         false,
                         "{}")))));
-    // resource 是扁平精确字段：blobId/name 必须显式写出，可空 totals/preview/imageTier 字段显式写出为 JSON null。
+    // resource 是扁平精确字段：fileToken/name 必须显式写出，可空 totals/preview/imageTier 字段显式写出为 JSON null。
     assertEquals(
         "{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"resource\","
-            + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+            + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
             + "\"name\":\"a.txt\",\"totalBytes\":null,\"totalLines\":null,\"preview\":null,"
             + "\"imageTier\":null,\"originalWidth\":null,\"originalHeight\":null,"
             + "\"displayWidth\":null,\"displayHeight\":null}]}",
@@ -262,7 +264,7 @@ class AgentMessageJsonCodecTest {
       AgentMessage message =
           new AgentMessage(
               AgentMessageRole.ASSISTANT,
-              List.of(ResourceMessageContent.media(TIER_BLOB_ID, "photo.png", "preview", tier)));
+              List.of(ResourceMessageContent.media(TIER_FILE_TOKEN, "photo.png", "preview", tier)));
 
       String json = encode(message);
 
@@ -285,7 +287,7 @@ class AgentMessageJsonCodecTest {
         () ->
             decode(
                 "{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":\"photo.png\",\"totalBytes\":null,\"totalLines\":null,"
                     + "\"preview\":null}]}"));
   }
@@ -299,9 +301,9 @@ class AgentMessageJsonCodecTest {
                 AgentMessageRole.USER,
                 List.of(
                     ResourceMessageContent.media(
-                        TIER_BLOB_ID, "photo.png", "preview", ImageInputTier.P1080),
+                        TIER_FILE_TOKEN, "photo.png", "preview", ImageInputTier.P1080),
                     ResourceMessageContent.media(
-                        TIER_BLOB_ID, "original.png", null, ImageInputTier.ORIGINAL))));
+                        TIER_FILE_TOKEN, "original.png", null, ImageInputTier.ORIGINAL))));
 
     assertFalse(json.contains("base64"), json);
     assertFalse(json.contains("data:"), json);
@@ -311,7 +313,7 @@ class AgentMessageJsonCodecTest {
   /** 意图：请求形态（幂等哈希输入）携带客户端冻结的档位；不同档位是不同请求，且 ATTACHMENT 永不进入 durable payload。 */
   @Test
   void requestFormCarriesFrozenAttachmentTierAndStaysTransient() {
-    UUID uploadId = UUID.fromString("1a4e2f0c-1f2b-4e6d-9c3a-77f0a1b2c3d4");
+    Long uploadId = TestIds.id(9007199254740993L);
     String p720 =
         codec.encodeRequestNode(attachmentMessage(uploadId, ImageInputTier.P720)).toString();
     String p1080 =
@@ -333,7 +335,7 @@ class AgentMessageJsonCodecTest {
         IllegalArgumentException.class, () -> codec.encodeNode(attachmentMessage(uploadId, null)));
   }
 
-  private static AgentMessage attachmentMessage(UUID uploadId, ImageInputTier tier) {
+  private static AgentMessage attachmentMessage(Long uploadId, ImageInputTier tier) {
     return new AgentMessage(
         AgentMessageRole.USER, List.of(new AttachmentMessageContent(uploadId, tier)));
   }
@@ -341,7 +343,7 @@ class AgentMessageJsonCodecTest {
   private AgentMessage decodeResourceWithTier(String imageTierJsonValue) {
     return decode(
         "{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"resource\","
-            + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+            + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
             + "\"name\":\"photo.png\",\"totalBytes\":null,\"totalLines\":null,"
             + "\"preview\":null,\"imageTier\":"
             + imageTierJsonValue
@@ -445,42 +447,42 @@ class AgentMessageJsonCodecTest {
         IllegalArgumentException.class,
         () ->
             decode(
-                "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\",\"blobId\":\"x\","
+                "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\",\"fileToken\":\"x\","
                     + "\"name\":\"a\",\"totalBytes\":null,\"totalLines\":null,\"preview\":null}]}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             decode(
                 "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":null,\"totalBytes\":null,\"totalLines\":null,\"preview\":null}]}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             decode(
                 "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":\"\",\"totalBytes\":null,\"totalLines\":null,\"preview\":null}]}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             decode(
                 "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":5,\"totalBytes\":null,\"totalLines\":null,\"preview\":null}]}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             decode(
                 "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":\"a\",\"totalBytes\":null,\"totalLines\":null,\"preview\":5}]}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             decode(
                 "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":\"a\",\"totalBytes\":null,\"totalLines\":null,\"preview\":null,\"extra\":1}]}"));
     // 遗漏或多余字段
     assertThrows(
@@ -488,7 +490,7 @@ class AgentMessageJsonCodecTest {
         () ->
             decode(
                 "{\"role\":\"USER\",\"contents\":[{\"type\":\"resource\","
-                    + "\"blobId\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
+                    + "\"fileToken\":\"0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01\","
                     + "\"name\":\"a\",\"preview\":null}]}"));
   }
 

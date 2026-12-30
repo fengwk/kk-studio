@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,9 +52,9 @@ class HarnessRuntimeApprovalTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, clock);
   }
 
-  private ToolApprovalCommand allow(UUID threadId, UUID toolId) {
+  private ToolApprovalCommand allow(Long threadId, Long toolId) {
     return new ToolApprovalCommand(
-        threadId, toolId, ToolApprovalDecision.ALLOWED, TestIds.id(1), null);
+        threadId, toolId, ToolApprovalDecision.ALLOWED, TestIds.key(1), null);
   }
 
   @Test
@@ -69,7 +68,7 @@ class HarnessRuntimeApprovalTest {
 
     assertEquals(ToolInvocationStatus.READY, decided.status());
     assertEquals(ToolApprovalDecision.ALLOWED, decided.approval().decision());
-    assertEquals(TestIds.id(1), decided.approval().decisionId());
+    assertEquals(TestIds.key(1), decided.approval().decisionId());
     assertEquals(
         TurnControlCommands.identity(runtime, baseline.threadId()).actorId(),
         decided.approval().actorId());
@@ -113,7 +112,7 @@ class HarnessRuntimeApprovalTest {
                     baseline.threadId(),
                     baseline.toolId(),
                     ToolApprovalDecision.DENIED,
-                    TestIds.id(1),
+                    TestIds.key(1),
                     "not now")));
 
     assertEquals(ToolInvocationStatus.FAILED, decided.status());
@@ -207,7 +206,7 @@ class HarnessRuntimeApprovalTest {
                             baseline.threadId(),
                             baseline.toolId(),
                             ToolApprovalDecision.DENIED,
-                            TestIds.id(1),
+                            TestIds.key(1),
                             null))));
     assertConflict(HarnessConflictReason.APPROVAL_DECISION_MISMATCH, differentDecision);
 
@@ -222,7 +221,7 @@ class HarnessRuntimeApprovalTest {
                             baseline.threadId(),
                             baseline.toolId(),
                             ToolApprovalDecision.ALLOWED,
-                            TestIds.id(2),
+                            TestIds.key(2),
                             null))));
     assertConflict(HarnessConflictReason.APPROVAL_DECISION_MISMATCH, differentId);
 
@@ -249,7 +248,7 @@ class HarnessRuntimeApprovalTest {
                             baseline.threadId(),
                             baseline.toolId(),
                             ToolApprovalDecision.ALLOWED,
-                            TestIds.id(1),
+                            TestIds.key(1),
                             "changed my mind"))));
     assertConflict(HarnessConflictReason.APPROVAL_DECISION_MISMATCH, differentReason);
   }
@@ -259,7 +258,7 @@ class HarnessRuntimeApprovalTest {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
     var identity = TurnControlCommands.identity(runtime, baseline.threadId());
-    UUID otherThread = seedThreadAt(store, baseline.assistantEntryId());
+    Long otherThread = seedThreadAt(store, baseline.assistantEntryId());
 
     DomainException wrongThread =
         assertThrows(
@@ -415,7 +414,7 @@ class HarnessRuntimeApprovalTest {
     assertThrows(
         NullPointerException.class,
         () ->
-            new ToolApprovalCommand(baseline.threadId(), TestIds.id(1), null, TestIds.id(1), null));
+            new ToolApprovalCommand(baseline.threadId(), TestIds.id(1), null, TestIds.key(1), null));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -428,17 +427,17 @@ class HarnessRuntimeApprovalTest {
                 baseline.threadId(),
                 TestIds.id(1),
                 ToolApprovalDecision.ALLOWED,
-                TestIds.id(1),
+                TestIds.key(1),
                 "r".repeat(1025)));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolApprovalCommand(
-                null, TestIds.id(1), ToolApprovalDecision.ALLOWED, TestIds.id(1), null));
+                null, TestIds.id(1), ToolApprovalDecision.ALLOWED, TestIds.key(1), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolApprovalCommand(
-                TestIds.id(1), null, ToolApprovalDecision.ALLOWED, TestIds.id(1), null));
+                TestIds.id(1), null, ToolApprovalDecision.ALLOWED, TestIds.key(1), null));
   }
 }

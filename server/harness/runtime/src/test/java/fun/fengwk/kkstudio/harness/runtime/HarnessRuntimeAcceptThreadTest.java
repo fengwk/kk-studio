@@ -67,7 +67,7 @@ class HarnessRuntimeAcceptThreadTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     TurnReceipt receipt =
         submitUserTurn(
-            runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "hello");
+            runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.key(1), "hello");
 
     assertEquals(baseline.sessionId(), receipt.sessionId());
     assertEquals(baseline.threadId(), receipt.threadId());
@@ -105,7 +105,7 @@ class HarnessRuntimeAcceptThreadTest {
         new TurnCommand.Start(
             baseline.threadId(),
             TestIds.id(5),
-            TestIds.id(1),
+            TestIds.key(1),
             baseline.rootEntryId(),
             null,
             rawPayload.message(),
@@ -148,7 +148,7 @@ class HarnessRuntimeAcceptThreadTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     TurnCommand.Start turn =
         turnStart(
-            baseline.threadId(), baseline.rootEntryId(), TestIds.id(5), TestIds.id(1), "hello");
+            baseline.threadId(), baseline.rootEntryId(), TestIds.id(5), TestIds.key(1), "hello");
 
     assertThrows(
         IllegalStateException.class,
@@ -177,8 +177,8 @@ class HarnessRuntimeAcceptThreadTest {
   @Test
   void sameTurnKeyReplaysAndConflictsForDifferentRequestOrActor() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID key = TestIds.id(1);
-    UUID actor = TestIds.id(5);
+    UUID key = TestIds.key(1);
+    Long actor = TestIds.id(5);
     TurnReceipt first =
         submitUserTurn(runtime, baseline.threadId(), baseline.rootEntryId(), actor, key, "raw");
 
@@ -212,7 +212,7 @@ class HarnessRuntimeAcceptThreadTest {
   @Test
   void siblingThreadsInSameSessionDoNotSerializeEachOther() throws Exception {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID sibling = seedThreadAt(store, baseline.rootEntryId());
+    Long sibling = seedThreadAt(store, baseline.rootEntryId());
     CyclicBarrier barrier = new CyclicBarrier(2);
     try (var pool = Executors.newFixedThreadPool(2)) {
       var first =
@@ -220,13 +220,13 @@ class HarnessRuntimeAcceptThreadTest {
               () -> {
                 barrier.await(10, TimeUnit.SECONDS);
                 return submitUserTurn(
-                    runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "a");
+                    runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.key(1), "a");
               });
       var second =
           pool.submit(
               () -> {
                 barrier.await(10, TimeUnit.SECONDS);
-                return submitUserTurn(runtime, sibling, baseline.rootEntryId(), TestIds.id(2), "b");
+                return submitUserTurn(runtime, sibling, baseline.rootEntryId(), TestIds.key(2), "b");
               });
       assertEquals(1L, first.get(10, TimeUnit.SECONDS).commandSequence());
       assertEquals(1L, second.get(10, TimeUnit.SECONDS).commandSequence());
@@ -250,10 +250,10 @@ class HarnessRuntimeAcceptThreadTest {
             DomainException.class,
             () ->
                 submitUserTurn(
-                    runtime, TestIds.id(9001), baseline.rootEntryId(), TestIds.id(5), "x"));
+                    runtime, TestIds.id(9001), baseline.rootEntryId(), TestIds.key(5), "x"));
     assertEquals(DomainErrorCode.NOT_FOUND, missing.code());
 
-    UUID childId = UUID.randomUUID();
+    Long childId = TestIds.id(25001L);
     store.transaction(
         tx -> {
           tx.threads()
@@ -280,24 +280,24 @@ class HarnessRuntimeAcceptThreadTest {
     DomainException nonRoot =
         assertThrows(
             DomainException.class,
-            () -> submitUserTurn(runtime, childId, baseline.rootEntryId(), TestIds.id(5), "x"));
+            () -> submitUserTurn(runtime, childId, baseline.rootEntryId(), TestIds.key(5), "x"));
     assertEquals(DomainErrorCode.VALIDATION, nonRoot.code());
 
     DomainException stale =
         assertThrows(
             DomainException.class,
             () ->
-                submitUserTurn(runtime, baseline.threadId(), TestIds.id(9002), TestIds.id(5), "x"));
+                submitUserTurn(runtime, baseline.threadId(), TestIds.id(9002), TestIds.key(5), "x"));
     assertConflict(HarnessConflictReason.TURN_HEAD_CHANGED, stale);
   }
 
   @Test
   void startRejectsBusyRootAndAppendValidatesActiveTurn() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID actor = TestIds.id(5);
+    Long actor = TestIds.id(5);
     TurnReceipt opened =
         submitUserTurn(
-            runtime, baseline.threadId(), baseline.rootEntryId(), actor, TestIds.id(1), "open");
+            runtime, baseline.threadId(), baseline.rootEntryId(), actor, TestIds.key(1), "open");
     TurnIdentity active = runtime.findActiveTurn(baseline.threadId()).orElseThrow();
 
     DomainException busy =
@@ -309,7 +309,7 @@ class HarnessRuntimeAcceptThreadTest {
                     baseline.threadId(),
                     baseline.rootEntryId(),
                     actor,
-                    TestIds.id(2),
+                    TestIds.key(2),
                     "second"));
     assertConflict(HarnessConflictReason.TURN_BUSY, busy);
 
@@ -371,7 +371,7 @@ class HarnessRuntimeAcceptThreadTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     TurnCommand.Start base =
         turnStart(
-            baseline.threadId(), baseline.rootEntryId(), TestIds.id(5), TestIds.id(1), "start");
+            baseline.threadId(), baseline.rootEntryId(), TestIds.id(5), TestIds.key(1), "start");
     runtime.submitTurn(
         new TurnCommand.Start(
             base.threadId(),
@@ -388,7 +388,7 @@ class HarnessRuntimeAcceptThreadTest {
     HarnessRuntimeTestSupport.Baseline baseline2 = seedBaseline(store);
     TurnCommand.Start base2 =
         turnStart(
-            baseline2.threadId(), baseline2.rootEntryId(), TestIds.id(5), TestIds.id(2), "other");
+            baseline2.threadId(), baseline2.rootEntryId(), TestIds.id(5), TestIds.key(2), "other");
     String otherDriver = base.agent().driverId().equals("fake") ? "builtin" : "fake";
     DomainException mismatch =
         assertThrows(
@@ -414,7 +414,7 @@ class HarnessRuntimeAcceptThreadTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     TurnCommand.Start turn =
         turnStart(
-            baseline.threadId(), baseline.rootEntryId(), TestIds.id(5), TestIds.id(1), "hello");
+            baseline.threadId(), baseline.rootEntryId(), TestIds.id(5), TestIds.key(1), "hello");
     String digest =
         TurnAdmission.requestDigest(turn, new UserMessageCommandPayload(turn.message()));
     store.transaction(

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
@@ -7,6 +8,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.asse
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedOpenTurn;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,7 +31,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 验证 Stop 控制面遵循 LockedDriverState.workTarget 契约：显式声明的 Work 目标在 Stop 期间被原子锁定并删除；未声明时无关的 MODEL Work
@@ -55,7 +56,7 @@ class HarnessRuntimeStopDriverWorkTest {
   void declaredDriverWorkTargetIsDeletedOnStop() {
     // 构造打开的 TURN_START 回合 baseline 并追加 USER 消息
     HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
-    UUID userEntryId = id(11L);
+    Long userEntryId = id(11L);
     store.transaction(
         tx -> {
           tx.entries()
@@ -67,7 +68,7 @@ class HarnessRuntimeStopDriverWorkTest {
           return null;
         });
 
-    UUID modelWorkId = id(100L);
+    Long modelWorkId = id(100L);
     WorkTarget target = new WorkTarget(TestWorkTypes.MODEL, modelWorkId);
 
     // 预先向 Store 写入该 MODEL Work 行
@@ -88,7 +89,7 @@ class HarnessRuntimeStopDriverWorkTest {
     // 执行 Stop
     StopResult result =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), id(1L), 1)));
+            TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), key(1L), 1)));
     assertStopped(result);
 
     // 意图验证：声明的 workTarget 对应的 Work 行在 Stop 事务的 Work 阶段被精确删除
@@ -99,7 +100,7 @@ class HarnessRuntimeStopDriverWorkTest {
   void undeclaredWorkTargetDoesNotDeleteUnrelatedModelWorkOnStop() {
     // 构造打开的 TURN_START 回合 baseline 并追加 USER 消息
     HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
-    UUID userEntryId = id(12L);
+    Long userEntryId = id(12L);
     store.transaction(
         tx -> {
           tx.entries()
@@ -111,7 +112,7 @@ class HarnessRuntimeStopDriverWorkTest {
           return null;
         });
 
-    UUID unrelatedModelWorkId = id(200L);
+    Long unrelatedModelWorkId = id(200L);
     WorkTarget unrelatedTarget = new WorkTarget(TestWorkTypes.MODEL, unrelatedModelWorkId);
 
     // 预先向 Store 写入一条无关的 MODEL Work 行
@@ -133,7 +134,7 @@ class HarnessRuntimeStopDriverWorkTest {
     // 执行 Stop
     StopResult result =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), id(1L), 1)));
+            TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), key(1L), 1)));
     assertStopped(result);
 
     // 意图验证：内核未收到 Driver 的 workTarget 声明时，不臆测删除任何 MODEL Work 行，无关的 MODEL Work 保留

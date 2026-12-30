@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.codec;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,7 @@ class JobReceiptJsonCodecTest {
             JobStatus.FAILED,
             "agent",
             "model-call",
-            UUID.randomUUID(),
+            TestIds.id(25001L),
             "partial",
             "error",
             null);
@@ -30,7 +32,7 @@ class JobReceiptJsonCodecTest {
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(
-                UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), job, null));
+                TestIds.key(25002L), NotificationKind.JOB_RESULT, TestIds.id(25003L), job, null));
     var codec = new ThreadCommandPayloadJsonCodec();
     var stored = codec.encode(payload);
     var decoded = codec.decode(ThreadCommandType.NOTIFICATION, stored);
@@ -44,12 +46,12 @@ class JobReceiptJsonCodecTest {
     for (var kind : NotificationKind.values()) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> new NotificationPayload(UUID.randomUUID(), kind, UUID.randomUUID(), null, null));
+          () -> new NotificationPayload(TestIds.key(25004L), kind, TestIds.id(25005L), null, null));
       assertThrows(
           IllegalArgumentException.class,
           () ->
               new NotificationPayload(
-                  UUID.randomUUID(), kind, UUID.randomUUID(), job, new TaskBudget(1, 2)));
+                  TestIds.key(25006L), kind, TestIds.id(25007L), job, new TaskBudget(1, 2)));
     }
     assertThrows(IllegalArgumentException.class, () -> new TaskBudget(-1, 1));
     assertThrows(IllegalArgumentException.class, () -> new TaskBudget(0, 0));

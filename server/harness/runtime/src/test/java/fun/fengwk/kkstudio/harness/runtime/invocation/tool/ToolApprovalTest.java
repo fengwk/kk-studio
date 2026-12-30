@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -46,10 +48,10 @@ class ToolApprovalTest {
   void acceptsDecidedApprovalWithFullDecisionFacts() {
     ToolApproval allowed =
         new ToolApproval(
-            true, ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, REQUESTED, DECIDED);
+            true, ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, REQUESTED, DECIDED);
     assertFalse(allowed.isUndecided());
     assertEquals(ToolApprovalDecision.ALLOWED, allowed.decision());
-    assertEquals(id(1L), allowed.decisionId());
+    assertEquals(key(1L), allowed.decisionId());
     assertEquals(id(50L), allowed.actorId());
     assertEquals(DECIDED, allowed.decidedAt());
 
@@ -57,7 +59,7 @@ class ToolApprovalTest {
         new ToolApproval(
             true,
             ToolApprovalDecision.DENIED,
-            id(2L),
+            key(2L),
             id(50L),
             "denied reason",
             REQUESTED,
@@ -67,7 +69,7 @@ class ToolApprovalTest {
 
     ToolApproval decidedAtRequested =
         new ToolApproval(
-            true, ToolApprovalDecision.ALLOWED, id(3L), id(50L), null, REQUESTED, REQUESTED);
+            true, ToolApprovalDecision.ALLOWED, key(3L), id(50L), null, REQUESTED, REQUESTED);
     assertEquals(REQUESTED, decidedAtRequested.decidedAt());
   }
 
@@ -78,7 +80,7 @@ class ToolApprovalTest {
         () -> new ToolApproval(false, ToolApprovalDecision.ALLOWED, null, null, null, null, null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ToolApproval(false, null, id(1L), null, null, null, null));
+        () -> new ToolApproval(false, null, key(1L), null, null, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () -> new ToolApproval(false, null, null, id(50L), null, null, null));
@@ -113,7 +115,7 @@ class ToolApprovalTest {
   void rejectsUndecidedApprovalCarryingDecisionFacts() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ToolApproval(true, null, id(1L), null, null, REQUESTED, null));
+        () -> new ToolApproval(true, null, key(1L), null, null, REQUESTED, null));
     assertThrows(
         IllegalArgumentException.class,
         () -> new ToolApproval(true, null, null, id(50L), null, REQUESTED, null));
@@ -136,17 +138,17 @@ class ToolApprovalTest {
         NullPointerException.class,
         () ->
             new ToolApproval(
-                true, ToolApprovalDecision.ALLOWED, id(1L), null, null, REQUESTED, DECIDED));
+                true, ToolApprovalDecision.ALLOWED, key(1L), null, null, REQUESTED, DECIDED));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolApproval(
-                true, ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, null, DECIDED));
+                true, ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, null, DECIDED));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolApproval(
-                true, ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, REQUESTED, null));
+                true, ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, REQUESTED, null));
   }
 
   @Test
@@ -157,7 +159,7 @@ class ToolApprovalTest {
             new ToolApproval(
                 true,
                 ToolApprovalDecision.ALLOWED,
-                id(1L),
+                key(1L),
                 id(50L),
                 "r".repeat(1025),
                 REQUESTED,
@@ -166,7 +168,7 @@ class ToolApprovalTest {
         IllegalArgumentException.class,
         () ->
             new ToolApproval(
-                true, ToolApprovalDecision.ALLOWED, id(1L), id(50L), " ", REQUESTED, DECIDED));
+                true, ToolApprovalDecision.ALLOWED, key(1L), id(50L), " ", REQUESTED, DECIDED));
   }
 
   @Test
@@ -198,11 +200,11 @@ class ToolApprovalTest {
     assertEquals(review, requestedWithReview.editReview());
 
     ToolApproval decidedWithReview =
-        requestedWithReview.decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED);
+        requestedWithReview.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED);
     assertEquals(review, decidedWithReview.editReview());
 
     ToolApproval replayedWithReview =
-        decidedWithReview.decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED);
+        decidedWithReview.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED);
     assertEquals(decidedWithReview, replayedWithReview);
     assertEquals(review, replayedWithReview.editReview());
   }
@@ -211,10 +213,10 @@ class ToolApprovalTest {
   void decideAppliesTheDecisionToAnUndecidedApproval() {
     ToolApproval requested = ToolApproval.request(REQUESTED, "why", null);
     ToolApproval decided =
-        requested.decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED);
+        requested.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED);
     assertFalse(decided.isUndecided());
     assertEquals(ToolApprovalDecision.ALLOWED, decided.decision());
-    assertEquals(id(1L), decided.decisionId());
+    assertEquals(key(1L), decided.decisionId());
     assertEquals(id(50L), decided.actorId());
     assertEquals(REQUESTED, decided.requestedAt());
     assertEquals(DECIDED, decided.decidedAt());
@@ -224,39 +226,39 @@ class ToolApprovalTest {
   void decideIsExactIdempotentAndConflictsOnRewrites() {
     ToolApproval decided =
         ToolApproval.request(REQUESTED, null, null)
-            .decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED);
+            .decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED);
     // 完全相同的 decision payload 以 idempotent 方式重放
     assertEquals(
-        decided, decided.decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED));
+        decided, decided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED));
     // 相同 decisionId 但不同 payload 视为冲突
     assertThrows(
         IllegalArgumentException.class,
-        () -> decided.decide(ToolApprovalDecision.ALLOWED, id(1L), id(51L), null, DECIDED));
+        () -> decided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(51L), null, DECIDED));
     assertThrows(
         IllegalArgumentException.class,
-        () -> decided.decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), "new reason", DECIDED));
+        () -> decided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), "new reason", DECIDED));
     // 已存在但不同的 decision 即使使用新 decisionId 仍视为冲突
     assertThrows(
         IllegalArgumentException.class,
-        () -> decided.decide(ToolApprovalDecision.DENIED, id(9L), id(50L), null, DECIDED));
+        () -> decided.decide(ToolApprovalDecision.DENIED, key(9L), id(50L), null, DECIDED));
     // 非 required 的 approval 永远不能被 decide
     assertThrows(
         IllegalArgumentException.class,
         () ->
             ToolApproval.notRequired()
-                .decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED));
+                .decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED));
   }
 
   @Test
   void decideIgnoresAFreshDecidedAtOnAnIdempotentNetworkRetry() {
     ToolApproval decided =
         ToolApproval.request(REQUESTED, null, null)
-            .decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED);
+            .decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED);
     // 客户端不发送 decidedAt，因此重试请求携带的是新的服务端当前时间：
     // 相同 decisionId + decision + actorId + reason 必须原样返回已存储的 approval
     ToolApproval replayed =
         decided.decide(
-            ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED.plusSeconds(30));
+            ToolApprovalDecision.ALLOWED, key(1L), id(50L), null, DECIDED.plusSeconds(30));
     assertEquals(decided, replayed);
     assertEquals(DECIDED, replayed.decidedAt());
     // 任何标识事实发生变化的 retry 都是冲突，而非 replay
@@ -264,16 +266,16 @@ class ToolApprovalTest {
         IllegalArgumentException.class,
         () ->
             decided.decide(
-                ToolApprovalDecision.ALLOWED, id(1L), id(51L), null, DECIDED.plusSeconds(30)));
+                ToolApprovalDecision.ALLOWED, key(1L), id(51L), null, DECIDED.plusSeconds(30)));
     assertThrows(
         IllegalArgumentException.class,
-        () -> decided.decide(ToolApprovalDecision.DENIED, id(1L), id(50L), null, DECIDED));
+        () -> decided.decide(ToolApprovalDecision.DENIED, key(1L), id(50L), null, DECIDED));
   }
 
   @Test
   void decideRejectsInvalidDecisionFacts() {
     ToolApproval requested = ToolApproval.request(REQUESTED, null, null);
     assertThrows(
-        NullPointerException.class, () -> requested.decide(null, id(1L), id(50L), null, DECIDED));
+        NullPointerException.class, () -> requested.decide(null, key(1L), id(50L), null, DECIDED));
   }
 }

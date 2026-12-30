@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.codec;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,11 +44,11 @@ class ToolApprovalJsonCodecTest {
     assertNull(codec.decode(codec.encode(undecided)).decision());
 
     ToolApproval decided =
-        undecided.decide(ToolApprovalDecision.ALLOWED, id(1L), id(3L), "Approved", DECIDED_AT);
+        undecided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(3L), "Approved", DECIDED_AT);
     assertEquals(
         "{\"required\":true,\"decision\":\"ALLOWED\","
             + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"actorId\":\"00000000-0000-0000-0000-000000000003\",\"reason\":\"Approved\","
+            + "\"actorId\":\"3\",\"reason\":\"Approved\","
             + "\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01.123456Z\"}",
         codec.encode(decided));
@@ -73,11 +75,11 @@ class ToolApprovalJsonCodecTest {
 
     ToolApproval decidedWithReview =
         undecidedWithReview.decide(
-            ToolApprovalDecision.ALLOWED, id(1L), id(3L), "Approved", DECIDED_AT);
+            ToolApprovalDecision.ALLOWED, key(1L), id(3L), "Approved", DECIDED_AT);
     assertEquals(
         "{\"required\":true,\"decision\":\"ALLOWED\","
             + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"actorId\":\"00000000-0000-0000-0000-000000000003\",\"reason\":\"Approved\","
+            + "\"actorId\":\"3\",\"reason\":\"Approved\","
             + "\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01.123456Z\","
             + "\"editReview\":{\"path\":\"/srv/app.java\","
@@ -152,13 +154,13 @@ class ToolApprovalJsonCodecTest {
     // decisionId 只接受 canonical UUID 文本：大写变体虽可解析，仍必须拒绝。
     assertInvalid(
         "{\"required\":true,\"decision\":\"ALLOWED\","
-            + "\"decisionId\":\"00000000-0000-0000-0000-00000000000A\",\"actorId\":\"00000000-0000-0000-0000-000000000003\","
+            + "\"decisionId\":\"00000000-0000-0000-0000-00000000000A\",\"actorId\":\"3\","
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
-    // actorId 同样只接受 canonical UUID 文本。
+    // actorId 只接受规范的正十进制字符串。
     assertInvalid(
         "{\"required\":true,\"decision\":\"ALLOWED\","
-            + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\",\"actorId\":\"00000000-0000-0000-0000-00000000000A\","
+            + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\",\"actorId\":\"010\","
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
     assertInvalid(

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -40,18 +42,16 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 class CompactionPlannerTest {
 
   private static final BranchSettings SETTINGS =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(900L),
           new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.ofEpochSecond(1000L);
   private static final long CONTEXT_WINDOW = 200L;
@@ -165,7 +165,7 @@ class CompactionPlannerTest {
   void secondCompactionAfterAddingTurnDNeverPrecedesFirstCompactionTurnEnd() {
     PathBuilder path = new PathBuilder();
     path.turn("turn A");
-    UUID cutAfterA = path.path().head().id();
+    Long cutAfterA = path.path().head().id();
     path.turn("turn B");
     path.turn("turn C");
 
@@ -178,7 +178,7 @@ class CompactionPlannerTest {
             .cutEntryId());
 
     path.compaction(cutAfterA, "summary after A");
-    UUID firstCompactionTurnEndId = path.path().head().id();
+    Long firstCompactionTurnEndId = path.path().head().id();
 
     // 首次压缩刚结束、尚未新增模型调用回合时，不能回切到首次压缩回合之前的回合 B/C 边界。
     assertTrue(planner.prepare(path.path(), CompactionTrigger.THRESHOLD, CONTEXT_WINDOW).isEmpty());
@@ -189,7 +189,7 @@ class CompactionPlannerTest {
 
     for (CompactionTrigger trigger :
         List.of(CompactionTrigger.THRESHOLD, CompactionTrigger.USER_REQUEST)) {
-      UUID secondCutId =
+      Long secondCutId =
           planner.prepare(fullPath, trigger, CONTEXT_WINDOW).orElseThrow().cutEntryId();
       assertEquals(firstCompactionTurnEndId, secondCutId);
       int secondCutIndex = entryIndex(fullPath, secondCutId);
@@ -210,7 +210,7 @@ class CompactionPlannerTest {
     PathBuilder path = new PathBuilder();
     path.turn("turn A");
     path.turn("turn B");
-    UUID cutAfterB = path.path().head().id();
+    Long cutAfterB = path.path().head().id();
     path.compaction(cutAfterB, "summary after B");
     path.turn("x".repeat(2_000));
 
@@ -234,7 +234,7 @@ class CompactionPlannerTest {
                 .prepare(path.path(), CompactionTrigger.THRESHOLD, CONTEXT_WINDOW));
   }
 
-  private static int entryIndex(EntryPath path, UUID entryId) {
+  private static int entryIndex(EntryPath path, Long entryId) {
     List<Entry> entries = path.entries();
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(entryId)) {
@@ -389,11 +389,11 @@ class CompactionPlannerTest {
     }
 
     /** A completed compaction turn whose summary replaces the history up to {@code cutEntryId}. */
-    PathBuilder compaction(UUID cutEntryId) {
+    PathBuilder compaction(Long cutEntryId) {
       return compaction(cutEntryId, "summary");
     }
 
-    PathBuilder compaction(UUID cutEntryId, String summaryText) {
+    PathBuilder compaction(Long cutEntryId, String summaryText) {
       long start = nextId++;
       entries.add(
           new Entry(
@@ -423,7 +423,7 @@ class CompactionPlannerTest {
       return new EntryPath(entries);
     }
 
-    private UUID parentId() {
+    private Long parentId() {
       return entries.getLast().id();
     }
 

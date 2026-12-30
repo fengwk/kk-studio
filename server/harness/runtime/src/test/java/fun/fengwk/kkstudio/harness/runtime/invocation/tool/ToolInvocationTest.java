@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.CALL_ID;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.call;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.host;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -481,7 +483,7 @@ class ToolInvocationTest {
     return new ToolApproval(
         true,
         ToolApprovalDecision.ALLOWED,
-        id(1L),
+        key(1L),
         id(50L),
         null,
         REQUESTED,
@@ -492,7 +494,7 @@ class ToolInvocationTest {
     return new ToolApproval(
         true,
         ToolApprovalDecision.DENIED,
-        id(2L),
+        key(2L),
         id(50L),
         null,
         REQUESTED,

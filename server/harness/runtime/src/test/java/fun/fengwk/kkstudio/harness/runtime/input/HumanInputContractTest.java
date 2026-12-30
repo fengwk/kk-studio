@@ -1,5 +1,9 @@
 package fun.fengwk.kkstudio.harness.runtime.input;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -29,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@code ask_user} 契约的值对象层：问卷严格解析、答案按冻结问卷规范化，以及身份判据。
@@ -295,18 +298,18 @@ class HumanInputContractTest {
     assertNull(withGap.answers().get(0));
   }
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return TestIds.id(value);
   }
 
   private static TurnToolInputSubmissionCommand submission(
-      UUID actorId, boolean declined, List<List<String>> answers) {
+      Long actorId, boolean declined, List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
-        new UUID(0L, 1L),
+        TestIds.id(1L),
         actorId,
-        new UUID(0L, 3L),
-        new UUID(0L, 4L),
-        new UUID(0L, 5L),
+        TestIds.id(3L),
+        TestIds.id(4L),
+        TestIds.key(5L),
         declined,
         answers);
   }

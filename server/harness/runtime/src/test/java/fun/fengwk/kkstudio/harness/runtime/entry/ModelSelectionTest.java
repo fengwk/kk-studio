@@ -13,8 +13,8 @@ class ModelSelectionTest {
 
   @Test
   void keepsCanonicalReferences() {
-    String modelRef = "00000000-0000-0000-0000-000000000002";
-    String groupRef = "00000000-0000-0000-0000-000000000003";
+    String modelRef = "2";
+    String groupRef = "3";
     ModelSelection selection = ModelSelection.model(modelRef, "default");
     assertEquals(modelRef, selection.modelRef());
     assertEquals("default", selection.variant());

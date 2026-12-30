@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 
 import java.time.Instant;
-import java.util.UUID;
 
 /** ThreadState durable 字段与不变量校验。 */
 class ThreadStateTest {
@@ -22,7 +22,7 @@ class ThreadStateTest {
   private static final Instant CREATED = Instant.parse("2026-01-01T00:00:00Z");
   private static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-  private static final UUID SESSION_ID = id(1_000_000L);
+  private static final Long SESSION_ID = id(1_000_000L);
 
   @Test
   void acceptsValidDurableFields() {
@@ -129,8 +129,8 @@ class ThreadStateTest {
   }
 
   private static ThreadState withKindAndCap(ThreadKind kind, Integer maxOutputTokens) {
-    UUID id = id(7);
-    UUID parent = kind == ThreadKind.USER ? null : id(9);
+    Long id = id(7);
+    Long parent = kind == ThreadKind.USER ? null : id(9);
     return new ThreadState(
         id,
         SESSION_ID,
@@ -954,8 +954,8 @@ class ThreadStateTest {
   }
 
   private static ThreadState state(
-      UUID id,
-      UUID headEntryId,
+      Long id,
+      Long headEntryId,
       boolean yoloEnabled,
       long nextCommandSequence,
       long version,
@@ -972,9 +972,9 @@ class ThreadStateTest {
   }
 
   private static ThreadState state(
-      UUID id,
-      UUID parentThreadId,
-      UUID headEntryId,
+      Long id,
+      Long parentThreadId,
+      Long headEntryId,
       boolean yoloEnabled,
       ThreadExecutionControl executionControl,
       long nextCommandSequence,

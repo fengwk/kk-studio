@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -16,19 +18,17 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** EntrySlice 只接受完整路径或紧接 base 的连续增量，不接受断链、跨 Session 或伪装 ROOT。 */
 class EntrySliceTest {
 
-  private static final UUID SESSION_ID = id(1L);
+  private static final Long SESSION_ID = id(1L);
   private static final Instant BASE = Instant.parse("2026-10-31T00:00:00Z");
   private static final BranchSettings SETTINGS =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(900L),
           new ExecutionSelection("fake", "{}"));
 
   @Test
@@ -71,7 +71,7 @@ class EntrySliceTest {
     return new Entry(id(1L), SESSION_ID, null, new RootPayload(SETTINGS), BASE);
   }
 
-  private static Entry child(UUID entryId, UUID parentId, UUID sessionId) {
+  private static Entry child(Long entryId, Long parentId, Long sessionId) {
     return new Entry(
         entryId,
         sessionId,

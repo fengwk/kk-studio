@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.spi.work;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -21,7 +22,7 @@ class ClaimedWorkTest {
 
   @Test
   void acceptsValidSnapshotFacts() {
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.parse("901");
     ClaimedWork snapshot =
         new ClaimedWork(
             new WorkTarget(WorkTargetType.TOOL, id(7L)),
@@ -51,7 +52,7 @@ class ClaimedWorkTest {
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, id(7L));
     WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, id(8L));
     WorkTarget modelTarget = new WorkTarget(TestWorkTypes.MODEL, id(9L));
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.parse("901");
 
     assertThrows(NullPointerException.class, () -> new ClaimedWork(null, 1L, TOKEN_1, t0));
     assertThrows(IllegalArgumentException.class, () -> new ClaimedWork(target, 0L, TOKEN_1, t0));

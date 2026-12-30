@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -68,7 +70,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -92,13 +93,13 @@ class ToolDispatchTest {
 
   private static final BranchSettings SETTINGS =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(900L),
           new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+      EnvironmentId.parse("901");
 
   /** 测试意图：同键 sibling 只有 callIndex 最小的 live 调用派发，后者必须等前序结束。 */
   @Test
@@ -243,7 +244,7 @@ class ToolDispatchTest {
             ToolSpec.read("/repo/local.txt", true),
             ToolSpec.read("resource://files/11111111-2222-3333-4444-555555555555", true),
             ToolSpec.write("/repo/out.txt"));
-    for (UUID toolId : batch.toolIds()) {
+    for (Long toolId : batch.toolIds()) {
       requestApproval(store, batch, toolId);
     }
     HarnessRuntime runtime =
@@ -252,7 +253,7 @@ class ToolDispatchTest {
             new DriverRegistry(List.of(new FakeAgentDriver(() -> (TurnResolution) null))),
             () -> new CompactionConfig(20_000));
 
-    for (UUID toolId : batch.toolIds()) {
+    for (Long toolId : batch.toolIds()) {
       runtime.decideTurnToolApproval(
           TurnControlCommands.approval(
               runtime,
@@ -291,14 +292,14 @@ class ToolDispatchTest {
   void backgroundShellRegistersOnlyWhenAuthorizedAndOwned(String path) {
     var store = new InMemoryHarnessStore((node, env, now) -> true);
     Batch batch = seed(store, backgroundShell("1"));
-    UUID id = batch.toolIds().getFirst();
+    Long id = batch.toolIds().getFirst();
     var drivers = new DriverRegistry(List.of(new FakeAgentDriver(() -> (TurnResolution) null)));
     var gateway = mock(ToolGateway.class);
     if (path.equals("YOLO")) {
       store.transaction(
           tx -> {
             var thread = tx.threads().lock(batch.threadId()).orElseThrow();
-            tx.threads().update(thread.setRootYolo(UUID.randomUUID(), NOW));
+            tx.threads().update(thread.setRootYolo(TestIds.id(25001L), NOW));
             return null;
           });
     }
@@ -378,7 +379,7 @@ class ToolDispatchTest {
   void invalidBackgroundTimeoutFailsDeclarationAndCompletesReadyWork(String timeout) {
     var store = new InMemoryHarnessStore((node, env, now) -> true);
     var batch = seed(store, backgroundShell(timeout));
-    UUID id = batch.toolIds().getFirst();
+    Long id = batch.toolIds().getFirst();
     var tool = readTool(store, id);
     var declaration = new ToolDeclarationPlanner().plan(tool.call(), List.of(tool.binding()));
     assertFalse(declaration.valid());
@@ -443,7 +444,7 @@ class ToolDispatchTest {
                     UUID.randomUUID()));
   }
 
-  private static ToolInvocation readTool(InMemoryHarnessStore store, UUID id) {
+  private static ToolInvocation readTool(InMemoryHarnessStore store, Long id) {
     return store.transaction(tx -> tx.tools().find(id).orElseThrow());
   }
 
@@ -495,7 +496,7 @@ class ToolDispatchTest {
     }
   }
 
-  private record Batch(UUID threadId, UUID assistantEntryId, List<UUID> toolIds) {}
+  private record Batch(Long threadId, Long assistantEntryId, List<Long> toolIds) {}
 
   private static Dispatch dispatch(InMemoryHarnessStore store, Batch batch) {
     return store.transaction(
@@ -522,10 +523,10 @@ class ToolDispatchTest {
     store.setNow(NOW);
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
           tx.entries()
               .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
@@ -561,7 +562,7 @@ class ToolDispatchTest {
                   NOW,
                   NOW);
           tx.threads().insert(thread);
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -574,16 +575,16 @@ class ToolDispatchTest {
                           null,
                           null),
                       NOW));
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
                       assistantEntryId, sessionId, userEntryId, assistantPayload(specs), NOW));
           tx.threads().update(thread.advanceHead(assistantEntryId, NOW));
-          List<UUID> toolIds = new ArrayList<>();
+          List<Long> toolIds = new ArrayList<>();
           List<ToolInvocation> invocations = new ArrayList<>();
           for (int i = 0; i < specs.length; i++) {
-            UUID toolId = tx.nextId();
+            Long toolId = tx.nextId();
             toolIds.add(toolId);
             invocations.add(
                 invocation(toolId, threadId, turnStartEntryId, assistantEntryId, i, specs[i]));
@@ -609,10 +610,10 @@ class ToolDispatchTest {
   }
 
   private static ToolInvocation invocation(
-      UUID toolId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long toolId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       ToolSpec spec) {
     return new ToolInvocation(
@@ -660,7 +661,7 @@ class ToolDispatchTest {
     return "call-" + callIndex;
   }
 
-  private static void requestApproval(InMemoryHarnessStore store, Batch batch, UUID toolId) {
+  private static void requestApproval(InMemoryHarnessStore store, Batch batch, Long toolId) {
     store.transaction(
         tx -> {
           tx.threads().lock(batch.threadId()).orElseThrow();
@@ -670,7 +671,7 @@ class ToolDispatchTest {
         });
   }
 
-  private static void approve(InMemoryHarnessStore store, Batch batch, UUID toolId) {
+  private static void approve(InMemoryHarnessStore store, Batch batch, Long toolId) {
     store.transaction(
         tx -> {
           tx.threads().lock(batch.threadId()).orElseThrow();
@@ -680,7 +681,7 @@ class ToolDispatchTest {
         });
   }
 
-  private static void startRunning(InMemoryHarnessStore store, Batch batch, UUID toolId) {
+  private static void startRunning(InMemoryHarnessStore store, Batch batch, Long toolId) {
     store.transaction(
         tx -> {
           tx.threads().lock(batch.threadId()).orElseThrow();
@@ -692,7 +693,7 @@ class ToolDispatchTest {
         });
   }
 
-  private static void cancel(InMemoryHarnessStore store, Batch batch, UUID toolId) {
+  private static void cancel(InMemoryHarnessStore store, Batch batch, Long toolId) {
     store.transaction(
         tx -> {
           tx.threads().lock(batch.threadId()).orElseThrow();

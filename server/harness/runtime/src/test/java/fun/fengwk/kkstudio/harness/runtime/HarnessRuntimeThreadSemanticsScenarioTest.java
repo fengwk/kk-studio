@@ -17,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -38,7 +37,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 两态执行控制、子树 Stop 与系统通知物化的定向场景用例（对应方案验收矩阵 J2/S1/S3/N1）。
@@ -63,22 +61,22 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
   @Test
   void stopCoversRunningSubtreeWithCompletedJoinWithoutTouchingAncestorOrSibling() {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
-    UUID middle =
+    Long middle =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
-    UUID deep = createChildThread(middle, root.threadId(), root.sessionId(), root.rootEntryId());
-    UUID sibling =
+    Long deep = createChildThread(middle, root.threadId(), root.sessionId(), root.rootEntryId());
+    Long sibling =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
 
     // deep 的 Join 已冻结结果（matched），Stop 不得改写它。
-    seedQueuedCommand(store, deep, 1L, userMessagePayload("deep-task"), TestIds.id(30));
-    UUID joinId = UUID.randomUUID();
+    seedQueuedCommand(store, deep, 1L, userMessagePayload("deep-task"), TestIds.key(30));
+    Long joinId = TestIds.id(25001L);
     insertMatchedJoin(joinId, middle, deep, root.rootEntryId());
     long rootVersion = version(root.threadId());
     long siblingVersion = version(sibling);
 
     StopResult result =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(middle, TestIds.id(11), 0L)));
+            TurnControlCommands.stop(runtime, new StopCommand(middle, TestIds.key(11), 0L)));
 
     assertEquals(2, result.stoppedThreads().size());
     assertEquals(ThreadExecutionControl.STOPPED, executionControl(middle));
@@ -94,23 +92,23 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
   @Test
   void frozenJoinResultIsNotRewrittenByLaterChildActivityOrFork() {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
-    UUID child =
+    Long child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
-    UUID joinId = UUID.randomUUID();
-    seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(21));
+    Long joinId = TestIds.id(25002L);
+    seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.key(21));
     insertJoin(joinId, root.threadId(), child, 1L);
 
-    var stopCommand = TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L));
+    var stopCommand = TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.key(12), 0L));
     StopResult stop = runtime.stopTurn(stopCommand);
     assertStopped(stop);
     ThreadJoin frozen = findJoin(store, joinId).orElseThrow();
     assertNotNull(frozen.terminalEntryId());
-    UUID frozenTerminal = frozen.terminalEntryId();
+    Long frozenTerminal = frozen.terminalEntryId();
     Integer deliveriesBefore =
         store.transaction(tx -> loadCommandsByThread(tx, root.threadId())).size();
 
     // 之后的 fork（新子线程）与重放旧 Stop 都不改写冻结结果，也不产生第二条通知。
-    UUID forked =
+    Long forked =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     assertNotNull(forked);
     StopResult replay = runtime.stopTurn(stopCommand);
@@ -125,10 +123,10 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
   @Test
   void childResultMaterializedIntoStoppedParentSurvivesRestartWithoutDuplicate() {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
-    UUID child =
+    Long child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
-    UUID joinId = UUID.randomUUID();
-    seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(22));
+    Long joinId = TestIds.id(25003L);
+    seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.key(22));
     insertJoin(joinId, root.threadId(), child, 1L);
 
     runtime.stopRoot(root.threadId());
@@ -155,10 +153,10 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
   @Test
   void materializedNotificationStaysConsistentWithInputThroughSequenceAcrossResume() {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
-    UUID child =
+    Long child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
-    UUID joinId = UUID.randomUUID();
-    seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(23));
+    Long joinId = TestIds.id(25004L);
+    seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.key(23));
     insertJoin(joinId, root.threadId(), child, 1L);
 
     runtime.stopRoot(root.threadId());
@@ -170,7 +168,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
 
     // 显式新 USER 输入恢复目标；通知历史不重复，水位保持已物化通知的序号。
     HarnessRuntimeTestSupport.submitUserTurn(
-        runtime, root.threadId(), stopped.headEntryId(), TestIds.id(24), "resume");
+        runtime, root.threadId(), stopped.headEntryId(), TestIds.key(24), "resume");
     assertEquals(ThreadExecutionControl.RUNNABLE, thread(root.threadId()).executionControl());
     assertEquals(1, notificationCount(root.threadId()));
     assertEquals(1L, thread(root.threadId()).inputThroughSequence());
@@ -179,11 +177,11 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     assertEquals(ThreadExecutionControl.STOPPED, executionControl(child));
   }
 
-  private void insertMatchedJoin(UUID joinId, UUID parentId, UUID childId, UUID terminalEntryId) {
+  private void insertMatchedJoin(Long joinId, Long parentId, Long childId, Long terminalEntryId) {
     store.transaction(
         tx -> {
-          for (UUID threadId :
-              List.of(parentId, childId).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+          for (Long threadId :
+              List.of(parentId, childId).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           tx.commands()
@@ -201,7 +199,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
                                   HarnessRuntimeTestSupport.settings()),
                               null,
                               null),
-                          TestIds.id(31),
+                          TestIds.key(31),
                           CREATION_REQUEST_HASH,
                           null,
                           null,
@@ -230,7 +228,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
         });
   }
 
-  private void insertJoin(UUID joinId, UUID parentId, UUID childId, long sourceSequence) {
+  private void insertJoin(Long joinId, Long parentId, Long childId, long sourceSequence) {
     store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -255,9 +253,9 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
         });
   }
 
-  private UUID createChildThread(
-      UUID parentThreadId, UUID rootThreadId, UUID sessionId, UUID headEntryId) {
-    UUID childId = UUID.randomUUID();
+  private Long createChildThread(
+      Long parentThreadId, Long rootThreadId, Long sessionId, Long headEntryId) {
+    Long childId = store.nextId();
     store.transaction(
         tx -> {
           tx.threads()
@@ -284,19 +282,19 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     return childId;
   }
 
-  private ThreadExecutionControl executionControl(UUID threadId) {
+  private ThreadExecutionControl executionControl(Long threadId) {
     return thread(threadId).executionControl();
   }
 
-  private ThreadState thread(UUID threadId) {
+  private ThreadState thread(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
   }
 
-  private long version(UUID threadId) {
+  private long version(Long threadId) {
     return thread(threadId).version();
   }
 
-  private int notificationCount(UUID threadId) {
+  private int notificationCount(Long threadId) {
     return store.transaction(
         tx -> {
           ThreadState state = tx.threads().find(threadId).orElseThrow();

@@ -39,14 +39,13 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** 根控制面 API 的 Value-record 校验分支、类型化异常与最终 record 形状。 */
 class HarnessRuntimeApiRecordsTest {
 
   @Test
   void turnIdentityCopiesDelegationPathAndAllowsNullablePlacement() {
-    List<UUID> path = new ArrayList<>();
+    List<Long> path = new ArrayList<>();
     path.add(TestIds.id(2));
     var agent = new TurnIdentity.AgentRef(TestIds.id(3), TestIds.id(4), "builtin");
     var identity =
@@ -77,22 +76,22 @@ class HarnessRuntimeApiRecordsTest {
     TurnIdentity.AgentRef agent =
         new TurnIdentity.AgentRef(TestIds.id(7), TestIds.id(8), "builtin");
     TurnIdentity.Placement placement =
-        new TurnIdentity.Placement(TestIds.id(9), new UUID(0L, 998L), "/work");
+        new TurnIdentity.Placement(TestIds.id(9), TestIds.id(998L), "/work");
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                null, TestIds.id(8), TestIds.id(11), agent, placement, new UUID(0L, 999L), null));
+                null, TestIds.id(8), TestIds.id(11), agent, placement, TestIds.id(999L), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), null, TestIds.id(11), agent, placement, new UUID(0L, 999L), null));
+                TestIds.id(10), null, TestIds.id(11), agent, placement, TestIds.id(999L), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), TestIds.id(8), null, agent, placement, new UUID(0L, 999L), null));
+                TestIds.id(10), TestIds.id(8), null, agent, placement, TestIds.id(999L), null));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -102,11 +101,11 @@ class HarnessRuntimeApiRecordsTest {
                 TestIds.id(11),
                 null,
                 placement,
-                new UUID(0L, 999L),
+                TestIds.id(999L),
                 null));
     CompactThreadCommand.Idle unplaced =
         new CompactThreadCommand.Idle(
-            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, new UUID(0L, 999L), null);
+            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, TestIds.id(999L), null);
     assertNull(unplaced.placement());
     assertThrows(
         NullPointerException.class,
@@ -120,14 +119,14 @@ class HarnessRuntimeApiRecordsTest {
             TestIds.id(11),
             agent,
             placement,
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             null);
     assertEquals(TestIds.id(10), idle.threadId());
     assertEquals(TestIds.id(8), idle.actorId());
     assertEquals(TestIds.id(11), idle.expectedHeadEntryId());
     assertEquals(agent, idle.agent());
     assertEquals(placement, idle.placement());
-    assertEquals(new UUID(0L, 999L), idle.spaceId());
+    assertEquals(TestIds.id(999L), idle.spaceId());
 
     ThreadState thread =
         HarnessRuntimeTestSupport.thread(TestIds.id(1), TestIds.id(2), TestIds.id(3));
@@ -154,15 +153,15 @@ class HarnessRuntimeApiRecordsTest {
   @Test
   void cancelledThreadInputValidatesShape() {
     ThreadCommandPayload payload = userMessagePayload("hi");
-    CancelledThreadInput input = new CancelledThreadInput(3L, TestIds.id(7), payload);
+    CancelledThreadInput input = new CancelledThreadInput(3L, TestIds.key(7), payload);
     assertEquals(3L, input.sequence());
-    assertEquals(TestIds.id(7), input.idempotencyKey());
+    assertEquals(TestIds.key(7), input.idempotencyKey());
     assertEquals(payload, input.payload());
     assertThrows(
-        IllegalArgumentException.class, () -> new CancelledThreadInput(0L, TestIds.id(7), payload));
+        IllegalArgumentException.class, () -> new CancelledThreadInput(0L, TestIds.key(7), payload));
     assertThrows(NullPointerException.class, () -> new CancelledThreadInput(1L, null, payload));
     assertThrows(
-        NullPointerException.class, () -> new CancelledThreadInput(1L, TestIds.id(7), null));
+        NullPointerException.class, () -> new CancelledThreadInput(1L, TestIds.key(7), null));
   }
 
   /** StopResult / StoppedThreadReceipt 最终形状：replayed + 权威 Thread + 每节点持久回执。 */
@@ -172,17 +171,17 @@ class HarnessRuntimeApiRecordsTest {
     StoppedThreadReceipt receipt =
         new StoppedThreadReceipt(
             thread.id(),
-            TestIds.id(2),
+            TestIds.key(2),
             TestIds.id(3),
             1,
-            List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("x"))),
+            List.of(new CancelledThreadInput(1L, TestIds.key(9), userMessagePayload("x"))),
             JobCancelReason.USER,
             null,
             null);
     StopResult stopped = new StopResult(false, thread, List.of(receipt));
     assertFalse(stopped.replayed());
     assertEquals(thread.id(), stopped.thread().id());
-    assertEquals(TestIds.id(2), stopped.stoppedThreads().getFirst().stopRequestId());
+    assertEquals(TestIds.key(2), stopped.stoppedThreads().getFirst().stopRequestId());
     assertEquals(1, stopped.stoppedThreads().getFirst().cancelledCommandCount());
 
     StopResult replay = new StopResult(true, thread, List.of());
@@ -193,19 +192,19 @@ class HarnessRuntimeApiRecordsTest {
         IllegalArgumentException.class,
         () ->
             new StoppedThreadReceipt(
-                thread.id(), TestIds.id(2), null, -1, List.of(), JobCancelReason.USER, null, null));
+                thread.id(), TestIds.key(2), null, -1, List.of(), JobCancelReason.USER, null, null));
     // cancelledInputs 必须 sequence 严格递增（不变量拒绝乱序/非单调）。
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new StoppedThreadReceipt(
                 thread.id(),
-                TestIds.id(2),
+                TestIds.key(2),
                 null,
                 2,
                 List.of(
-                    new CancelledThreadInput(2L, TestIds.id(9), userMessagePayload("a")),
-                    new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("b"))),
+                    new CancelledThreadInput(2L, TestIds.key(9), userMessagePayload("a")),
+                    new CancelledThreadInput(1L, TestIds.key(9), userMessagePayload("b"))),
                 JobCancelReason.USER,
                 null,
                 null));
@@ -215,10 +214,10 @@ class HarnessRuntimeApiRecordsTest {
         () ->
             new StoppedThreadReceipt(
                 thread.id(),
-                TestIds.id(2),
+                TestIds.key(2),
                 null,
                 0,
-                List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("a"))),
+                List.of(new CancelledThreadInput(1L, TestIds.key(9), userMessagePayload("a"))),
                 JobCancelReason.USER,
                 null,
                 null));
@@ -339,7 +338,7 @@ class HarnessRuntimeApiRecordsTest {
             TestIds.id(1),
             1,
             userMessagePayload("a"),
-            TestIds.id(2),
+            TestIds.key(2),
             ThreadCommandPayloadJsonCodec.requestHash(userMessagePayload("a")),
             null,
             null,
@@ -348,9 +347,9 @@ class HarnessRuntimeApiRecordsTest {
     assertEquals(ThreadCommandState.QUEUED, queued.state());
     assertNotEquals(queued.requestHash(), "");
 
-    ThreadCommand cancelled = queued.cancel(TestIds.id(9), T0.plusMillis(1));
+    ThreadCommand cancelled = queued.cancel(TestIds.key(9), T0.plusMillis(1));
     assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
-    assertEquals(TestIds.id(9), cancelled.stopRequestId());
+    assertEquals(TestIds.key(9), cancelled.stopRequestId());
     assertEquals(T0.plusMillis(1), cancelled.cancelledAt());
 
     // 取消与消费 marker 互斥。
@@ -361,10 +360,10 @@ class HarnessRuntimeApiRecordsTest {
                 TestIds.id(1),
                 1,
                 userMessagePayload("a"),
-                TestIds.id(2),
+                TestIds.key(2),
                 queued.requestHash(),
                 TestIds.id(3),
-                TestIds.id(9),
+                TestIds.key(9),
                 T0.plusMillis(1),
                 T0));
     // stopRequestId 必须与 cancelledAt 成对。
@@ -375,10 +374,10 @@ class HarnessRuntimeApiRecordsTest {
                 TestIds.id(1),
                 1,
                 userMessagePayload("a"),
-                TestIds.id(2),
+                TestIds.key(2),
                 queued.requestHash(),
                 null,
-                TestIds.id(9),
+                TestIds.key(9),
                 null,
                 T0));
     assertThrows(
@@ -388,7 +387,7 @@ class HarnessRuntimeApiRecordsTest {
                 TestIds.id(1),
                 1,
                 userMessagePayload("a"),
-                TestIds.id(2),
+                TestIds.key(2),
                 queued.requestHash(),
                 null,
                 null,
@@ -409,7 +408,7 @@ class HarnessRuntimeApiRecordsTest {
                 thread.id(),
                 1,
                 userMessagePayload("a"),
-                TestIds.id(1),
+                TestIds.key(1),
                 ThreadCommandPayloadJsonCodec.requestHash(userMessagePayload("a")),
                 null,
                 null,

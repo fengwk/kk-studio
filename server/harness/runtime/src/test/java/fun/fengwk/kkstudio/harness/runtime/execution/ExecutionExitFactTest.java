@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,21 +27,21 @@ import java.util.stream.Stream;
 /** 执行退出事实的外部边界：完整 identity、kind/state 证据、远端父代与 canonical 持久字段。 */
 class ExecutionExitFactTest {
 
-  private static final UUID TOOL_EXECUTION_ID = new UUID(0L, 101L);
-  private static final UUID MODEL_EXECUTION_ID = new UUID(0L, 102L);
-  private static final UUID REMOTE_EXECUTION_ID = new UUID(0L, 103L);
-  private static final UUID OTHER_EXECUTION_ID = new UUID(0L, 105L);
-  private static final UUID OTHER_PARENT_ID = new UUID(0L, 104L);
-  private static final UUID THREAD_ID = new UUID(0L, 201L);
-  private static final UUID OTHER_THREAD_ID = new UUID(0L, 202L);
-  private static final UUID TURN_START_ID = new UUID(0L, 203L);
-  private static final UUID OTHER_TURN_START_ID = new UUID(0L, 204L);
-  private static final UUID INVOCATION_ID = new UUID(0L, 301L);
-  private static final UUID OTHER_INVOCATION_ID = new UUID(0L, 302L);
+  private static final Long TOOL_EXECUTION_ID = TestIds.id(101L);
+  private static final Long MODEL_EXECUTION_ID = TestIds.id(102L);
+  private static final Long REMOTE_EXECUTION_ID = TestIds.id(103L);
+  private static final Long OTHER_EXECUTION_ID = TestIds.id(105L);
+  private static final Long OTHER_PARENT_ID = TestIds.id(104L);
+  private static final Long THREAD_ID = TestIds.id(201L);
+  private static final Long OTHER_THREAD_ID = TestIds.id(202L);
+  private static final Long TURN_START_ID = TestIds.id(203L);
+  private static final Long OTHER_TURN_START_ID = TestIds.id(204L);
+  private static final Long INVOCATION_ID = TestIds.id(301L);
+  private static final Long OTHER_INVOCATION_ID = TestIds.id(302L);
   private static final UUID LEASE = UUID.randomUUID();
   private static final UUID OTHER_LEASE = UUID.randomUUID();
-  private static final EnvironmentId ENV = EnvironmentId.of(new UUID(0L, 501L));
-  private static final EnvironmentId OTHER_ENV = EnvironmentId.of(new UUID(0L, 502L));
+  private static final EnvironmentId ENV = EnvironmentId.of(TestIds.id(501L));
+  private static final EnvironmentId OTHER_ENV = EnvironmentId.of(TestIds.id(502L));
   private static final Instant REGISTERED_AT = Instant.parse("2026-07-01T00:00:00.123Z");
   private static final Instant CONFIRMED_AT = REGISTERED_AT.plusSeconds(1);
 
@@ -74,7 +76,7 @@ class ExecutionExitFactTest {
                 job, ExecutionExitState.OWNER_EXITED, CONFIRMED_AT));
   }
 
-  private static ExecutionExitFact job(EnvironmentId environmentId, UUID parentId) {
+  private static ExecutionExitFact job(EnvironmentId environmentId, Long parentId) {
     return ExecutionExitFixtures.fact(
         REMOTE_EXECUTION_ID,
         THREAD_ID,
@@ -611,13 +613,13 @@ class ExecutionExitFactTest {
   }
 
   private static ExecutionExitFact unconfirmed(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId) {
+      Long parentExecutionId) {
     return unconfirmed(
         executionId,
         threadId,
@@ -630,13 +632,13 @@ class ExecutionExitFactTest {
   }
 
   private static ExecutionExitFact unconfirmed(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId) {
     return fact(
         executionId,
@@ -653,13 +655,13 @@ class ExecutionExitFactTest {
   }
 
   private static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       ExecutionExitState state,
       Instant registeredAt,
       Instant confirmedAt) {
@@ -678,13 +680,13 @@ class ExecutionExitFactTest {
   }
 
   private static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       ExecutionExitState state,
       Instant registeredAt,

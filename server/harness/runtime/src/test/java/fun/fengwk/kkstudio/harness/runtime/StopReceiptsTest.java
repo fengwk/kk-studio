@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -35,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Stop 回执组装：人工输入筛选、节点回执、结果排序与 replay 保序。 */
 class StopReceiptsTest {
@@ -49,7 +49,7 @@ class StopReceiptsTest {
             3L,
             new NotificationCommandPayload(
                 new NotificationPayload(
-                    id(11L),
+                    key(11L),
                     NotificationKind.JOB_RESULT,
                     id(12L),
                     new JobReceipt(
@@ -68,7 +68,7 @@ class StopReceiptsTest {
             4L,
             new NotificationCommandPayload(
                 new NotificationPayload(
-                    id(13L), NotificationKind.TASK_BUDGET, id(14L), null, new TaskBudget(3, 10))));
+                    key(13L), NotificationKind.TASK_BUDGET, id(14L), null, new TaskBudget(3, 10))));
 
     List<CancelledThreadInput> inputs =
         StopReceipts.cancelledInputs(List.of(user, custom, notification, budgetNotification));
@@ -87,10 +87,10 @@ class StopReceiptsTest {
 
     StoppedThreadReceipt receipt =
         StopReceipts.nodeReceipt(
-            stopped, id(22L), id(23L), cancelled, JobCancelReason.USER, id(24L), id(25L));
+            stopped, key(22L), id(23L), cancelled, JobCancelReason.USER, id(24L), id(25L));
 
     assertEquals(stopped.id(), receipt.threadId());
-    assertEquals(id(22L), receipt.stopRequestId());
+    assertEquals(key(22L), receipt.stopRequestId());
     assertEquals(id(23L), receipt.stopBoundaryEntryId());
     assertEquals(id(24L), receipt.actorId());
     assertEquals(id(25L), receipt.controlId());
@@ -139,9 +139,9 @@ class StopReceiptsTest {
   }
 
   @Test
-  void receiptOrderFollowsUuidOrder() {
-    List<UUID> sortedIds =
-        List.of(id(71L), id(72L), id(73L)).stream().sorted(UuidOrder.COMPARATOR).toList();
+  void receiptOrderFollowsNumericIdOrder() {
+    List<Long> sortedIds =
+        List.of(id(71L), id(72L), id(73L)).stream().sorted().toList();
     assertEquals(
         sortedIds,
         StopReceipts.commit(
@@ -161,7 +161,7 @@ class StopReceiptsTest {
         id(1L),
         sequence,
         payload,
-        id(100L + sequence),
+        key(100L + sequence),
         ThreadCommandPayloadJsonCodec.requestHash(payload),
         null,
         null,
@@ -173,12 +173,12 @@ class StopReceiptsTest {
     return userMessagePayload(text).message();
   }
 
-  private static StoppedThreadReceipt receipt(UUID threadId) {
+  private static StoppedThreadReceipt receipt(Long threadId) {
     return new StoppedThreadReceipt(
-        threadId, id(90L), id(91L), 0, List.of(), JobCancelReason.USER, null, null);
+        threadId, key(90L), id(91L), 0, List.of(), JobCancelReason.USER, null, null);
   }
 
-  private static ThreadState stoppedThread(UUID threadId) {
+  private static ThreadState stoppedThread(Long threadId) {
     return new ThreadState(
         threadId,
         id(2L),

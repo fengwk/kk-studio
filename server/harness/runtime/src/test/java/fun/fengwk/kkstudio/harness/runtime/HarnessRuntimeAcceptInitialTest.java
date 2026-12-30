@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 执行根用户回合入口。 */
 class HarnessRuntimeAcceptInitialTest {
@@ -51,7 +50,7 @@ class HarnessRuntimeAcceptInitialTest {
             runtime,
             threadId,
             runtime.findThreadState(threadId).orElseThrow().headEntryId(),
-            TestIds.id(2),
+            TestIds.key(2),
             "branch work");
     ThreadState thread = runtime.findThreadState(threadId).orElseThrow();
 
@@ -64,7 +63,7 @@ class HarnessRuntimeAcceptInitialTest {
   /** 携带首个回合的建会话请求：原样重发返回原回执且不再写入，同一 Thread id 换成别的请求被拒。 */
   @Test
   void repeatedCreationReturnsTheOriginalReceiptAndRejectsAChangedRequest() {
-    UUID threadId = TestIds.id(203);
+    Long threadId = TestIds.id(203);
     Optional<TurnReceipt> created = createWithFirstTurn(threadId, "session");
 
     assertEquals(created, createWithFirstTurn(threadId, "session"));
@@ -76,7 +75,7 @@ class HarnessRuntimeAcceptInitialTest {
     assertEquals(2L, runtime.findThreadState(threadId).orElseThrow().nextCommandSequence());
   }
 
-  private Optional<TurnReceipt> createWithFirstTurn(UUID threadId, String sessionName) {
+  private Optional<TurnReceipt> createWithFirstTurn(Long threadId, String sessionName) {
     return runtime.createSession(
         TestIds.id(204),
         threadId,

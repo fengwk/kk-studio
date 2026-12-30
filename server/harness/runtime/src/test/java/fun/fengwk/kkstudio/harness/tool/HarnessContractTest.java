@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.tool;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Tool 契约、执行请求与上下文测试。 */
@@ -82,9 +83,9 @@ class HarnessContractTest {
   /** 验证 ToolExecutionContext 的会话/执行根/assistant 入口/冻结能力快照与完整非空校验。 */
   @Test
   void toolExecutionContextValidatesNonNull() {
-    UUID invocationId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID rootSessionId = UUID.randomUUID();
+    Long invocationId = TestIds.id(25001L);
+    Long threadId = TestIds.id(25002L);
+    Long rootSessionId = TestIds.id(25003L);
     Instant now = Instant.now();
     TurnMediaCapabilities capabilities = TurnMediaCapabilities.NONE;
     BoundEnvironment env = new DummyBoundEnvironment();

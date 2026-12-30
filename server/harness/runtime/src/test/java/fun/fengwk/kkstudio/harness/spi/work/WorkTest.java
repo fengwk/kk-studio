@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.spi.work;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -12,14 +13,13 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestWorkTypes;
 
 import java.time.Instant;
-import java.util.UUID;
 
 /** 验证 Harness typed Work 与公共调度状态的映射及边界。 */
 class WorkTest {
 
   private static final WorkTarget TARGET = new WorkTarget(WorkTargetType.THREAD, id(1L));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
-  private static final UUID TOKEN = id(2L);
+  private static final Long TOKEN = id(2L);
 
   @Test
   void mapsInitialStateWithoutEnvironment() {

@@ -1,5 +1,9 @@
 package fun.fengwk.kkstudio.harness.runtime.testing;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
@@ -150,13 +154,13 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveTurn(
-      UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
+      Long rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
     return turnResolution.get();
   }
 
   @Override
   public TurnResolution resolveCompaction(
-      UUID rootSessionId,
+      Long rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
       String preparationJson,
@@ -166,7 +170,7 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @Override
   public Optional<GenerationAttempt> generationAttempt(
-      DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+      DriverStorage storage, ThreadState thread, Long turnStartEntryId) {
     return Optional.empty();
   }
 
@@ -198,7 +202,7 @@ public final class FakeAgentDriver implements AgentDriver {
   }
 
   @Override
-  public UUID finalAnswerEntry(
+  public Long finalAnswerEntry(
       TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
     return finalAnswerFunction == null
         ? AgentDriver.super.finalAnswerEntry(outcome, continueModel, turnEntries)
@@ -207,7 +211,7 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @FunctionalInterface
   public interface FinalAnswerFunction {
-    UUID select(TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries);
+    Long select(TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries);
   }
 
   @Override
@@ -234,7 +238,7 @@ public final class FakeAgentDriver implements AgentDriver {
         && commit != null
         && path != null
         && state.atBasis(path.head().id())) {
-      UUID barrierId = commit.nextId();
+      Long barrierId = commit.nextId();
       commit.insertEntry(
           new Entry(
               barrierId,
@@ -258,15 +262,15 @@ public final class FakeAgentDriver implements AgentDriver {
   @Override
   public Optional<DriverExecution> liveExecution(DriverStorage storage, ThreadState thread) {
     return liveExecution
-        ? Optional.of(new DriverExecution(new UUID(0, 1), new UUID(0, 2), false, List.of()))
+        ? Optional.of(new DriverExecution(TestIds.id(1), TestIds.id(2), false, List.of()))
         : Optional.empty();
   }
 
   /** 可直接构造生成结果、工具调用、失败与本地执行身份的中立投影。 */
   public record FakeLockedDriverState(
       DriverActivity activity,
-      UUID requestHeadEntryId,
-      UUID resultEntryId,
+      Long requestHeadEntryId,
+      Long resultEntryId,
       GenerationProjection projection,
       WorkTarget workTarget,
       TurnMediaCapabilities mediaCapabilities,
@@ -281,8 +285,8 @@ public final class FakeAgentDriver implements AgentDriver {
 
     public FakeLockedDriverState(
         DriverActivity activity,
-        UUID requestHeadEntryId,
-        UUID resultEntryId,
+        Long requestHeadEntryId,
+        Long resultEntryId,
         GenerationProjection projection,
         WorkTarget workTarget) {
       this(

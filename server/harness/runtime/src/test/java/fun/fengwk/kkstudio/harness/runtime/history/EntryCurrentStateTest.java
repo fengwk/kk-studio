@@ -1,5 +1,9 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
+
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,17 +47,15 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** 当前状态只保留分类锚点：控制 Entry、open/closed Turn、settings 与精确计数各自独立。 */
 class EntryCurrentStateTest {
 
-  private static final UUID SESSION = id(1L);
-  private static final UUID OWNER = id(9L);
+  private static final Long SESSION = id(1L);
+  private static final Long OWNER = id(9L);
   private static final Instant BASE = Instant.parse("2026-10-31T00:00:00Z");
 
   @Test
@@ -206,45 +208,45 @@ class EntryCurrentStateTest {
   }
 
   private static Entry turn(
-      UUID entryId, UUID parentId, TurnStartReason reason, BranchSettings settings) {
+      Long entryId, Long parentId, TurnStartReason reason, BranchSettings settings) {
     return new Entry(
         entryId,
         SESSION,
         parentId,
         new TurnStartPayload(reason, settings, OWNER),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
-  private static Entry compactionResult(UUID entryId, UUID parentId) {
+  private static Entry compactionResult(Long entryId, Long parentId) {
     return new Entry(
         entryId,
         SESSION,
         parentId,
         new CompactionPayload("summary", null),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
-  private static Entry compaction(UUID entryId, UUID parentId, BranchSettings settings) {
+  private static Entry compaction(Long entryId, Long parentId, BranchSettings settings) {
     return new Entry(
         entryId,
         SESSION,
         parentId,
         new CompactionStartPayload(
             CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L)), settings, OWNER, null),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
-  private static Entry turnEnd(UUID entryId, UUID parentId, UUID turnStartId) {
+  private static Entry turnEnd(Long entryId, Long parentId, Long turnStartId) {
     return new Entry(
         entryId,
         SESSION,
         parentId,
         new TurnEndPayload(turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
   private static Entry message(
-      UUID entryId, UUID parentId, AgentMessageRole role, boolean toolCall) {
+      Long entryId, Long parentId, AgentMessageRole role, boolean toolCall) {
     return new Entry(
         entryId,
         SESSION,
@@ -260,25 +262,25 @@ class EntryCurrentStateTest {
                 ? new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage())
                 : null,
             null),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
-  private static Entry settings(UUID entryId, UUID parentId, BranchSettings settings) {
+  private static Entry settings(Long entryId, Long parentId, BranchSettings settings) {
     return new Entry(
         entryId,
         SESSION,
         parentId,
         new SettingsPayload(settings, OWNER),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
-  private static Entry notification(UUID entryId, UUID parentId) {
+  private static Entry notification(Long entryId, Long parentId) {
     return new Entry(
         entryId,
         SESSION,
         parentId,
         new NotificationPayload(
-            id(80L),
+            key(80L),
             NotificationKind.JOB_RESULT,
             OWNER,
             new JobReceipt(
@@ -292,7 +294,7 @@ class EntryCurrentStateTest {
                 null,
                 null),
             null),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
+        BASE.plusSeconds(entryId));
   }
 
   private static ModelUsage usage() {
@@ -301,7 +303,7 @@ class EntryCurrentStateTest {
 
   private static BranchSettings settings(String agent) {
     return new BranchSettings(
-        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
+        TestIds.id(904L),
         new ExecutionSelection("fake", "{}"));
   }
 }

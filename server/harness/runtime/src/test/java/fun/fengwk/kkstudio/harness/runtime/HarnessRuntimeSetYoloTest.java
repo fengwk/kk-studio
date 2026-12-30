@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.util.UUID;
 
 /**
  * {@link HarnessRuntime#setThreadYolo}：单字段幂等策略，不与完整 Thread version 做 CAS。同值 no-op 不推进
@@ -44,8 +43,8 @@ class HarnessRuntimeSetYoloTest {
   private TestClock clock;
   private HarnessRuntime runtime;
 
-  private static final UUID OWNER_ID = TestIds.id(701);
-  private static final UUID OTHER_ACTOR_ID = TestIds.id(702);
+  private static final Long OWNER_ID = TestIds.id(701);
+  private static final Long OTHER_ACTOR_ID = TestIds.id(702);
 
   @BeforeEach
   void setUp() {
@@ -123,7 +122,7 @@ class HarnessRuntimeSetYoloTest {
   @Test
   void childThreadToggleIsRejectedWithoutMutation() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID childThreadId = seedChildThread(baseline);
+    Long childThreadId = seedChildThread(baseline);
     clock.advance(T1);
 
     assertEquals(
@@ -143,7 +142,7 @@ class HarnessRuntimeSetYoloTest {
   @Test
   void rootToggleLeavesDescendantRowsUntouched() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID childThreadId = seedChildThread(baseline);
+    Long childThreadId = seedChildThread(baseline);
     clock.advance(T1);
 
     ThreadState enabled = runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), true);
@@ -234,25 +233,25 @@ class HarnessRuntimeSetYoloTest {
     assertEquals(OWNER_ID, enabled.yoloEnabledBy());
   }
 
-  private TurnCommand.Start turnCommand(HarnessRuntimeTestSupport.Baseline baseline, UUID actorId) {
-    UUID agentId = TestIds.id(703);
+  private TurnCommand.Start turnCommand(HarnessRuntimeTestSupport.Baseline baseline, Long actorId) {
+    Long agentId = TestIds.id(703);
     var agent = new TurnIdentity.AgentRef(agentId, actorId, "fake");
     return new TurnCommand.Start(
         baseline.threadId(),
         actorId,
-        TestIds.id(705),
+        TestIds.key(705),
         baseline.rootEntryId(),
         null,
         AgentMessage.user("hello"),
         agent,
-        new TurnIdentity.Placement(TestIds.id(704), new UUID(0L, 998L), "/work"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(TestIds.id(704), TestIds.id(998L), "/work"),
+        TestIds.id(999L));
   }
 
-  private UUID seedChildThread(HarnessRuntimeTestSupport.Baseline baseline) {
+  private Long seedChildThread(HarnessRuntimeTestSupport.Baseline baseline) {
     return store.transaction(
         tx -> {
-          UUID childThreadId = tx.nextId();
+          Long childThreadId = tx.nextId();
           tx.threads()
               .insert(
                   new ThreadState(
@@ -276,7 +275,7 @@ class HarnessRuntimeSetYoloTest {
         });
   }
 
-  private void assertNoCommandsEntriesOrWork(UUID threadId) {
+  private void assertNoCommandsEntriesOrWork(Long threadId) {
     ThreadState thread = store.transaction(tx -> tx.threads().lock(threadId).orElseThrow());
     assertEquals(
         1,

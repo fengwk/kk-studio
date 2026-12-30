@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -14,7 +16,7 @@ import java.util.UUID;
 class ExecutionExitJournalRecordTest {
 
   private static final Instant T0 = Instant.parse("2026-07-01T00:00:00Z");
-  private static final EnvironmentId ENV = EnvironmentId.of(new UUID(0L, 501L));
+  private static final EnvironmentId ENV = EnvironmentId.of(TestIds.id(501L));
 
   @Test
   void preparedRecordMustBeALocalExecution() {
@@ -23,13 +25,13 @@ class ExecutionExitJournalRecordTest {
         IllegalArgumentException.class,
         () ->
             ExecutionExitFixtures.journalRecord(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                TestIds.id(25001L),
+                TestIds.id(25002L),
+                TestIds.id(25003L),
                 1,
                 UUID.randomUUID(),
                 ExecutionExitKind.REMOTE,
-                UUID.randomUUID(),
+                TestIds.id(25004L),
                 ENV,
                 ExecutionExitJournalStage.PREPARED,
                 null,
@@ -38,9 +40,9 @@ class ExecutionExitJournalRecordTest {
 
   @Test
   void rejectsIdentityTargetAndEvidenceCombinationsThatCannotBeReplayed() {
-    UUID executionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = TestIds.id(25005L);
+    Long threadId = TestIds.id(25006L);
+    Long invocationId = TestIds.id(25007L);
 
     assertThrows(
         IllegalArgumentException.class,
@@ -91,7 +93,7 @@ class ExecutionExitJournalRecordTest {
                 1,
                 UUID.randomUUID(),
                 ExecutionExitKind.TOOL,
-                UUID.randomUUID(),
+                TestIds.id(25008L),
                 ExecutionExitState.STUDIO_EXITED,
                 T0));
     assertThrows(
@@ -117,19 +119,19 @@ class ExecutionExitJournalRecordTest {
                 1,
                 UUID.randomUUID(),
                 ExecutionExitKind.REMOTE,
-                UUID.randomUUID(),
+                TestIds.id(25009L),
                 ExecutionExitState.STUDIO_EXITED,
                 T0));
   }
 
   private static ExecutionExitJournalRecord record(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       ExecutionExitState targetState,
       Instant confirmedAt) {
     return ExecutionExitFixtures.journalRecord(

@@ -36,10 +36,8 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -57,8 +55,8 @@ class TurnPlanBuilderCompactionTest {
     var baseline = seedBaseline(store);
     EntryPath base = path(store, baseline.threadId());
     List<Entry> entries = new ArrayList<>(base.entries());
-    UUID sessionId = base.root().sessionId();
-    UUID branchStartId = TestIds.id(7770);
+    Long sessionId = base.root().sessionId();
+    Long branchStartId = TestIds.id(7770);
     entries.add(
         new Entry(
             branchStartId,
@@ -153,7 +151,7 @@ class TurnPlanBuilderCompactionTest {
     var source = path(store, baseline.threadId());
     var settings =
         new BranchSettings(
-            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            TestIds.id(900L),
             new ExecutionSelection("fake", "{}"));
     ThreadCommand user =
         command(
@@ -181,7 +179,7 @@ class TurnPlanBuilderCompactionTest {
                 baseline.threadId(),
                 new NotificationCommandPayload(
                     new NotificationPayload(
-                        TestIds.id(906),
+                        TestIds.key(906),
                         NotificationKind.JOB_RESULT,
                         TestIds.id(907),
                         new JobReceipt(
@@ -207,13 +205,13 @@ class TurnPlanBuilderCompactionTest {
     var source = path(store, baseline.threadId());
     var settings =
         new BranchSettings(
-            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            TestIds.id(900L),
             new ExecutionSelection("fake", "{}"));
     var identity =
         new TurnIdentity(
             TestIds.id(900),
             TestIds.id(901),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(901), "fake"),
             null,
             List.of(),
@@ -222,7 +220,7 @@ class TurnPlanBuilderCompactionTest {
         new TurnIdentity(
             TestIds.id(903),
             identity.actorId(),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             identity.agent(),
             null,
             List.of(),
@@ -233,7 +231,7 @@ class TurnPlanBuilderCompactionTest {
             new UserMessageCommandPayload(userMessage("append"), identity, null, null),
             new NotificationCommandPayload(
                 new NotificationPayload(
-                    TestIds.id(904),
+                    TestIds.key(904),
                     NotificationKind.JOB_RESULT,
                     TestIds.id(905),
                     new JobReceipt(
@@ -296,7 +294,7 @@ class TurnPlanBuilderCompactionTest {
   }
 
   private static TurnPlan build(
-      UUID threadId,
+      Long threadId,
       EntryPath sourcePath,
       TurnStartReason reason,
       List<ThreadCommand> plannedCommands) {
@@ -315,7 +313,7 @@ class TurnPlanBuilderCompactionTest {
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */
-  private static Supplier<UUID> ids(long base) {
+  private static Supplier<Long> ids(long base) {
     AtomicLong sequence = new AtomicLong();
     return () -> TestIds.id(base + sequence.incrementAndGet());
   }

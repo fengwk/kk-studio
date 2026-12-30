@@ -24,7 +24,7 @@ import java.util.Set;
 class ToolBindingJsonCodecTest {
 
   private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("123e4567-e89b-12d3-a456-426614174000");
+      EnvironmentId.parse("901");
 
   private final ToolBindingJsonCodec codec = new ToolBindingJsonCodec();
   private final AgentToolDefinitionJsonCodec definitionCodec = new AgentToolDefinitionJsonCodec();
@@ -123,7 +123,7 @@ class ToolBindingJsonCodecTest {
     String duplicate =
         json.replace(
             "\"environmentId\":null",
-            "\"environmentId\":null,\"environmentId\":\"22222222-2222-2222-2222-222222222222\"");
+            "\"environmentId\":null,\"environmentId\":\"902\"");
 
     assertThrows(NullPointerException.class, () -> codec.encode(null));
     assertThrows(NullPointerException.class, () -> codec.decode(null));

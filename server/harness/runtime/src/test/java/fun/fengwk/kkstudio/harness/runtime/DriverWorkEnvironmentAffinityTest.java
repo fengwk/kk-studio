@@ -1,8 +1,10 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedOpenTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,11 +26,11 @@ import java.util.UUID;
  */
 class DriverWorkEnvironmentAffinityTest {
 
-  private static final UUID NODE_ID = id(10L);
-  private static final UUID WORK_ID = id(11L);
-  private static final UUID LEASE_TOKEN = id(12L);
+  private static final UUID NODE_ID = key(10L);
+  private static final Long WORK_ID = id(11L);
+  private static final UUID LEASE_TOKEN = key(12L);
   private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+      EnvironmentId.parse("901");
 
   @Test
   void persistsReadsAndRoutesEnvironmentAffineDriverWork() {
@@ -60,7 +62,7 @@ class DriverWorkEnvironmentAffinityTest {
     assertTrue(
         store
             .transaction(
-                tx -> tx.work().claimNext(readerType, LEASE_TOKEN, Duration.ofSeconds(30), id(13L)))
+                tx -> tx.work().claimNext(readerType, LEASE_TOKEN, Duration.ofSeconds(30), key(13L)))
             .isEmpty());
 
     ClaimedWork claim =

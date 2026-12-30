@@ -83,7 +83,7 @@ class ThreadInputDemandTest {
         });
   }
 
-  private static boolean hasInputDemand(InMemoryHarnessStore store, UUID threadId) {
+  private static boolean hasInputDemand(InMemoryHarnessStore store, Long threadId) {
     return store.<Boolean>transaction(
         tx -> {
           tx.threads().lock(threadId);
@@ -119,21 +119,21 @@ class ThreadInputDemandTest {
   }
 
   private static ThreadCommand command(
-      long sequence, ThreadCommandPayload payload, UUID appliedEntryId, UUID stopRequestId) {
+      long sequence, ThreadCommandPayload payload, Long appliedEntryId, UUID stopRequestId) {
     return command(TestIds.id(1), sequence, payload, appliedEntryId, stopRequestId);
   }
 
   private static ThreadCommand command(
-      UUID threadId,
+      Long threadId,
       long sequence,
       ThreadCommandPayload payload,
-      UUID appliedEntryId,
+      Long appliedEntryId,
       UUID stopRequestId) {
     return new ThreadCommand(
         threadId,
         sequence,
         payload,
-        TestIds.id(100 + sequence),
+        TestIds.key(100 + sequence),
         ThreadCommandPayloadJsonCodec.requestHash(payload),
         appliedEntryId,
         stopRequestId,

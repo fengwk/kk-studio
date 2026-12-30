@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -84,7 +86,7 @@ public final class HarnessRuntimeTestSupport {
   static final CompactionConfigProvider DEFAULT_COMPACTION_PROVIDER =
       () -> new CompactionConfig(20_000);
 
-  static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
+  static final Long OWNER_THREAD_ID = TestIds.id(1L);
   static final Instant T0 = Instant.ofEpochMilli(1_000);
   static final Instant T1 = Instant.ofEpochMilli(2_000);
   static final Instant T2 = Instant.ofEpochMilli(3_000);
@@ -96,9 +98,9 @@ public final class HarnessRuntimeTestSupport {
   public static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-  static final UUID AGENT_ID = new UUID(0L, 900L);
-  static final EnvironmentId ENV = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  static final EnvironmentId ENV2 = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+  static final Long AGENT_ID = TestIds.id(900L);
+  static final EnvironmentId ENV = EnvironmentId.parse("901");
+  static final EnvironmentId ENV2 = EnvironmentId.parse("902");
 
   private HarnessRuntimeTestSupport() {}
 
@@ -114,9 +116,9 @@ public final class HarnessRuntimeTestSupport {
   /** 创建真实 same-session 分支并接纳其首个用户回合。 */
   static TurnReceipt createBranch(
       HarnessRuntime runtime,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long turnEndEntryId,
+      Long threadId,
       String threadName) {
     return createBranch(
         runtime, sourceThreadId, turnEndEntryId, threadId, threadName, branchOpeningTurn(threadId));
@@ -124,9 +126,9 @@ public final class HarnessRuntimeTestSupport {
 
   static TurnReceipt createBranch(
       HarnessRuntime runtime,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long turnEndEntryId,
+      Long threadId,
       String threadName,
       OpeningTurn firstTurn) {
     return runtime.createExecutionBranch(
@@ -140,7 +142,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   public static TurnCommand.Start turnStart(
-      UUID threadId, UUID expectedHead, UUID actorId, UUID key, String text) {
+      Long threadId, Long expectedHead, Long actorId, UUID key, String text) {
     TurnIdentity frozen = TurnControlCommands.identity(key, threadId, expectedHead, settings());
     return new TurnCommand.Start(
         threadId,
@@ -156,9 +158,9 @@ public final class HarnessRuntimeTestSupport {
 
   public static TurnReceipt submitUserTurn(
       HarnessRuntime runtime,
-      UUID threadId,
-      UUID expectedHead,
-      UUID actorId,
+      Long threadId,
+      Long expectedHead,
+      Long actorId,
       UUID key,
       String text) {
     return runtime.submitTurn(
@@ -166,19 +168,19 @@ public final class HarnessRuntimeTestSupport {
   }
 
   public static TurnReceipt submitUserTurn(
-      HarnessRuntime runtime, UUID threadId, UUID expectedHead, UUID key, String text) {
-    return submitUserTurn(runtime, threadId, expectedHead, new UUID(0L, 700L), key, text);
+      HarnessRuntime runtime, Long threadId, Long expectedHead, UUID key, String text) {
+    return submitUserTurn(runtime, threadId, expectedHead, TestIds.id(700L), key, text);
   }
 
-  static OpeningTurn branchOpeningTurn(UUID threadId) {
+  static OpeningTurn branchOpeningTurn(Long threadId) {
     return new OpeningTurn(
         threadId,
         threadId,
         null,
         AgentMessage.user("branch first turn"),
         new TurnIdentity.AgentRef(AGENT_ID, threadId, "fake"),
-        new TurnIdentity.Placement(threadId, new UUID(0L, 998L), "/"),
-        new UUID(0L, 999L),
+        new TurnIdentity.Placement(threadId, TestIds.id(998L), "/"),
+        TestIds.id(999L),
         null);
   }
 
@@ -196,8 +198,8 @@ public final class HarnessRuntimeTestSupport {
   static HarnessRuntime runtime(
       HarnessStore store,
       Clock clock,
-      Consumer<UUID> driverCanceller,
-      Consumer<UUID> toolCanceller) {
+      Consumer<Long> driverCanceller,
+      Consumer<Long> toolCanceller) {
     useClock(store, clock);
     return new HarnessRuntime(
         store,
@@ -216,7 +218,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 测试专用：转调执行树收集器的确定性子树 stopRequestId 推导，不扩大生产 API。 */
-  public static UUID deriveChildStopRequestId(UUID parentStopRequestId, UUID childThreadId) {
+  public static UUID deriveChildStopRequestId(UUID parentStopRequestId, Long childThreadId) {
     return StopTreeCollector.deriveChildStopRequestId(parentStopRequestId, childThreadId);
   }
 
@@ -248,46 +250,46 @@ public final class HarnessRuntimeTestSupport {
     }
   }
 
-  public record Baseline(UUID sessionId, UUID rootEntryId, UUID threadId) {}
+  public record Baseline(Long sessionId, Long rootEntryId, Long threadId) {}
 
-  record TurnBaseline(UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID threadId) {}
+  record TurnBaseline(Long sessionId, Long rootEntryId, Long turnStartEntryId, Long threadId) {}
 
   record ToolBaseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID threadId,
-      UUID assistantEntryId,
-      UUID modelId,
-      UUID toolId) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long threadId,
+      Long assistantEntryId,
+      Long modelId,
+      Long toolId) {}
 
   record MultiToolBaseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID threadId,
-      UUID assistantEntryId,
-      UUID modelId,
-      List<UUID> toolIds) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long threadId,
+      Long assistantEntryId,
+      Long modelId,
+      List<Long> toolIds) {}
 
   record ModelFreeMultiToolBaseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID threadId,
-      UUID assistantEntryId,
-      List<UUID> toolIds) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long threadId,
+      Long assistantEntryId,
+      List<Long> toolIds) {}
 
   record ContinuationBaseline(
-      UUID sessionId, UUID rootEntryId, UUID turnEndEntryId, UUID threadId) {}
+      Long sessionId, Long rootEntryId, Long turnEndEntryId, Long threadId) {}
 
   /** Session + ROOT + Thread(head 指向 ROOT)；静默的 IDLE_OR_HISTORICAL baseline。 */
   public static Baseline seedBaseline(InMemoryHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.threads().insert(thread(threadId, sessionId, rootEntryId));
@@ -299,10 +301,10 @@ public final class HarnessRuntimeTestSupport {
   static TurnBaseline seedOpenTurn(InMemoryHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
@@ -374,19 +376,19 @@ public final class HarnessRuntimeTestSupport {
     }
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
               .insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, T1, threadId));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
           tx.threads().insert(thread);
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries().insert(userMessageEntry(userEntryId, sessionId, turnStartEntryId, T1));
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -395,10 +397,10 @@ public final class HarnessRuntimeTestSupport {
                       userEntryId,
                       assistantPayload(toolName, callIds),
                       T1));
-          List<UUID> toolIds = new ArrayList<>(toolCount);
+          List<Long> toolIds = new ArrayList<>(toolCount);
           List<ToolInvocation> invocations = new ArrayList<>(toolCount);
           for (int i = 0; i < toolCount; i++) {
-            UUID toolId = tx.nextId();
+            Long toolId = tx.nextId();
             toolIds.add(toolId);
             invocations.add(
                 toolInvocation(
@@ -429,7 +431,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 将指定 id 的 ToolInvocation 推进到 WAITING_APPROVAL（多 sibling 的 TOOL_ACTIVE 上下文）。 */
-  static ToolInvocation setWaitingApproval(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation setWaitingApproval(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -445,7 +447,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 将指定 id 的 ToolInvocation 标记为 terminal CANCELLED 但未应用结果。 */
-  static ToolInvocation cancelTool(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation cancelTool(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -456,7 +458,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 将指定 id 的 ToolInvocation 从 READY 经 RUNNING 推进到 terminal UNKNOWN（outcome 尚未物化）。 */
-  static ToolInvocation unknownTool(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation unknownTool(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -471,7 +473,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 将指定 tool 保持 READY 并完成 approval preflight（not-required approval，attempt 保持为 0）。 */
-  static ToolInvocation approveTool(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation approveTool(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -482,7 +484,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 将已完成 approval preflight 的 tool 从 READY 推进到 RUNNING（attempt 推进到 1）。 */
-  static ToolInvocation markRunningTool(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation markRunningTool(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -493,7 +495,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 在一次可重试尝试后将 RUNNING 转回 READY；已确认的 attempt 保持为正值。 */
-  static ToolInvocation retryReadyTool(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation retryReadyTool(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -504,7 +506,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 将指定 tool 从 RUNNING 推进到 SUCCEEDED 并携带真实 result，但 result 尚未挂载。 */
-  static ToolInvocation succeedTool(InMemoryHarnessStore store, UUID toolId) {
+  static ToolInvocation succeedTool(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -534,10 +536,10 @@ public final class HarnessRuntimeTestSupport {
       InMemoryHarnessStore store, boolean headAtTurnEnd) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
@@ -545,11 +547,11 @@ public final class HarnessRuntimeTestSupport {
           ThreadState thread =
               thread(threadId, sessionId, headAtTurnEnd ? turnStartEntryId : rootEntryId);
           tx.threads().insert(thread);
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries().insert(userMessageEntry(userEntryId, sessionId, turnStartEntryId, T1));
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries().insert(assistantEntry(assistantEntryId, sessionId, userEntryId, T1));
-          UUID turnEndEntryId = tx.nextId();
+          Long turnEndEntryId = tx.nextId();
           tx.entries()
               .insert(
                   turnEndEntry(
@@ -562,11 +564,11 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 另一个 Session，自带 ROOT（跨 Session 所有权校验 fixture）。 */
-  static UUID seedForeignRoot(InMemoryHarnessStore store) {
+  static Long seedForeignRoot(InMemoryHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           return rootEntryId;
@@ -574,22 +576,22 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 在同一 Session 内增加一条 Thread，指向现有 head Entry；名称须与 Session 内其他根不同。 */
-  static UUID seedThreadAt(InMemoryHarnessStore store, UUID headEntryId) {
+  static Long seedThreadAt(InMemoryHarnessStore store, Long headEntryId) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
-          UUID sessionId = tx.entries().loadPath(headEntryId).root().sessionId();
+          Long id = tx.nextId();
+          Long sessionId = tx.entries().loadPath(headEntryId).root().sessionId();
           tx.threads().insert(thread(id, sessionId, headEntryId, "sibling", false));
           return id;
         });
   }
 
   /** 在同一 Session 内增加一条启用 YOLO 的 Thread，指向现有 head Entry。 */
-  static UUID seedYoloThreadAt(InMemoryHarnessStore store, UUID headEntryId) {
+  static Long seedYoloThreadAt(InMemoryHarnessStore store, Long headEntryId) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
-          UUID sessionId = tx.entries().loadPath(headEntryId).root().sessionId();
+          Long id = tx.nextId();
+          Long sessionId = tx.entries().loadPath(headEntryId).root().sessionId();
           tx.threads().insert(thread(id, sessionId, headEntryId, true));
           return id;
         });
@@ -601,12 +603,12 @@ public final class HarnessRuntimeTestSupport {
    *
    * <p>用于断言人工输入的接受只推进目标 Thread，祖先链的递归投影与 Work 不被改写。
    */
-  static UUID seedWaitingChildrenParent(InMemoryHarnessStore store) {
+  static Long seedWaitingChildrenParent(InMemoryHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.threads()
@@ -633,10 +635,10 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 在 {@code parentEntryId} 下插入一个 TURN_START 子节点，并返回其 id。 */
-  static UUID seedChildTurnStart(InMemoryHarnessStore store, UUID sessionId, UUID parentEntryId) {
+  static Long seedChildTurnStart(InMemoryHarnessStore store, Long sessionId, Long parentEntryId) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries().insert(turnStartEntry(id, sessionId, parentEntryId, T1, OWNER_THREAD_ID));
           return id;
         });
@@ -645,7 +647,7 @@ public final class HarnessRuntimeTestSupport {
   /** 在 thread 上插入一条 QUEUED command（必须是尚无 command 的全新 thread）。 */
   static void seedQueuedCommand(
       InMemoryHarnessStore store,
-      UUID threadId,
+      Long threadId,
       long sequence,
       ThreadCommandPayload payload,
       UUID idempotencyKey) {
@@ -679,7 +681,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 请求一条无 lease 的 THREAD Work 行（Resolver 邮箱的推测式围栏）。 */
-  static void seedThreadWork(InMemoryHarnessStore store, UUID threadId) {
+  static void seedThreadWork(InMemoryHarnessStore store, Long threadId) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
@@ -689,7 +691,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** 请求一条无 lease 的 TOOL Work 行。 */
-  static void seedToolWork(InMemoryHarnessStore store, UUID toolId) {
+  static void seedToolWork(InMemoryHarnessStore store, Long toolId) {
     store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().find(toolId).orElseThrow();
@@ -700,7 +702,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   /** Claim THREAD Work 行，使其带有 active lease 而存在。 */
-  static void seedClaimedThreadWork(InMemoryHarnessStore store, UUID threadId) {
+  static void seedClaimedThreadWork(InMemoryHarnessStore store, Long threadId) {
     seedThreadWork(store, threadId);
     store.transaction(
         tx -> {
@@ -710,20 +712,20 @@ public final class HarnessRuntimeTestSupport {
         });
   }
 
-  static Session session(UUID id) {
+  static Session session(Long id) {
     return new Session(id, "session-" + id, T0);
   }
 
-  static Entry rootEntry(UUID id, UUID sessionId) {
+  static Entry rootEntry(Long id, Long sessionId) {
     return new Entry(id, sessionId, null, new RootPayload(settings()), T0);
   }
 
-  static Entry turnStartEntry(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
+  static Entry turnStartEntry(Long id, Long sessionId, Long parentId, Instant createdAt) {
     return turnStartEntry(id, sessionId, parentId, createdAt, OWNER_THREAD_ID);
   }
 
   static Entry turnStartEntry(
-      UUID id, UUID sessionId, UUID parentId, Instant createdAt, UUID ownerThreadId) {
+      Long id, Long sessionId, Long parentId, Instant createdAt, Long ownerThreadId) {
     return new Entry(
         id,
         sessionId,
@@ -736,7 +738,7 @@ public final class HarnessRuntimeTestSupport {
         createdAt);
   }
 
-  static Entry userMessageEntry(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
+  static Entry userMessageEntry(Long id, Long sessionId, Long parentId, Instant createdAt) {
     return new Entry(
         id,
         sessionId,
@@ -749,7 +751,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static Entry assistantEntry(
-      UUID id, UUID sessionId, UUID parentId, Instant createdAt, String... toolCallIds) {
+      Long id, Long sessionId, Long parentId, Instant createdAt, String... toolCallIds) {
     return new Entry(id, sessionId, parentId, assistantPayload(toolCallIds), createdAt);
   }
 
@@ -779,11 +781,11 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static Entry turnEndEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
+      Long id,
+      Long sessionId,
+      Long parentId,
       Instant createdAt,
-      UUID turnStartEntryId,
+      Long turnStartEntryId,
       boolean continueModel) {
     return new Entry(
         id,
@@ -793,16 +795,16 @@ public final class HarnessRuntimeTestSupport {
         createdAt);
   }
 
-  static ThreadState thread(UUID id, UUID sessionId, UUID headEntryId) {
+  static ThreadState thread(Long id, Long sessionId, Long headEntryId) {
     return thread(id, sessionId, headEntryId, "main", false);
   }
 
-  static ThreadState thread(UUID id, UUID sessionId, UUID headEntryId, boolean yoloEnabled) {
+  static ThreadState thread(Long id, Long sessionId, Long headEntryId, boolean yoloEnabled) {
     return thread(id, sessionId, headEntryId, "main", yoloEnabled);
   }
 
   static ThreadState thread(
-      UUID id, UUID sessionId, UUID headEntryId, String name, boolean yoloEnabled) {
+      Long id, Long sessionId, Long headEntryId, String name, boolean yoloEnabled) {
     return new ThreadState(
         id,
         sessionId,
@@ -822,7 +824,7 @@ public final class HarnessRuntimeTestSupport {
         T0);
   }
 
-  static ThreadCommand withConsumedTurnStart(ThreadCommand command, UUID turnStartEntryId) {
+  static ThreadCommand withConsumedTurnStart(ThreadCommand command, Long turnStartEntryId) {
     return command.markApplied(turnStartEntryId);
   }
 
@@ -832,10 +834,10 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static ToolInvocation toolInvocation(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       String toolCallId,
       Instant createdAt) {
@@ -844,10 +846,10 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static ToolInvocation toolInvocation(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       String toolCallId,
       Instant createdAt,

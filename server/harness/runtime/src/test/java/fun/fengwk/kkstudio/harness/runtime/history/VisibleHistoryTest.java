@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -47,23 +49,21 @@ import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 class VisibleHistoryTest {
   private static final BranchSettings BUILTIN =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(900L),
           new ExecutionSelection("builtin", "{\"modelId\":\"model\",\"variant\":null}"));
   private static final BranchSettings LOCAL =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(902L),
           new ExecutionSelection("local", "{}"));
 
   @Test
@@ -467,7 +467,7 @@ class VisibleHistoryTest {
         identity);
   }
 
-  private static TurnIdentity delegatedIdentity(UUID controlId) {
+  private static TurnIdentity delegatedIdentity(Long controlId) {
     return new TurnIdentity(
         controlId,
         uuid(1),
@@ -501,7 +501,7 @@ class VisibleHistoryTest {
     return entry;
   }
 
-  private static UUID uuid(int n) {
-    return new UUID(0, n);
+  private static Long uuid(int n) {
+    return TestIds.id(n);
   }
 }

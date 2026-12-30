@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assertStopped;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.targetReceipt;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -62,9 +64,9 @@ class StopRecordsTest {
 
   @Test
   void stopCommandRejectsInvalidShapes() {
-    assertThrows(NullPointerException.class, () -> new StopCommand(null, id(1L), 0));
+    assertThrows(NullPointerException.class, () -> new StopCommand(null, key(1L), 0));
     assertThrows(NullPointerException.class, () -> new StopCommand(id(1L), null, 0));
-    assertThrows(IllegalArgumentException.class, () -> new StopCommand(id(1L), id(1L), -1));
+    assertThrows(IllegalArgumentException.class, () -> new StopCommand(id(1L), key(1L), -1));
   }
 
   @Test
@@ -81,7 +83,7 @@ class StopRecordsTest {
             THREAD,
             List.of(
                 new StoppedThreadReceipt(
-                    THREAD.id(), id(4L), id(3L), 0, List.of(), JobCancelReason.USER, null, null)));
+                    THREAD.id(), key(4L), id(3L), 0, List.of(), JobCancelReason.USER, null, null)));
     // Commit 同时承载任意数量的 Driver / Tool 本地取消（父与多子混合执行），不做单类型截断。
     StopControl.Commit commit = new StopControl.Commit(result, List.of(id(1L)), List.of(id(2L)));
     assertEquals(List.of(id(1L)), commit.driverExecutionIds());
@@ -94,7 +96,7 @@ class StopRecordsTest {
   @Test
   void stopRequestIdIsPersistedOnlyOnTheStopReceipt() {
     var baseline = HarnessRuntimeTestSupport.seedOpenTurn(store);
-    UUID stopRequestId = id(8L);
+    UUID stopRequestId = key(8L);
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(

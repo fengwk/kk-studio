@@ -1,5 +1,9 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -24,13 +28,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** 最终回答只由 TURN_END 结局、续作义务及 Driver 声明的尾部关系决定，与工具 rendererKey 无关。 */
 class FinalAnswerEntryTest {
 
-  private static final UUID SESSION_ID = id(1);
-  private static final UUID PARENT_ID = id(2);
+  private static final Long SESSION_ID = id(1);
+  private static final Long PARENT_ID = id(2);
   private static final Instant NOW = Instant.parse("2026-10-26T00:00:00Z");
 
   @Test
@@ -66,7 +69,7 @@ class FinalAnswerEntryTest {
   @Test
   void toolTailRuleSelectsAssistantIndependentOfToolRendererKey() {
     Entry assistant = assistant(id(3), "answer before native tail", "call-1");
-    UUID assistantId = assistant.id();
+    Long assistantId = assistant.id();
 
     for (String rendererKey : List.of("native", "custom-native-card", "tool")) {
       List<Entry> turn = List.of(assistant, toolResult(id(4), assistantId, 0, rendererKey));
@@ -82,7 +85,7 @@ class FinalAnswerEntryTest {
   @Test
   void toolTailRuleRejectsToolOnlyOrForeignTailOrNonAssistantAnswer() {
     Entry assistant = assistant(id(3), "answer", "call-1");
-    UUID assistantId = assistant.id();
+    Long assistantId = assistant.id();
     List<Entry> goodTail = List.of(assistant, toolResult(id(4), assistantId, 0, "native"));
 
     // 仅有工具输出（无 ASSISTANT）不产生回答。
@@ -113,7 +116,7 @@ class FinalAnswerEntryTest {
     return result;
   }
 
-  private static Entry assistant(UUID entryId, String text, String... callIds) {
+  private static Entry assistant(Long entryId, String text, String... callIds) {
     List<AgentMessageContent> contents = new ArrayList<>();
     for (String callId : callIds) {
       contents.add(new ToolCallMessageContent(callId, "native_tool", "view-a", "{}"));
@@ -131,7 +134,7 @@ class FinalAnswerEntryTest {
         NOW);
   }
 
-  private static Entry assistantWithOnlyToolCalls(UUID entryId, String callId) {
+  private static Entry assistantWithOnlyToolCalls(Long entryId, String callId) {
     return new Entry(
         entryId,
         SESSION_ID,
@@ -147,7 +150,7 @@ class FinalAnswerEntryTest {
   }
 
   private static Entry toolResult(
-      UUID entryId, UUID assistantEntryId, int callIndex, String rendererKey) {
+      Long entryId, Long assistantEntryId, int callIndex, String rendererKey) {
     return new Entry(
         entryId,
         SESSION_ID,
@@ -174,7 +177,7 @@ class FinalAnswerEntryTest {
         NOW);
   }
 
-  private static Entry user(UUID entryId) {
+  private static Entry user(Long entryId) {
     return new Entry(
         entryId,
         SESSION_ID,
@@ -186,7 +189,7 @@ class FinalAnswerEntryTest {
         NOW);
   }
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return TestIds.id(value);
   }
 }

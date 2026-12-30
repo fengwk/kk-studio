@@ -18,7 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -60,17 +59,17 @@ class ThreadLifecycleCoordinatorJoinTest {
 
   private InMemoryHarnessStore store;
   private HarnessRuntimeTestSupport.Baseline root;
-  private UUID childId;
-  private UUID turnStartEntryId;
-  private UUID terminalEntryId;
-  private UUID joinId;
+  private Long childId;
+  private Long turnStartEntryId;
+  private Long terminalEntryId;
+  private Long joinId;
 
   @BeforeEach
   void setUp() {
     store = new InMemoryHarnessStore();
     root = seedBaseline(store);
-    childId = UUID.randomUUID();
-    joinId = UUID.randomUUID();
+    childId = store.nextId();
+    joinId = TestIds.id(25002L);
     // 子 Thread B：源命令 seq 1 尚未应用；A->B 的 Join 尚未冻结结果。
     SeededChild child = seedQuiescentChild(childId, root.threadId(), 51L);
     turnStartEntryId = child.turnStartId();
@@ -194,9 +193,9 @@ class ThreadLifecycleCoordinatorJoinTest {
   @Test
   void incompleteChildJoinBlocksUpstreamJoinSettlement() {
     markSourceApplied();
-    UUID grandChildId = UUID.randomUUID();
+    Long grandChildId = TestIds.id(25003L);
     seedQuiescentChild(grandChildId, childId, 61L);
-    insertUnmatchedJoin(UUID.randomUUID(), childId, grandChildId);
+    insertUnmatchedJoin(TestIds.id(25004L), childId, grandChildId);
 
     matchTerminal(false);
     assertFalse(join(joinId).matched());
@@ -212,8 +211,8 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, childId);
-          for (UUID id :
-              List.of(root.threadId(), childId).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+          for (Long id :
+              List.of(root.threadId(), childId).stream().sorted().toList()) {
             tx.threads().lock(id);
           }
           var stale = tx.threads().find(childId).orElseThrow();
@@ -240,10 +239,10 @@ class ThreadLifecycleCoordinatorJoinTest {
   @Test
   void grandChildDeliveryAtomicallyNotifiesChildAndBlocksUpstreamSettlementUntilConsumed() {
     markSourceApplied();
-    UUID grandChildId = UUID.randomUUID();
+    Long grandChildId = TestIds.id(25005L);
     SeededChild grandChild = seedQuiescentChild(grandChildId, childId, 71L);
-    UUID grandChildTerminal = grandChild.turnEndId();
-    UUID grandChildJoinId = UUID.randomUUID();
+    Long grandChildTerminal = grandChild.turnEndId();
+    Long grandChildJoinId = TestIds.id(25006L);
     insertUnmatchedJoin(grandChildJoinId, childId, grandChildId);
 
     // 应用 grandChild 的源输入命令
@@ -260,8 +259,8 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, grandChildId);
-          for (UUID threadId :
-              List.of(grandChildId, childId).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+          for (Long threadId :
+              List.of(grandChildId, childId).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
@@ -294,8 +293,8 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, childId);
-          for (UUID threadId :
-              List.of(childId, root.threadId()).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+          for (Long threadId :
+              List.of(childId, root.threadId()).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           JoinStore joins =
@@ -366,9 +365,9 @@ class ThreadLifecycleCoordinatorJoinTest {
   @Test
   void stopSettlementStillRequiresQuiescence() {
     markSourceApplied();
-    UUID grandChildId = UUID.randomUUID();
+    Long grandChildId = TestIds.id(25007L);
     seedQuiescentChild(grandChildId, childId, 81L);
-    insertUnmatchedJoin(UUID.randomUUID(), childId, grandChildId);
+    insertUnmatchedJoin(TestIds.id(25008L), childId, grandChildId);
 
     matchTerminal(true);
 
@@ -383,18 +382,18 @@ class ThreadLifecycleCoordinatorJoinTest {
    * source 命令（seq 1，尚未应用）。
    */
   private SeededChild seedQuiescentChild(
-      UUID threadId, UUID parentThreadId, Long idempotencyKeySeed) {
+      Long threadId, Long parentThreadId, Long idempotencyKeySeed) {
     return store.transaction(
         tx -> {
-          UUID turnStart = tx.nextId();
+          Long turnStart = tx.nextId();
           tx.entries()
               .insert(
                   turnStartEntry(turnStart, root.sessionId(), root.rootEntryId(), T1, threadId));
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries().insert(userMessageEntry(userEntryId, root.sessionId(), turnStart, T1));
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries().insert(assistantEntry(assistantEntryId, root.sessionId(), userEntryId, T1));
-          UUID turnEnd = tx.nextId();
+          Long turnEnd = tx.nextId();
           tx.entries()
               .insert(
                   turnEndEntry(turnEnd, root.sessionId(), assistantEntryId, T1, turnStart, false));
@@ -425,7 +424,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           threadId,
                           1L,
                           payload,
-                          TestIds.id(idempotencyKeySeed),
+                          TestIds.key(idempotencyKeySeed),
                           ThreadCommandPayloadJsonCodec.requestHash(payload),
                           null,
                           null,
@@ -435,15 +434,15 @@ class ThreadLifecycleCoordinatorJoinTest {
         });
   }
 
-  private record SeededChild(UUID turnStartId, UUID turnEndId) {}
+  private record SeededChild(Long turnStartId, Long turnEndId) {}
 
   /** 在给定父 Thread 下插入一个尚未冻结结果的直接子 Join。 */
-  private void insertUnmatchedJoin(UUID newJoinId, UUID parentThreadId, UUID childThreadId) {
+  private void insertUnmatchedJoin(Long newJoinId, Long parentThreadId, Long childThreadId) {
     insertUnmatchedJoin(newJoinId, parentThreadId, childThreadId, JoinDelivery.NOTIFY_PARENT);
   }
 
   private void insertUnmatchedJoin(
-      UUID newJoinId, UUID parentThreadId, UUID childThreadId, JoinDelivery delivery) {
+      Long newJoinId, Long parentThreadId, Long childThreadId, JoinDelivery delivery) {
     store.transaction(
         tx -> {
           tx.threads().lock(childThreadId);
@@ -481,7 +480,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           childId,
                           2L,
                           payload,
-                          TestIds.id(52),
+                          TestIds.key(52),
                           ThreadCommandPayloadJsonCodec.requestHash(payload),
                           null,
                           null,
@@ -499,7 +498,7 @@ class ThreadLifecycleCoordinatorJoinTest {
           var payload =
               new NotificationCommandPayload(
                   new NotificationPayload(
-                      TestIds.id(52),
+                      TestIds.key(52),
                       NotificationKind.JOB_RESULT,
                       childId,
                       new JobReceipt(
@@ -520,7 +519,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           childId,
                           2L,
                           payload,
-                          TestIds.id(52),
+                          TestIds.key(52),
                           ThreadCommandPayloadJsonCodec.requestHash(payload),
                           null,
                           null,
@@ -543,7 +542,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           childId,
                           2L,
                           payload,
-                          TestIds.id(52),
+                          TestIds.key(52),
                           ThreadCommandPayloadJsonCodec.requestHash(payload),
                           null,
                           null,
@@ -561,7 +560,7 @@ class ThreadLifecycleCoordinatorJoinTest {
           var payload =
               new NotificationCommandPayload(
                   new NotificationPayload(
-                      UUID.randomUUID(),
+                      TestIds.key(25009L),
                       NotificationKind.JOB_RESULT,
                       childId,
                       new JobReceipt(
@@ -582,7 +581,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           childId,
                           2L,
                           payload,
-                          TestIds.id(52),
+                          TestIds.key(52),
                           ThreadCommandPayloadJsonCodec.requestHash(payload),
                           null,
                           null,
@@ -621,14 +620,14 @@ class ThreadLifecycleCoordinatorJoinTest {
                   childId,
                   2L,
                   payload,
-                  TestIds.id(53),
+                  TestIds.key(53),
                   ThreadCommandPayloadJsonCodec.requestHash(payload),
                   null,
                   null,
                   null,
                   T1);
           tx.commands().insert(List.of(command));
-          UUID entryId = tx.nextId();
+          Long entryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -661,8 +660,8 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, childId);
-          for (UUID threadId :
-              List.of(childId, root.threadId()).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+          for (Long threadId :
+              List.of(childId, root.threadId()).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           ThreadState child = tx.threads().find(childId).orElseThrow();
@@ -689,7 +688,7 @@ class ThreadLifecycleCoordinatorJoinTest {
         });
   }
 
-  private ThreadJoin join(UUID invocationId) {
+  private ThreadJoin join(Long invocationId) {
     return store.transaction(tx -> tx.joins().find(invocationId).orElseThrow());
   }
 
@@ -699,9 +698,9 @@ class ThreadLifecycleCoordinatorJoinTest {
    */
   @Test
   void compactionJoinFreezesReceiptAndWakesParentWithoutNotificationOrDelivery() {
-    UUID compactionChildId = UUID.randomUUID();
+    Long compactionChildId = TestIds.id(25010L);
     SeededChild compaction = seedQuiescentChild(compactionChildId, root.threadId(), 91L);
-    UUID compactionJoinId = UUID.randomUUID();
+    Long compactionJoinId = TestIds.id(25011L);
     store.transaction(
         tx -> {
           tx.threads().lock(compactionChildId);
@@ -741,9 +740,9 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, compactionChildId);
-          for (UUID threadId :
+          for (Long threadId :
               List.of(compactionChildId, root.threadId()).stream()
-                  .sorted(UuidOrder.COMPARATOR)
+                  .sorted()
                   .toList()) {
             tx.threads().lock(threadId);
           }

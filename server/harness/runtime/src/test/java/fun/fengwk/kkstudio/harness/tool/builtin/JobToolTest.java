@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.tool.builtin;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -24,11 +26,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 参数与输出契约参考 pi-base job_list/job_cancel，执行范围为 KK 当前线程。 */
 class JobToolTest {
-  private final UUID thread = UUID.randomUUID();
+  private final Long thread = TestIds.id(25001L);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final Instant now = Instant.parse("2026-01-01T00:00:30Z");
 
@@ -36,7 +37,7 @@ class JobToolTest {
     var tool = new JobTool(cancel, () -> runtime);
     var context =
         new ToolExecutionContext(
-            UUID.randomUUID(), thread, thread, now, TurnMediaCapabilities.NONE, Optional.empty());
+            TestIds.id(25002L), thread, thread, now, TurnMediaCapabilities.NONE, Optional.empty());
     var result =
         tool.execute(
                 new ToolExecutionRequest(

@@ -1,17 +1,18 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.UUID;
 
 class SubagentTaskRequestTest {
 
-  private static final UUID INVOCATION = new UUID(0, 1);
-  private static final UUID PARENT = new UUID(0, 2);
+  private static final Long INVOCATION = TestIds.id(1);
+  private static final Long PARENT = TestIds.id(2);
 
   /** 请求本身守住必需身份、非空指令和正预算，不依赖工具 JSON 校验防止内部误用。 */
   @Test
@@ -56,7 +57,7 @@ class SubagentTaskRequestTest {
     assertEquals(" task\n", fresh.prompt());
     assertNull(fresh.maxTurns());
     assertNull(fresh.resumeThreadId());
-    UUID child = new UUID(0, 3);
+    Long child = TestIds.id(3);
     SubagentTaskRequest resumed =
         new SubagentTaskRequest(
             INVOCATION, PARENT, "continue", "helper", 1, child, "Review task", "call-1");

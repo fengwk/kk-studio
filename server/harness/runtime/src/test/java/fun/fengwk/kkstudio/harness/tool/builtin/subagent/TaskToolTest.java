@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.subagent;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -36,10 +38,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 class TaskToolTest {
 
-  private static final UUID INVOCATION_ID = id(1);
-  private static final UUID PARENT_THREAD_ID = id(2);
-  private static final UUID CHILD_THREAD_ID = id(4);
-  private static final UUID PARENT_SESSION_ID = id(5);
+  private static final Long INVOCATION_ID = id(1);
+  private static final Long PARENT_THREAD_ID = id(2);
+  private static final Long CHILD_THREAD_ID = id(4);
+  private static final Long PARENT_SESSION_ID = id(5);
 
   @Test
   void descriptorKeepsCanonicalTaskArgumentSchema() {
@@ -95,7 +97,7 @@ class TaskToolTest {
     assertRejected(
         tool,
         "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"thread_id\":\"invalid\"}",
-        "thread_id must be a canonical UUID string");
+        "thread_id must be a canonical positive decimal");
   }
 
   @Test
@@ -310,7 +312,7 @@ class TaskToolTest {
     return ((TextResultContent) result.contents().getFirst()).text();
   }
 
-  private static UUID id(long value) {
+  private static Long id(long value) {
     return UUID.fromString("00000000-0000-0000-0000-%012d".formatted(value));
   }
 }

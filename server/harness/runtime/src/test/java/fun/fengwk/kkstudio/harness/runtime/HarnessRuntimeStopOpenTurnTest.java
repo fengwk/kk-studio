@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,7 +59,7 @@ class HarnessRuntimeStopOpenTurnTest {
     // 原生压缩结果已在回合内、TURN_END 未写：Stop 复用该结果只补 STOPPED TURN_END，不追加第二个结果。
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     UUID stopRequestId = UUID.randomUUID();
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
               ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -67,7 +69,7 @@ class HarnessRuntimeStopOpenTurnTest {
                       baseline.threadId(),
                       baseline.rootEntryId(),
                       HarnessRuntimeTestSupport.settings());
-              UUID startId = tx.nextId();
+              Long startId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -80,7 +82,7 @@ class HarnessRuntimeStopOpenTurnTest {
                               baseline.threadId(),
                               identity),
                           HarnessRuntimeTestSupport.T5));
-              UUID nativeId = tx.nextId();
+              Long nativeId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -128,11 +130,11 @@ class HarnessRuntimeStopOpenTurnTest {
     // 回合间通知被随后的 INPUT 回合接纳、回合内无 USER 消息：Stop 在该回合内补取消屏障，不 history cut 也不另起 STOP 回合。
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     UUID stopRequestId = UUID.randomUUID();
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
               ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID notificationId = tx.nextId();
+              UUID notificationId = TestIds.key(tx.nextId());
               tx.entries()
                   .insert(
                       new Entry(
@@ -140,7 +142,7 @@ class HarnessRuntimeStopOpenTurnTest {
                           baseline.sessionId(),
                           baseline.rootEntryId(),
                           new NotificationPayload(
-                              tx.nextId(),
+                              TestIds.key(tx.nextId()),
                               NotificationKind.TASK_BUDGET,
                               baseline.threadId(),
                               null,
@@ -152,7 +154,7 @@ class HarnessRuntimeStopOpenTurnTest {
                       baseline.threadId(),
                       notificationId,
                       HarnessRuntimeTestSupport.settings());
-              UUID startId = tx.nextId();
+              Long startId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -190,7 +192,7 @@ class HarnessRuntimeStopOpenTurnTest {
     assertEquals(barrierEntry.id(), path.head().parentEntryId());
   }
 
-  private StopResult stop(UUID threadId, UUID stopRequestId) {
+  private StopResult stop(Long threadId, UUID stopRequestId) {
     long version = store.transaction(tx -> tx.threads().find(threadId).orElseThrow().version());
     return runtime.stopTurn(
         TurnControlCommands.stop(runtime, new StopCommand(threadId, stopRequestId, version)));

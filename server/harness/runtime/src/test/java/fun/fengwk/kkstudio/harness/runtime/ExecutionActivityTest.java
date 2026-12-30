@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
@@ -156,7 +158,7 @@ class ExecutionActivityTest {
     f.child();
     assertEquals(ThreadRuntimeStatus.WAITING, f.read().status());
     assertEquals(closed, f.read().identity(), "最近关闭的自有步骤");
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
+    f.exit(TestIds.id(25001L), null, ExecutionExitKind.LOCAL_EXECUTION);
     assertEquals(ThreadRuntimeStatus.WAITING, f.read().status(), "后台任务优先于退出待确认");
     var queued = f.queue();
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
@@ -168,7 +170,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     var identity = f.start(true);
     f.close(false);
-    UUID id = UUID.randomUUID();
+    Long id = TestIds.id(25002L);
     f.store.transaction(
         tx -> {
           tx.threads().lock(f.baseline.threadId()).orElseThrow();
@@ -234,7 +236,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     f.start(true);
     f.close(false);
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
+    f.exit(TestIds.id(25003L), null, ExecutionExitKind.LOCAL_EXECUTION);
     f.stop();
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, f.read().status());
     assertNull(f.read().identity());
@@ -250,9 +252,9 @@ class ExecutionActivityTest {
     var identity = f.start(true);
     var runStart = f.start;
     f.close(false);
-    UUID run = UUID.randomUUID();
+    Long run = TestIds.id(25004L);
     f.exit(run, null, ExecutionExitKind.LOCAL_EXECUTION, runStart);
-    f.exit(UUID.randomUUID(), run, ExecutionExitKind.REMOTE, runStart);
+    f.exit(TestIds.id(25005L), run, ExecutionExitKind.REMOTE, runStart);
     var jobs =
         List.of(
             new JobView(
@@ -292,10 +294,10 @@ class ExecutionActivityTest {
     var f = new Fixture();
     f.start(true);
     f.close(false);
-    UUID idleChild =
+    Long idleChild =
         f.store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               var root = tx.threads().find(f.baseline.threadId()).orElseThrow();
               tx.threads()
                   .insert(
@@ -323,7 +325,7 @@ class ExecutionActivityTest {
               ThreadState thread = invocation.getArgument(1);
               if (thread.id().equals(f.baseline.threadId())) {
                 return Optional.of(
-                    new DriverExecution(UUID.randomUUID(), thread.headEntryId(), true, List.of()));
+                    new DriverExecution(TestIds.id(25006L), thread.headEntryId(), true, List.of()));
               }
               return Optional.empty();
             })
@@ -363,7 +365,7 @@ class ExecutionActivityTest {
   }
 
   private static void assertProjection(
-      HarnessRuntime runtime, UUID threadId, ThreadRuntimeStatus expected, TurnIdentity identity) {
+      HarnessRuntime runtime, Long threadId, ThreadRuntimeStatus expected, TurnIdentity identity) {
     var snapshot = runtime.getThreadSnapshot(threadId);
     var status = runtime.getThreadStatuses(List.of(threadId)).getFirst();
     var tree =
@@ -385,8 +387,8 @@ class ExecutionActivityTest {
     var runtime =
         new HarnessRuntime(
             f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
-    UUID child = f.baseline.threadId();
-    UUID root = runtime.findRootThreadId(child).orElseThrow();
+    Long child = f.baseline.threadId();
+    Long root = runtime.findRootThreadId(child).orElseThrow();
     var previous = f.start(true);
     f.close(false);
     var queued = f.queue();
@@ -418,7 +420,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     var identity = f.start(true);
     f.close(false);
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
+    f.exit(TestIds.id(25007L), null, ExecutionExitKind.LOCAL_EXECUTION);
     var runtime =
         new HarnessRuntime(
             f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
@@ -434,7 +436,7 @@ class ExecutionActivityTest {
                         new TurnCommand.Append(
                             f.baseline.threadId(),
                             identity.actorId(),
-                            UUID.randomUUID(),
+                            TestIds.id(25008L),
                             identity.controlId(),
                             AgentMessage.user("append")),
                         AcceptancePreflight.IDENTITY))
@@ -467,7 +469,7 @@ class ExecutionActivityTest {
               ? root
               : store.transaction(
                   tx -> {
-                    UUID id = tx.nextId();
+                    Long id = tx.nextId();
                     tx.threads()
                         .insert(
                             new ThreadState(
@@ -562,7 +564,7 @@ class ExecutionActivityTest {
                             thread.nextCommandSequence(),
                             new UserMessageCommandPayload(
                                 userMessagePayload("append").message(), identity, null, null),
-                            tx.nextId(),
+                            TestIds.key(tx.nextId()),
                             CREATION_REQUEST_HASH,
                             null,
                             null,
@@ -576,7 +578,7 @@ class ExecutionActivityTest {
     void child() {
       store.transaction(
           tx -> {
-            UUID id = tx.nextId();
+            Long id = tx.nextId();
             tx.threads()
                 .insert(
                     new ThreadState(
@@ -604,7 +606,7 @@ class ExecutionActivityTest {
                             id,
                             1,
                             userMessagePayload("task"),
-                            tx.nextId(),
+                            TestIds.key(tx.nextId()),
                             CREATION_REQUEST_HASH,
                             null,
                             null,
@@ -643,15 +645,15 @@ class ExecutionActivityTest {
           });
     }
 
-    void exit(UUID id, UUID parent, ExecutionExitKind kind) {
+    void exit(Long id, Long parent, ExecutionExitKind kind) {
       exit(id, parent, kind, start);
     }
 
-    void exit(UUID id, UUID parent, ExecutionExitKind kind, Entry anchor) {
+    void exit(Long id, Long parent, ExecutionExitKind kind, Entry anchor) {
       store.transaction(
           tx -> {
             var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-            UUID invocation = parent == null ? id : parent;
+            Long invocation = parent == null ? id : parent;
             tx.exits()
                 .register(
                     ExecutionExitFixtures.fact(

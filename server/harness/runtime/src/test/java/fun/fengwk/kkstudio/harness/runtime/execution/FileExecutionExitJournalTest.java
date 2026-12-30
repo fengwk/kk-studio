@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,7 +32,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -46,16 +47,16 @@ class FileExecutionExitJournalTest {
     // 时间解析异常也是单文件损坏，不能逃出 snapshot 阻断健康记录或允许覆盖坏证明。
     ExecutionExitJournalRecord bad =
         record(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25001L),
+            TestIds.id(25002L),
+            TestIds.id(25003L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     ExecutionExitJournalRecord healthy =
         record(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25004L),
+            TestIds.id(25005L),
+            TestIds.id(25006L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -77,9 +78,9 @@ class FileExecutionExitJournalTest {
 
   @Test
   void writesCanonicalRecordReusesSameProofAndRejectsConflicts(@TempDir Path directory) {
-    UUID executionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = TestIds.id(25007L);
+    Long threadId = TestIds.id(25008L);
+    Long invocationId = TestIds.id(25009L);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitJournalRecord first =
           record(executionId, threadId, invocationId, ExecutionExitState.STUDIO_EXITED, T0);
@@ -100,7 +101,7 @@ class FileExecutionExitJournalTest {
           record(
               executionId,
               threadId,
-              UUID.randomUUID(),
+              TestIds.id(25010L),
               ExecutionExitState.STUDIO_EXITED,
               T0.plusSeconds(1));
       assertThrows(ExecutionExitJournalException.class, () -> journal.write(replacedIdentity));
@@ -113,10 +114,10 @@ class FileExecutionExitJournalTest {
 
   @Test
   void persistsTurnStartAssociationAndReconstructsExpectedFact(@TempDir Path directory) {
-    UUID executionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID turnStartEntryId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = TestIds.id(25011L);
+    Long threadId = TestIds.id(25012L);
+    Long turnStartEntryId = TestIds.id(25013L);
+    Long invocationId = TestIds.id(25014L);
     ExecutionExitFact fact =
         ExecutionExitFixtures.fact(
             executionId,
@@ -148,12 +149,12 @@ class FileExecutionExitJournalTest {
 
   @Test
   void enforcesExclusiveDirectoryLockAndPersistsAcrossReopen(@TempDir Path directory) {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25015L);
     ExecutionExitJournalRecord record =
         record(
             executionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25016L),
+            TestIds.id(25017L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -173,9 +174,9 @@ class FileExecutionExitJournalTest {
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(
           record(
-              UUID.randomUUID(),
-              UUID.randomUUID(),
-              UUID.randomUUID(),
+              TestIds.id(25018L),
+              TestIds.id(25019L),
+              TestIds.id(25020L),
               ExecutionExitState.STUDIO_EXITED,
               T0));
       if (Files.getFileStore(directory).supportsFileAttributeView("posix")) {
@@ -195,10 +196,10 @@ class FileExecutionExitJournalTest {
   @Test
   void corruptRecordIsReportedWithoutBlockingHealthyRecordsOrDeletingFile(@TempDir Path directory)
       throws IOException {
-    UUID healthyId = UUID.randomUUID();
+    Long healthyId = TestIds.id(25021L);
     ExecutionExitJournalRecord healthy =
         record(
-            healthyId, UUID.randomUUID(), UUID.randomUUID(), ExecutionExitState.STUDIO_EXITED, T0);
+            healthyId, TestIds.id(25022L), TestIds.id(25023L), ExecutionExitState.STUDIO_EXITED, T0);
     Path corrupt = directory.resolve(UUID.randomUUID() + ".json");
     Files.writeString(corrupt, "{\"executionId\":\"not-a-uuid\"}");
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -214,13 +215,13 @@ class FileExecutionExitJournalTest {
   @Test
   void nonCanonicalUuidRecordIsReportedAndCannotBeOverwritten(@TempDir Path directory)
       throws IOException {
-    // 持久化身份只接受 canonical UUID 文本：大写变体可被 UUID.fromString 解析，但仍是损坏记录。
-    UUID executionId = UUID.randomUUID();
+    // 持久化身份只接受 规范正十进制文本：带前导零仍可由 Long.valueOf 解析，但仍是损坏记录。
+    Long executionId = TestIds.id(25024L);
     ExecutionExitJournalRecord original =
         record(
             executionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25025L),
+            TestIds.id(25026L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -230,7 +231,7 @@ class FileExecutionExitJournalTest {
           Files.readString(entry)
               .replace(
                   "\"executionId\":\"" + executionId + "\"",
-                  "\"executionId\":\"" + executionId.toString().toUpperCase(Locale.ROOT) + "\"");
+                  "\"executionId\":\"" + "0" + executionId + "\"");
       Files.writeString(entry, uppercase);
 
       assertSingleFailure(journal.loadAll(), ExecutionExitJournalFailure.Reason.CORRUPT);
@@ -242,10 +243,10 @@ class FileExecutionExitJournalTest {
   @Test
   void symbolicLinkEntryIsReportedWithoutBlockingHealthyRecords(@TempDir Path directory)
       throws IOException {
-    UUID healthyId = UUID.randomUUID();
+    Long healthyId = TestIds.id(25027L);
     ExecutionExitJournalRecord healthy =
         record(
-            healthyId, UUID.randomUUID(), UUID.randomUUID(), ExecutionExitState.STUDIO_EXITED, T0);
+            healthyId, TestIds.id(25028L), TestIds.id(25029L), ExecutionExitState.STUDIO_EXITED, T0);
     Path target = directory.resolve("outside.tmp");
     Files.writeString(target, "{}");
     Path entry = directory.resolve(UUID.randomUUID() + ".json");
@@ -265,9 +266,9 @@ class FileExecutionExitJournalTest {
         IllegalArgumentException.class,
         () ->
             record(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                TestIds.id(25030L),
+                TestIds.id(25031L),
+                TestIds.id(25032L),
                 ExecutionExitState.REMOTE_ACKNOWLEDGED,
                 T0));
   }
@@ -285,9 +286,9 @@ class FileExecutionExitJournalTest {
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(
           record(
-              UUID.randomUUID(),
-              UUID.randomUUID(),
-              UUID.randomUUID(),
+              TestIds.id(25033L),
+              TestIds.id(25034L),
+              TestIds.id(25035L),
               ExecutionExitState.STUDIO_EXITED,
               T0));
       assertEquals(1, journal.loadAll().records().size());
@@ -327,7 +328,7 @@ class FileExecutionExitJournalTest {
   @Test
   void writeRejectsCorruptExistingTargetWithoutReplacingIt(@TempDir Path directory)
       throws IOException {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25036L);
     Path target = directory.resolve(executionId + ".json");
     Files.writeString(target, "{}");
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -337,8 +338,8 @@ class FileExecutionExitJournalTest {
               journal.write(
                   record(
                       executionId,
-                      UUID.randomUUID(),
-                      UUID.randomUUID(),
+                      TestIds.id(25037L),
+                      TestIds.id(25038L),
                       ExecutionExitState.STUDIO_EXITED,
                       T0)));
     }
@@ -349,7 +350,7 @@ class FileExecutionExitJournalTest {
   void writeRejectsUnreadableExistingTargetWithoutReplacingIt(@TempDir Path directory)
       throws IOException {
     assumePosixNonRoot(directory);
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25039L);
     Path target = directory.resolve(executionId + ".json");
     Files.writeString(target, "{}");
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -361,8 +362,8 @@ class FileExecutionExitJournalTest {
                 journal.write(
                     record(
                         executionId,
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
+                        TestIds.id(25040L),
+                        TestIds.id(25041L),
                         ExecutionExitState.STUDIO_EXITED,
                         T0)));
       } finally {
@@ -374,7 +375,7 @@ class FileExecutionExitJournalTest {
 
   @Test
   void writeAndDeleteReportNonRegularTarget(@TempDir Path directory) throws IOException {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25042L);
     Path target = directory.resolve(executionId + ".json");
     Files.createDirectories(target);
     Files.writeString(target.resolve("child"), "x");
@@ -386,8 +387,8 @@ class FileExecutionExitJournalTest {
               journal.write(
                   record(
                       executionId,
-                      UUID.randomUUID(),
-                      UUID.randomUUID(),
+                      TestIds.id(25043L),
+                      TestIds.id(25044L),
                       ExecutionExitState.STUDIO_EXITED,
                       T0)));
       assertThrows(ExecutionExitJournalException.class, () -> journal.delete(executionId));
@@ -398,13 +399,13 @@ class FileExecutionExitJournalTest {
   @Test
   void loadAllReportsRecordStoredUnderAnotherExecutionId(@TempDir Path directory)
       throws IOException {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25045L);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(
           record(
               executionId,
-              UUID.randomUUID(),
-              UUID.randomUUID(),
+              TestIds.id(25046L),
+              TestIds.id(25047L),
               ExecutionExitState.STUDIO_EXITED,
               T0));
     }
@@ -422,12 +423,12 @@ class FileExecutionExitJournalTest {
   @Test
   void operationsAfterCloseFailAndCloseIsIdempotent(@TempDir Path directory) {
     FileExecutionExitJournal journal = new FileExecutionExitJournal(directory);
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25048L);
     journal.write(
         record(
             executionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25049L),
+            TestIds.id(25050L),
             ExecutionExitState.STUDIO_EXITED,
             T0));
     journal.close();
@@ -441,8 +442,8 @@ class FileExecutionExitJournalTest {
             journal.write(
                 record(
                     executionId,
-                    UUID.randomUUID(),
-                    UUID.randomUUID(),
+                    TestIds.id(25051L),
+                    TestIds.id(25052L),
                     ExecutionExitState.STUDIO_EXITED,
                     T0)));
   }
@@ -451,14 +452,14 @@ class FileExecutionExitJournalTest {
   void remoteRecordRoundTripsParentAndTarget(@TempDir Path directory) {
     ExecutionExitJournalRecord record =
         ExecutionExitFixtures.journalRecord(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25053L),
+            TestIds.id(25054L),
+            TestIds.id(25055L),
             1,
             UUID.randomUUID(),
             ExecutionExitKind.REMOTE,
-            UUID.randomUUID(),
-            EnvironmentId.of(UUID.randomUUID()),
+            TestIds.id(25056L),
+            EnvironmentId.of(TestIds.id(25057L)),
             ExecutionExitJournalStage.EXIT_PROOF,
             ExecutionExitState.REMOTE_ACKNOWLEDGED,
             T0);
@@ -475,11 +476,11 @@ class FileExecutionExitJournalTest {
       Files.writeString(
           entry,
           "{\"executionId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25058L)
               + "\",\"threadId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25059L)
               + "\",\"invocationId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25060L)
               + "\",\"attempt\":1,\"ownerLeaseToken\":\""
               + LEASE_ID
               + "\",\"kind\":\"TOOL\","
@@ -489,11 +490,11 @@ class FileExecutionExitJournalTest {
       Files.writeString(
           entry,
           "{\"executionId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25061L)
               + "\",\"threadId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25062L)
               + "\",\"invocationId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25063L)
               + "\",\"attempt\":1,\"ownerLeaseToken\":\""
               + LEASE_ID
               + "\",\"kind\":\"TOOL\","
@@ -506,11 +507,11 @@ class FileExecutionExitJournalTest {
       Files.writeString(
           entry,
           "{\"executionId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25064L)
               + "\",\"threadId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25065L)
               + "\",\"invocationId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25066L)
               + "\",\"attempt\":1,\"ownerLeaseToken\":\""
               + LEASE_ID
               + "\",\"kind\":\"TOOL\","
@@ -523,11 +524,11 @@ class FileExecutionExitJournalTest {
       Files.writeString(
           entry,
           "{\"executionId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25067L)
               + "\",\"threadId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25068L)
               + "\",\"invocationId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25069L)
               + "\",\"attempt\":\"one\",\"ownerLeaseToken\":\""
               + LEASE_ID
               + "\",\"kind\":\"TOOL\","
@@ -540,11 +541,11 @@ class FileExecutionExitJournalTest {
       Files.writeString(
           entry,
           "{\"executionId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25070L)
               + "\",\"threadId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25071L)
               + "\",\"invocationId\":\""
-              + UUID.randomUUID()
+              + TestIds.id(25072L)
               + "\",\"attempt\":1,\"ownerLeaseToken\":\"\",\"kind\":\"TOOL\","
               + "\"parentExecutionId\":null,\"environmentId\":null,\"targetState\":\"STUDIO_EXITED\","
               + "\"confirmedAt\":\""
@@ -561,9 +562,9 @@ class FileExecutionExitJournalTest {
     assumePosixNonRoot(directory);
     ExecutionExitJournalRecord proof =
         record(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25073L),
+            TestIds.id(25074L),
+            TestIds.id(25075L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     ExecutionIdentity identity =
@@ -595,9 +596,9 @@ class FileExecutionExitJournalTest {
   void postRenameForceFailureKeepsRecordAndRepeatsForceForExistingProof(@TempDir Path directory)
       throws Exception {
     assumePosixNonRoot(directory);
-    UUID executionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = TestIds.id(25076L);
+    Long threadId = TestIds.id(25077L);
+    Long invocationId = TestIds.id(25078L);
     ExecutionExitJournalRecord renamed =
         record(executionId, threadId, invocationId, ExecutionExitState.STUDIO_EXITED, T0);
 
@@ -643,12 +644,12 @@ class FileExecutionExitJournalTest {
   void directoryWithoutWriteRejectsTemporaryCreationAndLeavesNoJsonOrTemporaryFile(
       @TempDir Path directory) throws Exception {
     assumePosixNonRoot(directory);
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25079L);
     ExecutionExitJournalRecord record =
         record(
             executionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25080L),
+            TestIds.id(25081L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
 
@@ -672,9 +673,9 @@ class FileExecutionExitJournalTest {
     assumePosixNonRoot(directory);
     ExecutionExitJournalRecord record =
         record(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25082L),
+            TestIds.id(25083L),
+            TestIds.id(25084L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
 
@@ -705,9 +706,9 @@ class FileExecutionExitJournalTest {
 
     ExecutionExitJournalRecord record =
         record(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25085L),
+            TestIds.id(25086L),
+            TestIds.id(25087L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -729,9 +730,9 @@ class FileExecutionExitJournalTest {
 
     ExecutionExitJournalRecord record =
         record(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25088L),
+            TestIds.id(25089L),
+            TestIds.id(25090L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -743,12 +744,12 @@ class FileExecutionExitJournalTest {
   @Test
   void strictJsonParsingRejectsNonObjectDuplicateKeysAndTrailingTokens(@TempDir Path directory)
       throws IOException {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25091L);
     ExecutionExitJournalRecord valid =
         record(
             executionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25092L),
+            TestIds.id(25093L),
             ExecutionExitState.STUDIO_EXITED,
             T0);
     Path entry = directory.resolve(executionId + ".json");
@@ -775,10 +776,10 @@ class FileExecutionExitJournalTest {
   void unreadableRecordIsReportedWithoutBlockingHealthyRecords(@TempDir Path directory)
       throws IOException {
     Assumptions.assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
-    UUID healthyId = UUID.randomUUID();
+    Long healthyId = TestIds.id(25094L);
     ExecutionExitJournalRecord healthy =
         record(
-            healthyId, UUID.randomUUID(), UUID.randomUUID(), ExecutionExitState.STUDIO_EXITED, T0);
+            healthyId, TestIds.id(25095L), TestIds.id(25096L), ExecutionExitState.STUDIO_EXITED, T0);
     Path entry = directory.resolve(UUID.randomUUID() + ".json");
     Files.writeString(entry, "{}");
     Files.setPosixFilePermissions(entry, PosixFilePermissions.fromString("---------"));
@@ -1011,14 +1012,14 @@ class FileExecutionExitJournalTest {
 
   @Test
   void writesFlatCanonicalJsonBytesForPreparedAndProof(@TempDir Path directory) throws IOException {
-    UUID executionId = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    Long executionId = TestIds.id(1004L);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(prepared(executionId));
       assertEquals(
-          "{\"executionId\":\"44444444-4444-4444-4444-444444444444\","
-              + "\"threadId\":\"22222222-2222-2222-2222-222222222222\","
+          "{\"executionId\":\"1004\","
+              + "\"threadId\":\"1002\","
               + "\"turnStartEntryId\":null,"
-              + "\"invocationId\":\"33333333-3333-3333-3333-333333333333\","
+              + "\"invocationId\":\"1003\","
               + "\"attempt\":1,"
               + "\"ownerLeaseToken\":\"11111111-1111-1111-1111-111111111111\","
               + "\"kind\":\"TOOL\","
@@ -1032,10 +1033,10 @@ class FileExecutionExitJournalTest {
 
       journal.write(proof(executionId, ExecutionExitState.STUDIO_EXITED));
       assertEquals(
-          "{\"executionId\":\"44444444-4444-4444-4444-444444444444\","
-              + "\"threadId\":\"22222222-2222-2222-2222-222222222222\","
+          "{\"executionId\":\"1004\","
+              + "\"threadId\":\"1002\","
               + "\"turnStartEntryId\":null,"
-              + "\"invocationId\":\"33333333-3333-3333-3333-333333333333\","
+              + "\"invocationId\":\"1003\","
               + "\"attempt\":1,"
               + "\"ownerLeaseToken\":\"11111111-1111-1111-1111-111111111111\","
               + "\"kind\":\"TOOL\","
@@ -1051,7 +1052,7 @@ class FileExecutionExitJournalTest {
 
   @Test
   void preparedRecordIsDurableAndUpgradesToExitProof(@TempDir Path directory) throws IOException {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25097L);
     ExecutionExitJournalRecord prepared = prepared(executionId);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       assertEquals(prepared, journal.write(prepared));
@@ -1078,7 +1079,7 @@ class FileExecutionExitJournalTest {
 
   @Test
   void preparedCannotRegressAfterProofAndDifferentEvidenceIsAConflict(@TempDir Path directory) {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25098L);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(proof(executionId, ExecutionExitState.STUDIO_EXITED));
 
@@ -1100,7 +1101,7 @@ class FileExecutionExitJournalTest {
   @Test
   void heldJournalKeepsTheDirectoryLockUntilProcessExit(@TempDir Path directory) {
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
-      journal.write(prepared(UUID.randomUUID()));
+      journal.write(prepared(TestIds.id(25099L)));
       journal.holdUntilProcessExit();
     }
     // 仍有无法证明退出的物理执行：锁必须保留到 JVM 退出，新进程不得接管同一目录。
@@ -1131,17 +1132,17 @@ class FileExecutionExitJournalTest {
 
   @Test
   void remotePreparedJournalEntryIsRejectedOnDecode(@TempDir Path directory) throws IOException {
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25100L);
     ExecutionExitJournalRecord remote =
         ExecutionExitFixtures.journalRecord(
             executionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25101L),
+            TestIds.id(25102L),
             1,
             UUID.randomUUID(),
             ExecutionExitKind.REMOTE,
-            UUID.randomUUID(),
-            EnvironmentId.of(UUID.randomUUID()),
+            TestIds.id(25103L),
+            EnvironmentId.of(TestIds.id(25104L)),
             ExecutionExitJournalStage.EXIT_PROOF,
             ExecutionExitState.REMOTE_ACKNOWLEDGED,
             T0);
@@ -1163,7 +1164,7 @@ class FileExecutionExitJournalTest {
       throws IOException {
     FileExecutionExitJournal journal = new FileExecutionExitJournal(directory);
     try {
-      journal.write(prepared(UUID.randomUUID()));
+      journal.write(prepared(TestIds.id(25105L)));
       journal.holdUntilProcessExit();
     } finally {
       journal.close();
@@ -1195,25 +1196,25 @@ class FileExecutionExitJournalTest {
     return output.lines().findFirst().orElse("");
   }
 
-  private static ExecutionExitJournalRecord prepared(UUID executionId) {
+  private static ExecutionExitJournalRecord prepared(Long executionId) {
     return ExecutionExitJournalRecord.prepared(identity(executionId));
   }
 
-  private static ExecutionExitJournalRecord proof(UUID executionId, ExecutionExitState state) {
+  private static ExecutionExitJournalRecord proof(Long executionId, ExecutionExitState state) {
     return ExecutionExitJournalRecord.exitProof(fact(executionId), state, T0.plusMillis(10));
   }
 
-  private static ExecutionIdentity identity(UUID executionId) {
+  private static ExecutionIdentity identity(Long executionId) {
     return ExecutionExitFixtures.localIdentity(
         executionId,
-        UUID.fromString("22222222-2222-2222-2222-222222222222"),
-        UUID.fromString("33333333-3333-3333-3333-333333333333"),
+        TestIds.id(1002L),
+        TestIds.id(1003L),
         1,
         LEASE_ID,
         ExecutionExitKind.TOOL);
   }
 
-  private static ExecutionExitFact fact(UUID executionId) {
+  private static ExecutionExitFact fact(Long executionId) {
     ExecutionIdentity identity = identity(executionId);
     return ExecutionExitFixtures.fact(
         identity.executionId(),
@@ -1232,9 +1233,9 @@ class FileExecutionExitJournalTest {
   }
 
   private static ExecutionExitJournalRecord record(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       ExecutionExitState state,
       Instant confirmedAt) {
     return ExecutionExitFixtures.journalRecord(

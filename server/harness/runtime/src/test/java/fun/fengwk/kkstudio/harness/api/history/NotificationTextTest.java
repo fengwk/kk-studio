@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,13 +18,12 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.UUID;
 
 /** 子任务与 shell 共用的结构化完成消息渲染契约。 */
 class NotificationTextTest {
 
-  private static final UUID CHILD_THREAD_ID =
-      UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+  private static final Long CHILD_THREAD_ID =
+      TestIds.id(170L);
 
   private static JobReceipt receipt(JobStatus status, String report, String error) {
     return new JobReceipt(
@@ -131,7 +132,7 @@ class NotificationTextTest {
     for (int i = 1; i <= 2; i++) {
       var reminder =
           new NotificationPayload(
-              new UUID(0, i),
+              TestIds.key(i),
               NotificationKind.TASK_BUDGET,
               CHILD_THREAD_ID,
               null,

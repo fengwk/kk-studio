@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
@@ -33,12 +35,12 @@ import java.util.List;
 import java.util.UUID;
 
 class HarnessRuntimeAbandonExitTest {
-  private static final UUID ACTOR = new UUID(1L, 1L);
-  private static final UUID OTHER_ACTOR = new UUID(1L, 2L);
+  private static final Long ACTOR = TestIds.id(1000L + (1L));
+  private static final Long OTHER_ACTOR = TestIds.id(1000L + (2L));
   private final InMemoryHarnessStore store = new InMemoryHarnessStore();
   private final HarnessRuntime runtime =
       HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
-  private final UUID threadId = seedBaseline(store).threadId();
+  private final Long threadId = seedBaseline(store).threadId();
 
   @Test
   void abandonmentRequiresStoppedOwnershipAndCurrentVersion() {
@@ -128,22 +130,22 @@ class HarnessRuntimeAbandonExitTest {
         assertThrows(
             DomainException.class,
             () ->
-                runtime.abandonExecution(UUID.randomUUID(), UUID.randomUUID(), ACTOR, unused, 0L));
+                runtime.abandonExecution(TestIds.id(25001L), TestIds.id(25002L), ACTOR, unused, 0L));
     assertEquals("thread", missingThread.resource());
     var missingExecution =
         assertThrows(
             DomainException.class,
-            () -> runtime.abandonExecution(threadId, UUID.randomUUID(), ACTOR, unused, 0L));
+            () -> runtime.abandonExecution(threadId, TestIds.id(25003L), ACTOR, unused, 0L));
     assertEquals("execution", missingExecution.resource());
     assertEquals(
         DomainErrorCode.VALIDATION,
         assertThrows(
                 DomainException.class,
-                () -> runtime.abandonExecution(threadId, UUID.randomUUID(), ACTOR, unused, -1L))
+                () -> runtime.abandonExecution(threadId, TestIds.id(25004L), ACTOR, unused, -1L))
             .code());
   }
 
-  private long stop(UUID thread) {
+  private long stop(Long thread) {
     long version = runtime.getThreadSnapshot(thread).thread().version();
     return runtime
         .stopTurn(
@@ -156,18 +158,18 @@ class HarnessRuntimeAbandonExitTest {
     return store.transaction(tx -> tx.exits().find(fact.executionId()).orElseThrow());
   }
 
-  private ExecutionExitFact register(UUID threadId, UUID actor) {
+  private ExecutionExitFact register(Long threadId, Long actor) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
-          UUID start = tx.nextId();
-          UUID message = tx.nextId();
+          Long start = tx.nextId();
+          Long message = tx.nextId();
           var settings = branchSettings();
           var identity =
               new TurnIdentity(
                   tx.nextId(),
                   actor,
-                  new UUID(0L, 999L),
+                  TestIds.id(999L),
                   new TurnIdentity.AgentRef(
                       settings.agentId(), actor, settings.execution().driver()),
                   null,

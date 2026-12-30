@@ -1,6 +1,9 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -42,15 +45,13 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** history payload record 的不变量：role/metadata 矩阵、synthetic tool result 与 turn end。 */
 class HistoryEntryPayloadTest {
-  private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
+  private static final Long OWNER_THREAD_ID = TestIds.id(1L);
 
   private static final ToolResultMetadata TOOL_METADATA =
       new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null);
@@ -179,10 +180,10 @@ class HistoryEntryPayloadTest {
                 OWNER_THREAD_ID, TurnEndOutcome.COMPLETED, true, TurnEndReason.USER_STOP));
     TurnIdentity mismatch =
         new TurnIdentity(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new UUID(0L, 999L),
-            new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), "builtin"),
+            TestIds.id(25001L),
+            TestIds.id(25002L),
+            TestIds.id(999L),
+            new TurnIdentity.AgentRef(TestIds.id(25003L), TestIds.id(25004L), "builtin"),
             null,
             List.of(),
             0);
@@ -316,7 +317,7 @@ class HistoryEntryPayloadTest {
     assertEquals(
         "synthetic tool results must be UNKNOWN with HISTORY_CUT reason",
         syntheticWrongStatus.getMessage());
-    ToolInputReceipt receipt = new ToolInputReceipt(id(21L), id(22L), Instant.EPOCH);
+    ToolInputReceipt receipt = new ToolInputReceipt(key(21L), id(22L), Instant.EPOCH);
     IllegalArgumentException syntheticWithReceipt =
         assertThrows(
             IllegalArgumentException.class,
@@ -440,7 +441,7 @@ class HistoryEntryPayloadTest {
 
   private static final BranchSettings SETTINGS =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("coding".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(903L),
           new ExecutionSelection("fake", "{}"));
   private static final Instant TIME = Instant.ofEpochSecond(1000L);
 

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.environment;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** EnvironmentCapabilityTool 的委托、环境绑定缺失防护与构造一致性校验测试。 */
@@ -247,9 +248,9 @@ class EnvironmentCapabilityToolTest {
 
     ToolExecutionContext context =
         new ToolExecutionContext(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            TestIds.id(25001L),
+            TestIds.id(25002L),
+            TestIds.id(25003L),
             Instant.now(),
             TurnMediaCapabilities.NONE,
             Optional.of(boundEnv));

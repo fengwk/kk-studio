@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.job;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -7,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.time.Instant;
-import java.util.UUID;
 
 class ShellJobTest {
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
@@ -18,10 +19,10 @@ class ShellJobTest {
 
   private ShellJob ready(String title) {
     return new ShellJob(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new EnvironmentId(UUID.randomUUID()),
+        TestIds.id(25001L),
+        TestIds.id(25002L),
+        TestIds.id(25003L),
+        new EnvironmentId(TestIds.id(25004L)),
         "call",
         title,
         "{}",

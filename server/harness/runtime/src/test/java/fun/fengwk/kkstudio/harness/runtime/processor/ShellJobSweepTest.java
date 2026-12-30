@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.*;
@@ -11,7 +13,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Function;
 
 class ShellJobSweepTest {
@@ -30,8 +31,8 @@ class ShellJobSweepTest {
     var store = mock(HarnessStore.class);
     var tx = mock(HarnessStore.Transaction.class, RETURNS_DEEP_STUBS);
     var job = mock(ShellJob.class);
-    when(job.id()).thenReturn(UUID.randomUUID());
-    when(job.threadId()).thenReturn(UUID.randomUUID());
+    when(job.id()).thenReturn(TestIds.id(25001L));
+    when(job.threadId()).thenReturn(TestIds.id(25002L));
     when(tx.now()).thenReturn(Instant.EPOCH);
     when(tx.shellJobs().loadOverdue(any(), anyInt())).thenReturn(List.of(job, job));
     when(tx.threads().lock(any())).thenThrow(new IllegalStateException("lock unavailable"));

@@ -79,7 +79,7 @@ class TurnPlanTest {
   void hasDeferredUserMessagesDerivesFromPlannedMinusConsumed() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
-    UUID messageCommandId =
+    Long messageCommandId =
         seedCommand(
             store,
             baseline.threadId(),
@@ -284,9 +284,9 @@ class TurnPlanTest {
         new TurnIdentity(
             TestIds.id(103),
             TestIds.id(104),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             agent,
-            new TurnIdentity.Placement(TestIds.id(105), new UUID(0L, 998L), "/dispatch"),
+            new TurnIdentity.Placement(TestIds.id(105), TestIds.id(998L), "/dispatch"),
             List.of(),
             7);
     var history = new ArrayList<>(source.entries());
@@ -341,10 +341,10 @@ class TurnPlanTest {
     var agent = new TurnIdentity.AgentRef(source.baseSettings().agentId(), TestIds.id(202), "fake");
     var oldIdentity =
         new TurnIdentity(
-            TestIds.id(203), TestIds.id(202), new UUID(0L, 999L), agent, null, List.of(), 1);
+            TestIds.id(203), TestIds.id(202), TestIds.id(999L), agent, null, List.of(), 1);
     var newIdentity =
         new TurnIdentity(
-            TestIds.id(204), TestIds.id(202), new UUID(0L, 999L), agent, null, List.of(), 1);
+            TestIds.id(204), TestIds.id(202), TestIds.id(999L), agent, null, List.of(), 1);
     var oldNotification = notification(store, baseline.threadId(), 205);
     var user =
         command(
@@ -375,11 +375,11 @@ class TurnPlanTest {
     assertEquals(List.of(user), plan.consumedCommands());
   }
 
-  private static ThreadCommand notification(InMemoryHarnessStore store, UUID threadId, long id) {
+  private static ThreadCommand notification(InMemoryHarnessStore store, Long threadId, long id) {
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(
-                TestIds.id(id),
+                TestIds.key(id),
                 NotificationKind.JOB_RESULT,
                 TestIds.id(111),
                 new JobReceipt(
@@ -397,7 +397,7 @@ class TurnPlanTest {
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */
-  private static Supplier<UUID> ids(long base) {
+  private static Supplier<Long> ids(long base) {
     AtomicLong sequence = new AtomicLong();
     return () -> TestIds.id(base + sequence.incrementAndGet());
   }
@@ -407,8 +407,8 @@ class TurnPlanTest {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     EntryPath candidatePath = path(store, baseline.threadId());
-    UUID threadId = baseline.threadId();
-    UUID sessionId = baseline.sessionId();
+    Long threadId = baseline.threadId();
+    Long sessionId = baseline.sessionId();
     assertThrows(
         IllegalArgumentException.class,
         () -> validPlan(threadId, sessionId, -1L, candidatePath, TestIds.id(99), TestIds.id(100)));
@@ -454,12 +454,12 @@ class TurnPlanTest {
   }
 
   private static TurnPlan validPlan(
-      UUID threadId,
-      UUID sessionId,
+      Long threadId,
+      Long sessionId,
       long cutoffSequence,
       EntryPath candidatePath,
-      UUID turnStartEntryId,
-      UUID candidateHeadEntryId) {
+      Long turnStartEntryId,
+      Long candidateHeadEntryId) {
     return new TurnPlan(
         threadId,
         sessionId,

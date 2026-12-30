@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.api.command;
 
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -18,7 +20,7 @@ class ThreadCommandTest {
 
   private static final Instant CREATED = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant CANCELLED = CREATED.plusSeconds(1);
-  private static final UUID STOP_REQUEST = id(88L);
+  private static final UUID STOP_REQUEST = key(88L);
 
   @Test
   void derivesStateAndTypeFromCommandFacts() {
@@ -41,26 +43,26 @@ class ThreadCommandTest {
         () -> new ThreadCommand(id(1L), 1L, payload(), null, HASH, null, null, null, CREATED));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ThreadCommand(id(1L), 0L, payload(), id(99L), HASH, null, null, null, CREATED));
+        () -> new ThreadCommand(id(1L), 0L, payload(), key(99L), HASH, null, null, null, CREATED));
     // applied 与 stopRequestId 互斥。
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ThreadCommand(
-                id(1L), 1L, payload(), id(99L), HASH, id(99L), STOP_REQUEST, CANCELLED, CREATED));
+                id(1L), 1L, payload(), key(99L), HASH, id(99L), STOP_REQUEST, CANCELLED, CREATED));
     assertThrows(
         NullPointerException.class,
-        () -> new ThreadCommand(id(1L), 1L, payload(), id(99L), HASH, null, null, null, null));
+        () -> new ThreadCommand(id(1L), 1L, payload(), key(99L), HASH, null, null, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ThreadCommand(
-                id(1L), 1L, payload(), id(99L), "not-a-hash", null, null, null, CREATED));
+                id(1L), 1L, payload(), key(99L), "not-a-hash", null, null, null, CREATED));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ThreadCommand(
-                id(1L), 1L, payload(), id(99L), "A".repeat(64), null, null, null, CREATED));
+                id(1L), 1L, payload(), key(99L), "A".repeat(64), null, null, null, CREATED));
   }
 
   @Test
@@ -104,9 +106,9 @@ class ThreadCommandTest {
                 1L,
                 ThreadCommandType.USER_MESSAGE,
                 payload(),
-                id(99L),
+                key(99L),
                 HASH,
-                id(88),
+                key(88),
                 null,
                 null,
                 CREATED,
@@ -119,7 +121,7 @@ class ThreadCommandTest {
                 1L,
                 ThreadCommandType.USER_MESSAGE,
                 null,
-                id(99L),
+                key(99L),
                 HASH,
                 null,
                 null,
@@ -134,7 +136,7 @@ class ThreadCommandTest {
                 1L,
                 ThreadCommandType.USER_MESSAGE,
                 null,
-                id(99L),
+                key(99L),
                 HASH,
                 null,
                 STOP_REQUEST,
@@ -149,7 +151,7 @@ class ThreadCommandTest {
                 1L,
                 ThreadCommandType.CUSTOM_MESSAGE,
                 payload(),
-                id(99L),
+                key(99L),
                 HASH,
                 null,
                 null,
@@ -183,7 +185,7 @@ class ThreadCommandTest {
       long id,
       long threadId,
       long sequence,
-      UUID appliedEntryId,
+      Long appliedEntryId,
       UUID stopRequestId,
       Instant cancelledAt) {
     if (appliedEntryId != null) {
@@ -192,7 +194,7 @@ class ThreadCommandTest {
           sequence,
           ThreadCommandType.USER_MESSAGE,
           null,
-          id(id),
+          key(id),
           HASH,
           appliedEntryId,
           stopRequestId,
@@ -204,7 +206,7 @@ class ThreadCommandTest {
         id(threadId),
         sequence,
         payload(),
-        id(id),
+        key(id),
         HASH,
         appliedEntryId,
         stopRequestId,

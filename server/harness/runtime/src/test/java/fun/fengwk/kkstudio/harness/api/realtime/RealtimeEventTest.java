@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.realtime;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -21,16 +23,16 @@ class RealtimeEventTest {
     Instant createdAt = Instant.parse("2026-07-23T00:00:00Z");
     RealtimeEvent.ModelDelta event =
         new RealtimeEvent.ModelDelta(
-            UUID.fromString("00000000-0000-0000-0000-000000000001"),
-            UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            TestIds.id(1L),
+            TestIds.id(2L),
             3,
             4L,
             new ProviderStreamEvent.TextDelta("delta"),
             createdAt);
 
-    assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000001"), event.threadId());
+    assertEquals(TestIds.id(1L), event.threadId());
     assertEquals(
-        UUID.fromString("00000000-0000-0000-0000-000000000002"), event.modelInvocationId());
+        TestIds.id(2L), event.modelInvocationId());
     assertEquals(3, event.attempt());
     assertEquals(4L, event.sequence());
     assertEquals(createdAt, event.createdAt());
@@ -45,8 +47,8 @@ class RealtimeEventTest {
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ModelDelta(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 0,
                 1L,
                 delta,
@@ -55,8 +57,8 @@ class RealtimeEventTest {
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ModelDelta(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 0L,
                 delta,
@@ -65,8 +67,8 @@ class RealtimeEventTest {
         NullPointerException.class,
         () ->
             new RealtimeEvent.ModelDelta(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 1L,
                 null,
@@ -75,8 +77,8 @@ class RealtimeEventTest {
         NullPointerException.class,
         () ->
             new RealtimeEvent.ModelDelta(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 1L,
                 delta,
@@ -85,8 +87,8 @@ class RealtimeEventTest {
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ModelDelta(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 1L,
                 delta,
@@ -98,14 +100,14 @@ class RealtimeEventTest {
     Instant createdAt = Instant.parse("2026-07-23T00:00:00Z");
     RealtimeEvent.ModelCheckpoint event =
         new RealtimeEvent.ModelCheckpoint(
-            UUID.fromString("00000000-0000-0000-0000-000000000001"),
-            UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            TestIds.id(1L),
+            TestIds.id(2L),
             3,
             9L,
             createdAt);
 
     assertEquals(
-        UUID.fromString("00000000-0000-0000-0000-000000000002"), event.modelInvocationId());
+        TestIds.id(2L), event.modelInvocationId());
     assertEquals(3, event.attempt());
     assertEquals(9L, event.sequence());
     assertEquals(createdAt, event.createdAt());
@@ -114,8 +116,8 @@ class RealtimeEventTest {
   @Test
   void modelCheckpointRejectsInvalidIdentity() {
     Instant now = Instant.parse("2026-07-23T00:00:00Z");
-    UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-    UUID invocationId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    Long threadId = TestIds.id(1L);
+    Long invocationId = TestIds.id(2L);
 
     assertThrows(
         IllegalArgumentException.class,
@@ -145,22 +147,22 @@ class RealtimeEventTest {
         new ToolResult("call-1", List.of(new TextResultContent("partial")), false, "{}");
     RealtimeEvent.ToolPartial event =
         new RealtimeEvent.ToolPartial(
-            UUID.fromString("00000000-0000-0000-0000-000000000001"),
-            UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            TestIds.id(1L),
+            TestIds.id(2L),
             3,
             eventId,
             partial,
             now);
 
-    assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000002"), event.toolInvocationId());
+    assertEquals(TestIds.id(2L), event.toolInvocationId());
     assertEquals(eventId, event.eventId());
     assertEquals(now, event.createdAt());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 0,
                 eventId,
                 partial,
@@ -170,8 +172,8 @@ class RealtimeEventTest {
         NullPointerException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 null,
                 partial,
@@ -180,8 +182,8 @@ class RealtimeEventTest {
         NullPointerException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 eventId,
                 null,
@@ -190,8 +192,8 @@ class RealtimeEventTest {
         NullPointerException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 eventId,
                 partial,
@@ -200,8 +202,8 @@ class RealtimeEventTest {
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                TestIds.id(1L),
+                TestIds.id(2L),
                 1,
                 eventId,
                 partial,

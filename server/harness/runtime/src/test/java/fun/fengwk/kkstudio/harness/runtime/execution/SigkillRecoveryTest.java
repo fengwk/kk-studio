@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,8 +46,8 @@ class SigkillRecoveryTest {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setClock(CLOCK);
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    UUID executionId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = TestIds.id(25001L);
+    Long invocationId = TestIds.id(25002L);
     UUID ownerLeaseToken = UUID.randomUUID();
     ExecutionIdentity identity =
         ExecutionExitFixtures.localIdentity(
