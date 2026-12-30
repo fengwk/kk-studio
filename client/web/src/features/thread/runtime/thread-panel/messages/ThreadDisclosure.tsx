@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { announceTranscriptReading } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import { useI18n } from '@/shared/i18n'
 import { HEADER_COLLAPSED_LINES } from '@/features/thread/runtime/thread-panel/messages/disclosure-policy'
 import type { ThreadDisclosureProps } from '@/features/thread/runtime/thread-panel/messages/thread-disclosure.types'
@@ -11,8 +10,7 @@ import './thread-disclosure.css'
  * 它只负责布局和展开交互；语义、配额与内容截取由调用方决定。
  *
  * - chevron 只在收起/展开视图不同时出现：收起时由 hasDetails 或 header 的 CSS 截断
- *   决定，展开时始终显示；
- * - 展开/收起属于阅读意图，通知外层 transcript 暂停自动贴底。
+ *   决定，展开时始终显示。
  */
 export function ThreadDisclosure({
   header,
@@ -29,7 +27,6 @@ export function ThreadDisclosure({
   ...rest
 }: ThreadDisclosureProps) {
   const { t } = useI18n()
-  const sectionRef = useRef<HTMLElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const [headerClipped, setHeaderClipped] = useState(false)
 
@@ -72,14 +69,6 @@ export function ThreadDisclosure({
     }
   }, [expanded])
 
-  const toggle = () => {
-    const element = sectionRef.current
-    if (element != null) {
-      announceTranscriptReading(element, 'disclosure-toggle')
-    }
-    onExpandedChange(!expanded)
-  }
-
   const canToggle = expanded || hasDetails || headerClipped
   const toggleLabel = expanded
     ? t('ai.runtime.disclosure.collapseDetails')
@@ -88,7 +77,6 @@ export function ThreadDisclosure({
   return (
     <section
       {...rest}
-      ref={sectionRef}
       className={['thread-block', 'thread-disclosure', `is-${tone}`, className].filter(Boolean).join(' ')}
       aria-label={label}
       title={label}
@@ -114,7 +102,7 @@ export function ThreadDisclosure({
             aria-expanded={expanded}
             aria-label={toggleLabel}
             title={toggleLabel}
-            onClick={toggle}
+            onClick={() => onExpandedChange(!expanded)}
           >
             {expanded
               ? <ChevronDown aria-hidden="true" />

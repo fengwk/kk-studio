@@ -6,7 +6,6 @@ import {
   projectThinkingLine,
   type ThinkingLineProjection,
 } from '@/features/thread/runtime/thread-panel/messages/thinking-text'
-import { announceTranscriptReading } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import { useI18n } from '@/shared/i18n'
 import { MarkdownRenderer } from '@/shared/ui/markdown/MarkdownRenderer'
 import './thinking-block.css'
@@ -72,10 +71,7 @@ export function ThinkingBlock({ thinking }: { thinking: string }) {
         className="thread-thinking-toggle"
         aria-expanded={expanded}
         aria-label={t(expanded ? 'ai.runtime.thinking.collapse' : 'ai.runtime.thinking.expand')}
-        onClick={(event) => {
-          announceTranscriptReading(event.currentTarget, 'thinking-toggle')
-          setExpanded((current) => !current)
-        }}
+        onClick={() => setExpanded((current) => !current)}
       >
         {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
       </button>

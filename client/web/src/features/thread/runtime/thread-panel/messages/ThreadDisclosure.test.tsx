@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ThreadDisclosure } from '@/features/thread/runtime/thread-panel/messages/ThreadDisclosure'
 import type { ThreadDisclosureProps } from '@/features/thread/runtime/thread-panel/messages/thread-disclosure.types'
-import { TRANSCRIPT_READING_INTENT_EVENT } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 
 function ControlledDisclosure({
   initialExpanded = false,
@@ -84,25 +83,17 @@ describe('ThreadDisclosure', () => {
     expect(container.querySelector('.thread-disclosure-toggle')).toBeNull()
   })
 
-  it('exposes the collapse state on the chevron and notifies transcript readers', async () => {
+  it('exposes the collapse state on the chevron', async () => {
     const user = userEvent.setup()
-    const onReadingIntent = vi.fn()
-    document.addEventListener(TRANSCRIPT_READING_INTENT_EVENT, onReadingIntent)
-    try {
-      render(<ControlledDisclosure {...baseProps()} />)
-      const toggle = screen.getByRole('button', { name: '展开详情' })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    render(<ControlledDisclosure {...baseProps()} />)
+    const toggle = screen.getByRole('button', { name: '展开详情' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
 
-      await user.click(toggle)
-      expect(screen.getByRole('button', { name: '收起详情' })).toHaveAttribute(
-        'aria-expanded',
-        'true',
-      )
-      expect(onReadingIntent).toHaveBeenCalledTimes(1)
-      expect(onReadingIntent.mock.calls[0]?.[0]).toMatchObject({ bubbles: true })
-    } finally {
-      document.removeEventListener(TRANSCRIPT_READING_INTENT_EVENT, onReadingIntent)
-    }
+    await user.click(toggle)
+    expect(screen.getByRole('button', { name: '收起详情' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
   })
 
   it('always keeps the expanded chevron reachable even without hidden details', () => {
