@@ -304,7 +304,8 @@ public class ChatSpaceWorkspaces {
       if (release) {
         rebuildRecovery.releaseOwned(threadId, operationId);
       }
-      if (failure instanceof DomainException domainFailure) {
+      // Once the host was called, even a failed final recheck cannot prove nothing changed.
+      if (!rebuildCalled && failure instanceof DomainException domainFailure) {
         throw domainFailure;
       }
       throw DomainException.unavailable(

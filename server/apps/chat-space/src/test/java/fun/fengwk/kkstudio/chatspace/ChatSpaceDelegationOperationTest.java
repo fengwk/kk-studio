@@ -238,11 +238,19 @@ class ChatSpaceDelegationOperationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN, create.execute(execution, args).getErrorCode());
 
-    doThrow(DomainException.unavailable("X", "later"))
+    doThrow(DomainException.unavailable("X", "private diagnostic"))
         .when(service)
         .sessionCreate(any(), any(), any());
+    var unavailable = create.execute(execution, args);
     assertEquals(
-        ExecutionErrorCode.EXECUTION_UNAVAILABLE, create.execute(execution, args).getErrorCode());
+        JSON.valueToTree(
+            Map.of(
+                "code", "UNAVAILABLE",
+                "outcome", "UNKNOWN",
+                "message",
+                    "The result could not be confirmed. Check the current state before resending.",
+                "key", key.toString())),
+        JSON.readTree(unavailable.getResultJson()));
 
     doThrow(DomainException.validation("title", "bad"))
         .when(service)

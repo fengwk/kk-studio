@@ -14,6 +14,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -124,6 +125,80 @@ class ExecutionOperationsTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), wrongCwd).getErrorCode());
+  }
+
+  @Test
+  void exposesOnlyThePublicBusinessDiagnosticAndOriginalKey() {
+    UUID key = new UUID(0, 3);
+    var handler =
+        new ExecutionOperations(
+            lookup,
+            List.of(
+                new ExecutionOperations.Operation() {
+                  @Override
+                  public String name() {
+                    return "test.write";
+                  }
+
+                  @Override
+                  public ExecutionResult execute(
+                      ExecutionLookup.Execution execution, List<String> args) {
+                    throw DomainException.conflict(
+                        "TURN_HEAD_CHANGED",
+                        "private diagnostic",
+                        Map.of("credential", "private value"));
+                  }
+                }));
+    var result =
+        handler.handle(
+            EnvironmentId.of(ENVIRONMENT),
+            call(
+                TURN,
+                "test.write",
+                "42",
+                "--key",
+                key.toString(),
+                "--confirmation",
+                new UUID(0, 4).toString()));
+    assertEquals(
+        json.valueToTree(
+            Map.of(
+                "code", "HEAD_CHANGED",
+                "outcome", "NOT_STARTED",
+                "message", "The thread history head changed. Run kk-cli thread status again.",
+                "key", key.toString())),
+        json.readTree(result.getResultJson()));
+  }
+
+  @Test
+  void anExistingUnresolvedCreationIsNotReportedAsNotStarted() {
+    var result =
+        ExecutionOperations.businessFailure(
+            DomainException.conflict("CREATION_IN_PROGRESS", "private diagnostic"),
+            List.of("--title", "--key", "--confirmation", new UUID(0, 4).toString()));
+    assertEquals(
+        json.valueToTree(
+            Map.of(
+                "code", "CREATION_IN_PROGRESS",
+                "outcome", "UNKNOWN",
+                "message",
+                    "The original result could not be confirmed. Check it before resending.")),
+        json.readTree(result.getResultJson()));
+  }
+
+  @Test
+  void unreviewedConflictReasonDoesNotClaimNonExecutionOrExposeDetails() {
+    var result =
+        ExecutionOperations.businessFailure(
+            DomainException.conflict("PRIVATE_REASON", "private diagnostic"), List.of());
+    assertEquals(
+        json.valueToTree(
+            Map.of(
+                "code", "CONFLICT",
+                "outcome", "UNKNOWN",
+                "message",
+                    "The result could not be confirmed. Check the current state before resending.")),
+        json.readTree(result.getResultJson()));
   }
 
   @Test

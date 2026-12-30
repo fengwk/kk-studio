@@ -402,9 +402,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     List<String> differentTitle = new ArrayList<>(args);
     differentTitle.set(differentTitle.indexOf("--title") + 1, "Different title");
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        op.execute(s.execution(), differentTitle).getErrorCode());
+    var rejected = op.execute(s.execution(), differentTitle);
+    assertConflict("IDEMPOTENCY_KEY_REUSED", rejected);
+    assertEquals(key.toString(), JSON.readTree(rejected.getResultJson()).path("key").asString());
 
     var managed =
         op.execute(
@@ -499,7 +499,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
           op.execute(s.execution(), bad).getErrorCode());
     }
-    assertTrue(ledger.listBySourceControl(s.control()).isEmpty());
+    assertTrue(
+        ledger.listBySourceControl(s.control()).isEmpty(),
+        "Session creation does not dispatch a turn; rejected arguments must not create a receipt");
     verify(creation, times(4)).create(any(), any(), any(), any(), any(), any());
   }
 
@@ -1019,9 +1021,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     RootFixture t2 = targetRoot(s.space(), s.actor(), s.env());
     UUID existingKey = UUID.randomUUID();
     insertCommandInternal(t2.threadId(), 50L, existingKey, nextId(), s.actor());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        send.execute(s.execution(), sendArgsWithKey(s, t2.threadId(), existingKey)).getErrorCode());
+    assertConflict(
+        "IDEMPOTENCY_KEY_REUSED",
+        send.execute(s.execution(), sendArgsWithKey(s, t2.threadId(), existingKey)));
     assertTrue(
         ledger.findByKey(s.control(), existingKey).isEmpty(),
         "Foreign pre-existing key must not be recorded");
@@ -1408,9 +1410,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     different.set(4, "Hash\nextra");
     different.set(8, "body");
     assertSuccess(branch.execute(s.execution(), first));
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        branch.execute(s.execution(), different).getErrorCode());
+    assertConflict("IDEMPOTENCY_KEY_REUSED", branch.execute(s.execution(), different));
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
     verify(sessionCreation, times(1))
         .branch(any(), any(), any(), any(), any(), any(), any(), any());
@@ -1483,9 +1483,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             .runtimeStatus());
 
     RootFixture fifth = targetRoot(s.space(), s.actor(), s.env());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        send.execute(s.execution(), sendArgs(s, fifth.threadId())).getErrorCode());
+    assertConflict(
+        "DELEGATION_CONCURRENCY_EXCEEDED",
+        send.execute(s.execution(), sendArgs(s, fifth.threadId())));
     assertEquals(4, ledger.listBySourceControl(s.control()).size());
     assertEquals(0, commandCount(fifth.threadId()));
 
@@ -1657,9 +1657,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         opId,
         ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
         List.of(active.threadId()));
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        sendOp.execute(s.execution(), appendArgs).getErrorCode());
+    assertConflict("THREAD_OPERATION_CONFLICT", sendOp.execute(s.execution(), appendArgs));
     assertEquals(0, ledger.listBySourceControl(s.control()).size());
     assertEquals(0, commandCount(active.threadId()));
 
@@ -2108,6 +2106,13 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         result.getErrorCode(),
         result.getResultJson());
     assertTrue(result.hasResultJson());
+    assertFalse(JSON.readTree(result.getResultJson()).has("code"), result.getResultJson());
+  }
+
+  private static void assertConflict(String code, ExecutionResult result) {
+    var diagnostic = JSON.readTree(result.getResultJson());
+    assertEquals(code, diagnostic.path("code").asString());
+    assertEquals("NOT_STARTED", diagnostic.path("outcome").asString());
   }
 
   private static void assertForbidden(ExecutionResult result) {

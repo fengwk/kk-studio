@@ -64,6 +64,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.time.Instant;
 import java.util.List;
@@ -499,8 +500,12 @@ class ChatSpaceWorkspacesTest {
     verify(rebuildRecovery, never()).register(any());
     when(admission.requireFreeSession(SESSION)).thenReturn(List.of(THREAD));
     when(hostWorkspace.rebuild(any(), any())).thenThrow(new IllegalStateException("unknown"));
-    assertThrows(
-        DomainException.class, () -> operation.execute(execution, executionId, args, "first"));
+    var failure =
+        assertThrows(
+            DomainException.class, () -> operation.execute(execution, executionId, args, "first"));
+    var result = json.readTree(ExecutionOperations.businessFailure(failure, args).getResultJson());
+    assertEquals("WORKSPACE_UNAVAILABLE", result.path("code").asString());
+    assertEquals("UNKNOWN", result.path("outcome").asString());
     assertEquals(
         "WORKSPACE_CONFIRMATION_REQUIRED",
         assertThrows(
