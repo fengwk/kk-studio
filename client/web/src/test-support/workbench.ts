@@ -10,11 +10,12 @@ export function mockTabs(...layouts: NonNullable<Patch['layout']>[]) {
     tabs.push(tab)
     return tab
   })
-  vi.spyOn(tabApi, 'patch').mockImplementation(async (id, { layout }) => {
-    const tab = tabs.find(item => item.id === id)!
-    if (layout) tab.layout = layout
-    tab.version = String(Number(tab.version) + 1)
-    return tab
+  vi.spyOn(tabApi, 'patch').mockImplementation(async (id, { expectedVersion, layout }) => {
+    const tab = tabs.find(item => item.id === id)
+    if (!tab || tab.version !== expectedVersion) throw new Error('Unexpected tab version')
+    const updated = { ...tab, layout: layout ?? tab.layout, version: String(Number(tab.version) + 1) }
+    tabs[tab.position] = updated
+    return updated
   })
   return tabs
 }

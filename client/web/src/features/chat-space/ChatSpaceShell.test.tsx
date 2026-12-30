@@ -21,12 +21,12 @@ const spaceId = id(2), groupId = id(10), architectureId = id(30), architectureTh
 const space: ChatSpaceDTO = { id: spaceId, ownerUserId: '1', title: 'Studio', version: '0' }
 const tree: ChatSpaceTreeDTO = {
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
-  sessions: [{ workspaceMode: 'EXISTING', id: architectureId, groupId, position: 0, title: 'Architecture', threads: [{ id: architectureThreadId, title: 'Design', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
+  sessions: [{ workspaceMode: 'EXISTING', id: architectureId, groupId, position: 0, title: 'Architecture', threads: [{ id: architectureThreadId, title: 'Design', cwd: '/work', headEntryId: '101', canCompare: true }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
 }
 const initialThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
 const publicThreadsTree: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
   workspaceMode: 'EXISTING' as const,
-  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '', cwd: '/work' }, { id: reviewThreadId, title: 'Review', cwd: '/work' }],
+  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '', cwd: '/work', headEntryId: '', canCompare: false }, { id: reviewThreadId, title: 'Review', cwd: '/work', headEntryId: '102', canCompare: true }],
 }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -53,20 +53,7 @@ function setupWithoutTree() {
 }
 
 function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search = '', spaces: ChatSpaceDTO[] = [space], snapshot = tree) {
-  // Keep workbench synchronization independent of the directory request sequence.
-  const paneId = clientId(81)
-  let tab = { id: '80', version: '1', title: null, position: 0,
-    layout: { layout: { paneId }, bindings: { [paneId]: { kind: 'empty' } } } }
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input) === '/api/workbench/tabs' && init?.method === 'GET') return json([tab])
-    if (String(input) === `/api/workbench/tabs/${tab.id}` && init?.method === 'PATCH') {
-      const body = JSON.parse(String(init.body))
-      if (body.expectedVersion !== tab.version) return json({}, 409)
-      tab = { ...tab, layout: body.layout ?? tab.layout, version: String(Number(tab.version) + 1) }
-      return json(tab)
-    }
-    return fetchImpl(input, init)
-  })
+  vi.stubGlobal('fetch', fetchImpl)
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const sockets = new FakeApplicationEventChannelHarness()
   const consume = vi.fn()
@@ -247,7 +234,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, sessions: [...tree.sessions, {
       workspaceMode: 'EXISTING' as const,
-          id: sessionId, groupId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main', cwd: '/project' }],
+          id: sessionId, groupId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main', cwd: '/project', headEntryId: '', canCompare: false }],
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
@@ -394,6 +381,32 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(second).toHaveAttribute('data-space', other.id)
     expect(first).toBeInTheDocument()
     expect(second).toBeInTheDocument()
+  })
+
+  it('writes a new binding only to the new tab after switching directories', async () => {
+    const other = { ...space, id: '99', title: 'Other' }
+    const paneId = clientId(34)
+    const tabs = mockTabs({ layout: { paneId }, bindings: { [paneId]: { kind: 'vscode', environmentId: id(41) } } })
+    const original = structuredClone(tabs[0])
+    const empty = { groups: [], sessions: [] }
+    const { updateSpace, sockets } = setup(undefined, '', [space, other], empty)
+    const ide = await screen.findByText('VS Code view')
+    updateSpace(other)
+    const socket = sockets.latest!
+    const resource = { kind: 'chat-space-tree', id: other.id } as const
+    act(() => {
+      socket.emitServer({ type: 'subscribed', resource, subscriptionId: subscriptionId(socket) })
+      socket.emitServer({ type: 'event', resource, name: 'snapshot', subscriptionId: subscriptionId(socket), data: empty })
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'New tab' }))
+    await waitFor(() => expect(ide).not.toBeVisible())
+    fireEvent.click(screen.getByRole('tab', { name: 'Environments' }))
+    fireEvent.click(await screen.findByText('Open VS Code'))
+    await waitFor(() => expect(tabs[1]?.version).toBe('1'))
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]).toEqual(original)
+    expect(Object.values(tabs[1]!.layout.bindings)).toEqual([{ kind: 'vscode', environmentId: id(40) }])
+    expect(ide).toBeInTheDocument()
   })
 
   it('keeps restored panes mounted across directory and tab switches without rewriting bindings', async () => {
@@ -1004,7 +1017,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     remove()
     expect(screen.getByRole('alertdialog')).toBeVisible()
     const session = tree.sessions[0]!
-    publishSnapshot({ ...tree, sessions: [{ ...session, threads: [...session.threads, { id: '82', title: 'New', cwd: '/work' }] }] })
+    publishSnapshot({ ...tree, sessions: [{ ...session, threads: [...session.threads, { id: '82', title: 'New', cwd: '/work', headEntryId: '', canCompare: false }] }] })
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     remove()
     expect(screen.getByRole('alertdialog')).toBeVisible()
