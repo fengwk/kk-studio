@@ -26,7 +26,7 @@ values ('exact V1 public table inventory',
         'space_session', 'space_thread_operation', 'space_thread_workspace', 'space_workspace_cleanup',
         'storage_blob', 'storage_file_grant', 'storage_image_model_view', 'storage_object_cleanup',
         'storage_upload', 'system_identity', 'system_setting', 'temp_upload',
-        'temp_upload_archive', 'user_account', 'user_login_session', 'workbench_tab',
+        'temp_upload_archive', 'user_account', 'user_cli_confirmation', 'user_login_session', 'workbench_tab',
         'workspace_checkpoint'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
@@ -61,7 +61,7 @@ values ('only non-business references and the worker token retain UUID types',
         'plugin_credential.refresh_lease_token', 'realtime_subscription.cluster_node_id', 'schedule_creation.request_key', 'snowflake_id_worker.owner_token',
         'space_command_dispatch.command_key', 'space_creation.checkout_daemon_instance_id', 'space_creation.owner_token', 'space_creation.request_key',
         'space_rebuild_confirmation.token', 'storage_upload.cleanup_lease_token', 'system_identity.deployment_id', 'temp_upload.managed_entry_id',
-        'workspace_checkpoint.daemon_instance_id'
+        'user_cli_confirmation.request_id', 'workspace_checkpoint.daemon_instance_id'
     ] from information_schema.columns where table_schema = 'public' and udt_name in ('uuid', '_uuid')));
 
 select 'matching FK column types: ' || fk.conname, src.atttypid = dst.atttypid

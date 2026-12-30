@@ -11,6 +11,7 @@ const tableOwners = [
   ['temp_upload', `${platformRoot}/temp`],
   ['workspace_checkpoint', `${platformRoot}/harness/store`],
   ['user_account', `${platformRoot}/account`],
+  ['user_cli_confirmation', `${platformRoot}/account`],
   ['user_login_session', `${platformRoot}/account`],
   ['agent', `${platformRoot}/catalog/definition`],
   ['skill', `${platformRoot}/catalog/skill`],
@@ -36,6 +37,7 @@ const privateTablePrefixes = [
   'builtin_model_',
   'local_',
   'user_login_session',
+  'user_cli_confirmation',
   'snowflake_id_worker',
   'system_identity',
 ]

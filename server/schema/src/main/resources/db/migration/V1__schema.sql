@@ -259,6 +259,41 @@ comment on column user_login_session.expires_at is '会话过期时刻（默认 
 comment on column user_login_session.created_at is '登录时间';
 comment on index idx_user_login_session_user is '按所属账号查找会话';
 
+create table user_cli_confirmation (
+    request_id     uuid primary key,
+    user_id        bigint not null references user_account (id) on delete restrict,
+    execution_id   bigint not null check (execution_id > 0),
+    operation      text not null check (btrim(operation) <> ''),
+    target_id      bigint not null check (target_id > 0),
+    name           text not null check (btrim(name) <> ''),
+    version        bigint check (version >= 0),
+    recipient_id   bigint references user_account (id) on delete restrict,
+    last_branch    boolean,
+    token_hash     char(64) check (token_hash ~ '^[0-9a-f]{64}$'),
+    expires_at     timestamptz(3) not null,
+    created_at     timestamptz(3) not null default current_timestamp,
+    updated_at     timestamptz(3) not null default current_timestamp,
+    unique (user_id, execution_id, operation, target_id),
+    check ((operation = 'thread.delete') = (last_branch is not null)),
+    check ((operation in ('space.transfer', 'user.environment.share')) = (recipient_id is not null))
+);
+create index idx_user_cli_confirmation_expiry on user_cli_confirmation (expires_at);
+
+comment on table user_cli_confirmation is '登录用户为当前 CLI 执行确认的一次性操作，预览请求号不能用作确认码';
+comment on column user_cli_confirmation.request_id is '无外键：随机生成的预览请求号，不是业务对象 ID';
+comment on column user_cli_confirmation.user_id is '唯一能确认该请求的账号';
+comment on column user_cli_confirmation.execution_id is '无外键：发起操作的短期执行标识，由执行入口复核当前资格';
+comment on column user_cli_confirmation.operation is '待确认的 CLI 操作';
+comment on column user_cli_confirmation.target_id is '无外键：不同操作对应不同资源，由业务服务在锁内核验';
+comment on column user_cli_confirmation.name is '必须原样输入的目标名称，分支使用完整会话名和分支名';
+comment on column user_cli_confirmation.version is '带版本资源在预览时的版本';
+comment on column user_cli_confirmation.recipient_id is '转让或共享的接收账号';
+comment on column user_cli_confirmation.last_branch is '删除分支是否同时删除会话，其他操作为空';
+comment on column user_cli_confirmation.token_hash is '确认后生成的一次性码摘要，未确认时为空';
+comment on column user_cli_confirmation.expires_at is '请求过期时间，确认不延长有效期';
+comment on column user_cli_confirmation.created_at is '首次请求时间';
+comment on column user_cli_confirmation.updated_at is '最近请求或确认时间';
+
 create table environment (
     id                       bigint          primary key check (id > 0),
     owner_user_id            bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
