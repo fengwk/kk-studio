@@ -213,8 +213,10 @@ func TestGrepMatchesRipgrep(t *testing.T) {
 		if tc.ic {
 			args = append(args, "--ignore-case")
 		}
-		args = append(args, "-e", tc.pattern, root)
-		out, e := exec.Command("rg", args...).Output()
+		args = append(args, "-e", tc.pattern, ".")
+		cmd := exec.Command("rg", args...)
+		cmd.Dir = root
+		out, e := cmd.Output()
 		if e != nil {
 			if exitErr, ok := e.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
 				t.Fatalf("rg: %v", e)
@@ -223,11 +225,14 @@ func TestGrepMatchesRipgrep(t *testing.T) {
 		// Compare path and line only; the record text is formatted by this package.
 		var expected []string
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			fields := strings.SplitN(line, ":", 3)
-			if len(fields) >= 2 {
-				rel, _ := filepath.Rel(root, fields[0])
-				expected = append(expected, filepath.ToSlash(rel)+":"+fields[1])
+			if line == "" {
+				continue
 			}
+			fields := strings.SplitN(line, ":", 3)
+			if len(fields) != 3 || !filepath.IsLocal(fields[0]) {
+				t.Fatalf("unexpected rg record: %q", line)
+			}
+			expected = append(expected, filepath.ToSlash(filepath.Clean(fields[0]))+":"+fields[1])
 		}
 		var actual []string
 		for _, line := range got.Results {

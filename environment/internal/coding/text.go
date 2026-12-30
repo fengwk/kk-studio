@@ -84,6 +84,9 @@ func scanTextWindow(reader *textcodec.Reader, scanner *textWindowScanner) (bool,
 		value, _, readErr := reader.ReadRune()
 		if readErr != nil {
 			if !errors.Is(readErr, io.EOF) {
+				if !isCodecFailure(readErr) {
+					return false, readErr
+				}
 				if scanner.line > scanner.endLine {
 					scanner.stopAtLineLimit()
 					return false, nil
@@ -91,9 +94,6 @@ func scanTextWindow(reader *textcodec.Reader, scanner *textWindowScanner) (bool,
 				if scanner.captured == MaxReadBodyBytes {
 					scanner.stopAtByteLimit()
 					return false, nil
-				}
-				if !isCodecFailure(readErr) {
-					return false, readErr
 				}
 				return false, codecError(scanner.options.Path, readErr, codecRead)
 			}
