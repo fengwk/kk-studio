@@ -35,7 +35,8 @@ export function isChatSpaceTreeSnapshot(value: unknown): value is ChatSpaceTreeS
       && Number.isSafeInteger(item.position)
       && typeof item.title === 'string'
       && (Array.isArray(item.threads) && item.threads.every(thread =>
-        isRecord(thread) && hasExactFields(thread, ['id', 'title', 'cwd'])
+        isRecord(thread) && hasExactFields(thread, ['id', 'title', 'cwd', 'headEntryId', 'canCompare'])
+          && isCanonicalPositiveSigned64(thread.headEntryId) && typeof thread.canCompare === 'boolean'
           && isCanonicalPositiveSigned64(thread.id) && typeof thread.title === 'string' && typeof thread.cwd === 'string'))
       && isCanonicalPositiveSigned64(item.environmentId)
       && ((item.workspaceMode === 'MANAGED' && item.cwd == null)

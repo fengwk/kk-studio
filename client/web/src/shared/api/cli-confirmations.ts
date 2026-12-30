@@ -1,4 +1,4 @@
-import { executeFetch } from './client'
+import { request } from './client'
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 export const operationLabels = {
@@ -17,18 +17,13 @@ export const operationLabels = {
   'user.skill-package.delete': 'cli.user.skill-package.delete',
 } as const
 
-interface CliConfirmationDTO {
-  operation: keyof typeof operationLabels
-  targetId: string
-  name: string
-  recipientId: string | null
-  lastBranch: boolean | null
-  expiresAt: number
+function isOperation(value: unknown): value is keyof typeof operationLabels {
+  return typeof value === 'string' && Object.hasOwn(operationLabels, value)
 }
 
 function path(id: string) {
   if (!uuid.test(id)) throw new Error('Invalid request ID')
-  return `/api/me/cli-confirmations/${id}`
+  return { requestId: id }
 }
 
 function validId(value: unknown) {
@@ -36,20 +31,20 @@ function validId(value: unknown) {
 }
 
 export async function getCliConfirmation(id: string, signal: AbortSignal) {
-  const detail = await executeFetch<CliConfirmationDTO>(path(id), { signal })
+  const detail = await request('GET /api/me/cli-confirmations/{requestId}', { path: path(id) }, { signal })
   const { operation, targetId, name, recipientId, lastBranch, expiresAt } = detail
   const needsRecipient = operation === 'space.transfer' || operation === 'user.environment.share'
-  if (typeof operation !== 'string' || !Object.hasOwn(operationLabels, operation) || !validId(targetId) || typeof name !== 'string' || !name.length
+  if (!isOperation(operation) || !validId(targetId) || typeof name !== 'string' || !name.length
     || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()
-    || (needsRecipient ? !validId(recipientId) : recipientId !== null)
-    || (operation === 'thread.delete' ? typeof lastBranch !== 'boolean' : lastBranch !== null)) {
+    || (needsRecipient ? !validId(recipientId) : recipientId != null)
+    || (operation === 'thread.delete' ? typeof lastBranch !== 'boolean' : lastBranch != null)) {
     throw new Error('Invalid confirmation request')
   }
-  return detail
+  return { ...detail, operation, lastBranch: lastBranch ?? null }
 }
 
 export async function confirmCli(id: string, name: string, signal: AbortSignal) {
-  const { confirmation } = await executeFetch<{ confirmation: string }>(path(id), { method: 'POST', body: { name }, signal })
+  const { confirmation } = await request('POST /api/me/cli-confirmations/{requestId}', { path: path(id), body: { name } }, { signal })
   if (typeof confirmation !== 'string' || !uuid.test(confirmation)) throw new Error('Invalid confirmation response')
   return confirmation
 }
