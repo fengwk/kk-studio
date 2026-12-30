@@ -555,7 +555,7 @@ class PostgresqlCompactionChildTest {
     Long parentId = baseline.threadId();
     assertTrue(findModelInvocationByTurn(parentId, baseline.turnStartEntryId()).isEmpty());
 
-    Long userCommandId = seedUserCommand(parentId, "queued input");
+    UUID userCommandId = seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
 
     // b. claim 父线程直到规划出压缩
@@ -1440,7 +1440,8 @@ class PostgresqlCompactionChildTest {
               null,
               null,
               "Compact conversation",
-              null);
+              null,
+              nextFixtureId());
       Long ownerThreadId = ownerRequest.childThreadId();
       Long outerHead =
           store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId());
@@ -1511,6 +1512,7 @@ class PostgresqlCompactionChildTest {
               null,
               ownerThreadId,
               "Resume owner",
+              null,
               null);
       Long outerHeadForResume =
           store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId());
@@ -2164,7 +2166,7 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private Long seedUserCommand(Long threadId, String text) {
+  private UUID seedUserCommand(Long threadId, String text) {
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     if (thread.rootThreadId().equals(threadId)) {
       long sequence = thread.nextCommandSequence();

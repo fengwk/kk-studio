@@ -454,7 +454,7 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         otherActor,
-        "u" + otherActor.toString().replace("-", "").substring(0, 31));
+        "u" + otherActor.toString());
     jdbc.update(
         """
         insert into harness_control_authorization (
@@ -659,7 +659,7 @@ class HarnessExecutionEligibilityPostgresTest {
               tx,
               unrelated,
               other,
-              UUID.randomUUID(),
+              nextFixtureId(),
               new TurnIdentity.AgentRef(nextFixtureId(), other, "builtin"),
               null,
               List.of());
@@ -742,7 +742,7 @@ class HarnessExecutionEligibilityPostgresTest {
     assertEquals(selected, revocations.select(RevokedDependencies.asset(true, source)));
     assertEquals(
         new HarnessRevocationQuery.Selection(Set.of(), Set.of()),
-        revocations.select(RevokedDependencies.asset(true, UUID.randomUUID())));
+        revocations.select(RevokedDependencies.asset(true, nextFixtureId())));
   }
 
   private void disableAndRestore(Long userId) {
@@ -963,8 +963,8 @@ class HarnessExecutionEligibilityPostgresTest {
         """
         insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
             control_id, copy_from_environment_id, receipt_environment_id,
-            receipt_daemon_instance_id, probe_until, next_probe_at)
-        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
+            receipt_daemon_instance_id, probe_until, next_probe_at, request_key, request_hash)
+        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now(), gen_random_uuid(), repeat('a',64))
         """,
         copy.executionId(),
         copy.parentExecutionId(),

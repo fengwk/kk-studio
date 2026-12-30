@@ -172,9 +172,10 @@ class PostgresqlNewExecutionRootsTest {
         secondStart,
         secondEnd);
 
-    // The target is bytewise lower than the source, exercising canonical acquisition of both tree
+    // The target is numerically lower than the source, exercising canonical acquisition of both
+    // tree
     // locks.
-    Long targetThreadId = 0L;
+    Long targetThreadId = 2L;
     var currentHeadReceipt =
         runtime.createExecutionBranch(
             source.threadId(),

@@ -32,7 +32,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -134,11 +133,11 @@ class PostgresqlJoinCasMissTest {
   private SeededJoin seedUnmatchedJoin() {
     Baseline baseline = seedThreadBaseline(seedStore);
     Long invocationId = nextFixtureId();
-    Long childThreadId = SpawnTestSupport.childThreadIdOf(invocationId);
+    Long childThreadId = nextFixtureId();
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new SpawnTestSupport.Child(
-            UUID.randomUUID(),
+            nextFixtureId(),
             childThreadId,
             baseline.threadId(),
             new UserMessageCommandPayload(AgentMessage.user("prompt"))),

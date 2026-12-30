@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -118,7 +119,7 @@ class PostgresqlEntryCurrentQueryTest {
                 NotificationKind.JOB_RESULT,
                 baseline.threadId(),
                 new JobReceipt(
-                    "job",
+                    "901",
                     JobKind.SUBAGENT,
                     JobStatus.COMPLETED,
                     "agent",
@@ -126,7 +127,8 @@ class PostgresqlEntryCurrentQueryTest {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.KK),
                 null),
             5);
     fullPathCounter.set(0);
@@ -514,7 +516,7 @@ class PostgresqlEntryCurrentQueryTest {
                     callId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}"))),
         null,
         new ToolResultMetadata(
-            UUID.randomUUID(), assistantEntryId, 0, ToolResultStatus.SUCCEEDED, null, null));
+            nextFixtureId(), assistantEntryId, 0, ToolResultStatus.SUCCEEDED, null, null));
   }
 
   private static MessagePayload assistantPayload(int toolCallCount) {

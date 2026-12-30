@@ -60,7 +60,7 @@ class PostgresqlIdleExecutionIntegrationTest {
                 source.threadId(),
                 null,
                 source.rootEntryId(),
-                UUID.randomUUID(),
+                nextFixtureId(),
                 "invalid",
                 opening("invalid"),
                 AcceptancePreflight.IDENTITY));
@@ -125,7 +125,7 @@ class PostgresqlIdleExecutionIntegrationTest {
                 () ->
                     runtime.createForkedSession(
                         forkSession,
-                        UUID.randomUUID(),
+                        nextFixtureId(),
                         "fork",
                         source.threadId(),
                         cut,
@@ -251,9 +251,9 @@ class PostgresqlIdleExecutionIntegrationTest {
               return tx.exits()
                   .register(
                       ExecutionExitFixtures.fact(
-                          UUID.randomUUID(),
+                          nextFixtureId(),
                           root.threadId(),
-                          UUID.randomUUID(),
+                          nextFixtureId(),
                           1,
                           UUID.randomUUID(),
                           ExecutionExitKind.DRIVER,

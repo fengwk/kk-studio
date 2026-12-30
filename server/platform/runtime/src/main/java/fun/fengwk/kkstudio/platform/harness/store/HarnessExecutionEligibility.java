@@ -49,7 +49,7 @@ public class HarnessExecutionEligibility {
     }
     var dependencies =
         jdbc.sql(pageDependenciesSql)
-            .param("roots", new SqlArrayValue("bigint", roots.toArray(Long[]::new)))
+            .param("roots", new SqlArrayValue("bigint", roots.toArray()))
             .query(
                 (rs, row) -> {
                   if (rs.getObject("auth_control_id", Long.class) == null) {

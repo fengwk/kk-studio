@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -15,7 +16,6 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 
 /** 验证 reset 从真实 V1 模板整体还原数据、schema 突变和迁移历史，且测试侧变更不会污染模板。 */
 class PostgresqlHarnessStoreFixtureResetTest {
@@ -37,7 +37,7 @@ class PostgresqlHarnessStoreFixtureResetTest {
         "insert into environment (id, owner_user_id, name, description, registration_token_hash, config)"
             + " values (?, ?, ?, null, ?, '{"
             + "\"bashExecutable\":null,\"proxyUrl\":null}'::jsonb)",
-        UUID.randomUUID(),
+        nextFixtureId(),
         ownerId,
         PROBE_NAME,
         "a".repeat(64));

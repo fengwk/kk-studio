@@ -27,8 +27,7 @@ class PostgresqlExecutionExitOwnerExitTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("11111111-1111-1111-1111-111111111111"));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(901));
   }
 
   @Test

@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** 模型工具入口只允许取消当前线程自己的子任务或 shell。 */
@@ -52,8 +51,8 @@ class OwnJobsPostgresIntegrationTest {
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new Child(
-            UUID.randomUUID(),
-            SpawnTestSupport.childThreadIdOf(invocation),
+            nextFixtureId(),
+            nextFixtureId(),
             parent.threadId(),
             new UserMessageCommandPayload(AgentMessage.user("child"))),
         Ticket.task(
@@ -101,8 +100,7 @@ class OwnJobsPostgresIntegrationTest {
             .collect(Collectors.toSet()));
     assertEquals("Not found.", runtime.cancelOwnJob(foreign.threadId(), invocation.toString()));
     assertEquals("Not found.", runtime.cancelOwnJob(foreign.threadId(), shellId.toString()));
-    assertEquals(
-        "Not found.", runtime.cancelOwnJob(parent.threadId(), UUID.randomUUID().toString()));
+    assertEquals("Not found.", runtime.cancelOwnJob(parent.threadId(), nextFixtureId().toString()));
     assertThrows(
         IllegalArgumentException.class, () -> runtime.cancelOwnJob(parent.threadId(), "invalid"));
     assertEquals(

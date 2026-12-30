@@ -118,20 +118,27 @@ class PostgresqlHarnessStoreTransactionTest {
                   throw new IllegalStateException("boom");
                 }));
     assertEquals(id(3L), store.transaction(HarnessStore.Transaction::nextId));
+    assertEquals(4L, store.nextId());
   }
 
   @Test
-  void nullGeneratorResultIsRejectedAsIllegalState() {
-    PostgresqlHarnessStore nullGeneratorStore =
+  void generatorFailurePropagatesInsideAndOutsideTransactions() {
+    IllegalStateException failure = new IllegalStateException("generator unavailable");
+    PostgresqlHarnessStore failingStore =
         new PostgresqlBuiltinHarnessStore(
             PostgresqlHarnessStoreFixture.dataSource(),
             new DataSourceTransactionManager(PostgresqlHarnessStoreFixture.dataSource()),
-            () -> null,
+            () -> {
+              throw failure;
+            },
             PostgresqlHarnessStoreFixture.notificationBus(
                 PostgresqlHarnessStoreFixture.dataSource()));
-    assertThrows(
-        IllegalStateException.class,
-        () -> nullGeneratorStore.transaction(HarnessStore.Transaction::nextId));
+    assertSame(
+        failure,
+        assertThrows(
+            IllegalStateException.class,
+            () -> failingStore.transaction(HarnessStore.Transaction::nextId)));
+    assertSame(failure, assertThrows(IllegalStateException.class, failingStore::nextId));
   }
 
   @Test

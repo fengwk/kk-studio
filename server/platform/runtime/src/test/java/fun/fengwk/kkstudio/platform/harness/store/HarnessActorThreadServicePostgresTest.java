@@ -135,9 +135,9 @@ class HarnessActorThreadServicePostgresTest {
           tx.exits()
               .register(
                   ExecutionExitFixtures.fact(
-                      UUID.randomUUID(),
+                      nextFixtureId(),
                       exitPending.id(),
-                      UUID.randomUUID(),
+                      nextFixtureId(),
                       1,
                       UUID.randomUUID(),
                       ExecutionExitKind.DRIVER,
@@ -181,7 +181,7 @@ class HarnessActorThreadServicePostgresTest {
                   ExecutionExitFixtures.fact(
                       exitId,
                       root.id(),
-                      UUID.randomUUID(),
+                      nextFixtureId(),
                       1,
                       UUID.randomUUID(),
                       ExecutionExitKind.DRIVER,
@@ -532,7 +532,7 @@ class HarnessActorThreadServicePostgresTest {
             "insert into studio_user (id, username, password_hash, role)"
                 + " values (:id, :username, 'test', 'USER')")
         .param("id", actor)
-        .param("username", actor.toString().replace("-", ""))
+        .param("username", actor.toString())
         .update();
     jdbc.sql(
             "insert into environment (id, owner_user_id, name, config)"

@@ -42,7 +42,7 @@ class NativeTerminalRevocationPostgresTest {
       jdbc.update(
           "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
           user,
-          user.toString().replace("-", ""));
+          user.toString());
     }
 
     Long sessionId = nextFixtureId();

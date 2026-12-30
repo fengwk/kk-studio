@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.AfterEach;
@@ -11,7 +12,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 
 import java.time.Instant;
-import java.util.UUID;
 
 class PostgresqlNativeCompactionTest {
 
@@ -32,7 +32,7 @@ class PostgresqlNativeCompactionTest {
     var payload = new NativeCompactionPayload("auto", null, 0L, 12L, null);
     Entry audit =
         new Entry(
-            UUID.randomUUID(),
+            nextFixtureId(),
             baseline.sessionId(),
             baseline.rootEntryId(),
             payload,

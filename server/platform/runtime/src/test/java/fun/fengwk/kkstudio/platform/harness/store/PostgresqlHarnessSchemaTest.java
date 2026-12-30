@@ -159,7 +159,7 @@ class PostgresqlHarnessSchemaTest {
             + " timestamp with time zone '2026-01-01 00:00:00.123+00', null, null)",
         executionId,
         threadId,
-        UUID.randomUUID());
+        nextFixtureId());
     DataIntegrityViolationException beforeRegistration =
         assertThrows(
             DataIntegrityViolationException.class,
@@ -237,9 +237,9 @@ class PostgresqlHarnessSchemaTest {
                         + " '00000000-0000-0000-0000-0000000000a4', 'REMOTE', ?, null,"
                         + " 'OWNER_EXITED', timestamp with time zone '2026-01-01 00:00:00.123+00',"
                         + " timestamp with time zone '2026-01-01 00:00:00.124+00', null)",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     threadId,
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     executionId));
     assertTrue(remoteOwnerExited.getMessage().contains("ck_harness_execution_exit_evidence"));
   }
@@ -310,7 +310,7 @@ class PostgresqlHarnessSchemaTest {
                 jdbc.update(
                     "insert into durable_work (target_kind, target_id, available_at, wake_version,"
                         + " route_key) values ('custom', ?, now(), 1, ?)",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     envId));
     assertTrue(invalidType.getMessage().contains("ck_durable_work_target_kind"));
   }
@@ -483,8 +483,8 @@ class PostgresqlHarnessSchemaTest {
             select column_name
             from information_schema.columns
             where table_schema = 'public' and table_name = 'harness_thread_stop_receipt'
-              and column_name in ('root_thread_id', 'root_stop_request_id')
-              and data_type = 'uuid' and is_nullable = 'NO'
+              and (column_name, data_type) in (('root_thread_id', 'bigint'), ('root_stop_request_id', 'uuid'))
+              and is_nullable = 'NO'
             order by ordinal_position
             """,
             String.class);
@@ -613,6 +613,7 @@ class PostgresqlHarnessSchemaTest {
             "uk_builtin_model_invocation_turn",
             "uk_harness_entry_session_id",
             "uk_harness_entry_single_root",
+            "uk_harness_env_operation_request",
             "uk_harness_thread_command_idempotency",
             "uk_harness_thread_root_name",
             "uk_harness_thread_session",
@@ -826,7 +827,7 @@ class PostgresqlHarnessSchemaTest {
         DataIntegrityViolationException.class,
         () ->
             insertToolInvocation(
-                UUID.randomUUID(),
+                nextFixtureId(),
                 0,
                 threadId,
                 turnStartEntryId,

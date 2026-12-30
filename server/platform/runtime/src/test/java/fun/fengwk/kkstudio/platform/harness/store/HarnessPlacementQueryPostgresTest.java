@@ -346,7 +346,7 @@ class HarnessPlacementQueryPostgresTest {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
-        "u" + actor.toString().replace("-", "").substring(0, 31));
+        "u" + actor.toString());
     jdbc.update(
         """
         insert into harness_control_authorization (
@@ -358,7 +358,7 @@ class HarnessPlacementQueryPostgresTest {
         session,
         anchor,
         actor,
-        UUID.randomUUID(),
+        nextFixtureId(),
         agent,
         actor,
         path);
@@ -425,7 +425,7 @@ class HarnessPlacementQueryPostgresTest {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
-        "u" + actor.toString().replace("-", "").substring(0, 31));
+        "u" + actor.toString());
     jdbc.update(
         """
         insert into harness_control_authorization (
@@ -437,8 +437,8 @@ class HarnessPlacementQueryPostgresTest {
         session,
         threadId,
         actor,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
+        nextFixtureId(),
+        nextFixtureId(),
         actor);
   }
 

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -385,7 +386,7 @@ class PostgresqlStopReceiptTest {
     assertEquals(
         List.of(),
         store.transaction(
-            tx -> tx.stops().loadByRootRequest(UUID.randomUUID(), sharedRootStopRequestId)));
+            tx -> tx.stops().loadByRootRequest(nextFixtureId(), sharedRootStopRequestId)));
   }
 
   @Test
@@ -653,7 +654,7 @@ class PostgresqlStopReceiptTest {
                     new StoppedThreadReceipt(
                         tree.childThreadId(),
                         UUID.randomUUID(),
-                        UUID.randomUUID(),
+                        nextFixtureId(),
                         0,
                         List.of(),
                         JobCancelReason.USER,

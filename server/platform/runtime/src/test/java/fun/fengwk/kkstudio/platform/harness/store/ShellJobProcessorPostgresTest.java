@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
@@ -99,7 +100,10 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
             tx ->
                 ((NotificationCommandPayload)
                         tx.commands()
-                            .findByIdempotencyKey(ownerThread, expired)
+                            .findByIdempotencyKey(
+                                ownerThread,
+                                CommandKeyKind.JOB_RESULT,
+                                CommandKeyKind.JOB_RESULT.forInvocation(expired))
                             .orElseThrow()
                             .payload())
                     .notification()

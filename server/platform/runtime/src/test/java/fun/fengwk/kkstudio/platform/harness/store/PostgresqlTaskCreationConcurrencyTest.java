@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -74,7 +75,8 @@ class PostgresqlTaskCreationConcurrencyTest {
             null,
             null,
             "Task title",
-            "call-1");
+            "call-1",
+            nextFixtureId());
     Long expectedChild = request.childThreadId();
 
     CountDownLatch firstInputEntered = new CountDownLatch(1);
@@ -142,10 +144,11 @@ class PostgresqlTaskCreationConcurrencyTest {
             null,
             childId,
             "First title",
-            "c1");
+            "c1",
+            null);
     SubagentTaskRequest secondRequest =
         new SubagentTaskRequest(
-            nextFixtureId(), parent.threadId(), "follow-up", null, null, childId, null, "c2");
+            nextFixtureId(), parent.threadId(), "follow-up", null, null, childId, null, "c2", null);
 
     CountDownLatch firstInputEntered = new CountDownLatch(1);
     CountDownLatch releaseFirstInput = new CountDownLatch(1);
@@ -203,7 +206,10 @@ class PostgresqlTaskCreationConcurrencyTest {
           store.<Boolean>transaction(
               tx ->
                   tx.commands()
-                      .findByIdempotencyKey(childId, secondRequest.invocationId())
+                      .findByIdempotencyKey(
+                          childId,
+                          CommandKeyKind.SUBAGENT_INPUT,
+                          CommandKeyKind.SUBAGENT_INPUT.forInvocation(secondRequest.invocationId()))
                       .isPresent()));
     } finally {
       releaseFirstInput.countDown();
@@ -223,7 +229,8 @@ class PostgresqlTaskCreationConcurrencyTest {
             null,
             null,
             "Late task",
-            "c1");
+            "c1",
+            nextFixtureId());
     Long childId = request.childThreadId();
     int sessionsBefore = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
 

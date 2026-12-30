@@ -115,12 +115,12 @@ class PostgresqlExecutionExitStopReceiptTest {
     assertEquals(firstBoundary, firstReceipt.stopBoundaryEntryId());
     assertEquals(secondBoundary, secondReceipt.stopBoundaryEntryId());
 
-    // 两条回执的真实写入时间可能落在不同毫秒；固定为同一合法时间后，排序只能由 Long 决定。
+    // 两条回执的真实写入时间可能落在不同毫秒；固定为同一合法时间后，排序只能由 UUID 决定。
     jdbcTemplate.update(
         "update harness_thread_stop_receipt set created_at = ? where thread_id = ?",
         Timestamp.from(SAME_RECEIPT_CREATED_AT),
         tree.targetThreadId());
-    List<Long> ordered =
+    List<UUID> ordered =
         store.transaction(
             tx ->
                 tx.stops().loadByThread(tree.targetThreadId()).stream()

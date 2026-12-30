@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -685,7 +686,10 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     assertEquals(1, parentQueued.size());
     ThreadCommand queuedCmd = parentQueued.get(0);
     assertEquals(ThreadCommandType.NOTIFICATION, queuedCmd.type());
-    assertEquals(fixture.joinInvocationId(), queuedCmd.idempotencyKey());
+    assertEquals(CommandKeyKind.JOB_RESULT, queuedCmd.keyKind());
+    assertEquals(
+        CommandKeyKind.JOB_RESULT.forInvocation(fixture.joinInvocationId()),
+        queuedCmd.idempotencyKey());
     assertEquals(2L, queuedCmd.sequence());
     assertEquals(ThreadCommandState.QUEUED, queuedCmd.state());
 
@@ -728,7 +732,10 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(fixture.parentThreadId(), fixture.joinInvocationId())
+                    .findByIdempotencyKey(
+                        fixture.parentThreadId(),
+                        CommandKeyKind.JOB_RESULT,
+                        CommandKeyKind.JOB_RESULT.forInvocation(fixture.joinInvocationId()))
                     .orElseThrow());
     assertEquals(ThreadCommandState.APPLIED, appliedCmd.state());
     assertEquals(parentPath.head().id(), appliedCmd.appliedEntryId());
@@ -818,7 +825,10 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           store.transaction(
               tx ->
                   tx.commands()
-                      .findByIdempotencyKey(fixture.parentThreadId(), fixture.joinInvocationId())
+                      .findByIdempotencyKey(
+                          fixture.parentThreadId(),
+                          CommandKeyKind.JOB_RESULT,
+                          CommandKeyKind.JOB_RESULT.forInvocation(fixture.joinInvocationId()))
                       .orElseThrow());
       assertEquals(ThreadCommandState.APPLIED, notification.state());
       ThreadState finalParent =
