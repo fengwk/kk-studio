@@ -117,6 +117,12 @@ npm --prefix client/web run lint
 
 在[候选项测试](../../client/web/src/features/catalog/agent-capability-candidates.test.ts)中给 `tool` 工厂加布尔参数并返回该属性。更新工具候选的完整对象期望：`shell`、`write` 为 `false`，`read` 为 `true`，保留去重、顺序和空描述断言。在[面板测试](../../client/web/src/features/catalog/CapabilitySelectionPanels.test.tsx)中用两个候选验证只有只读项显示标记。分别检查选项内的标记是否可见，不要假设工具名和标记之间有空格。重跑以上检查，确认类型、测试和 lint 都通过。
 
+## 核对端到端契约
+
+[工具目录用例](../../scripts/dev/verify/e2e/cases/seed-and-harness.mjs) `catalog.internal_tools_hidden` 也严格检查字段。将用例说明和 `assertExactFields` 的预期同步为 `name`、`description`、`readOnly`，按下表逐项断言布尔值。保留内置工具名单和内部工具排除检查。
+
+同步[测试夹具](../../scripts/dev/verify/e2e/tests/api-contract-cases.test.mjs)，为每个条目设置正确的 `readOnly`，保留额外字段反例，补一个布尔值相反的反例。先运行 `node --test scripts/dev/verify/e2e/tests/api-contract-cases.test.mjs`。准备好隔离栈后，在开发服务未占用测试端口时执行 `./scripts/dev/verify/e2e/run.sh --rebuild --only catalog.internal_tools_hidden`，确认用例执行且通过。
+
 ## 在浏览器中核对
 
 Vite 会自动刷新前端改动，Java 改动需要重新打包：

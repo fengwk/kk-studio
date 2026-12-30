@@ -46,7 +46,7 @@ flowchart TD
 
 ## 前置条件与平台
 
-主机须提供 **Bash** 与平台服务管理器，并能直接或经代理访问 Studio 与 GitHub（下载官方安装器与 Release 归档）。
+官方归档支持 Linux 和 macOS 的 amd64、arm64，以及 Windows 的 amd64。解包 `.tar.gz` 需要 `tar`（Windows 为 `tar.exe`）。主机须提供 **Bash** 与平台服务管理器，并能直接或经代理访问 Studio 与 GitHub（下载官方安装器与 Release 归档）。
 
 | 平台 | 额外要求 | 每张卡片的常驻服务与管理标记 |
 | --- | --- | --- |

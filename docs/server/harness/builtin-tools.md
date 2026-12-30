@@ -166,7 +166,7 @@ flowchart TD
 
 `task` 执行阶段复核发现父 Agent 已不可用时属于派发前拒绝，使用 `The tool was not executed.`
 
-[工具调用](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/tool/ToolInvocation.java)在产生副作用前先持久化 `READY → RUNNING` 并消耗一次尝试。`RUNNING` 租约过期后恢复为 `UNKNOWN`，不重做外部操作。成功时先将结果物化为会话稳定引用，再在同一事务记录成功；物化永久失败则回滚，独立写入无资源的 `UNKNOWN`。
+[工具调用](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/tool/ToolInvocation.java)在产生副作用前先持久化 `READY → RUNNING` 并消耗一次尝试。`RUNNING` 失租后，`task` 用原调用重排并查重；有唯一匹配远端记录的工具可挂接到原执行。没有恢复依据的其他调用记为 `UNKNOWN`，不重做外部操作。成功时先将结果物化为会话稳定引用，再在同一事务记录成功；物化永久失败则回滚，独立写入无资源的 `UNKNOWN`。
 
 [远端执行预算](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/PlatformBoundEnvironment.java)（`request.timeout`）与终态传输恢复窗（`terminalDeliveryGrace`）严格分离：Platform 仅等待一次 `request.timeout + terminalDeliveryGrace`（增量输出与重连均不续期），到期仍缺终态即标为 `UNKNOWN`、取消远端并禁止重放。
 

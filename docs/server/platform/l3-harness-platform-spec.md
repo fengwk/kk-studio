@@ -219,7 +219,7 @@ flowchart TD
 | `RESOURCE` | UUID `fileToken`、非空白 `name`，可带 `preview` 和 `imageTier`；不是 Blob ID |
 | `TEMP_ATTACHMENT` | 正十进制字符串 `receiptId`；不接受宿主路径或 `managedEntryId` 代替 |
 
-[`imageTier`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto/HarnessImageInputTier.java) 的 JSON 值为 `720P`、`1080P` 或 `ORIGINAL`，不传 Java 枚举名 `P720`、`P1080`，图片缺省使用系统设置 `media.imageTier`；真实 MIME 非图片时不保留档位。正式文件 URI 为 `resource://files/<fileToken>`。浏览器用 `/api/harness/files?fileToken=…` 读取（可附 `download=true`），实际开始传输前再次核对原登录和文件凭据。执行内读取仍按会话持有关系授权，不以 URL 中的凭据替代执行资格。
+[`imageTier`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto/HarnessImageInputTier.java) 的 JSON 值为 `720P`、`1080P` 或 `ORIGINAL`，不传 Java 枚举名 `P720`、`P1080`，图片缺省使用系统设置 `storageMedia.imageTier`；真实 MIME 非图片时不保留档位。正式文件 URI 为 `resource://files/<fileToken>`。浏览器用 `/api/harness/files?fileToken=…` 读取（可附 `download=true`），实际开始传输前再次核对原登录和文件凭据。执行内读取仍按会话持有关系授权，不以 URL 中的凭据替代执行资格。
 
 ### 临时附件消费与归档
 

@@ -54,7 +54,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime
 | 工具 | 版本与约束 |
 | --- | --- |
 | **Maven** | 安装 `mvn`，执行 `env JAVA_HOME="$JAVA_HOME_21" mvn -v`，确认实际使用 Java 21。下文命令假设已把 `JAVA_HOME_21` 设为 JDK 21 的安装目录 |
-| **JDK 21** | 确保 `JAVA_HOME` 指向 JDK 21（`maven.compiler.release=21`）；多 JDK 环境下可额外设置 `JAVA_HOME_21` 覆盖，仓库脚本统一优先读取 `JAVA_HOME_21` 并回退 `JAVA_HOME` |
+| **JDK 21** | 确保 `JAVA_HOME` 指向 JDK 21（`maven.compiler.release=21`）；多 JDK 环境下同时设置 `JAVA_HOME_21` 和 `JAVA_HOME`，二者指向同一 JDK。`mux-interop.sh` 和 `production-interop.sh` 直接读取 `JAVA_HOME` |
 | **Go** | `1.27.4`（[`environment/go.mod`](../../environment/go.mod)），逐字节校验 Go 协议代码需使用与 CI 相同版本的 [`protoc`](../../.github/actions/protoc/action.yml) 和 [`protoc-gen-go`](../../.github/workflows/daemon-ci.yml) |
 | **Node / npm** | [`client/web/package-lock.json`](../../client/web/package-lock.json) 锁定依赖；CI 与容器构建统一使用 Node `v24.21.0`；运行 E2E（含分布式/UI 用例）前执行 `npm --prefix client/web ci` |
 | **Git** | Server 读取技能仓库需要支持 `http.curloptResolve` 的 HTTPS Git（可用 `git help --config` 确认）；技能来源集成测试还需要 `git http-backend`。 |

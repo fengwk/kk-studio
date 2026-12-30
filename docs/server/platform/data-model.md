@@ -418,7 +418,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `stored_width` | `integer` | 可空 | 预约时声明的上传图片宽度（像素） |
 | `stored_height` | `integer` | 可空 | 预约时声明的上传图片高度（像素） |
 | `presigned_put_expires_at` | `timestamptz(3)` | 可空 | 预签名 PUT 过期时刻 |
-| `cleanup_requested_at` | `timestamptz(3)` | 可空 | 请求清理上传的时间，包括主动取消和过期清理 |
+| `cleanup_requested_at` | `timestamptz(3)` | 可空 | 显式请求清理上传的时间；按创建时间自然过期时可为空 |
 | `cleanup_lease_token` | `uuid` | 可空 | 后台清理认领令牌 |
 | `cleanup_lease_until` | `timestamptz(3)` | 可空 | 清理租约到期时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
@@ -688,7 +688,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `invocation_id` | `bigint` | PK，正数 | 无外键：子代理工具调用或压缩分支的发起身份 ID；Join 的全局唯一 ID（主键） |
 | `parent_thread_id` | `bigint` | `NOT NULL`，FK `harness_thread`，复合 FK `harness_thread_command`，正数 | 父 Thread ID |
-| `child_thread_id` | `bigint` | `NOT NULL`，FK `harness_thread`，正数 | 目标子 Thread ID |
+| `child_thread_id` | `bigint` | `NOT NULL`，FK `harness_thread`，复合 FK `harness_thread_command`，正数 | 目标子 Thread ID |
 | `source_command_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command`，正数 | 子 Thread 接受源 prompt 的 command sequence |
 | `title` | `varchar(200)` | `NOT NULL`，`CHECK (btrim(title) <> '')` | 任务标题：规范化空白后非空，至多 200 字符 |
 | `tool_call_id` | `varchar(256)` | 可空 | 无外键：模型生成的外部工具调用 ID，非工具发起时为空 |
@@ -858,7 +858,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `route_generation` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID |
 | `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID，检查点不重复保存 |
 | `stream_epoch` | `text` | 可空 | 已提交事件流代次 |
-| `event_cursor` | `bigint` | 可空 | 已持久化并 ACK 的最新事件游标 |
+| `event_cursor` | `bigint` | 可空 | 已提交的最新事件游标；提交后再发送 ACK，不表示宿主已收到确认 |
 | `start_status` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录） |
 | `terminal_status` | `varchar(16)` | 可空 | 原生执行终态结论 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |

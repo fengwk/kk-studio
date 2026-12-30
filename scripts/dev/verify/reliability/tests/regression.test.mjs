@@ -253,7 +253,7 @@ test('regression CLI normalizes a dedicated report root under an aliased temp ro
   // must land below the normalized temp directory, not beside it.
   const targetClass = TARGET_CLASSES[0]
   withFixture('valid', targetClass, (root, env) => {
-    const reportRoot = path.join(root, 'nested', '..', 'normalized')
+    const reportRoot = `${root}/nested/../normalized`
     const result = runRunner(
       ['--iterations', '1', '--report-root', reportRoot],
       env,
@@ -263,6 +263,7 @@ test('regression CLI normalizes a dedicated report root under an aliased temp ro
       existsSync(path.join(root, 'normalized', 'latest-regression', 'summary.json')),
       true,
     )
+    assert.equal(existsSync(path.join(root, 'nested')), false)
     assert.equal(existsSync(path.join(root, 'latest-regression')), false)
   }, alias)
 })

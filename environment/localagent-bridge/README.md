@@ -15,7 +15,7 @@ node dist/bridge.mjs --probe pi
 
 ## 输入与输出
 
-stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命令的 `id` 必须是本次运行内唯一的 JavaScript 安全正整数。控制回执 `result{id,outcome}` 不占用流序号。JSON、ID 或首命令格式错误以 `invalid_command` 结束；重复 ID 不再派发，以 `duplicate_command_id` 结束。stdin 提前关闭时按 `aborted` 结束。
+stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命令的 `id` 必须是本次运行内唯一的 JavaScript 安全正整数。控制回执 `result{id,outcome}` 不占用流序号。输入行不含结尾 LF 的部分达到 8 MiB 时，在解析前以 `input_too_large` 终止并非零退出。JSON、ID 或首命令格式错误以 `invalid_command` 结束；重复 ID 不再派发，以 `duplicate_command_id` 结束。stdin 提前关闭时按 `aborted` 结束。
 
 第一条命令是 `start` 或 `compact`，携带非空 `streamEpoch` 和 `plan`。`plan` 包含 `runId`、`runtime`、绝对路径 `cwd`，以及 `start` 的 `input`。**`plan.runId` 是无前导零的正十进制字符串，最大 `9223372036854775807`**；不能像命令 `id` 一样传数字，否则还未打开会话就会收到 `invalid_command`。
 

@@ -65,7 +65,7 @@ flowchart TD
 
 | 含义 | 列名 |
 | --- | --- |
-| 账号 | `user_id`、`<角色>_user_id`（`owner_`、`actor_`、`created_by_`、`shared_by_`、`submitted_by_`、`yolo_enabled_by_`、`default_for_`） |
+| 账号 | `user_id`、`<角色>_user_id`（`owner_`、`actor_`、`created_by_`、`shared_by_`、`submitted_by_`、`yolo_enabled_by_`、`default_for_`）；垃圾箱与重建确认表使用 `actor_id` |
 | 会话、对话分支、条目 | `session_id`；`thread_id`、`<角色>_thread_id`；`<角色>_entry_id` |
 | 执行环境 | `environment_id`、`<角色>_environment_id` |
 | 集群节点（App 实例） | `cluster_node.id`；引用列 `cluster_node_id` |
@@ -80,7 +80,7 @@ flowchart TD
 | 原因码、失败详情、成功结果 | `reason`；`error`；`result` |
 | 乐观并发与变更计数 | `version`、`<范围>_version`；另一行版本的快照 `<实体>_version` |
 | 时刻、窗口结束、租约 | `<事件>_at`；`<用途>_until`；`<用途>_lease_token` 与 `<用途>_lease_until`（行本身是租约时为 `lease_token`、`lease_until`） |
-| 幂等 | `idempotency_key`（客户端去重键）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（同时标识请求实体的客户端 ID） |
+| 幂等 | `idempotency_key`（如空间内合并）、`request_key`（会话创建按空间、操作者、种类、作用域去重，排期创建按操作者、空间去重）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（同时标识请求实体的客户端 ID） |
 | 摘要 | 内容摘要 `sha256`；用途摘要 `<内容>_hash` |
 | JSON 内容 | 实体配置 `config`；类型化内容 `payload` |
 | 名称 | `name`（被引用的标识名）、`title`（不用于引用的标题）、`description`（自由文本） |

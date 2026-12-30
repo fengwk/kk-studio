@@ -126,7 +126,7 @@ comment on column storage_upload.original_height is '预约时声明的缩放前
 comment on column storage_upload.stored_width is '预约时声明的上传图片宽度（像素）';
 comment on column storage_upload.stored_height is '预约时声明的上传图片高度（像素）';
 comment on column storage_upload.presigned_put_expires_at is '预签名 PUT 过期时刻';
-comment on column storage_upload.cleanup_requested_at is '请求清理上传的时间，包括主动取消和过期清理';
+comment on column storage_upload.cleanup_requested_at is '显式请求清理上传的时间；按创建时间自然过期时可为空';
 comment on column storage_upload.cleanup_lease_token is '后台清理认领令牌';
 comment on column storage_upload.cleanup_lease_until is '清理租约到期时刻';
 comment on column storage_upload.created_at is '创建时间';
@@ -2227,7 +2227,7 @@ comment on column local_execution.daemon_instance_id is '无外键：原生运�
 comment on column local_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
 comment on column local_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID，检查点不重复保存';
 comment on column local_execution.stream_epoch is '已提交事件流代次';
-comment on column local_execution.event_cursor is '已持久化并 ACK 的最新事件游标';
+comment on column local_execution.event_cursor is '已提交的最新事件游标；提交后再发送 ACK，不表示宿主已收到确认';
 comment on column local_execution.start_status is '启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录）';
 comment on column local_execution.terminal_status is '原生执行终态结论';
 comment on column local_execution.created_at is '创建时间';
@@ -2701,7 +2701,7 @@ create table chat_space_schedule_creation (
 );
 create index idx_chat_space_schedule_creation_space on chat_space_schedule_creation (space_id);
 comment on table chat_space_schedule_creation is '定时排期创建事实，排期删除后仍保留';
-comment on column chat_space_schedule_creation.schedule_id is '无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的随机排期标识';
+comment on column chat_space_schedule_creation.schedule_id is '无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字排期 ID';
 comment on column chat_space_schedule_creation.actor_user_id is '创建账号标识';
 comment on column chat_space_schedule_creation.space_id is '所属空间标识';
 comment on column chat_space_schedule_creation.request_key is '账号在空间内的创建幂等键';

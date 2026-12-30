@@ -54,9 +54,9 @@ sequenceDiagram
 
 ### 协商与契约来源
 
-[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过[版本清单](../../../server/platform/daemon-server/src/main/protocol/capability-versions.json)与协议源文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp` 用于协商启用状态和下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
+[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过[版本清单](../../../server/platform/daemon-server/src/main/protocol/capability-versions.json)与协议源文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp` 只协商启用状态，不下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
 
-变更契约要递增受影响能力的版本，再通过[生成脚本](../../../scripts/dev/verify/generated-contracts/write.sh)更新摘要与 Go 副本。`host.proto` 影响所有引用它的能力，`host_configuration.proto` 影响 `lsp`、`local-agent`、`mcp`。
+变更契约要递增受影响能力的版本，再通过[生成脚本](../../../scripts/dev/verify/generated-contracts/write.sh)更新摘要与 Go 副本。`host.proto` 影响所有引用它的能力，`host_configuration.proto` 只影响 `local-agent` 和 `mcp`。
 
 ## 调用恢复与重放限制
 

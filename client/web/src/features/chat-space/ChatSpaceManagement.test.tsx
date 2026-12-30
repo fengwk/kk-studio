@@ -13,10 +13,10 @@ import { SpaceMenu } from './SpaceMenu'
 import { chatSpaceKeys } from './queries'
 import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 
-const space = { id: 'room', title: 'Research', version: '3' }
-const owner = { userId: 'alex', username: 'Alex', role: 'OWNER' }
-const member = { userId: 'sam', username: 'Sam', role: 'MEMBER' }
-const base = '/api/chat-spaces/room'
+const space = { id: '31', title: 'Research', version: '3' }
+const owner = { userId: '32', username: 'Alex', role: 'OWNER' }
+const member = { userId: '33', username: 'Sam', role: 'MEMBER' }
+const base = `/api/chat-spaces/${space.id}`
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const empty = () => new Response(null, { status: 204 })
 
@@ -50,7 +50,7 @@ function mountArchivable(view: (current: typeof space & { archivedAt?: number })
 
 it.each(['Remove Sam', 'Archive space', 'Rename space', 'Leave space'])('revokes %s on archive', async name => {
   const fetcher = vi.fn<typeof fetch>(async input => String(input).endsWith('/members') ? json([owner, member]) : json([]))
-  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId={name === 'Leave space' ? 'sam' : 'alex'}
+  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId={name === 'Leave space' ? member.userId : owner.userId}
     refreshSpaces={async () => {}} close={vi.fn()} onLeft={vi.fn()} />, fetcher)
   await screen.findByText('Sam')
   fireEvent.click(screen.getByRole('button', { name }))
@@ -71,7 +71,7 @@ it('keeps the reopened rename draft when an earlier save succeeds across archive
     if (String(input) === base && init?.method === 'PATCH') return pending
     return String(input).endsWith('/members') ? json([owner]) : json([])
   })
-  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId="alex"
+  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId={owner.userId}
     refreshSpaces={refreshSpaces} close={vi.fn()} onLeft={vi.fn()} />, fetcher)
   const rename = async (value: string) => {
     fireEvent.click(await screen.findByRole('button', { name: 'Rename space' }))
@@ -138,7 +138,7 @@ it('clears trash and the pending deletion scope when the owner loses their role'
 it('allows an ordinary member to see roles and leave, without fetching the account directory', async () => {
   const left = vi.fn()
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : empty())
-  mount(memberView('sam', { onLeft: left }), fetcher)
+  mount(memberView(member.userId, { onLeft: left }), fetcher)
   expect(await screen.findByText('Owner')).toBeVisible()
   expect(screen.getByText('Member')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
@@ -155,7 +155,7 @@ it('allows an ordinary member to see roles and leave, without fetching the accou
 it('disables role, member, rename and leave writes in an archived space while allowing restore', async () => {
   const archived = { ...space, archivedAt: 100 }
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
-  mount(<SpaceMembersDialog space={archived} userId="alex" refreshSpaces={async () => {}} close={() => {}} onLeft={() => {}} />, fetcher)
+  mount(<SpaceMembersDialog space={archived} userId={owner.userId} refreshSpaces={async () => {}} close={() => {}} onLeft={() => {}} />, fetcher)
 
   expect(await screen.findByText('Sam')).toBeVisible()
   expect(screen.getByText('Alex')).toBeVisible()
@@ -173,8 +173,8 @@ it('views an archived space members dialog opened from SpaceMenu without write c
   function Harness() {
     const [open, setOpen] = useState(false)
     return <>
-      <SpaceMenu userId="alex" groups={[]} current={archived} spaces={[archived]} select={() => {}} members={() => setOpen(true)} />
-      {open && <SpaceMembersDialog space={archived} userId="alex" refreshSpaces={async () => {}} close={() => setOpen(false)} onLeft={() => {}} />}
+      <SpaceMenu userId={owner.userId} groups={[]} current={archived} spaces={[archived]} select={() => {}} members={() => setOpen(true)} />
+      {open && <SpaceMembersDialog space={archived} userId={owner.userId} refreshSpaces={async () => {}} close={() => setOpen(false)} onLeft={() => {}} />}
     </>
   }
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
@@ -192,7 +192,7 @@ it('views an archived space members dialog opened from SpaceMenu without write c
 
 // The last owner's restrictions are visible before any write, including on a default space.
 it('shows the last-owner restriction and does not offer archiving the default space', async () => {
-  mount(memberView('alex', { personalSpace: true }), async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
+  mount(memberView(owner.userId, { personalSpace: true }), async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
   expect(await screen.findByText(/Assign another owner/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Leave space' })).toBeDisabled()
   expect(screen.queryByRole('button', { name: 'Role for Alex' })).not.toBeInTheDocument()
@@ -207,9 +207,9 @@ it('confirms archiving without loading or changing schedules', async () => {
     if (path === `${base}/archive` && init?.method === 'PUT') return json({ ...space, archivedAt: 10, version: '4' })
     return json([])
   })
-  const client = mount(memberView('alex'), fetcher)
+  const client = mount(memberView(owner.userId), fetcher)
   const schedulesKey = chatSpaceKeys.schedules(space.id)
-  client.setQueryData(schedulesKey, [{ id: 'nightly', title: 'Nightly build', enabled: true }])
+  client.setQueryData(schedulesKey, [{ id: '39', title: 'Nightly build', enabled: true }])
   fireEvent.click(await screen.findByRole('button', { name: 'Archive space' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Archive space' })
   expect(within(confirm).getByText('The space moves to Archived.')).toBeVisible()
@@ -234,14 +234,14 @@ it('refreshes and explains a concurrent last-owner rejection', async () => {
   let members = [owner, { ...member, role: 'OWNER' }]
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path.endsWith('/members/alex') && init?.method === 'PUT') {
+    if (path.endsWith(`/members/${owner.userId}`) && init?.method === 'PUT') {
       members = [owner]
       return new Response(JSON.stringify({ code: 'conflict', reason: 'LAST_OWNER' }),
         { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
     }
     return json(path.endsWith('/members') ? members : [])
   })
-  mount(memberView('alex'), fetcher)
+  mount(memberView(owner.userId), fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Role for Alex' }))
   fireEvent.click(screen.getByRole('option', { name: 'Member' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(/Assign another owner/)
@@ -251,12 +251,12 @@ it('refreshes and explains a concurrent last-owner rejection', async () => {
 it.each(['Dev', 'Build helper'])('revokes pending sharing of %s when the space becomes read-only', async name => {
   const fetcher = vi.fn<typeof fetch>(async input => {
     if (String(input) === `${base}/environments`) return json([
-      testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex' }),
-      testChatSpaceEnvironment({ id: 'remote', name: 'Build', ownerId: 'alex', sharedInSpace: true }),
+      testChatSpaceEnvironment({ id: '34', name: 'Dev', ownerId: owner.userId }),
+      testChatSpaceEnvironment({ id: '35', name: 'Build', ownerId: owner.userId, sharedInSpace: true }),
     ])
     if (String(input) === `${base}/agents`) return json([
-      { id: 'mine', name: 'Build helper', driver: 'local', ownerId: 'alex', sharedInSpace: false },
-      { id: 'other', name: 'Reviewer', driver: 'builtin', ownerId: 'alex', sharedInSpace: true },
+      { id: '36', name: 'Build helper', driver: 'local', ownerId: owner.userId, sharedInSpace: false },
+      { id: '37', name: 'Reviewer', driver: 'builtin', ownerId: owner.userId, sharedInSpace: true },
     ])
     return json([])
   })
@@ -264,7 +264,7 @@ it.each(['Dev', 'Build helper'])('revokes pending sharing of %s when the space b
   function Panel() {
     const [writable, setWritable] = useState(true)
     update = setWritable
-    return <SpaceEnvironments writable={writable} spaceId="room" userId="alex" />
+    return <SpaceEnvironments writable={writable} spaceId={space.id} userId={owner.userId} />
   }
   mount(<Panel />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }))
@@ -286,17 +286,17 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === `${base}/environments`) return json([
-      testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: environmentShared }),
-      testChatSpaceEnvironment({ id: 'remote', name: 'Build', ownerId: 'sam', sharedInSpace: true, status: 'OFFLINE' }),
+      testChatSpaceEnvironment({ id: '34', name: 'Dev', ownerId: owner.userId, sharedInSpace: environmentShared }),
+      testChatSpaceEnvironment({ id: '35', name: 'Build', ownerId: member.userId, sharedInSpace: true, status: 'OFFLINE' }),
     ])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
-    expect(path).toBe(`${base}/environments/local`)
+    expect(path).toBe(`${base}/environments/34`)
     expect(['PUT', 'DELETE']).toContain(init?.method)
     environmentShared = init?.method === 'PUT'
     return empty()
   })
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   expect(await screen.findByText('Not shared')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Actions for Dev' }))
   expect(screen.queryByRole('menuitem', { name: 'Stop sharing' })).not.toBeInTheDocument()
@@ -306,13 +306,13 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
   fireEvent.click(within(confirm).getByRole('button', { name: 'Share' }))
   await waitFor(() => expect(confirm).not.toBeInTheDocument())
-  expect(fetcher).toHaveBeenCalledWith(`${base}/environments/local`, expect.objectContaining({ method: 'PUT' }))
+  expect(fetcher).toHaveBeenCalledWith(`${base}/environments/34`, expect.objectContaining({ method: 'PUT' }))
   const actions = screen.getByRole('button', { name: 'Actions for Dev' })
   await waitFor(() => expect(actions).toBeEnabled())
   fireEvent.click(actions)
   expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
-  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/environments/local`, expect.objectContaining({ method: 'DELETE' })))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/environments/34`, expect.objectContaining({ method: 'DELETE' })))
   expect(screen.queryByRole('button', { name: 'Actions for Build' })).not.toBeInTheDocument()
   expect(screen.getByText('Shared')).toBeVisible()
   expect(screen.getByText('Not shared')).toBeVisible()
@@ -321,7 +321,7 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
 
 it('links to Environment settings when empty and shows the Agents empty state', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/environments') ? json([]) : json([]))
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   const empty = await screen.findByText('No environments in this space')
   expect(empty).toBeVisible()
   const toggle = screen.getByRole('button', { name: 'Environments' })
@@ -338,15 +338,15 @@ it('links to Environment settings when empty and shows the Agents empty state', 
 it('shows the specific unavailable-asset conflict in the environment share confirmation', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path === `${base}/environments`) return json([testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex' })])
+    if (path === `${base}/environments`) return json([testChatSpaceEnvironment({ id: '34', name: 'Dev', ownerId: owner.userId })])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
-    expect(path).toBe(`${base}/environments/local`)
+    expect(path).toBe(`${base}/environments/34`)
     expect(init?.method).toBe('PUT')
     return new Response(JSON.stringify({ title: 'Conflict', code: 'conflict', reason: 'ASSET_UNAVAILABLE' }),
       { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
   })
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Share Dev?' })
@@ -357,15 +357,15 @@ it('shows the specific unavailable-asset conflict in the environment share confi
 it('categorizes server failures from stopping Environment sharing in the inline error', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path === `${base}/environments`) return json([testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: true })])
+    if (path === `${base}/environments`) return json([testChatSpaceEnvironment({ id: '34', name: 'Dev', ownerId: owner.userId, sharedInSpace: true })])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
-    expect(path).toBe(`${base}/environments/local`)
+    expect(path).toBe(`${base}/environments/34`)
     expect(init?.method).toBe('DELETE')
     return new Response(JSON.stringify({ title: 'Unavailable', code: 'internal' }),
       { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
   })
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
@@ -382,7 +382,7 @@ it('shows no other accounts only after the owner directory successfully returns 
     }
     return empty()
   })
-  mount(memberView('alex'), fetcher)
+  mount(memberView(owner.userId), fetcher)
   expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
   expect(screen.queryByText('There are no other accounts to add.')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -393,10 +393,10 @@ it('shows no other accounts only after the owner directory successfully returns 
 // Only owned Agents expose share controls in the space list.
 it('stops offering loaded accounts once the server rejects the directory read', async () => {
   let rejected = false
-  const client = mount(memberView('alex'), async (input: RequestInfo | URL) => {
+  const client = mount(memberView(owner.userId), async (input: RequestInfo | URL) => {
     const path = String(input)
     if (path.endsWith('/members')) return json([owner, member])
-    if (path.endsWith('/user-directory')) return rejected ? json({}, 403) : json([{ id: 'kim', username: 'Kim' }])
+    if (path.endsWith('/user-directory')) return rejected ? json({}, 403) : json([{ id: '40', username: 'Kim' }])
     return empty()
   })
   await screen.findByRole('button', { name: 'Add member' })
@@ -416,19 +416,19 @@ it('renders owned and shared Agent metadata and manages an owned Agent share wit
     if (path === `${base}/agents`) {
       agentListCalls += 1
       return json([
-        { id: 'mine', name: 'Build helper', driver: 'local', ownerId: 'alex', sharedInSpace: agentShared },
-        { id: 'theirs', name: 'Review helper', driver: 'builtin', ownerId: 'sam', sharedInSpace: true },
+        { id: '36', name: 'Build helper', driver: 'local', ownerId: owner.userId, sharedInSpace: agentShared },
+        { id: '38', name: 'Review helper', driver: 'builtin', ownerId: member.userId, sharedInSpace: true },
       ])
     }
     if (path === `${base}/environments`) return json([])
-    if (path === `${base}/agents/mine`) {
+    if (path === `${base}/agents/36`) {
       expect(['PUT', 'DELETE']).toContain(init?.method)
       agentShared = init?.method === 'PUT'
       return empty()
     }
     return json([])
   })
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   expect(await screen.findByText('Build helper')).toBeVisible()
   const ownRow = screen.getByText('Build helper').closest('li')!
   expect(within(ownRow).getByText('Yours')).toBeVisible()
@@ -445,13 +445,13 @@ it('renders owned and shared Agent metadata and manages an owned Agent share wit
   await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Share' })).toBeEnabled())
   fireEvent.click(within(confirm).getByRole('button', { name: 'Share' }))
   await waitFor(() => expect(confirm).not.toBeInTheDocument())
-  expect(fetcher).toHaveBeenCalledWith(`${base}/agents/mine`, expect.objectContaining({ method: 'PUT' }))
+  expect(fetcher).toHaveBeenCalledWith(`${base}/agents/36`, expect.objectContaining({ method: 'PUT' }))
   await waitFor(() => expect(agentListCalls).toBeGreaterThanOrEqual(2))
   expect(await screen.findByText('Shared: Build helper')).toHaveAttribute('role', 'status')
   const refreshedOwnRow = screen.getByText('Build helper').closest('li')!
   fireEvent.click(within(refreshedOwnRow).getByRole('button', { name: 'Actions for Build helper' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
-  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/agents/mine`, expect.objectContaining({ method: 'DELETE' })))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/agents/36`, expect.objectContaining({ method: 'DELETE' })))
   expect(await screen.findByText('Sharing stopped: Build helper')).toHaveAttribute('role', 'status')
 })
 
@@ -459,15 +459,15 @@ it('shows Agent unshare failures as an inline error', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === `${base}/agents`) return json([
-      { id: 'mine', name: 'Build helper', driver: 'local', ownerId: 'alex', sharedInSpace: true },
+      { id: '36', name: 'Build helper', driver: 'local', ownerId: owner.userId, sharedInSpace: true },
     ])
     if (path === `${base}/environments`) return json([])
-    expect(path).toBe(`${base}/agents/mine`)
+    expect(path).toBe(`${base}/agents/36`)
     expect(init?.method).toBe('DELETE')
     return new Response(JSON.stringify({ title: 'Unavailable', code: 'internal' }),
       { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
   })
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
@@ -477,11 +477,11 @@ it('shows Agent unshare failures as an inline error', async () => {
 it('warns about skill installation when sharing an Agent from the space list', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input)
-    if (path === `${base}/agents`) return json([{ id: 'mine', name: 'Build helper', driver: 'builtin', ownerId: 'alex', sharedInSpace: false }])
-    if (path === '/api/platform/agents') return json([{ id: 'mine', name: 'Build helper', driver: 'builtin', skillIds: ['skill'], subagentIds: [] }])
+    if (path === `${base}/agents`) return json([{ id: '36', name: 'Build helper', driver: 'builtin', ownerId: owner.userId, sharedInSpace: false }])
+    if (path === '/api/platform/agents') return json([{ id: '36', name: 'Build helper', driver: 'builtin', skillIds: ['skill'], subagentIds: [] }])
     return json([])
   })
-  mount(<SpaceEnvironments writable spaceId="room" userId="alex" />, fetcher)
+  mount(<SpaceEnvironments writable spaceId={space.id} userId={owner.userId} />, fetcher)
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Share Build helper?' })

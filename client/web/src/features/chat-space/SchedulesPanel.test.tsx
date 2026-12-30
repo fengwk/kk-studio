@@ -8,7 +8,7 @@ import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtur
 import { chatSpaceKeys } from './queries'
 import { SchedulesPanel } from './SchedulesPanel'
 
-const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const id = (n: number) => `90071992547409${n}`
 const spaceId = id(10), userId = id(11), agentId = id(12), environmentId = id(13)
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 

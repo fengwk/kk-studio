@@ -35,6 +35,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 - **产物与资源打包**：产物为 `server/web/target/kk-studio-web-<version>.jar`（由 [`server/web/pom.xml`](../../server/web/pom.xml) 装配）。[`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) 先独立完成两项静态资源准备，再通过 `-f server/pom.xml -Pdistribution` 传入显式目录属性打包：
   - 在 [`client/web`](../../client/web/package.json) 执行前端构建，并由 Maven 将产物打入 `BOOT-INF/classes/static`；
   - 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 与暂存脚本的联合摘要缓存并复用五平台共享 IDE 核心静态资源（`runtime/cache/ide-static/`），打入 `BOOT-INF/classes/ide-static/`；缺少任一输入目录时 `-Pdistribution` 直接失败退出。
+- **直接运行 JAR**：运行账号需要 JDK 21、Git、`ffmpeg`、`ffprobe`，并为 HEIF 媒体准备 `kk-studio-heif-probe` 与 libheif。可参照[镜像构建](../../deploy/local/Dockerfile)使用[探针源码](../../deploy/local/media/kk-studio-heif-probe.c)编译。用同一账号检查这些命令可执行且临时目录可写。官方应用镜像已包含运行依赖。
 - **内置插件**：`minimax-mavis` 和 `opencli` 由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
 - **应用默认行为**：监听 `8080`，启用 gzip，Actuator 仅暴露 `/actuator/health`，SPA BrowserRouter 由应用自动 fallback 到 `index.html`；内置 Micrometer Tracing + OTel bridge（W3C `traceparent`，`baggage.enabled=false`、`otlp.enabled=false`，无需 javaagent）。
 
@@ -158,7 +159,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 2. **该进程所在主机或容器内**：默认 HTTP 监听下执行 `curl -fsS -i http://127.0.0.1:8080/actuator/health`，应返回 HTTP 200，正文含 `"status":"UP"`。应用直接提供 HTTPS 时改用证书匹配的主机名、实际端口和可信证书链。未达标先查生产配置、数据库基线、私有桶和退出卷，不启动后续节点。
 3. **其余 Server 主机**：逐台启动并重复健康检查。从各节点确认能访问其他节点的内部地址，证书可信、版本一致，再加入代理转发池。单节点跳过此步。
 4. **管理员浏览器**：从主站登录，确认工作台加载、`/ws/client` 升级成功。确认首次管理员可用后从部署配置撤下首次密码。按需配置[出站网络](#出站网络策略在线设置)。
-5. **执行机与浏览器**：按 [Daemon 安装与运行](environment-daemon.md)绑定环境，确认卡片就绪。按[创建会话](../../README.md#创建会话)执行一次任务，验证[附件上传与下载](#浏览器直传与附件保护)；启用 IDE 时确认能打开并读取指定目录。多节点还要让浏览器和 Daemon 分别接入不同节点复测。
+5. **执行机与浏览器**：按 [Daemon 安装与运行](environment-daemon.md)绑定环境，确认卡片就绪。新库没有预置 Agent，先在实际主站按[准备 Agent](../../README.md#准备-agent)配置一个可用的 Agent。按[创建会话](../../README.md#创建会话)执行一次任务，验证[附件上传与下载](#浏览器直传与附件保护)；启用 IDE 时确认能打开并读取指定目录。多节点还要让浏览器和 Daemon 分别接入不同节点复测。
 
 ### 节点故障定位
 

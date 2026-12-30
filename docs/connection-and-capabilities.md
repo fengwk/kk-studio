@@ -292,7 +292,7 @@ Server 收到 `READY` 后，在管理连接打开 `capabilities` 流。按[握�
 ## 9. 沿传输路径验证改动
 
 - 浏览器选路：从 [DaemonConnections](../client/web/src/platform/mux/daemon-connections.ts) 的 `getRoute` 和开流逻辑进入，用[路线测试](../client/web/src/platform/mux/relay.test.ts)核对并发首用、授权变更、目标替换与空闲释放。
-- 跨环境复用：对照 [Daemon 拨号与租用](../environment/internal/transport/peer_dial.go)和[拨号测试](../environment/internal/transport/peer_dial_test.go)，确认仅中继操作期间不会被直连替换。
+- 跨环境复用：对照 [Daemon 拨号与租用](../environment/internal/transport/peer_dial.go)、[拨号测试](../environment/internal/transport/peer_dial_test.go)和[路由约束测试](../environment/internal/transport/route_scope_test.go)，确认仅中继操作期间不会被直连替换。
 - 授权生命周期：对照 [Server 授权登记测试](../server/platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonGrantRegistryTest.java)与 [Daemon 授权表](../environment/internal/transport/grants.go)，检查确认超时、续期和撤销对在途流的影响。
 
 ---

@@ -33,7 +33,7 @@ textproto 输入生成。同样方式生成 [golden/local-turn](../../../../serv
 
 Capability JSON Schema 以 Java classpath 资源为唯一来源，
 [capabilities.mjs](capabilities.mjs) 把它们同步到 `environment/internal/capability/schemas`。`check.sh` 遇到副本缺失、内容不一致或多余副本时失败，
-`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的版本（`1` 至 `2147483647`）和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。
+`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的版本（`1` 至 `2147483647`）和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 仅纳入 `local-agent` 和 `mcp` 的摘要；`lsp` 的协议源只包含 `host.proto`。
 
 [版本检查](capability-versions.mjs)对基线中已有的能力禁止降版，源文件摘要变化时必须升版。控制协议版本不影响此规则。有效 Git 基线中没有清单时，可从 `1` 初建。
 

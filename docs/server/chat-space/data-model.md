@@ -286,7 +286,7 @@ flowchart TD
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `schedule_id` | `bigint` | PK，`NOT NULL`，正数 | 无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的随机排期标识 |
+| `schedule_id` | `bigint` | PK，`NOT NULL`，正数 | 无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字排期 ID |
 | `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，`ON DELETE RESTRICT`，正数 | 创建账号标识 |
 | `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，`ON DELETE RESTRICT`，正数 | 所属空间标识 |
 | `request_key` | `uuid` | `NOT NULL` | 账号在空间内的创建幂等键 |
