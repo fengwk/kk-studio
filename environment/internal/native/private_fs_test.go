@@ -92,6 +92,14 @@ func TestPrivateFS_WritePrivateFile(t *testing.T) {
 	}
 }
 
+// Creation modes are filtered by the caller's umask. Set the intended test mode explicitly.
+func setFixtureMode(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPrivateFS_RejectLooseFileMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows permissions use DACLs")
@@ -101,9 +109,10 @@ func TestPrivateFS_RejectLooseFileMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "loose")
-	if err := os.WriteFile(path, nil, 0644); err != nil {
+	if err := os.WriteFile(path, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	setFixtureMode(t, path, 0644)
 	if err := verifyPrivateFile(path); err == nil {
 		t.Fatal("loose file accepted")
 	}

@@ -27,9 +27,10 @@ func TestPrivateFS_POSIXFailurePaths(t *testing.T) {
 	}
 
 	looseDirectory := filepath.Join(root, "loose")
-	if err := os.Mkdir(looseDirectory, 0755); err != nil {
+	if err := os.Mkdir(looseDirectory, 0700); err != nil {
 		t.Fatal(err)
 	}
+	setFixtureMode(t, looseDirectory, 0755)
 	if err := verifyPrivateDirectory(looseDirectory); err == nil {
 		t.Fatal("group/world-accessible directory verified")
 	}

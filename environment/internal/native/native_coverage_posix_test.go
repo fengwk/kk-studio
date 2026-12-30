@@ -14,17 +14,19 @@ import (
 func TestStateRejectsUntrustedFiles(t *testing.T) {
 	dir := stateTestDir(t)
 	looseState := filepath.Join(dir, "loose-state")
-	if err := os.WriteFile(looseState, []byte("state"), 0644); err != nil {
+	if err := os.WriteFile(looseState, []byte("state"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	setFixtureMode(t, looseState, 0644)
 	if _, err := readState(dir, "loose-state"); err == nil {
 		t.Fatal("readState accepted a non-private file")
 	}
 
 	looseDir := filepath.Join(t.TempDir(), "loose-dir")
-	if err := os.Mkdir(looseDir, 0755); err != nil {
+	if err := os.Mkdir(looseDir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	setFixtureMode(t, looseDir, 0755)
 	if _, err := readState(looseDir, "missing"); err == nil {
 		t.Fatal("readState accepted a non-private directory")
 	}
@@ -76,9 +78,10 @@ func TestDirectoryLockRejectsInvalidFilesystemStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	lockPath := filepath.Join(dir, DaemonLockFileName)
-	if err := os.WriteFile(lockPath, nil, 0644); err != nil {
+	if err := os.WriteFile(lockPath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	setFixtureMode(t, lockPath, 0644)
 	if _, err := AcquireDirectoryLock(dir, DaemonLockFileName); err == nil {
 		t.Fatal("lock accepted an existing file with loose permissions")
 	}
