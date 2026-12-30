@@ -94,6 +94,16 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
       retainedState = Files.readAllBytes(state);
       assertFalse(Arrays.equals(savedState, retainedState), "the second edit must be persisted");
       assertArrayEquals(firstSave, Files.readAllBytes(file), "the second edit must not reach disk");
+      // The first workbench only received this edit from the Daemon. Close its dirty view
+      // normally, without pre-closing the editor, discarding the view, or answering a prompt.
+      postJson(
+          "/api/ide/environments/" + environmentId + "/views/" + first.viewId() + "/close",
+          """
+          {"browserSessionId":"%s","bindingEpoch":"%s","expectedDaemonInstanceId":"%s","discard":false}
+          """
+              .formatted(first.browserSessionId(), first.bindingEpoch(), first.daemonInstanceId()),
+          204);
+      awaitViewReleased(environmentId, first.viewId(), Duration.ofSeconds(10));
       browserDriver.proceed();
       browserDriver.await("shared-old-workbenches-closed");
     }
@@ -153,6 +163,9 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
         relay.publicKey());
     JsonNode opened = openView(environmentId, view, browserSession, identity, claim);
     return new Workbench(
+        view,
+        browserSession,
+        opened.path("bindingEpoch").asText(),
         opened.path("workspacePath").asText(),
         opened.path("daemonInstanceId").asText(),
         browserConfiguration(
@@ -168,5 +181,10 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
   }
 
   private record Workbench(
-      String workspacePath, String daemonInstanceId, Map<String, Object> configuration) {}
+      UUID viewId,
+      UUID browserSessionId,
+      String bindingEpoch,
+      String workspacePath,
+      String daemonInstanceId,
+      Map<String, Object> configuration) {}
 }

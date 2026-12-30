@@ -685,8 +685,10 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     Path workspace = daemon.workspaceDirectory();
     Files.writeString(workspace.resolve("editable.txt"), "initial text in workspace\n");
     assertTrue(currentSnapshot(environmentId).views().isEmpty());
-    Files.createDirectory(workspace.resolve(".vscode"));
-    Files.writeString(workspace.resolve(".vscode/settings.json"), "{\"files.autoSave\":\"off\"}\n");
+    daemon.writeUserSettings(
+        """
+        {"files.autoSave":"off","workbench.startupEditor":"none","workbench.editor.untitled.labelFormat":"name"}
+        """);
 
     UUID browserSessionId = UUID.randomUUID();
     BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
@@ -778,6 +780,7 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
         assertEquals("IDE_CLOSE_CANCELLED", problem.path("reason").asText());
         assertTrue(fetchView(environmentId, viewId, cookie, "/").toLowerCase().contains("<html"));
         assertTrue(hasManagedWindow(environmentId, viewId));
+        browserDriver.await("dirty-retained");
         Future<CloseResult> second =
             executor.submit(
                 () -> normalCloseStatus(environmentId, viewId, browserSessionId, epoch));
