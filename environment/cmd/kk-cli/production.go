@@ -231,14 +231,16 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 	}, nil
 }
 
+func logIDEEvent(event ide.IdeServiceEvent) {
+	if event.Kind == "expiry-deferred" {
+		slog.Warn("IDE lease cleanup deferred", "viewId", event.ViewID, "reason", event.Message)
+	}
+}
+
 func startIDEService(initial config.DaemonConfig, processes native.Supervisor, instanceID string, runErr *error) (*ide.Service, func(), error) {
 	ideService, err := ide.NewService(initial, processes, ide.ServiceOptions{
 		DaemonInstanceID: instanceID,
-		OnEvent: func(event ide.IdeServiceEvent) {
-			if event.Kind == "expiry-deferred" {
-				slog.Warn("IDE lease cleanup deferred to preserve drafts", "viewId", event.ViewID)
-			}
-		},
+		OnEvent:          logIDEEvent,
 	})
 	if err != nil {
 		return nil, nil, productionFailure("managed IDE service could not be initialized", err)
