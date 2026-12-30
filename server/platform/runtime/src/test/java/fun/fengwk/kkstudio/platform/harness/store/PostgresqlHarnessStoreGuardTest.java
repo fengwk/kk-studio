@@ -1,9 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -12,6 +12,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -24,6 +25,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Builtin private view 的 owner thread 与事务生命周期守卫。
@@ -62,8 +64,7 @@ class PostgresqlHarnessStoreGuardTest {
             assertThrows(
                 IllegalArgumentException.class,
                 () -> tx.driverStorage("missing", BuiltinStore.class));
-            Future<?> crossThread =
-                executor.submit(() -> builtin.findModelInvocation(nextFixtureId()));
+            Future<?> crossThread = executor.submit(() -> builtin.findModelInvocation(1L));
             ExecutionException failure = assertThrows(ExecutionException.class, crossThread::get);
             assertSame(IllegalStateException.class, failure.getCause().getClass());
             return null;
@@ -71,8 +72,7 @@ class PostgresqlHarnessStoreGuardTest {
     }
 
     // The private view must reject use after its owning transaction has completed.
-    assertThrows(
-        IllegalStateException.class, () -> escaped[0].findModelInvocation(nextFixtureId()));
+    assertThrows(IllegalStateException.class, () -> escaped[0].findModelInvocation(1L));
   }
 
   @Test
@@ -84,8 +84,8 @@ class PostgresqlHarnessStoreGuardTest {
         new PostgresqlBuiltinHarnessStore(
             dataSource,
             NOOP_TRANSACTIONS,
-            PostgresqlHarnessStoreFixture::nextFixtureId,
-            PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+            new AtomicLong()::incrementAndGet,
+            mock(NotificationBus.class),
             List.of(factory));
     LocalView previous =
         store.transaction(
@@ -116,8 +116,8 @@ class PostgresqlHarnessStoreGuardTest {
             new PostgresqlBuiltinHarnessStore(
                 dataSource,
                 NOOP_TRANSACTIONS,
-                PostgresqlHarnessStoreFixture::nextFixtureId,
-                PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+                new AtomicLong()::incrementAndGet,
+                mock(NotificationBus.class),
                 List.of(factory, duplicate)));
   }
 
@@ -138,7 +138,7 @@ class PostgresqlHarnessStoreGuardTest {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         NOOP_TRANSACTIONS,
-        PostgresqlHarnessStoreFixture::nextFixtureId,
-        PostgresqlHarnessStoreFixture.notificationBus(dataSource));
+        new AtomicLong()::incrementAndGet,
+        mock(NotificationBus.class));
   }
 }

@@ -48,6 +48,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** drain 语义：容量上限、round-robin 公平、wake 合并、rejection 归还与热循环防护。 */
@@ -415,15 +416,15 @@ class HarnessWorkDispatcherDrainTest {
   }
 
   @Test
-  void workerRejectionWithLostOwnershipIsANoOp() throws InterruptedException {
+  void workerRejectionWithLostOwnershipIsANoOp() throws Exception {
+    ExecutorService drain = singleThread();
     InMemoryHarnessStore store = newStore();
     ThreadSeed seed = seedThread(store);
     ControlledExecutor worker = new ControlledExecutor(singleThread());
     CopyOnWriteArrayList<ClaimedWork> claims = new CopyOnWriteArrayList<>();
     MutableClock mutableClock = clock();
     HarnessWorkDispatcher dispatcher =
-        newDispatcher(
-            store, mutableClock, singleThread(), worker, new RecordingScheduler(), 1, claims::add);
+        newDispatcher(store, mutableClock, drain, worker, new RecordingScheduler(), 1, claims::add);
 
     worker.setBlocking(true);
     dispatcher.start();
@@ -435,8 +436,12 @@ class HarnessWorkDispatcherDrainTest {
     mutableClock.set(NOW.plusSeconds(31));
     worker.setReject(true);
     worker.releaseBlocking();
-    Thread.sleep(100);
+    // 同一单线程队列的后继任务须等拒绝归还路径结束后才能运行。
+    drain
+        .submit(() -> {})
+        .get(DispatcherTestSupport.AWAIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
 
+    assertEquals(1, worker.submissions());
     Work after = work(store, target);
     assertEquals(claimed.leaseToken(), after.leaseToken());
     assertEquals(claimed.leaseUntil(), after.leaseUntil());

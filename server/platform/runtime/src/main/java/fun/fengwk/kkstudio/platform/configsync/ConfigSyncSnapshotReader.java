@@ -45,17 +45,20 @@ public class ConfigSyncSnapshotReader {
             .filter(row -> pluginRegistry.find(row.pluginId()).isPresent())
             .sorted(Comparator.comparing(PluginConfigurationRow::pluginId))
             .toList();
-    List<Model> models =
-        modelRepository.listAll(ownerUserId).stream()
-            .map(
-                model ->
-                    model.toBuilder()
-                        .groupMembers(
-                            model.kind() != ModelKind.GROUP
-                                ? List.of()
-                                : modelRepository.listGroupMembers(ownerUserId, model.id()))
-                        .build())
-            .toList();
+    List<Model> models = modelRepository.listAll(ownerUserId);
+    if (models.stream().anyMatch(model -> model.kind() == ModelKind.GROUP)) {
+      var members = modelRepository.listAllGroupMembers(ownerUserId);
+      models =
+          models.stream()
+              .map(
+                  model ->
+                      model.kind() == ModelKind.GROUP
+                          ? model.toBuilder()
+                              .groupMembers(members.getOrDefault(model.id(), List.of()))
+                              .build()
+                          : model)
+              .toList();
+    }
     List<Environment> environments =
         environmentRepository.listIncludingDeleted(ownerUserId).stream()
             .peek(environment -> environment.setRegistrationTokenHash(null))
