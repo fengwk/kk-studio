@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.getField;
@@ -41,6 +42,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimePayloadUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
@@ -81,7 +83,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentNodeRpcAssertions;
+import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentRuntimeRoutingService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
+import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
@@ -786,6 +792,52 @@ class NodeMuxConnectionsJettyTest {
       release.countDown();
     }
     assertEquals(1, b.servlet.upgrades.get(), "deadline reset must leave the carrier reusable");
+  }
+
+  @Test
+  @Timeout(25)
+  void remoteManagedUpdateCanOutliveCallerDeadlineWithoutReplayOrFallback() throws Exception {
+    var environment = EnvironmentId.of(1L);
+    var callerRoutes = mock(EnvironmentOwnerRoutes.class);
+    var ownerRoutes = mock(EnvironmentOwnerRoutes.class);
+    var localUpdates = mock(EnvironmentUpdateService.class);
+    var ownerUpdates = mock(EnvironmentUpdateService.class);
+    when(callerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(NODE_B)));
+    when(ownerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.local(NODE_B)));
+    var probing = new CountDownLatch(1);
+    var releaseProbe = new CountDownLatch(1);
+    var probeReturned = new CountDownLatch(1);
+    when(ownerUpdates.startUpdate(environment))
+        .thenAnswer(
+            invocation -> {
+              // Stand in for a slow release probe; no GitHub or Daemon traffic.
+              probing.countDown();
+              assertTrue(releaseProbe.await(15, TimeUnit.SECONDS));
+              probeReturned.countDown();
+              return new EnvironmentUpdateStartDTO();
+            });
+
+    try (var client = new NodeRpc(a.connections, JsonMapper.builder().build());
+        var owner = new NodeRpc(b.connections, JsonMapper.builder().build());
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      EnvironmentNodeRpcAssertions.registerRuntimeHandlers(owner, ownerRoutes, ownerUpdates);
+      var routing = new EnvironmentRuntimeRoutingService(localUpdates, callerRoutes, client);
+      try {
+        var result = executor.submit(() -> routing.startUpdate(environment));
+        assertTrue(probing.await(5, TimeUnit.SECONDS));
+        var failure = assertThrows(ExecutionException.class, () -> result.get(8, TimeUnit.SECONDS));
+        var unavailable = assertInstanceOf(DomainException.class, failure.getCause());
+        assertEquals("ENVIRONMENT_UNAVAILABLE", unavailable.reason());
+        assertTrue(assertInstanceOf(NodeRpc.Unavailable.class, unavailable.getCause()).admitted());
+        assertEquals(
+            1, probeReturned.getCount(), "the caller timed out while the owner was probing");
+      } finally {
+        releaseProbe.countDown();
+      }
+      assertTrue(probeReturned.await(5, TimeUnit.SECONDS), "the owner can continue after timeout");
+      verify(ownerUpdates).startUpdate(environment);
+      verifyNoInteractions(localUpdates);
+    }
   }
 
   private void assertMalformedRpcRequest(byte[] packet) throws Exception {
