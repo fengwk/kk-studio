@@ -11,5 +11,6 @@ export function useLocalPermissionMode(
     ...localRuntimesQueryOptions(environmentId ?? ''),
     enabled: environmentId != null && online,
   })
-  return probe.data?.find(item => item.runtime === runtime)?.permissionMode
+  if (!online || environmentId == null || !probe.isSuccess) return undefined
+  return probe.data.find(item => item.runtime === runtime)?.permissionMode
 }

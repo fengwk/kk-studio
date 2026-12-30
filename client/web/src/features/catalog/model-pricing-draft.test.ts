@@ -30,6 +30,18 @@ describe('local model pricing draft', () => {
     expect(normalizePricingDraft(draft)).toBeUndefined()
   })
 
+  it('ignores malformed bounds on either side without hiding real overlaps', () => {
+    const { definition } = emptyModelPricingDraft()
+    const base = { rates: {}, cacheWriteTtlMode: 'inherit' as const, cacheWriteByTtl: [] }
+    definition.inputTokenRanges = [
+      { ...base, draftKey: 'bad-min', minInputTokens: '01', maxInputTokensExclusive: '' },
+      { ...base, draftKey: 'a', minInputTokens: '', maxInputTokensExclusive: '10' },
+      { ...base, draftKey: 'b', minInputTokens: '9', maxInputTokensExclusive: '' },
+      { ...base, draftKey: 'bad-max', minInputTokens: '', maxInputTokensExclusive: '010' },
+    ]
+    expect(findPricingConflicts(definition)).toEqual([{ group: 'inputTokenRanges', keys: ['a', 'b'] }])
+  })
+
   it('flags overlapping input ranges, duplicate service tiers and same-weekday time overlaps', () => {
     const draft = emptyModelPricingDraft()
     draft.definition.inputTokenRanges = [

@@ -133,7 +133,7 @@ function OpenResourceEditorModal({
   const hasSections = modal.kind === 'agent' || (modal.kind === 'model' && modal.resourceKind !== 'GROUP')
   const body = (
     <div ref={bodyRef} className="modal-body">
-      <div className="catalog-editor-content">
+      <fieldset className="catalog-editor-content" disabled={pending} inert={pending}>
         {formError ? (
           <div ref={bannerRef} className="form-error-banner" role="alert">
             {formError}
@@ -178,7 +178,7 @@ function OpenResourceEditorModal({
             onChange={onAgentDraftChange}
           />
         )}
-      </div>
+      </fieldset>
     </div>
   )
 

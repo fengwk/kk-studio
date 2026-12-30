@@ -97,7 +97,7 @@ export function useAiConsoleResourceController(
     }
     errors.clear()
     mutations.saveResource(buildResourceSubmitPlan(resourceModal, effectiveDrafts), {
-      // 表单在保存期间仍可编辑；响应只能更新它所提交的草稿。
+      // 响应只能更新它所提交的草稿。
       onSuccess: () => {
         if (draftRevision.current === revision) {
           closeResourceModal()
