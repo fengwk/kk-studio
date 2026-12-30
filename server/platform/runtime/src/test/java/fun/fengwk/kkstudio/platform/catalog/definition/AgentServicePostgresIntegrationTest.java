@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
@@ -54,6 +55,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
@@ -293,31 +295,79 @@ class AgentServicePostgresIntegrationTest {
     assertThat(jdbcTemplate.queries.get()).isEqualTo(1);
   }
 
-  /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
   @Test
-  void rejectsDeletedSubagentWhenReadingCurrentRuntime() {
-    Long modelId = insertBuiltinModel();
+  void rejectsDeletedSubagentWhenResolvingRuntime() {
     var child = service.createAgent(owner, local("child-for-runtime", "pi", null, List.of()));
-    AgentCreateDTO parentInput = new AgentCreateDTO();
-    parentInput.setName("parent-for-runtime");
-    parentInput.setDriver(BuiltinExecution.DRIVER);
-    parentInput.setDefaultModelId(modelId);
-    parentInput.setVariant("default");
-    parentInput.setTools(List.of());
-    parentInput.setSkillIds(List.of());
-    parentInput.setSubagentIds(List.of(child.getId()));
-    var parent = service.createAgent(owner, parentInput);
+    var parent =
+        createBuiltinParent("parent-for-runtime", insertBuiltinModel(), List.of(child.getId()));
     jdbcClient
         .sql("update agent set deleted_at=current_timestamp where id=:id")
         .param("id", child.getId())
         .update();
 
-    assertThatThrownBy(
-            () ->
-                tx.executeWithoutResult(
-                    status -> service.resolveCurrentRuntime(parent.getId(), owner, null)))
-        .isInstanceOf(DomainException.class)
-        .hasMessageContaining("agent not found");
+    for (var read : runtimeReads(parent)) {
+      assertThatThrownBy(() -> tx.execute(status -> read.get()))
+          .isInstanceOf(DomainException.class)
+          .hasMessageContaining("agent not found");
+    }
+  }
+
+  @Test
+  void runtimeSubagentQueriesDoNotGrowWithChildrenAndPreserveIdOrder() {
+    Long modelId = insertBuiltinModel();
+    List<AgentRuntime.SubagentRuntime> expected = new ArrayList<>();
+    for (int i = 10; i > 0; i--) {
+      var input = local("child-" + i, "pi", null, List.of());
+      input.setDescription("description-" + i);
+      var child = service.createAgent(owner, input);
+      expected.add(
+          new AgentRuntime.SubagentRuntime(
+              child.getId(), child.getName(), child.getDescription(), ownerEnvironment));
+    }
+    var one = createBuiltinParent("one-child", modelId, List.of(expected.getFirst().id()));
+    var many =
+        createBuiltinParent(
+            "many-children",
+            modelId,
+            expected.reversed().stream().map(AgentRuntime.SubagentRuntime::id).toList());
+    var oneCounts = countRuntimeReads(one, List.of(expected.getFirst()));
+    assertThat(countRuntimeReads(many, expected)).isEqualTo(oneCounts);
+  }
+
+  private List<Integer> countRuntimeReads(
+      AgentDTO parent, List<AgentRuntime.SubagentRuntime> expected) {
+    return runtimeReads(parent).stream()
+        .map(
+            read ->
+                tx.execute(
+                    status -> {
+                      jdbcTemplate.queries.set(0);
+                      assertThat(read.get().subagents()).containsExactlyElementsOf(expected);
+                      int count = jdbcTemplate.queries.get();
+                      assertThat(count).isPositive();
+                      return count;
+                    }))
+        .toList();
+  }
+
+  private List<Supplier<AgentRuntime>> runtimeReads(AgentDTO parent) {
+    var reader = new AgentRuntimeReader(service, repository, new AgentAccessQuery(jdbcClient));
+    return List.of(
+        () -> reader.resolve(parent.getId(), null),
+        () -> reader.readCurrent(parent.getId(), owner, null),
+        () -> reader.readCurrentAgent(parent.getId(), owner));
+  }
+
+  private AgentDTO createBuiltinParent(String name, Long modelId, List<Long> children) {
+    var parent = new AgentCreateDTO();
+    parent.setName(name);
+    parent.setDriver(BuiltinExecution.DRIVER);
+    parent.setDefaultModelId(modelId);
+    parent.setVariant("default");
+    parent.setTools(List.of());
+    parent.setSkillIds(List.of());
+    parent.setSubagentIds(children);
+    return service.createAgent(owner, parent);
   }
 
   @Test
@@ -507,6 +557,14 @@ class AgentServicePostgresIntegrationTest {
         .update();
     assertThat(listedAgent(created.getId()).getSubagentIds())
         .containsExactlyInAnyOrder(first.getId(), second.getId());
+    jdbcClient
+        .sql("update agent set name='Ｒｅｎａｍｅｄ－ｐｉ' where id=:id")
+        .param("id", second.getId())
+        .update();
+    assertThatThrownBy(
+            () -> tx.execute(status -> service.resolveCurrentAgent(created.getId(), owner)))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("Subagent names must be unique");
   }
 
   // 测试意图：子 Agent 按 id 引用，含 ':' 或 '@' 的合法 Agent 名在保存后能经运行入口解析。
@@ -592,6 +650,18 @@ class AgentServicePostgresIntegrationTest {
                     update));
 
     assertThat(revokedDelegations).containsExactly(child.getId());
+    var current = tx.execute(status -> service.resolveCurrentAgent(parent.getId(), owner));
+    assertThat(current.subagents())
+        .extracting(AgentRuntime.SubagentRuntime::id)
+        .containsExactly(retained.getId(), added.getId());
+    assertThatThrownBy(
+            () ->
+                tx.execute(
+                    status ->
+                        service.resolveRuntime(parent.getId(), owner, edited.getVersion(), null)))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(DomainErrorCode.VERSION_CONFLICT));
     assertThat(result.getSubagentIds()).containsExactlyInAnyOrder(retained.getId(), added.getId());
     assertThat(result.getVersion()).isEqualTo(edited.getVersion() + 1);
     assertThat(delegationRow(parent.getId(), retained.getId())).isEqualTo(originalRetainedRow);
