@@ -280,9 +280,16 @@ final class PostgresqlCommandStore implements CommandStore {
     tx.checkOpen();
     List<ThreadCommand> copied =
         List.copyOf(commands).stream()
+            .distinct()
             .sorted(PostgresqlHarnessTransaction.COMMAND_LOCK_ORDER)
             .toList();
+    ThreadCommand previous = null;
     for (ThreadCommand command : copied) {
+      if (previous != null
+          && PostgresqlHarnessTransaction.COMMAND_LOCK_ORDER.compare(previous, command) == 0) {
+        throw new IllegalArgumentException("conflicting updates for the same command");
+      }
+      previous = command;
       MillisecondTime.requireMillisecondPrecision(command.cancelledAt());
       MillisecondTime.requireMillisecondPrecision(command.createdAt());
       ThreadCommand stored =
@@ -417,6 +424,7 @@ final class PostgresqlCommandStore implements CommandStore {
   private static void requireValidCommandLifecycle(ThreadCommand stored, ThreadCommand command) {
     if (stored.appliedEntryId() != null || stored.cancelledAt() != null) {
       if (!Objects.equals(stored.appliedEntryId(), command.appliedEntryId())
+          || !Objects.equals(stored.stopRequestId(), command.stopRequestId())
           || !Objects.equals(stored.cancelledAt(), command.cancelledAt())) {
         throw new IllegalArgumentException(
             "terminal commands must be updated exactly idempotently");

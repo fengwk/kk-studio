@@ -210,8 +210,17 @@ final class InMemoryCommandStore implements CommandStore {
     tx.checkOpen();
     InMemoryHarnessLocks locks = tx.locks();
     List<ThreadCommand> copied =
-        List.copyOf(commands).stream().sorted(InMemoryHarnessLocks.COMMAND_LOCK_ORDER).toList();
+        List.copyOf(commands).stream()
+            .distinct()
+            .sorted(InMemoryHarnessLocks.COMMAND_LOCK_ORDER)
+            .toList();
+    ThreadCommand previous = null;
     for (ThreadCommand command : copied) {
+      if (previous != null
+          && InMemoryHarnessLocks.COMMAND_LOCK_ORDER.compare(previous, command) == 0) {
+        throw new IllegalArgumentException("conflicting updates for the same command");
+      }
+      previous = command;
       MillisecondTime.requireMillisecondPrecision(command.cancelledAt());
       MillisecondTime.requireMillisecondPrecision(command.createdAt());
       ThreadCommand stored =
@@ -278,6 +287,7 @@ final class InMemoryCommandStore implements CommandStore {
   private static void requireValidCommandLifecycle(ThreadCommand stored, ThreadCommand command) {
     if (stored.appliedEntryId() != null || stored.cancelledAt() != null) {
       if (!Objects.equals(stored.appliedEntryId(), command.appliedEntryId())
+          || !Objects.equals(stored.stopRequestId(), command.stopRequestId())
           || !Objects.equals(stored.cancelledAt(), command.cancelledAt())) {
         throw new IllegalArgumentException(
             "terminal commands must be updated exactly idempotently");

@@ -37,6 +37,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transactions;
   private final TransactionTemplate snapshots;
+  private final TransactionTemplate outsideTransaction;
   private final IdGenerator idGenerator;
   private final NotificationBus notificationBus;
   private final Map<String, PostgresqlDriverStorageFactory> driverFactories;
@@ -77,6 +78,8 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
     this.snapshots.setName("harness-store-snapshot");
     this.snapshots.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     this.snapshots.setReadOnly(true);
+    this.outsideTransaction = new TransactionTemplate(transactionManager);
+    this.outsideTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     var factories = new HashMap<String, PostgresqlDriverStorageFactory>();
     var owners = new HashMap<WorkTargetType, String>();
@@ -226,14 +229,13 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
     pending.add(action);
   }
 
-  private static void registerOuterAfterCommit(List<Runnable> actions) {
+  private void registerOuterAfterCommit(List<Runnable> actions) {
     TransactionSynchronizationManager.registerSynchronization(
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            for (Runnable action : actions) {
-              action.run();
-            }
+            // Spring 尚未清理已提交的连接和锁账本；挂起两者，让动作中的 REQUIRED 真正开启新事务。
+            outsideTransaction.executeWithoutResult(status -> actions.forEach(Runnable::run));
           }
         });
   }
