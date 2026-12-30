@@ -18,6 +18,7 @@ const OWNER_AGENT = 'Alex helper'
 const MEMBER_AGENT = 'Sam helper'
 const GROUP_ID = '4093640704000000001'
 const SESSION_ID = '4093640704000000003'
+const THREAD_ID = '4110417920000000001'
 const SPACE_TITLE = 'Research room'
 const OWNER_USERNAME = 'alex'
 const MEMBER_USERNAME = 'sam'
@@ -25,9 +26,8 @@ const OWNER_ENVIRONMENT = 'Alex workstation'
 const MEMBER_ENVIRONMENT = 'Sam workstation'
 
 type Account = { id: string; username: string }
-type Member = { userId: string; username: string; role: 'OWNER' | 'MEMBER' }
+type Member = { userId: string; username: string }
 type CollaborationState = {
-  archivedAt?: number
   invited: boolean
   shared: boolean
   movedSession: boolean
@@ -50,7 +50,8 @@ function notifySubscribers(state: CollaborationState, kind: string, id?: string)
 function treeSnapshot(state: CollaborationState) {
   return {
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', workspaceMode: 'EXISTING', threads: [],
+    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '/work/research', workspaceMode: 'EXISTING',
+      threads: [{ id: THREAD_ID, title: 'Analysis', cwd: '/work/research' }],
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
   }
 }
@@ -95,6 +96,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     const method = request.method()
     const path = url.pathname
 
+    if (path === '/api/workbench/tabs' && method === 'GET') return route.fulfill({ json: [] })
     if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
     if (path === '/api/auth/me' && method === 'GET') {
       await route.fulfill({ json: { ...account, role: 'USER' } })
@@ -102,7 +104,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/chat-spaces' && method === 'GET') {
       const spaces = account.id === OWNER_ID || state.invited
-        ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', archivedAt: state.archivedAt ?? null }]
+        ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', ownerUserId: OWNER_ID }]
         : []
       await route.fulfill({ json: spaces })
       return
@@ -150,8 +152,8 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/members` && method === 'GET') {
       const members: Member[] = [
-        { userId: OWNER_ID, username: OWNER_USERNAME, role: 'OWNER' },
-        ...(state.invited ? [{ userId: MEMBER_ID, username: MEMBER_USERNAME, role: 'MEMBER' as const }] : []),
+        { userId: OWNER_ID, username: OWNER_USERNAME },
+        ...(state.invited ? [{ userId: MEMBER_ID, username: MEMBER_USERNAME }] : []),
       ]
       await route.fulfill({ json: members })
       return
@@ -172,7 +174,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
         ? [testChatSpaceEnvironment({ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID })]
         : [
             testChatSpaceEnvironment({ id: MEMBER_ENVIRONMENT_ID, name: MEMBER_ENVIRONMENT, ownerId: MEMBER_ID }),
-            ...(state.shared ? [testChatSpaceEnvironment({ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, sharedInSpace: true })] : []),
+            ...(state.shared ? [testChatSpaceEnvironment({ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID })] : []),
           ]
       await route.fulfill({ json: environments })
       return
@@ -183,8 +185,8 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/platform/agents' && method === 'GET') {
       const agents = account.id === MEMBER_ID
-        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
-          archived: false, version: '1', createdAt: 1, updatedAt: 1 }]
+        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], cliPermissions: ['READ'], subagentIds: [], launchArgs: [],
+          version: '1', createdAt: 1, updatedAt: 1 }]
         : []
       await route.fulfill({ json: agents })
       return
@@ -200,8 +202,8 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       const agents = state.emptyAgents ? [] : [
         account.id === OWNER_ID
-          ? { id: OWNER_AGENT_ID, name: OWNER_AGENT, driver: 'builtin', ownerId: OWNER_ID }
-          : { id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', ownerId: MEMBER_ID },
+          ? { id: OWNER_AGENT_ID, name: OWNER_AGENT, driver: 'builtin', ownerId: OWNER_ID, cliPermissions: ['READ', 'COLLABORATE'] }
+          : { id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', ownerId: MEMBER_ID, cliPermissions: ['READ'] },
         ...(state.shared && account.id === MEMBER_ID ? [{ id: OWNER_AGENT_ID, name: OWNER_AGENT,
           driver: 'builtin', ownerId: OWNER_ID, cliPermissions: ['READ', 'COLLABORATE'] }] : []),
       ]
@@ -236,17 +238,15 @@ function spansSchedulePanel(button: Locator) {
   })
 }
 
-test('opens an archived space with searchable read-only directory and personal schedules', async ({ page, context }) => {
+test('opens a space with searchable directory and personal schedules', async ({ page, context }) => {
   await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, {
-    archivedAt: 1767225600000, invited: false, shared: false, movedSession: false,
+    invited: false, shared: false, movedSession: false,
     emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, subscribers: [],
   })
   await page.goto(`${HARNESS}?space=${SPACE_ID}`)
   const session = page.getByRole('treeitem', { name: '/work/research' })
-  await expect(session).toHaveAttribute('draggable', 'false')
-  await expect(page.getByRole('button', { name: 'New item' })).toHaveCount(0)
-  await session.press('F2')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(session).toHaveAttribute('draggable', 'true')
+  await expect(page.getByRole('button', { name: 'New item' })).toBeEnabled()
   await page.getByRole('searchbox').fill('research')
   await expect(session).toBeVisible()
   await page.getByRole('tab', { name: 'Schedules' }).click()
@@ -339,66 +339,47 @@ test('commits a native directory drag after an unrelated live update', async ({ 
   expect((await request).postDataJSON()).toEqual({ groupId: null, expectedGroupId: GROUP_ID })
 })
 
-test('restores to root or a folder and confirms the permanent deletion scope', async ({ page, context }) => {
-  const state: CollaborationState = {
+test('reviews session deletion before deleting the last branch', async ({ page, context }) => {
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, {
     invited: false, shared: false, movedSession: false,
     emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, subscribers: [],
-  }
-  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
-  const confirmation = '10000000-0000-4000-8000-000000000001'
-  const items = ['11', '12', '13'].map((sessionId, position) => ({ sessionId, title: `Removed ${sessionId}`, position }))
-  const path = `/api/chat-spaces/${SPACE_ID}/trash`
-  await page.route(`**${path}**`, async route => {
-    const request = route.request()
-    if (request.method() === 'GET') return route.fulfill({ json: items })
-    const { pathname } = new URL(request.url())
-    if (pathname.endsWith('/delete-confirmation')) return route.fulfill({ json: {
-      confirmation, sessions: [{ id: '13', title: 'Removed 13' }, { id: '14', title: 'Child' }],
-      threads: [{ id: '20', sessionId: '13', rootId: '20', headId: '21' }],
-    } })
-    const item = items.shift()!
-    if (request.method() === 'DELETE') {
-      expect(pathname).toBe(`${path}/13`)
-      expect(request.headers()['trash-confirmation']).toBe(confirmation)
-    } else {
-      expect(pathname).toBe(`${path}/${item.sessionId}/restore`)
-      expect(request.postDataJSON()).toEqual({ parentId: item.sessionId === '11' ? null : GROUP_ID })
-    }
-    await route.fulfill({ status: 204 })
   })
+  const path = `/api/chat-spaces/${SPACE_ID}/threads/${THREAD_ID}`
+  await page.route(`**${path}`, route => route.fulfill({ status: 204 }))
   await page.goto(`${HARNESS}?space=${SPACE_ID}`)
-  await page.getByRole('button', { name: SPACE_TITLE }).click()
-  await page.getByRole('menuitem', { name: 'Trash' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Trash' })
-  await dialog.getByRole('button', { name: 'Restore', exact: true }).first().click()
-  await expect(dialog.getByText('Removed 11')).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Restore to' }).click()
-  await page.getByRole('option', { name: 'Projects' }).click()
-  await dialog.getByRole('button', { name: 'Restore', exact: true }).first().click()
-  await expect(dialog.getByText('Removed 12')).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Delete permanently' }).click()
-  const scope = page.getByRole('alertdialog')
-  await expect(scope).toContainText('Child')
-  expect(items).toHaveLength(1)
-  await scope.getByRole('button', { name: 'Delete permanently' }).click()
-  await expect(dialog).toContainText('Trash is empty')
+  await page.getByRole('treeitem', { name: '/work/research' }).click()
+  await page.getByRole('treeitem', { name: 'Analysis' }).press('Delete')
+  const dialog = page.getByRole('alertdialog', { name: 'Delete branch' })
+  await expect(dialog).toContainText('also delete the session')
+  const submit = dialog.getByRole('button', { name: 'Delete' })
+  await dialog.getByRole('textbox').fill('Analysis')
+  await expect(submit).toBeDisabled()
+  const confirmation = '/work/research/Analysis'
+  await dialog.getByRole('textbox').fill(confirmation)
+  const deletion = page.waitForRequest(request => request.method() === 'DELETE' && request.url().endsWith(path))
+  await submit.click()
+  expect((await deletion).postDataJSON()).toEqual({ confirmation, lastBranch: true })
+  await expect(dialog).toHaveCount(0)
 })
 
-test('opens the archive confirmation and returns focus on Escape', async ({ page, context }) => {
-  const state: CollaborationState = { invited: false, shared: false, movedSession: false,
-    emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, subscribers: [] }
-  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
+test('requires the exact empty space name and returns focus on Escape', async ({ page, context }) => {
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, {
+    invited: false, shared: false, movedSession: false,
+    emptyDirectory: true, emptyEnvironments: false, snapshotReadFailures: 0, subscribers: [],
+  })
   await page.goto(`${HARNESS}?space=${SPACE_ID}`)
   const members = await openSpaceMembers(page)
-  const archive = members.getByRole('button', { name: 'Archive space' })
-  await archive.click()
-  const confirm = page.getByRole('alertdialog', { name: 'Archive space' })
-  await expect(confirm.getByText('The space moves to Archived.')).toBeVisible()
-  await expect(confirm.getByRole('button', { name: 'Archive space' })).toBeEnabled()
-  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  const remove = members.getByRole('button', { name: 'Delete space' })
+  await remove.click()
+  const confirm = page.getByRole('alertdialog', { name: 'Delete space' })
+  const submit = confirm.getByRole('button', { name: 'Delete' })
+  await confirm.getByRole('textbox').fill(SPACE_TITLE + ' ')
+  await expect(submit).toBeDisabled()
+  await confirm.getByRole('textbox').fill(SPACE_TITLE)
+  await expect(submit).toBeEnabled()
   await page.keyboard.press('Escape')
   await expect(confirm).toHaveCount(0)
-  await expect(archive).toBeFocused()
+  await expect(remove).toBeFocused()
 })
 
 test('shows the mock Status view on desktop and narrow layouts', async ({ browser }, testInfo) => {
@@ -618,7 +599,8 @@ test('invites a member, receives a direct environment grant, and enforces member
     await ownerPage.getByRole('option', { name: MEMBER_USERNAME }).click()
     await ownerMembers.getByRole('button', { name: 'Add member' }).click()
     await expect(ownerMembers.getByText(MEMBER_USERNAME)).toBeVisible()
-    await expect(ownerMembers.getByText('Member', { exact: true })).toBeVisible()
+    await expect(ownerMembers.getByRole('button', { name: `Transfer ownership to ${MEMBER_USERNAME}` })).toBeEnabled()
+    await expect(ownerMembers.getByRole('button', { name: 'Delete space' })).toBeDisabled()
     await expect(ownerMembers.getByRole('button', { name: `Remove ${MEMBER_USERNAME}` })).toBeEnabled()
     await capture(ownerPage, testInfo, 'desktop-space-members-owner.png')
     await expect(ownerMembers.getByText('There are no other accounts to add.')).toBeVisible()
@@ -655,7 +637,8 @@ test('invites a member, receives a direct environment grant, and enforces member
     await expect(memberDialog.getByText(OWNER_USERNAME)).toBeVisible()
     await expect(memberDialog.getByText(MEMBER_USERNAME)).toBeVisible()
     await expect(memberDialog.getByText('Owner', { exact: true })).toBeVisible()
-    await expect(memberDialog.getByText('Member', { exact: true })).toBeVisible()
+    await expect(memberDialog.getByRole('button', { name: 'Leave space' })).toBeEnabled()
+    await expect(memberDialog.getByRole('button', { name: 'Delete space' })).toHaveCount(0)
     await expect(memberDialog.getByRole('button', { name: 'Add member' })).toHaveCount(0)
     await expect(memberDialog.getByRole('button', { name: `Remove ${OWNER_USERNAME}` })).toHaveCount(0)
     await expect(memberDialog.getByRole('button', { name: `Remove ${MEMBER_USERNAME}` })).toHaveCount(0)

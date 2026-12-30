@@ -1,3 +1,4 @@
+import { threadWorkbenchTabs } from './thread-workbench-tabs'
 import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test } from './fixture'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
@@ -136,16 +137,18 @@ async function mockHistorySpace(context: BrowserContext) {
     }
   })
 
+  const tabs = threadWorkbenchTabs()
   await context.route('**/api/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     const method = request.method()
     const json = (value: unknown) => route.fulfill({ json: value })
 
+    if (path.startsWith('/api/workbench/tabs')) return tabs(route)
     if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([
-      { id: SPACE_ID, title: 'Research room', version: '1', archivedAt: null },
+      { id: SPACE_ID, title: 'Research room', version: '1', ownerUserId: USER_ID },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
@@ -163,7 +166,7 @@ async function mockHistorySpace(context: BrowserContext) {
       return json(environments)
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') return json([
-      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, sharedInSpace: false },
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, cliPermissions: ['READ'] },
     ])
     if (path === '/api/platform/models' && method === 'GET') return json([
       {
@@ -180,8 +183,8 @@ async function mockHistorySpace(context: BrowserContext) {
     ])
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, freshnessAt: null })
     if (path === '/api/platform/agents' && method === 'GET') return json([
-      { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-        launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], cliPermissions: ['READ'], subagentIds: [],
+        launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {
       const requestedPath = String(request.postDataJSON().path ?? '/work/project')

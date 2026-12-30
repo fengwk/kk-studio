@@ -9,6 +9,7 @@ import type {
 export const LOCAL_COMPOSER_SPACE: ChatSpaceDTO = {
   id: '257',
   title: 'Local source space',
+  ownerUserId: '256',
   version: '1',
 }
 export const LOCAL_COMPOSER_ENVIRONMENT_ID = '259'

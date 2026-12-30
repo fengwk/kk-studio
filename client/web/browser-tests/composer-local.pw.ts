@@ -40,7 +40,6 @@ const sourceEnvironment: ChatSpaceEnvironmentDTO = {
   ownerId: USER_ID,
   status: 'OFFLINE',
   statusExpiresAt: null,
-  sharedInSpace: false,
   capabilities: [],
 }
 const targetEnvironment: ChatSpaceEnvironmentDTO = {
@@ -49,7 +48,6 @@ const targetEnvironment: ChatSpaceEnvironmentDTO = {
   ownerId: USER_ID,
   status: 'READY',
   statusExpiresAt: null,
-  sharedInSpace: false,
   capabilities: [],
 }
 const environmentsBySpace: Record<string, ChatSpaceEnvironmentDTO[]> = {
@@ -64,7 +62,7 @@ const localAgent: AgentDTO = {
   defaultModelId: null,
   variant: null,
   tools: [],
-  skillIds: [], useProjectSkills: false, allowDelegation: false,
+  cliPermissions: ['READ'],
   subagentIds: [],
   environmentId: SOURCE_ENVIRONMENT_ID,
   runtime: 'codex',
