@@ -2,12 +2,12 @@ package fun.fengwk.kkstudio.platform.notification;
 
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -32,66 +32,80 @@ public final class SubscriptionFanOut<E> {
   public Runnable subscribe(Long key, Consumer<E> consumer) {
     Objects.requireNonNull(consumer, "consumer");
     if (key == null) {
-      globalSubscribers.add(consumer);
-      return once(() -> globalSubscribers.removeAndIsEmpty(consumer));
+      Entry<E> entry = globalSubscribers.add(consumer);
+      return once(() -> globalSubscribers.removeAndIsEmpty(entry));
     }
+    AtomicReference<Entry<E>> registered = new AtomicReference<>();
     keyedSubscribers.compute(
         key,
         (id, existing) -> {
           Subscribers<E> subscribers = existing != null ? existing : new Subscribers<>();
-          subscribers.add(consumer);
+          registered.set(subscribers.add(consumer));
           return subscribers;
         });
-    return once(() -> release(key, consumer));
+    Entry<E> entry = registered.get();
+    return once(() -> release(key, entry));
   }
 
   /** 定点投递：对应 key 的订阅者与全部全局订阅者各收到一次。 */
   public void publish(Long key, E event) {
-    for (Consumer<E> consumer : globalSubscribers.snapshot) {
-      deliver(consumer, event);
-    }
+    globalSubscribers.deliverAll(event);
     Subscribers<E> subscribers = keyedSubscribers.get(key);
     if (subscribers != null) {
-      for (Consumer<E> consumer : subscribers.snapshot) {
-        deliver(consumer, event);
-      }
+      subscribers.deliverAll(event);
     }
   }
 
   /** 全量投递：全部订阅者各收到一次，全局订阅者只收到一次。 */
   public void broadcast(E event) {
-    for (Consumer<E> consumer : globalSubscribers.snapshot) {
-      deliver(consumer, event);
-    }
+    globalSubscribers.deliverAll(event);
     for (Subscribers<E> subscribers : keyedSubscribers.values()) {
-      for (Consumer<E> consumer : subscribers.snapshot) {
-        deliver(consumer, event);
-      }
+      subscribers.deliverAll(event);
     }
   }
 
-  private void release(Long key, Consumer<E> consumer) {
+  private void release(Long key, Entry<E> entry) {
     keyedSubscribers.computeIfPresent(
-        key, (id, subscribers) -> subscribers.removeAndIsEmpty(consumer) ? null : subscribers);
+        key, (id, subscribers) -> subscribers.removeAndIsEmpty(entry) ? null : subscribers);
+  }
+
+  /** 只在注册时比较回调；回调状态可能改变，注销始终使用原登记项的身份。 */
+  private static final class Entry<E> {
+    private final Consumer<E> consumer;
+    private int registrations = 1;
+
+    Entry(Consumer<E> consumer) {
+      this.consumer = consumer;
+    }
   }
 
   /** 同一范围内相同消费者只投递一次；最后一个注册注销后才移出快照。 */
   private static final class Subscribers<E> {
-    private final Map<Consumer<E>, Integer> counts = new LinkedHashMap<>();
-    private volatile List<Consumer<E>> snapshot = List.of();
+    private final CopyOnWriteArrayList<Entry<E>> entries = new CopyOnWriteArrayList<>();
 
-    synchronized void add(Consumer<E> consumer) {
-      if (counts.merge(consumer, 1, Integer::sum) == 1) {
-        snapshot = List.copyOf(counts.keySet());
+    synchronized Entry<E> add(Consumer<E> consumer) {
+      for (Entry<E> entry : entries) {
+        if (Objects.equals(consumer, entry.consumer)) {
+          entry.registrations++;
+          return entry;
+        }
       }
+      Entry<E> entry = new Entry<>(consumer);
+      entries.add(entry);
+      return entry;
     }
 
-    synchronized boolean removeAndIsEmpty(Consumer<E> consumer) {
-      if (counts.computeIfPresent(consumer, (key, count) -> count == 1 ? null : count - 1)
-          == null) {
-        snapshot = List.copyOf(counts.keySet());
+    synchronized boolean removeAndIsEmpty(Entry<E> entry) {
+      if (--entry.registrations == 0) {
+        entries.remove(entry);
       }
-      return counts.isEmpty();
+      return entries.isEmpty();
+    }
+
+    void deliverAll(E event) {
+      for (Entry<E> entry : entries) {
+        deliver(entry.consumer, event);
+      }
     }
   }
 
