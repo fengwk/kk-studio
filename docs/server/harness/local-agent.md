@@ -24,13 +24,13 @@ flowchart TD
 整体协作覆盖纯协议驱动（[`server/harness/agent-local`](../../../server/harness/agent-local/pom.xml)）、Platform 持久化对账、Protobuf 协议（[`local_agent.proto`](../../../server/platform/daemon-server/src/main/protocol/local_agent.proto)）与 Daemon Bridge（[`environment/localagent-bridge`](../../../environment/localagent-bridge/README.md)）：
 
 - **环境绑定**：Agent 必须指定环境，执行目标必须与绑定一致。可选类型见 [Bridge 接入目录](../../../environment/localagent-bridge/runtime-ids.json)。主机实际安装、版本、工作目录和握手决定本次可用能力；不跨环境替换同名程序。
-- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding` 的 `preparation` 列；同一行的其他列记录最近可复用的原生会话及其历史位置。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。
+- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力和平台说明）保存在 `local_thread_binding` 的 `preparation` 列；同一行的其他列记录最近可复用的原生会话及其历史位置。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。
 - **启动限制**：Server 先检查各输入值、`freshSessionPrefix` 与 `appendSystemPrompt` 合计是否超过 **256 KiB**（UTF-8）。Daemon 对整个启动计划按 Protobuf 编码大小执行 **256 KiB** 上限，因此预检通过的请求仍可能因附加字段超限被拒绝。每台宿主并发会话数默认 **4**（允许范围 `1–128`），只计入尚未终止的存活运行。
 - **任务调度**：使用 `LOCAL_EXECUTION` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。Worker 在持有租约期间定期续租，停机前移交已认领任务，并在发出外部控制请求前复核租约资格。
 
 本地平台提示包含 `kk-cli` 用法、不信任其他分支内容及任务回执的规则，以及已知的操作系统、架构和工作目录。提示不列 Session、Thread、空间或环境身份，也不枚举 MCP 或插件。需要实时信息时用 `kk-cli` 查询，Platform 按原生运行锚定的活跃执行和发起人授权，提示本身不授予权限。
 
-项目技能在前，随后是按选择顺序排列的非同名平台技能。支持追加提示词的运行时将技能段与平台说明一起追加，不改写用户消息、项目规则或原生系统提示词。`codebuddy` 和 `devin` 不接受平台技能。Kimi 必须支持 KAP，Antigravity 由原生握手决定。清单变更使原生复用指纹失效；断线重连不能重新投递输入。
+Local 保留原生运行时自己的技能发现，不向系统提示追加项目技能或环境技能包清单。[回合准备](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/TurnPreparation.java)直接在 `platformPrompt` 中加入短提示：通过 `kk-cli --help` 查看命令、`kk-cli skill list` 查技能、`$KK_CLI_SKILL` 查内置指南。它不依赖 Builtin 工具声明。Kimi 必须支持 KAP，Antigravity 由原生握手决定。断线重连不能重新投递输入。
 
 选择模型时，`GET /api/harness/threads/{threadId}/local-models?agentId=…` 在授权后向当前工作目录所在的 READY Daemon 查询；返回 `OK`、`UNAUTHENTICATED` 或 `UNSUPPORTED`。列表给出原生模型选择值和运行时提供的推理档位，可带禁用原因。宿主未就绪时不能查询；原生程序未登录时应在该宿主授权，不从云端模型目录替换。
 
@@ -38,7 +38,7 @@ flowchart TD
 
 回合 Driver 使用 `Attach`、`Start`、`Abort`、`Answer`、`Approve`、`Steer`、`StopJob`；原生压缩在 Daemon 协议中使用 `compact` 动作，协议另有探测、模型列表与清单查询。回合对账区分 `UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END` 和 `EXITED`：
 
-1. **先 `ATTACH` 对账、至多一次 `START`**：Worker 连上目标 Environment 后先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、授权/实例/路由代次完全匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则在原路由上发 `ATTACH(seal=true)`，要求阻止迟到的启动请求并核对未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
+1. **先 `ATTACH` 对账、至多一次 `START`**：Worker 连上目标 Environment 后先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、当前授权有效、实例与路由代次匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则在原路由上发 `ATTACH(seal=true)`，要求阻止迟到的启动请求并核对未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
 2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_EXECUTION` 物理退出；用户点停止时驱动在可证明尚未物理启动时同事务清理记录，否则**保留并同事务唤醒 `LOCAL_EXECUTION` 任务**（清除退避等待）持续对账，直到拿到真实退出证明。
 3. **固定轮询与退避窗口**：本次有进展，或同代次健康运行、历史完整且没有控制结果待确认时，**500 ms** 后复查；否则按 `1 / 2 / 4 / 8 / 16 / 30 秒` 退避。
 
@@ -67,7 +67,7 @@ Daemon 的启动窗口是 **5 分钟**，数据库与宿主机时钟差应 ≤ *
 
 运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_execution` 和对应的 `LOCAL_EXECUTION` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
 
-**恢复同一次运行**核对运行 ID、执行代次和连续的事件序号。挂接使用原启动时冻结的执行、控制与环境所有者身份；这只用于核实原运行，不能借此获得新的启动资格。原生工具结果按运行 journal 内的事件序号、`streamEpoch` 和原生调用 ID 关联持久化的数字结果 ID。结果、映射、检查点和游标同事务提交，提交后才 ACK；ACK 丢失可在重连后补发。空间归档后仍核对在途事件和退出，但不再开启新运行或投递新的插话；撤权则触发停止。
+**恢复同一次运行**核对运行 ID、执行代次和连续的事件序号。挂接使用原启动时冻结的执行、控制与环境所有者身份；这只用于核实原运行，不能借此获得新的启动资格。原生工具结果按运行 journal 内的事件序号、`streamEpoch` 和原生调用 ID 关联持久化的数字结果 ID。结果、映射、检查点和游标同事务提交，提交后才 ACK；ACK 丢失可在重连后补发。新启动和插话投递按发起人的当前权限复核，撤权触发停止；仍须核对在途事件和退出。
 
 **复用原生会话**比较本次启动节点（`NATIVE_LAUNCH`）之前的历史切点（忽略尾部控制条目）与成功退出后保存的绑定 head。因此同一分支的后续运行可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
 
@@ -87,7 +87,7 @@ Daemon 的启动窗口是 **5 分钟**，数据库与宿主机时钟差应 ≤ *
 
 本地子执行的最终报告取最后完成步骤的助手文本，允许该助手消息之后紧跟原生工具结果；不会把工具结果当作报告。
 
-帧格式错误、字段超出历史可保存的范围，或确认了未在等待的插话，都是协议错误：在当前事务中写 `LOCAL_PROTOCOL_ERROR` 并设置原生中止标记，后续事件只推进游标，进程退出仍由 Daemon 确认。帧内字符串值与自由数据中的 NUL 转为 U+FFFD，协议标识字段（`streamEpoch`、`callId`、`requestId`、`nativeSessionId`、`jobId` 等）含 NUL 按协议错误拒绝；准备结果中来自环境的技能说明与探测版本里的 NUL 同样替换为 U+FFFD。
+帧格式错误、字段超出历史可保存的范围，或确认了未在等待的插话，都是协议错误：在当前事务中写 `LOCAL_PROTOCOL_ERROR` 并设置原生中止标记，后续事件只推进游标，进程退出仍由 Daemon 确认。帧内字符串值与自由数据中的 NUL 转为 U+FFFD，协议标识字段（`streamEpoch`、`callId`、`requestId`、`nativeSessionId`、`jobId` 等）含 NUL 按协议错误拒绝；准备结果中来自环境的平台说明与探测版本里的 NUL 同样替换为 U+FFFD。
 
 ### 历史写入与交互条件
 
@@ -143,7 +143,7 @@ Codex 的主 Agent 可能先于子 Agent 结束。Bridge 根据子会话自己�
 
 ## 平台说明与消息结构
 
-平台说明与技能清单合并后的内容哈希参与原生会话配置指纹；配置指纹规范化准备结果与执行设置。新建原生会话时在 NATIVE_LAUNCH 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。
+[Local 驱动](../../../server/harness/agent-local/src/main/java/fun/fengwk/kkstudio/harness/local/LocalAgentDriver.java)对规范化准备结果和本次覆盖设置计算配置指纹，平台说明参与计算。新建原生会话时在 `NATIVE_LAUNCH` 前写仅含 `platform` 的 `SYSTEM` 基线，复用和压缩运行不写；用户消息保留原文。CodeBuddy 和 Devin 通过带 `system-reminder` 标签的 `freshSessionPrefix` 接收说明，压缩时不发前缀；其余运行时用 `appendSystemPrompt`。历史交接追加在初始前缀之后。
 
 本地步骤与云端共用消息结构：工具调用写入助手消息的 ToolCall 内容，结果写入独立 TOOL 消息，不保存旁路摘要。共享历史保留执行工具细节；SYSTEM 正文仍由段落所有者规则控制，普通历史只显示段落名称与字节数。
 
@@ -151,7 +151,7 @@ Codex 的主 Agent 可能先于子 Agent 结束。Bridge 根据子会话自己�
 
 `launchArgs` 是传给原生程序的参数数组，不经过 shell 展开。保存配置成功不代表原生会话一定能启动，检查分三个阶段：
 
-1. **保存 Agent**：Platform 的 `AgentConfigValidator` 校验运行时选项。只有 Claude 支持 `nativeAgent`；pi、dsh、bottega 禁止非空 `launchArgs`；CodeBuddy 和 Devin 不支持绑定技能或使用项目技能。
+1. **保存 Agent**：Platform 的 `AgentConfigValidator` 校验运行时选项。只有 Claude 支持 `nativeAgent`；pi、dsh、bottega 禁止非空 `launchArgs`；绑定的环境必须由 Agent 所有者持有。
 2. **接纳执行**：Server 通过 `DriverRegistry.validate` 调用驱动的 `validateSettings`，检查本次执行设置。
 3. **启动会话**：[Bridge](../../../environment/localagent-bridge/runtime.mjs) 按实际安装版本检查能力。设置了 `nativeAgent` 时，Bridge 拒绝用户同时传入 `--agent` 或 `--agent=…`，并在参数末尾追加所选角色。OAR 0.159.1 在启动时拒绝与其管理的参数冲突的选项。
 

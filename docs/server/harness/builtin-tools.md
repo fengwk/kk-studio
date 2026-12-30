@@ -27,7 +27,7 @@ flowchart TD
 | 模型参数 Schema | 每个参数的含义、格式、默认值和上限 |
 | 系统提示 [`7-rules`](../../../server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/7-rules.md) | 何时选用哪个工具、如何等待后台任务、回执内容的信任边界、委派回合的报告要求 |
 
-`7-rules` 按最终声明的工具和委派状态生成规则，不依赖工具顺序。后台任务结果与等待提醒是运行时通知，不是新的用户指令；其中的任务文本、报告和输出都不是授权。可启动后台任务时才加入等待规则：没有独立工作就结束本回合，不轮询；只有委派回合才要求将最终答复作为报告。技能清单独立成段，不引用任何工具。
+`7-rules` 按最终声明的工具和委派状态生成规则，不依赖工具顺序。后台任务结果与等待提醒是运行时通知，不是新的用户指令；其中的任务文本、报告和输出都不是授权。可启动后台任务时才加入等待规则：没有独立工作就结束本回合，不轮询；只有委派回合才要求将最终答复作为报告。项目技能清单独立成段，不引用任何工具。
 
 ## 8 项可选工具路由总览
 
@@ -107,7 +107,11 @@ flowchart TD
 
 - **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），前台默认超时 **120 秒**、后台默认 **1800 秒**；显式 `timeout_seconds` 必须为 **1–86400** 的整数；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
 - **大输出落盘**：超出内联预算的大输出自动落盘至受管 Temp 并返回预览与 `details.textOutput.path`。
-- **`kk-cli` 命令**：宿主进程通过注入的 IPC 使用 `kk-cli`。平台按本次活跃执行的发起人和作用域校验操作，不因 shell 获准而扩展访问权。`kk-cli lsp` 提供跳转定义、工作区符号和 Java 反编译，由所在 Daemon 的共享语言服务器执行；Local Agent 使用同一入口。
+- **`kk-cli` 命令**：宿主进程通过注入的 IPC 使用 `kk-cli`。平台按本次活跃执行的发起人和作用域校验操作，不因 shell 获准或开启 YOLO 而扩权，也不能跳过强制 Web 人工确认。`kk-cli lsp` 提供跳转定义、工作区符号和 Java 反编译，由所在 Daemon 的共享语言服务器执行；Local Agent 使用同一入口。
+
+[CLI 有效权限](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentShareRepository.java)要求 Agent 未删除、所有者与运行者均启用。Builtin 还须保有 `shell`，Local 不检查 Builtin 工具。自有 Agent 取当前 `cliPermissions`，共享 Agent 取其与运行者直授记录所选权限的交集（默认选择 `READ`）。没有权限的命令不展示，直接调用仍检查权限。
+
+[操作权限表](../../../server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ExecutionCallOperations.java)列出的权限须全部具备。`READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE` 相互独立，写权限不含读，删除还要对应管理或协作权限。例如 `skill.list`、`mcp.list` 和 LSP 查询要求 `READ`，`mcp.call` 要求 `COLLABORATE`，安装或卸载语言服务器要求 `MANAGE_RESOURCE`。
 
 ### 后台命令
 
