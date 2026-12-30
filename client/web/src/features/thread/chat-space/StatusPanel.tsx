@@ -40,8 +40,7 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
     syncOnSubscribed: false, syncOn: name => name === 'changed',
   })
   const waitsLoaded = !interactions.isLoading && !interactions.isError
-  const archivedSpaces = new Set(spaces.filter(space => space.archivedAt != null).map(space => space.id))
-  const actionable = interactions.items.filter(item => item.type !== 'ENVIRONMENT_WAIT' && !archivedSpaces.has(item.spaceId))
+  const actionable = interactions.items.filter(item => item.type !== 'ENVIRONMENT_WAIT')
   const waitingRoots = new Set(actionable.map(item => item.rootThreadId))
   const waiting = (threads.data ?? []).filter(thread => waitingRoots.has(thread.threadId))
   const running = (threads.data ?? []).filter(thread => isThreadActiveStatus(thread.status) && !waitingRoots.has(thread.threadId))

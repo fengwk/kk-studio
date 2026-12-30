@@ -28,7 +28,7 @@ vi.mock('@/features/thread/runtime/interactions/InteractionCardBody', () => ({
 }))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-const space = { id: 'other-space', title: 'Other space', version: '1' }
+const space = { id: 'other-space', title: 'Other space', ownerUserId: 'u-test', version: '1' }
 const thread = (threadId: string, status: string, outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' | null = null) => ({
   threadId, name: threadId, status,
   chatSpaceId: space.id, chatSpaceName: space.title,
@@ -204,7 +204,7 @@ describe('StatusPanel', () => {
     query.clear()
   })
 
-  it('excludes archived interactions from actionable waits while keeping the running thread accessible', async () => {
+  it('includes actionable waits across spaces while keeping the running thread accessible', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([thread('root', 'WAITING')])))
     interactionState.items = [
       { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'child', spaceId: space.id, rootThreadId: 'root' } as InteractionDTO,
@@ -212,10 +212,12 @@ describe('StatusPanel', () => {
     ]
     const query = new QueryClient()
     const onOpenThread = vi.fn()
-    render(<QueryClientProvider client={query}><StatusPanel spaces={[{ ...space, archivedAt: 1 }, { ...space, id: 'active' }]}
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space, { ...space, id: 'active', title: 'Active space' }]}
       onOpenThread={onOpenThread} /></QueryClientProvider>)
     expect(await screen.findByText('Card: INPUT')).toBeVisible()
-    expect(screen.queryByText('Card: LOCAL_QUESTION')).toBeNull()
+    expect(screen.getByText('Card: LOCAL_QUESTION')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Active space' }))
+    expect(onOpenThread).toHaveBeenCalledWith('active', 'active')
     fireEvent.click(await screen.findByRole('button', { name: /root/ }))
     expect(onOpenThread).toHaveBeenCalledWith(space.id, 'root')
     query.clear()

@@ -27,7 +27,7 @@ it.each(['fork', 'branch'])('replays the exact %s until a rejection permits edit
     return Response.json({ threadId: 'created' })
   })
   const onCreated = vi.fn()
-  const space = { id: 'space', title: 'Space', version: '1' }
+  const space = { id: 'space', title: 'Space', ownerUserId: 'u-test', version: '1' }
   const dialog = (sourceThreadId: string) => <QueryClientProvider client={client}>
     {kind === 'fork'
       ? <ForkSessionDialog space={space} sourceThreadId={sourceThreadId} sourceSessionId="session" title="Original"

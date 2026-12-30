@@ -3,12 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationEventManager } from '@/platform/app-events/manager'
 import * as tempFileApi from '@/platform/mux/tempFile'
 import { TempFileError } from '@/platform/mux/tempFile'
-import { ArchivedSpaceContext } from '../../archived-space-context'
 import { TempAttachmentChip, TempAttachmentContext } from './TempAttachmentChip'
 
 const RECEIPT_ID = '2004449425989131639'
 
-function renderChip(overrides: { archived?: boolean; readArchive?: () => Promise<Blob | null> } = {}) {
+function renderChip(overrides: { readArchive?: () => Promise<Blob | null> } = {}) {
   const target = {
     environmentId: '286349917998447377',
     daemonInstanceId: '22222222-2222-4222-8222-222222222222',
@@ -26,9 +25,7 @@ function renderChip(overrides: { archived?: boolean; readArchive?: () => Promise
       archive: vi.fn(),
       readArchive: vi.fn(overrides.readArchive ?? (() => Promise.resolve(null))),
     }}>
-      <ArchivedSpaceContext.Provider value={overrides.archived ?? false}>
         <TempAttachmentChip name="draft.txt" receiptId={RECEIPT_ID} />
-      </ArchivedSpaceContext.Provider>
     </TempAttachmentContext.Provider>,
   )
 }
@@ -67,11 +64,10 @@ describe('TempAttachmentChip', () => {
     expect(click).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('allows download but not save in archived spaces (saved: %s)', async saved => {
+  it.each([true, false])('downloads using the saved copy when available (saved: %s)', async saved => {
     const read = vi.spyOn(tempFileApi, 'readTempFile').mockResolvedValue('Relay')
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    renderChip({ archived: true, readArchive: async () => saved ? new Blob(['content']) : null })
-    expect(screen.getAllByRole('button')).toHaveLength(1)
+    renderChip({ readArchive: async () => saved ? new Blob(['content']) : null })
     fireEvent.click(screen.getByRole('button', { name: '下载 draft.txt' }))
     await waitFor(() => expect(click).toHaveBeenCalledOnce())
     expect(read).toHaveBeenCalledTimes(saved ? 0 : 1)

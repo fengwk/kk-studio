@@ -1,5 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { ArchivedSpaceContext } from '../archived-space-context'
+import { useEffect, useRef, useState } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/platform/app-events'
 import { useQueryClient } from '@tanstack/react-query'
@@ -55,7 +54,6 @@ export function useUnconfirmedExecutionAbandon({
 }) {
   const { t } = useI18n()
   const { user } = useAccount()
-  const archived = useContext(ArchivedSpaceContext)
   const userId = user?.id
   const queryClient = useQueryClient()
   const applicationEvents = useApplicationEvents()
@@ -66,7 +64,7 @@ export function useUnconfirmedExecutionAbandon({
   const pending = pendingExecutionId != null
 
   function canAbandon(execution: UnconfirmedExecution): boolean {
-    return !archived && executionControl === 'STOPPED' && userId != null && execution.actorId === userId
+    return executionControl === 'STOPPED' && userId != null && execution.actorId === userId
   }
 
   // A new snapshot can change ownership/version while the confirm dialog is open.
