@@ -1004,12 +1004,19 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(rootId.toString(), snapshot.path("data").path("baseEntryId").asText());
     assertTrue(snapshot.path("data").path("entries").isArray());
     assertEquals(7, snapshot.path("data").path("entries").size());
-    String serialized = snapshot.path("data").path("entries").toString();
+    JsonNode entriesView = snapshot.path("data").path("entries");
+    String serialized = entriesView.toString();
     assertTrue(serialized.contains("shared question"));
     assertTrue(serialized.contains("shared answer"));
     assertTrue(serialized.contains("shared follow-up"));
-    assertFalse(serialized.contains(historical.agent().ownerId().toString()));
-    JsonNode entriesView = snapshot.path("data").path("entries");
+    // Wire IDs are decimal strings; a bare digit sequence also matches unrelated IDs and counts.
+    assertFalse(
+        serialized.contains("\"" + historical.agent().ownerId() + "\""),
+        "agent owner ID must not appear in public entries");
+    assertTrue(entriesView.findValue("identity") == null, "frozen identity must not be published");
+    assertTrue(
+        entriesView.findValue("ownerId") == null && entriesView.findValue("agentOwnerId") == null,
+        "agent owner fields must not be published");
     assertFalse(serialized.contains("private system instruction"));
     assertFalse(serialized.contains("private platform text"));
     assertFalse(serialized.contains("private saved skills"));
