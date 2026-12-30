@@ -253,9 +253,19 @@ func (c *Client) Initialize(ctx context.Context, timeout time.Duration) error {
 		RootURI:          pathURI(c.root),
 		WorkspaceFolders: []WorkspaceFolder{{Name: "workspace", URI: pathURI(c.root)}},
 	}
+	// Pyright 1.1.407 waits for a folder/settings change instead of initializing
+	// the project when this capability is set. Our sessions have a fixed root.
+	if c.server.ID == "pyright" {
+		params.Capabilities.Workspace.WorkspaceFolders = false
+	}
 	if c.jdtls {
 		params.InitializationOptions = &InitializationClientCapabilities{
 			ExtendedClientCapabilities: ExtendedClientCapabilities{ClassFileContentsSupport: true},
+		}
+	} else if c.server.tsserverPath != "" {
+		params.InitializationOptions = map[string]any{
+			"tsserver":                          map[string]string{"path": c.server.tsserverPath},
+			"disableAutomaticTypingAcquisition": true,
 		}
 	} else if c.server.ID == "rust-analyzer" && c.server.Env["CARGO_NET_OFFLINE"] == "true" {
 		params.InitializationOptions = map[string]any{
