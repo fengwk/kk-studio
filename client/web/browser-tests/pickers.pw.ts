@@ -19,8 +19,8 @@ test('renders the shared model and grouped capability pickers across their host 
   await expect(grep).not.toBeChecked()
   await grep.press('Space')
   await expect(grep).toBeChecked()
-  await expect(page.getByRole('combobox', { name: 'Skills' })).toHaveValue('')
-  await expect(page.getByText('review', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Skills' })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: 'Read', exact: true })).toBeChecked()
   await page.screenshot({ path: test.info().outputPath('pickers-desktop.png'), fullPage: true })
 
   await page.setViewportSize({ width: 390, height: 844 })
