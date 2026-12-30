@@ -12,7 +12,7 @@ import {
 
 const user = 'alice'
 const thread = 'thread-1'
-const pending: BoundPendingMessage = {
+const pending = {
   threadId: thread,
   turnRequest: {
     expectedHeadEntryId: 'head-1', agentId: 'agent-1',
@@ -22,7 +22,7 @@ const pending: BoundPendingMessage = {
   idempotencyKey: 'first',
   localDraft: [{ partId: 'part-2', type: 'text', text: 'bound message content' }],
   unknownOutcome: false,
-}
+} satisfies BoundPendingMessage
 const next: BoundPendingMessage = {
   ...pending, idempotencyKey: 'second',
   turnRequest: {

@@ -31,7 +31,9 @@ it('reads the same section from the correct projected baseline and delta entries
   read.mockImplementation(async (_, entryId) => ({ text: `body ${entryId}` }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const { container } = render(<QueryClientProvider client={client}><SystemContextProvider>
-    {messages.map(item => item.role === 'entry' && <SystemContextBlock key={item.id} message={item} />)}
+    {messages.map(item => item.role === 'entry' && item.kind === 'system' && (
+      <SystemContextBlock key={item.id} message={item} />
+    ))}
   </SystemContextProvider></QueryClientProvider>)
   const rows = container.querySelectorAll<HTMLDetailsElement>('details:not(details details)')
   expect(rows).toHaveLength(2)
