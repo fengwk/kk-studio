@@ -824,15 +824,7 @@ class EnvironmentServiceTest {
     Environment env = new Environment();
     env.setId(ENV_ID);
     env.setName("secret-env");
-    String fullJson =
-        "{\"bashExecutable\":null,\"proxyUrl\":null,\"mcpServers\":{"
-            + "\"search\":{\"enabled\":true,\"description\":null,\"timeoutSeconds\":null,"
-            + "\"cwd\":null,\"includeTools\":[],\"excludeTools\":[],\"type\":\"stdio\","
-            + "\"command\":\"mcp\",\"args\":null,\"url\":null,"
-            + "\"env\":{\"TOKEN\":\"private-env\"},\"headers\":null},"
-            + "\"api\":{\"type\":\"http\",\"url\":\"https://mcp.example/api\","
-            + "\"headers\":{\"Authorization\":\"private-header\"}}},"
-            + "\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\"],\"localAgent\":null}";
+    String fullJson = "{\"variables\":{\"TOKEN\":\"private-env\"}}";
     env.setConfigJson(fullJson);
     env.setVersion(2L);
     when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
@@ -848,15 +840,9 @@ class EnvironmentServiceTest {
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
-    var viewServer = card.getDaemonConfig().getMcpServers().get("search");
-    assertNull(viewServer.getEnv());
-    assertEquals(Map.of("env.TOKEN", true), viewServer.getSecretConfigured());
-    var api = card.getDaemonConfig().getMcpServers().get("api");
-    assertNull(api.getHeaders());
-    assertEquals(Map.of("headers.Authorization", true), api.getSecretConfigured());
-    String publicJson = StrictJson.standard().write(card.getDaemonConfig(), "owner config");
+    assertEquals(Map.of("TOKEN", true), card.getVariables());
+    String publicJson = StrictJson.standard().write(card, "owner config");
     assertFalse(publicJson.contains("private-env"));
-    assertFalse(publicJson.contains("private-header"));
     assertEquals(fullJson, env.getConfigJson());
 
     // Client echoes the redacted daemonConfig back with no secret patch: secrets must stay intact.
@@ -869,15 +855,7 @@ class EnvironmentServiceTest {
     verify(repo).updateById(saved.capture(), eq(2L));
     String writtenJson = saved.getValue().getConfigJson();
     assertEquals(
-        "private-env",
-        DaemonConfigCodec.read(writtenJson).getMcpServers().get("search").getEnv().get("TOKEN"));
-    assertEquals(
-        "private-header",
-        DaemonConfigCodec.read(writtenJson)
-            .getMcpServers()
-            .get("api")
-            .getHeaders()
-            .get("Authorization"));
+        "private-env", DaemonConfigCodec.read(writtenJson).getEnvironmentVariables().get("TOKEN"));
     assertFalse(writtenJson.contains("secretConfigured"));
   }
 

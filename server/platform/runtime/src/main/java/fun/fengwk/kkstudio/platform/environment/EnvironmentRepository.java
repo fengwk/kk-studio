@@ -5,6 +5,11 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 import fun.fengwk.kkstudio.work.DurableWorkQueries;
@@ -14,6 +19,8 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -84,6 +91,118 @@ public class EnvironmentRepository {
         .query(ROW_MAPPER)
         .optional()
         .orElse(null);
+  }
+
+  enum Asset {
+    MCP("mcp_server"),
+    SKILL("skill_package");
+    final String table;
+
+    Asset(String table) {
+      this.table = table;
+    }
+  }
+
+  // Acquire catalog rows in ID order before locking an existing environment.
+  List<Long> lockSelection(Long owner, Asset asset, List<String> ids) {
+    if (ids == null) {
+      throw DomainException.validation(asset.table, "Selection must be a list");
+    }
+    var selected = new LinkedHashSet<Long>();
+    for (String id : ids) {
+      try {
+        if (id == null || !selected.add(DecimalLongs.parsePositive(id, asset.table))) {
+          throw new IllegalArgumentException();
+        }
+      } catch (IllegalArgumentException invalid) {
+        throw DomainException.validation(asset.table, "Expected distinct positive decimal IDs");
+      }
+    }
+    if (!selected.isEmpty()) {
+      var locked =
+          jdbc.sql(
+                  "select id from "
+                      + asset.table
+                      + " where owner_user_id=:owner and id in (:ids) order by id for share")
+              .param("owner", owner)
+              .param("ids", selected)
+              .query(Long.class)
+              .list();
+      if (locked.size() != selected.size()) {
+        throw DomainException.notFound(asset.table);
+      }
+    }
+    return List.copyOf(selected);
+  }
+
+  List<String> selectedIds(Long environment, Asset asset) {
+    return jdbc
+        .sql(
+            "select "
+                + asset.table
+                + "_id from environment_"
+                + asset.table
+                + " where environment_id=? order by position")
+        .param(environment)
+        .query(Long.class)
+        .list()
+        .stream()
+        .map(Object::toString)
+        .toList();
+  }
+
+  void replaceSelection(Long environment, Asset asset, List<Long> ids) {
+    jdbc.sql("delete from environment_" + asset.table + " where environment_id=?")
+        .param(environment)
+        .update();
+    for (int i = 0; i < ids.size(); i++) {
+      jdbc.sql(
+              "insert into environment_"
+                  + asset.table
+                  + "(environment_id,"
+                  + asset.table
+                  + "_id,position) values (?,?,?)")
+          .params(environment, ids.get(i), i)
+          .update();
+    }
+  }
+
+  public DaemonConfigDTO runtimeConfig(Environment environment) {
+    var config = DaemonConfigCodec.read(environment.getConfigJson());
+    var servers = new LinkedHashMap<String, DaemonMcpServerConfiguration>();
+    jdbc.sql(
+            """
+       select s.name,s.config::text from environment_mcp_server r
+       join mcp_server s on s.id=r.mcp_server_id
+       where r.environment_id=? and s.owner_user_id=? order by r.position
+       """)
+        .params(environment.getId(), environment.getOwnerUserId())
+        .query(
+            rs -> {
+              String name = rs.getString(1);
+              servers.put(name, DaemonConfigCodec.readServer(name, rs.getString(2)));
+            });
+    config.setMcpServers(servers);
+    return EnvironmentService.validateDaemonConfig(config);
+  }
+
+  void refreshMcp(Long owner, long server) {
+    var selected =
+        jdbc.sql(
+                """
+      select e.id from environment e join environment_mcp_server r on e.id=r.environment_id
+      where e.owner_user_id=? and e.deleted_at is null and r.mcp_server_id=? order by e.id for update of e
+      """)
+            .params(owner, server)
+            .query(Long.class)
+            .list();
+    for (Long id : selected) {
+      var env = findOwned(owner, id, false);
+      if (selectedIds(id, Asset.MCP).contains(Long.toString(server))) {
+        runtimeConfig(env);
+        updateById(env, env.getVersion());
+      }
+    }
   }
 
   public boolean create(Environment environment) {

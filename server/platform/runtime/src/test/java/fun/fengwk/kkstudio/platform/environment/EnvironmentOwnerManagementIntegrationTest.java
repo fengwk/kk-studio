@@ -14,12 +14,14 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -38,6 +40,7 @@ import java.util.Map;
 class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationTestSupport {
 
   @Autowired private EnvironmentService service;
+  @Autowired private McpServerService servers;
   @Autowired private StudioNoiseKeys keys;
   @Autowired private EnvironmentRepository repository;
   @Autowired private JdbcClient jdbc;
@@ -60,7 +63,9 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   void crudIsDeniedAcrossOwners() {
     Long owner = createOwner("crud-owner");
     Long stranger = createOwner("crud-stranger");
-    jdbc.sql("update user_account set role = 'ADMIN' where id = :id").param("id", stranger).update();
+    jdbc.sql("update user_account set role = 'ADMIN' where id = :id")
+        .param("id", stranger)
+        .update();
     EnvironmentDTO created = service.create(owner, create("private-env"));
     EnvironmentId id = EnvironmentId.parse(created.getId());
 
@@ -150,11 +155,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .isEqualTo(RegistrationTokens.hash(oldToken));
       EnvironmentBindCodeDTO code = service.issueBindCode(owner, id, created.getVersion());
       Long spaceId = TestIds.next();
-      jdbc.sql("insert into space(id, title) values (:id, 'space')")
-          .param("id", spaceId)
-          .update();
-      jdbc.sql(
-              "insert into space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
+      jdbc.sql("insert into space(id, title) values (:id, 'space')").param("id", spaceId).update();
+      jdbc.sql("insert into space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
           .param("space", spaceId)
           .param("owner", owner)
           .update();
@@ -242,27 +244,54 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
 
   /** MCP secrets persist for daemon configuration but are absent from cards and reads. */
   @Test
-  void mcpSecretsPersistButAreNeverReturned() {
+  void mcpSecretsPersistButAreNeverReturned() throws SQLException {
     Long owner = createOwner("secret-owner");
     EnvironmentCreateDTO request = create("secret-env");
-    DaemonMcpServerConfiguration server = new DaemonMcpServerConfiguration();
+    McpServerConfigDTO server = new McpServerConfigDTO();
     server.setType("stdio");
     server.setCommand("mcp-server");
-    request.getDaemonConfig().setMcpServers(Map.of("server", server));
+
     McpSecretUpdateDTO secret = new McpSecretUpdateDTO();
     secret.setEnv(Map.of("API_KEY", new SecretUpdate(SecretUpdate.Operation.SET, "secret-value")));
-    request.setMcpSecretPatch(Map.of("server", secret));
-
+    var asset = servers.create(owner, new McpServerCreateDTO("server", server, secret));
+    long id = Long.parseLong(asset.id());
+    assertThat(asset.secretConfigured()).containsEntry("env.API_KEY", true);
+    request.setMcpServerIds(List.of(asset.id(), asset.id()));
+    assertThrows(DomainException.class, () -> service.create(owner, request));
+    request.setMcpServerIds(List.of(asset.id()));
+    request.setVariables(Map.of("REGION", new SecretUpdate(SecretUpdate.Operation.SET, "example")));
+    Long other = createOwner("other-secret");
+    assertThrows(DomainException.class, () -> service.create(other, request));
+    assertThrows(DomainException.class, () -> servers.get(other, id));
     EnvironmentDTO card = service.create(owner, request);
-    EnvironmentDTO read = service.get(owner, EnvironmentId.parse(card.getId()));
-    String persisted =
-        jdbc.sql("select config::text from environment where id = :id")
-            .param("id", EnvironmentId.parse(card.getId()).value())
-            .query(String.class)
-            .single();
-    assertThat(persisted).contains("secret-value");
-    assertThat(card.getDaemonConfig().getMcpServers().get("server").getEnv()).isNull();
-    assertThat(read.getDaemonConfig().getMcpServers().get("server").getEnv()).isNull();
+    assertThat(card.getMcpServerIds()).containsExactly(asset.id());
+    assertThrows(DomainException.class, () -> servers.delete(owner, id, asset.version()));
+    try (var listener = listen()) {
+      servers.update(owner, id, new McpServerUpdateDTO(asset.version(), "renamed", server, null));
+      listener.assertNotification(card.getId());
+    }
+    var updated = servers.get(owner, id);
+    assertThrows(
+        DomainException.class,
+        () ->
+            servers.update(
+                owner, id, new McpServerUpdateDTO(asset.version(), "stale", server, null)));
+    var envId = EnvironmentId.parse(card.getId());
+    var read = service.get(owner, envId);
+    assertThat(read.getVersion()).isEqualTo(card.getVersion() + 1);
+    assertThat(
+            repository
+                .runtimeConfig(repository.getById(envId.value()))
+                .getMcpServers()
+                .get("renamed")
+                .getEnv())
+        .containsEntry("API_KEY", "secret-value");
+    assertThat(read.getVariables()).containsEntry("REGION", true);
+    var detach = update(read.getVersion());
+    detach.setVariables(Map.of("REGION", SecretUpdate.clear()));
+    assertThat(service.update(owner, envId, detach).getVariables()).isEmpty();
+    servers.delete(owner, id, updated.version());
+    assertThat(servers.list(owner)).isEmpty();
   }
 
   private Long createOwner(String username) {

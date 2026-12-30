@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** Environment 卡片资源：稳定配置属性与当前 live 连接投影。 */
 @Data
@@ -22,10 +23,15 @@ public class EnvironmentDTO {
   private boolean relayOnly;
 
   /** Daemon configuration without MCP secrets. */
-  private DaemonConfigDTO daemonConfig;
+  private EnvironmentDefinitionDTO daemonConfig;
+
+  private List<String> mcpServerIds = List.of();
+  private List<String> skillPackageIds = List.of();
 
   /** 当前连接状态；租约已过期的连接派生为 OFFLINE。 */
   private EnvironmentStatus status;
+
+  private Map<String, Boolean> variables;
 
   /**
    * 当前状态仍然成立的截止时间：有效连接取 {@code leaseUntil}；无连接或已失效时为 null。
