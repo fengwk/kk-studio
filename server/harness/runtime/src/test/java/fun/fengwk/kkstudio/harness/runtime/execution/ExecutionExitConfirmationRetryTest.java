@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -24,8 +25,10 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -64,12 +67,27 @@ class ExecutionExitConfirmationRetryTest {
     journal.block = true;
     ExecutionExitConfirmer confirmer = confirmer(journal);
 
-    try (ExecutionExitConfirmationRetry retry = new ExecutionExitConfirmationRetry(confirmer)) {
+    ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
+    ArgumentCaptor<Runnable> tick = ArgumentCaptor.forClass(Runnable.class);
+    try (ThreadPoolExecutor worker =
+            new ThreadPoolExecutor(
+                1,
+                1,
+                0,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                Thread.ofPlatform().name("execution-exit-confirmation-worker").factory());
+        ExecutionExitConfirmationRetry retry =
+            new ExecutionExitConfirmationRetry(confirmer, timer, worker)) {
       retry.start();
+      verify(timer)
+          .scheduleWithFixedDelay(tick.capture(), eq(1000L), eq(1000L), eq(TimeUnit.MILLISECONDS));
+      tick.getValue().run();
       assertTrue(journal.entered.await(2, TimeUnit.SECONDS));
       assertTrue(journal.threadName.get().startsWith("execution-exit-confirmation-worker"));
 
-      Thread.sleep(1100);
+      tick.getValue().run();
+      assertEquals(1, worker.getTaskCount());
       assertEquals(1, journal.loads.get());
       assertFalse(journal.concurrent.get());
     } finally {

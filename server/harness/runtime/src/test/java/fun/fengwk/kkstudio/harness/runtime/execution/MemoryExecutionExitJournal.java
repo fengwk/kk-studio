@@ -59,6 +59,7 @@ public final class MemoryExecutionExitJournal implements ExecutionExitJournal {
 
   @Override
   public synchronized void holdUntilProcessExit() {
+    ensureOpen();
     holds.incrementAndGet();
   }
 
@@ -74,7 +75,7 @@ public final class MemoryExecutionExitJournal implements ExecutionExitJournal {
 
   private void ensureOpen() {
     if (closed) {
-      throw new IllegalStateException("journal is closed");
+      throw new ExecutionExitJournalException("journal is closed");
     }
   }
 }

@@ -15,6 +15,8 @@ import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -313,8 +315,53 @@ public abstract class ShellJobProcessorTest {
 
   @Test
   void normalCompletionAndLateExitConfirmationAreIndependent() {
-    assertEquals(ProcessResult.STARTED, processor.process(claim()));
+    ClaimedWork claim = claim();
+    Long turn = job().turnStartEntryId();
+    AtomicReference<List<ExecutionExitFact>> running = new AtomicReference<>();
+    remote.duringInvoke =
+        () -> running.set(store.transaction(tx -> tx.exits().loadUnconfirmed(threadId)));
+    assertEquals(ProcessResult.STARTED, processor.process(claim));
+    assertEquals(2, running.get().size());
+    ExecutionExitFact local =
+        running.get().stream()
+            .filter(f -> !jobId.equals(f.executionId()))
+            .findFirst()
+            .orElseThrow();
+    ExecutionExitFact task =
+        running.get().stream().filter(f -> jobId.equals(f.executionId())).findFirst().orElseThrow();
+    assertEquals(
+        new ExecutionIdentity(
+            local.executionId(),
+            threadId,
+            turn,
+            jobId,
+            1,
+            claim.leaseToken(),
+            ExecutionExitKind.TOOL,
+            null,
+            null,
+            null),
+        local.identity());
+    assertEquals(
+        new ExecutionIdentity(
+            jobId,
+            threadId,
+            turn,
+            jobId,
+            1,
+            claim.leaseToken(),
+            ExecutionExitKind.JOB,
+            null,
+            ENV,
+            "process.exec"),
+        task.identity());
+    assertEquals(
+        ExecutionExitState.STUDIO_EXITED,
+        store.transaction(tx -> tx.exits().find(local.executionId()).orElseThrow().state()));
     remote.result(0, "EXITED");
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
     assertTrue(deliveredJob(ShellJobStatus.SUCCEEDED).result().contains("exitCode"));
     assertEquals(JobStatus.COMPLETED, receipt().status());
     remote.listener.onExitConfirmed();

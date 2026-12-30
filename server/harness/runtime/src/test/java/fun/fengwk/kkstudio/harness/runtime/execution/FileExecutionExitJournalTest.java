@@ -793,14 +793,16 @@ class FileExecutionExitJournalTest {
             T0);
     Path entry = directory.resolve(UUID.randomUUID() + ".json");
     Files.writeString(entry, "{}");
-    Files.setPosixFilePermissions(entry, PosixFilePermissions.fromString("---------"));
+    var originalPermissions = Files.getPosixFilePermissions(entry);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
+      Files.setPosixFilePermissions(entry, PosixFilePermissions.fromString("---------"));
+      Assumptions.assumeFalse(Files.isReadable(entry), "process bypasses read permissions");
       journal.write(healthy);
       ExecutionExitJournalSnapshot snapshot = journal.loadAll();
       assertEquals(List.of(healthy), snapshot.records());
       assertSingleFailure(snapshot, ExecutionExitJournalFailure.Reason.UNREADABLE);
     } finally {
-      Files.setPosixFilePermissions(entry, PosixFilePermissions.fromString("rw-------"));
+      Files.setPosixFilePermissions(entry, originalPermissions);
     }
   }
 
