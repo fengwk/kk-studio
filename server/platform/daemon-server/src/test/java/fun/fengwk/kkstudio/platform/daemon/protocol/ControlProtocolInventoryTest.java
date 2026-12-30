@@ -65,9 +65,7 @@ class ControlProtocolInventoryTest {
             .build();
     assertThrows(
         ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                control(valid.toBuilder().setRunId("turn-a").build())));
+        () -> ControlProtocolCodec.encodeBinary(control(valid.toBuilder().setRunId(111L).build())));
     for (String cwd : new String[] {"relative", " /workspace", "/workspace\n"}) {
       LocalTurnControl invalid =
           valid.toBuilder()
@@ -108,9 +106,7 @@ class ControlProtocolInventoryTest {
             .build();
     assertThrows(
         ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                result(valid.toBuilder().setRunId("turn-a").build())));
+        () -> ControlProtocolCodec.encodeBinary(result(valid.toBuilder().setRunId(111L).build())));
     assertThrows(
         ControlProtocolException.class,
         () ->

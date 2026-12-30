@@ -78,7 +78,7 @@ class EnvironmentDaemonServerIdeTest {
     Envelope resultEnvelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.IDE_RESULT)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setInvocationId(request.invocationId().toString())
             .setIdeResult(openReply())
             .build();
@@ -204,7 +204,7 @@ class EnvironmentDaemonServerIdeTest {
     Envelope lateResult =
         Envelope.newBuilder()
             .setMessageType(MessageType.IDE_RESULT)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setInvocationId(request.invocationId().toString())
             .setIdeResult(openReply())
             .build();
@@ -224,7 +224,7 @@ class EnvironmentDaemonServerIdeTest {
     Envelope commandEnvelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.IDE_COMMAND)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setInvocationId(UUID.randomUUID().toString())
             .setIdeCommand(openCommand())
             .build();
@@ -244,7 +244,7 @@ class EnvironmentDaemonServerIdeTest {
     Envelope mismatchedScope =
         Envelope.newBuilder()
             .setMessageType(MessageType.IDE_RESULT)
-            .setEnvironmentId(OTHER_ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(OTHER_ENVIRONMENT_ID.value())
             .setInvocationId(request.invocationId().toString())
             .setIdeResult(openReply())
             .build();

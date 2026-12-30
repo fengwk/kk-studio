@@ -46,7 +46,6 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -102,16 +101,15 @@ class ExecutionControlInteropTest {
                             "application/octet-stream"))));
     String cwd = workdir.toRealPath().toString();
     Path processWorkdir = Files.createDirectories(workdir.resolve("process-workdir")).toRealPath();
-    var execution = new Execution(UUID.randomUUID(), UUID.randomUUID(), cwd);
+    var execution = new Execution(9007199254740995L, 9007199254740996L, cwd);
     var fixture =
         new Fixture(
             Runnable::run,
             Clock.systemUTC(),
             (source, call) -> {
               assertEquals(ENVIRONMENT_ID, source);
-              assertEquals(
-                  execution.executionId().toString(), call.getExecution().getExecutionId());
-              assertEquals(execution.controlId().toString(), call.getExecution().getControlId());
+              assertEquals(execution.executionId(), call.getExecution().getExecutionId());
+              assertEquals(execution.controlId(), call.getExecution().getControlId());
               assertEquals(execution.cwd(), call.getExecution().getCwd());
               if ("plugin.call".equals(call.getOperation())) {
                 assertEquals(List.of("fixture.media"), call.getArgsList());

@@ -39,6 +39,13 @@ final class ControlProtocolFields {
   static final Pattern MEDIA_TYPE_PATTERN =
       Pattern.compile("^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$");
 
+  static void requirePositiveId(boolean present, long value, String name) {
+    if (!present) {
+      throw new ControlProtocolException(name + " is required");
+    }
+    requireInt64(true, value, name, 1, Long.MAX_VALUE);
+  }
+
   static void requireAbsoluteCwd(String raw, String path) {
     String cwd = requireText(true, raw, path, DaemonWorkdirSyntax.MAX_LENGTH, true);
     if (!cwd.equals(cwd.strip())
@@ -183,7 +190,10 @@ final class ControlProtocolFields {
   }
 
   static void requirePositive(boolean present, long value, String name) {
-    requireInt64(present, value, name, 1, Long.MAX_VALUE);
+    if (!present) {
+      throw new ControlProtocolException(name + " is required");
+    }
+    requireInt64(true, value, name, 1, Long.MAX_VALUE);
   }
 
   static String requireDaemonVersion(boolean present, String value, String name) {

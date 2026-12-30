@@ -75,10 +75,8 @@ import java.util.function.Consumer;
 /** 核心测试的内存基座：可控 fake control channel / lease store，以及握手与 protobuf 帧构造辅助。 */
 final class EnvironmentDaemonServerTestSupport {
 
-  static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  static final EnvironmentId OTHER_ENVIRONMENT_ID =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+  static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(9108L);
+  static final EnvironmentId OTHER_ENVIRONMENT_ID = EnvironmentId.of(9128L);
   static final UUID CALL_ONE = new UUID(0L, 9101L);
   static final UUID CALL_TWO = new UUID(0L, 9102L);
   static final String TOKEN = "registration-token";
@@ -125,7 +123,7 @@ final class EnvironmentDaemonServerTestSupport {
       EnvironmentId environmentId, long revision, DaemonRuntimeStatus status, OperatingSystem os) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.READY)
-        .setEnvironmentId(environmentId.value().toString())
+        .setEnvironmentId(environmentId.value())
         .setReady(
             Ready.newBuilder()
                 .setDaemonVersion(DAEMON_VERSION)
@@ -162,7 +160,7 @@ final class EnvironmentDaemonServerTestSupport {
             .build();
     return Envelope.newBuilder()
         .setMessageType(MessageType.HEARTBEAT)
-        .setEnvironmentId(environmentId.value().toString())
+        .setEnvironmentId(environmentId.value())
         .setHeartbeat(heartbeat)
         .build();
   }
@@ -170,7 +168,7 @@ final class EnvironmentDaemonServerTestSupport {
   static Envelope runtimeStatusEnvelope(long revision, DaemonRuntimeStatus status) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.RUNTIME_STATUS)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setRuntimeStatus(
             RuntimeStatus.newBuilder()
                 .setRuntimeStatus(
@@ -194,68 +192,62 @@ final class EnvironmentDaemonServerTestSupport {
   }
 
   static Envelope startedEnvelope(String invocationId) {
-    return startedEnvelope(UUID.fromString(invocationId), false);
-  }
-
-  static Envelope startedEnvelope(String invocationId, boolean replayed) {
-    return startedEnvelope(UUID.fromString(invocationId), replayed);
+    return startedEnvelope(invocationId, false);
   }
 
   static Envelope startedEnvelope(UUID invocationId, boolean replayed) {
+    return startedEnvelope(invocationId.toString(), replayed);
+  }
+
+  static Envelope startedEnvelope(String invocationId, boolean replayed) {
     Started.Builder started = Started.newBuilder();
     if (replayed) {
       started.setReplayed(true);
     }
     return Envelope.newBuilder()
         .setMessageType(MessageType.STARTED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
         .setStarted(started.build())
         .build();
   }
 
   static Envelope progressEnvelope(UUID invocationId, String text) {
+    return progressEnvelope(invocationId.toString(), text);
+  }
+
+  static Envelope progressEnvelope(String invocationId, String text) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.PROGRESS)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
         .setProgress(
             Progress.newBuilder()
                 .setResult(
                     DaemonProtoFixtures.capabilityResult(
                         new EnvironmentCapabilityResult(
-                            invocationId.toString(),
-                            List.of(new TextResultContent(text)),
-                            false,
-                            "{}")))
+                            invocationId, List.of(new TextResultContent(text)), false, "{}")))
                 .build())
         .build();
   }
 
-  static Envelope progressEnvelope(String invocationId, String text) {
-    return progressEnvelope(UUID.fromString(invocationId), text);
+  static Envelope completedEnvelope(UUID invocationId, String text) {
+    return completedEnvelope(invocationId.toString(), text);
   }
 
-  static Envelope completedEnvelope(UUID invocationId, String text) {
+  static Envelope completedEnvelope(String invocationId, String text) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.COMPLETED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
         .setCompleted(
             Completed.newBuilder()
                 .setResult(
                     DaemonProtoFixtures.capabilityResult(
                         new EnvironmentCapabilityResult(
-                            invocationId.toString(),
-                            List.of(new TextResultContent(text)),
-                            false,
-                            "{}")))
+                            invocationId, List.of(new TextResultContent(text)), false, "{}")))
                 .build())
         .build();
-  }
-
-  static Envelope completedEnvelope(String invocationId, String text) {
-    return completedEnvelope(UUID.fromString(invocationId), text);
   }
 
   static Envelope completedResourceEnvelope(
@@ -263,7 +255,7 @@ final class EnvironmentDaemonServerTestSupport {
     List<ResultContent> contents = List.of(new ResourceResultContent(uploaded, preview));
     return Envelope.newBuilder()
         .setMessageType(MessageType.COMPLETED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setInvocationId(invocationId.toString())
         .setCompleted(
             Completed.newBuilder()
@@ -287,7 +279,7 @@ final class EnvironmentDaemonServerTestSupport {
             .toList();
     return Envelope.newBuilder()
         .setMessageType(MessageType.COMPLETED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setInvocationId(invocationId.toString())
         .setCompleted(
             Completed.newBuilder()
@@ -304,16 +296,16 @@ final class EnvironmentDaemonServerTestSupport {
   }
 
   static Envelope failedEnvelope(UUID invocationId, String message) {
-    return Envelope.newBuilder()
-        .setMessageType(MessageType.FAILED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
-        .setFailed(Failed.newBuilder().setMessage(message).build())
-        .build();
+    return failedEnvelope(invocationId.toString(), message);
   }
 
   static Envelope failedEnvelope(String invocationId, String message) {
-    return failedEnvelope(UUID.fromString(invocationId), message);
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.FAILED)
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
+        .setFailed(Failed.newBuilder().setMessage(message).build())
+        .build();
   }
 
   static Envelope cancelledEnvelope(UUID invocationId) {
@@ -321,50 +313,50 @@ final class EnvironmentDaemonServerTestSupport {
   }
 
   static Envelope cancelledEnvelope(UUID invocationId, String reason) {
+    return cancelledEnvelope(invocationId.toString(), reason);
+  }
+
+  static Envelope cancelledEnvelope(String invocationId, String reason) {
     Cancelled.Builder cancelled = Cancelled.newBuilder();
     if (reason != null) {
       cancelled.setReason(reason);
     }
     return Envelope.newBuilder()
         .setMessageType(MessageType.CANCELLED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
         .setCancelled(cancelled.build())
         .build();
   }
 
   static Envelope cancelledEnvelope(String invocationId) {
-    return cancelledEnvelope(UUID.fromString(invocationId));
-  }
-
-  static Envelope cancelledEnvelope(String invocationId, String reason) {
-    return cancelledEnvelope(UUID.fromString(invocationId), reason);
+    return cancelledEnvelope(invocationId, "cancelled");
   }
 
   static Envelope executionExitedEnvelope(UUID invocationId) {
+    return executionExitedEnvelope(invocationId.toString());
+  }
+
+  static Envelope executionExitedEnvelope(String invocationId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.EXECUTION_EXITED)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
         .setExecutionExited(ExecutionExited.getDefaultInstance())
         .build();
   }
 
-  static Envelope executionExitedEnvelope(String invocationId) {
-    return executionExitedEnvelope(UUID.fromString(invocationId));
-  }
-
   static Envelope recoverNotFoundEnvelope(UUID invocationId) {
-    return Envelope.newBuilder()
-        .setMessageType(MessageType.RECOVER_NOT_FOUND)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setInvocationId(invocationId.toString())
-        .setRecoverNotFound(RecoverNotFound.getDefaultInstance())
-        .build();
+    return recoverNotFoundEnvelope(invocationId.toString());
   }
 
   static Envelope recoverNotFoundEnvelope(String invocationId) {
-    return recoverNotFoundEnvelope(UUID.fromString(invocationId));
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.RECOVER_NOT_FOUND)
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setInvocationId(invocationId)
+        .setRecoverNotFound(RecoverNotFound.getDefaultInstance())
+        .build();
   }
 
   static Envelope resourceUploadRequestEnvelope(
@@ -387,7 +379,7 @@ final class EnvironmentDaemonServerTestSupport {
       UUID invocationId, UUID uploadId, String mediaType, String name, long size, String sha256) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.RESOURCE_UPLOAD_REQUEST)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setInvocationId(invocationId.toString())
         .setResourceUploadRequest(
             ResourceUploadRequest.newBuilder()
@@ -408,10 +400,7 @@ final class EnvironmentDaemonServerTestSupport {
 
   static Envelope resourceUploadCommitEnvelope(
       UUID invocationId, UUID uploadId, ResourceRef uploaded) {
-    return resourceUploadCommitEnvelope(
-        invocationId,
-        uploadId,
-        uploaded.blobUploadId() != null ? uploaded.blobUploadId() : uploadId);
+    return resourceUploadCommitEnvelope(invocationId, uploadId, uploaded.blobUploadId());
   }
 
   static Envelope resourceUploadCommitEnvelope(
@@ -419,28 +408,28 @@ final class EnvironmentDaemonServerTestSupport {
     return resourceUploadCommitEnvelope(UUID.fromString(invocationId), uploadId, uploaded);
   }
 
-  static Envelope resourceUploadCommitEnvelope(UUID invocationId, UUID transferId, UUID uploadId) {
+  static Envelope resourceUploadCommitEnvelope(UUID invocationId, UUID transferId, Long uploadId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.RESOURCE_UPLOAD_COMMIT)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setInvocationId(invocationId.toString())
         .setResourceUploadCommit(
             ResourceUploadCommit.newBuilder()
                 .setTransferId(transferId.toString())
-                .setUploadId(uploadId.toString())
+                .setUploadId(uploadId)
                 .build())
         .build();
   }
 
   static Envelope resourceUploadCommitEnvelope(
-      String invocationId, UUID transferId, UUID uploadId) {
+      String invocationId, UUID transferId, Long uploadId) {
     return resourceUploadCommitEnvelope(UUID.fromString(invocationId), transferId, uploadId);
   }
 
   static Envelope errorEnvelope(String message) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.ERROR)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setError(Error.newBuilder().setMessage(message).build())
         .build();
   }
@@ -472,7 +461,7 @@ final class EnvironmentDaemonServerTestSupport {
     }
     return Envelope.newBuilder()
         .setMessageType(MessageType.UPDATE_RESULT)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setUpdateResult(builder.build())
         .build();
   }
@@ -1170,14 +1159,15 @@ final class EnvironmentDaemonServerTestSupport {
   static final class FakeTicketService implements DaemonResourceTicketService {
 
     final List<TransferRequest> reserves = new ArrayList<>();
-    final List<UUID> commits = new ArrayList<>();
-    final List<UUID> renewals = new ArrayList<>();
+    final List<Long> commits = new ArrayList<>();
+    final List<Long> renewals = new ArrayList<>();
     long initialPresignExpiry = Long.MAX_VALUE;
     boolean refuseRenewal;
-    final List<UUID> releases = new ArrayList<>();
+    final List<Long> releases = new ArrayList<>();
     boolean failNextReserve;
     boolean pendingReserve;
-    UUID pendingUploadId;
+    Long pendingUploadId;
+    private long nextUploadId = 9007199254740997L;
     RuntimeException releaseFailure;
 
     /** 可选：在真正执行释放前回调一次，供测试观察释放发生时的连接状态。 */
@@ -1192,7 +1182,7 @@ final class EnvironmentDaemonServerTestSupport {
         return new Ticket.Failed("storage is unavailable");
       }
       if (pendingReserve) {
-        UUID uploadId = pendingUploadId == null ? request.transferId() : pendingUploadId;
+        Long uploadId = pendingUploadId == null ? nextUploadId++ : pendingUploadId;
         return new Ticket.Pending(
             uploadId,
             new DaemonPresignedPut(
@@ -1201,11 +1191,11 @@ final class EnvironmentDaemonServerTestSupport {
                 Map.of("If-None-Match", "*"),
                 initialPresignExpiry));
       }
-      return new Ticket.Ready(request.transferId());
+      return new Ticket.Ready(nextUploadId++);
     }
 
     @Override
-    public Ticket renew(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+    public Ticket renew(EnvironmentId environmentId, String invocationId, Long uploadId) {
       renewals.add(uploadId);
       return refuseRenewal
           ? new Ticket.Failed("storage is unavailable")
@@ -1219,13 +1209,13 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     @Override
-    public Ticket commit(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+    public Ticket commit(EnvironmentId environmentId, String invocationId, Long uploadId) {
       commits.add(uploadId);
       return new Ticket.Ready(uploadId);
     }
 
     @Override
-    public void release(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+    public void release(EnvironmentId environmentId, String invocationId, Long uploadId) {
       if (onRelease != null) {
         onRelease.run();
       }

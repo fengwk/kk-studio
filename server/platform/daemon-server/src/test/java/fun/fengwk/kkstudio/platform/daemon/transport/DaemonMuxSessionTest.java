@@ -75,10 +75,11 @@ import java.util.concurrent.TimeUnit;
 /** Runs the Studio transport entry point against an in-process Noise/Mux daemon peer. */
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class DaemonMuxSessionTest {
-  private static final EnvironmentId ENV = new EnvironmentId(UUID.randomUUID());
+  private static final EnvironmentId ENV = new EnvironmentId(9132L);
   private static final UUID INSTANCE = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   private static final UUID GENERATION = UUID.randomUUID();
-  private static final UUID RECEIPT = UUID.randomUUID();
+  private static final Long RECEIPT = 9007199254740997L;
+  private static final UUID DEPLOYMENT = new UUID(0, 8);
   private static final byte[] EMPTY = new byte[0];
 
   // A short bulk read must not turn the remaining header bytes into scalar Mux reads.
@@ -119,9 +120,9 @@ class DaemonMuxSessionTest {
     // Registration binds the Noise key and route generation, and READY gates relay traffic.
     var sessions = new Sessions();
     try (var connection = new Connection(registration().build().toByteArray(), sessions)) {
-      assertEquals(
-          GENERATION.toString(),
-          RegisterAck.parseFrom(connection.peer.awaitReady()).getRouteGeneration());
+      var ack = RegisterAck.parseFrom(connection.peer.awaitReady());
+      assertEquals(GENERATION.toString(), ack.getRouteGeneration());
+      assertEquals(DEPLOYMENT.toString(), ack.getDeploymentId());
       assertRefused(connection.peer.open("control", 1, new byte[] {1}), "control stream required");
       MuxStream control = connection.openControl();
       assertRefused(connection.peer.open("relay", 1, EMPTY), "stream unavailable");
@@ -165,17 +166,19 @@ class DaemonMuxSessionTest {
         capabilities.output().write(ControlProtocolCodec.encodeFrame(report));
         var response = readControlFrame(capabilities.input());
         assertEquals(MessageType.TEMP_PUBLICATION_RESULT, response.getMessageType());
-        assertEquals(ENV.value().toString(), response.getEnvironmentId());
+        assertEquals(ENV.value(), response.getEnvironmentId());
         var result = response.getTempPublicationResult();
         assertEquals(report.getTempPublication().getRequestId(), result.getRequestId());
         boolean issued = accepted.getTempPublication().getRequestId().equals(result.getRequestId());
-        assertEquals(issued ? RECEIPT.toString() : "", result.getReceiptId());
         assertEquals(issued, result.hasReceiptId());
+        assertEquals(issued ? RECEIPT : 0L, result.getReceiptId());
+        assertEquals(issued, result.hasReceiptId());
+        assertEquals(issued ? RECEIPT : 0L, result.getReceiptId());
       }
       var signal =
           P2pSignal.newBuilder()
               .setSignalId(UUID.randomUUID().toString())
-              .setEnvironmentId(ENV.value().toString())
+              .setEnvironmentId(ENV.value())
               .setDaemonInstanceId(INSTANCE.toString())
               .setOffer("offer")
               .build();
@@ -212,10 +215,7 @@ class DaemonMuxSessionTest {
               .setProtocolVersion(ControlProtocolCodec.PROTOCOL_VERSION + 1)
               .build()
               .toByteArray();
-          case "scope" -> register
-              .setEnvironmentId(UUID.randomUUID().toString())
-              .build()
-              .toByteArray();
+          case "scope" -> register.setEnvironmentId(9131L).build().toByteArray();
           case "uuid" -> register
               .setDaemonInstanceId(INSTANCE.toString().toUpperCase(Locale.ROOT))
               .build()
@@ -253,12 +253,12 @@ class DaemonMuxSessionTest {
         await(sessions.received);
         message =
             envelope(MessageType.P2P_SIGNAL)
-                .setEnvironmentId(UUID.randomUUID().toString())
+                .setEnvironmentId(9131L)
                 .setP2PSignal(
                     P2pSignal.newBuilder()
                         .setSignalId(UUID.randomUUID().toString())
                         .setOffer("offer")
-                        .setEnvironmentId(ENV.value().toString())
+                        .setEnvironmentId(ENV.value())
                         .setDaemonInstanceId(INSTANCE.toString()))
                 .build();
       }
@@ -475,13 +475,13 @@ class DaemonMuxSessionTest {
   private static Register.Builder registration() {
     return Register.newBuilder()
         .setProtocolVersion(ControlProtocolCodec.PROTOCOL_VERSION)
-        .setEnvironmentId(ENV.value().toString())
+        .setEnvironmentId(ENV.value())
         .setDaemonInstanceId(INSTANCE.toString())
         .setToken("test-registration");
   }
 
   private static Envelope.Builder envelope(MessageType type) {
-    return Envelope.newBuilder().setMessageType(type).setEnvironmentId(ENV.value().toString());
+    return Envelope.newBuilder().setMessageType(type).setEnvironmentId(ENV.value());
   }
 
   private static Envelope ready() {
@@ -699,7 +699,8 @@ class DaemonMuxSessionTest {
                       }
                     },
                     (identity, report) -> report.equals(receiptedReport) ? RECEIPT : null,
-                    (identity, message) -> signal.complete(message));
+                    (identity, message) -> signal.complete(message),
+                    DEPLOYMENT);
                 finished.complete(null);
               } catch (Throwable error) {
                 finished.completeExceptionally(error);

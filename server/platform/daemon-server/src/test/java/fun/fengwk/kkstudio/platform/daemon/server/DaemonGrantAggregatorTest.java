@@ -18,14 +18,11 @@ import java.util.List;
 import java.util.UUID;
 
 class DaemonGrantAggregatorTest {
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.of(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.of(9114L);
   private static final String INSTANCE = "daemon-instance";
   private static final DaemonGrantRegistry.Owner OWNER =
       new DaemonGrantRegistry.Owner(
-          UUID.fromString("00000000-0000-0000-0000-000000000002"),
-          UUID.fromString("00000000-0000-0000-0000-000000000003"),
-          UUID.fromString("00000000-0000-0000-0000-000000000004"));
+          2L, 3L, UUID.fromString("00000000-0000-0000-0000-000000000004"));
   private static final byte[] SUBJECT = new byte[32];
   private static final int FIXED = DaemonGrantAggregator.aggregateFixedSize(ENVIRONMENT);
   private static final long INITIAL_NESTED = 1 + DaemonGrantAggregator.varintSize(Long.MAX_VALUE);
@@ -55,7 +52,7 @@ class DaemonGrantAggregatorTest {
     assertEquals(3, DaemonGrantAggregator.varintSize(16384));
     assertEquals(9, DaemonGrantAggregator.varintSize(Long.MAX_VALUE));
 
-    assertEquals(43, FIXED);
+    assertEquals(9, FIXED);
     var connection = entry("", "", 0);
     assertEquals(36, DaemonGrantAggregator.encodedFieldSize(connection, false));
     assertEquals(38, DaemonGrantAggregator.encodedFieldSize(connection, true));

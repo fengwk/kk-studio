@@ -8,6 +8,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireJsonObject;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
@@ -130,8 +131,8 @@ final class ControlProtocolInvocationChecks {
   }
 
   private static void validateExecutionIdentity(ExecutionIdentity execution, String path) {
-    requireUuid(true, execution.getExecutionId(), path + ".executionId");
-    requireUuid(true, execution.getControlId(), path + ".controlId");
+    requirePositiveId(true, execution.getExecutionId(), path + ".executionId");
+    requirePositiveId(true, execution.getControlId(), path + ".controlId");
     requireAbsoluteCwd(execution.getCwd(), path + ".cwd");
   }
 
