@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.harness.builtin.provider.openai.responses;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
@@ -50,15 +51,18 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
   private static final String MODEL = "MiniMax-M2";
 
   private ProviderDescriptor descriptor() {
+    return descriptor(ProviderType.OPENAI_RESPONSES);
+  }
+
+  private ProviderDescriptor descriptor(ProviderType type) {
     return new ProviderDescriptor(
         "minimax_test",
-        ProviderType.OPENAI_RESPONSES,
+        type,
         "https://api.example.com/v1",
         new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(60)));
   }
 
   private ProviderRequest request(List<ProviderMessage> messages) {
-    ProviderDescriptor descriptor = descriptor();
     return new ProviderRequest(
         new ModelDescriptor(
             id(303), id(216), MODEL, Set.of(ModelInputModality.TEXT), true, true, false, false),
@@ -75,26 +79,68 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
         descriptor(), request(List.of()), new ServerSentEvent(null, responseEvent));
   }
 
-  /**
-   * Empty reasoning placeholders cannot carry semantic thinking and must not be frozen as native
-   * blocks.
-   */
   @Test
-  void emptyReasoningPlaceholderFallsBackToSemanticBlocks() throws Exception {
+  void placeholderOnlyReplaysStreamedThinkingAsSemanticText() throws Exception {
     ProviderResponse response =
-        accumulate(
+        ScriptedProvider.respond(
+            descriptor(),
+            request(List.of()),
+            new ServerSentEvent(
+                null,
+                """
+            {"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"Visible summary."}
+            """),
+            new ServerSentEvent(
+                null,
+                """
+            {"type":"response.completed","response":{"id":"resp_empty","status":"completed",
+             "usage":{"input_tokens":10,"output_tokens":5},"output":[{"type":"reasoning","summary":[]}]}}
+            """));
+    assertEquals(List.of(new ProviderThinkingBlock("Visible summary.")), response.blocks());
+    JsonNode input =
+        MAPPER
+            .readTree(ScriptedProvider.requestBody(descriptor(), request(roundTrip(response))))
+            .get("input");
+    assertEquals(2, input.size());
+    assertEquals(
+        MAPPER.readTree(
             """
+        {"type":"message","role":"assistant","content":[{"type":"output_text","text":"Visible summary."}]}
+        """),
+        input.get(1));
+  }
+
+  @Test
+  void mixedPlaceholderReplaysNativelyButChatReceivesOnlyText() throws Exception {
+    String event =
+        """
             {"type":"response.completed","response":{"id":"resp_empty","status":"completed",
              "usage":{"input_tokens":10,"output_tokens":5},"output":[
               {"type":"reasoning","summary":[]},
               {"type":"message","role":"assistant","content":[
                {"type":"output_text","text":"The fix is bounded."}]}]}}
-            """);
-
+            """;
+    ProviderResponse response = accumulate(event);
     assertEquals("The fix is bounded.", response.text());
-    assertEquals(1, response.blocks().size());
-    ProviderTextBlock text = (ProviderTextBlock) response.blocks().get(0);
-    assertNull(text.providerBlockData());
+    assertEquals(2, response.blocks().size());
+    assertEquals(
+        "reasoning",
+        assertInstanceOf(ProviderOpaqueBlock.class, response.blocks().get(0)).blockType());
+    ProviderTextBlock text = assertInstanceOf(ProviderTextBlock.class, response.blocks().get(1));
+    assertEquals(response.text(), text.text());
+    ProviderRequest next = request(roundTrip(response));
+    assertNativeReplay(event, next);
+    JsonNode messages =
+        MAPPER
+            .readTree(ScriptedProvider.requestBody(descriptor(ProviderType.OPENAI), next))
+            .get("messages");
+    assertEquals(3, messages.size());
+    assertEquals(
+        MAPPER.readTree(
+            """
+        {"role":"assistant","content":"The fix is bounded."}
+        """),
+        messages.get(2));
   }
 
   /**
@@ -122,6 +168,10 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
     assertEquals("rs_native", data.itemId());
     assertTrue(data.itemStart());
 
+    assertNativeReplay(event, request(roundTrip(response)));
+  }
+
+  private List<ProviderMessage> roundTrip(ProviderResponse response) throws Exception {
     MessagePayload payload =
         new BuiltinHistoryPayloadMapper().assistantPayload(response, List.of(), null, null, null);
     HistoryEntryPayloadJsonCodec codec = new HistoryEntryPayloadJsonCodec();
@@ -129,18 +179,18 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
         (MessagePayload) codec.decode(EntryType.MESSAGE, codec.encode(payload));
     assertEquals(payload, durable);
 
-    List<ProviderMessage> projected =
-        new ProviderMessageProjector()
-            .projectSources(
-                List.of(
-                    ProviderMessageProjector.ProjectedMessage.of(
-                        new AgentMessage(
-                            AgentMessageRole.USER, List.of(new TextMessageContent("continue")))),
-                    ProviderMessageProjector.ProjectedMessage.of(durable.message())));
+    return new ProviderMessageProjector()
+        .projectSources(
+            List.of(
+                ProviderMessageProjector.ProjectedMessage.of(
+                    new AgentMessage(
+                        AgentMessageRole.USER, List.of(new TextMessageContent("continue")))),
+                ProviderMessageProjector.ProjectedMessage.of(durable.message())));
+  }
+
+  private void assertNativeReplay(String event, ProviderRequest next) throws Exception {
     JsonNode encoded =
-        MAPPER
-            .readTree(ScriptedProvider.requestBody(descriptor(), request(projected)))
-            .get("input");
+        MAPPER.readTree(ScriptedProvider.requestBody(descriptor(), next)).get("input");
     JsonNode expectedOutput = MAPPER.readTree(event).path("response").path("output");
     assertEquals(3, encoded.size());
     assertEquals(expectedOutput.get(0), encoded.get(1));
