@@ -161,11 +161,13 @@ public final class PreparedProviderRequest {
 
   /** 内联媒体都是 Base64 data URI；其他形态的来源在编码阶段已被拒绝，这里只按字符数计入编码字节。 */
   private static MediaFact fact(MediaKind kind, String source) {
-    int marker = source.startsWith("data:") ? source.indexOf(BASE64_MARKER) : -1;
-    if (marker < 0) {
+    int payloadStart = source.indexOf(',') + 1;
+    int marker = payloadStart - BASE64_MARKER.length();
+    if (!source.regionMatches(true, 0, "data:", 0, 5)
+        || !source.regionMatches(true, marker, BASE64_MARKER, 0, BASE64_MARKER.length())) {
       return new MediaFact(kind, 0, source.length());
     }
-    int payloadLength = source.length() - marker - BASE64_MARKER.length();
+    int payloadLength = source.length() - payloadStart;
     return new MediaFact(kind, decodedLength(source, payloadLength), payloadLength);
   }
 

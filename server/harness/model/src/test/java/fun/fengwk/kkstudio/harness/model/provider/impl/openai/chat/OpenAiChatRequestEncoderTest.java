@@ -409,6 +409,40 @@ class OpenAiChatRequestEncoderTest {
   }
 
   @Test
+  void requiresDecodableAudioPayload() {
+    JsonNode root =
+        MAPPER.readTree(encoder.encode(audioRequest("UklGRg=="), descriptor).bodyUtf8Bytes());
+    JsonNode audio = root.path("messages").get(1).path("content").get(0).path("input_audio");
+    assertEquals("UklGRg==", audio.path("data").asString(""));
+    assertEquals("wav", audio.path("format").asString(""));
+    for (String source :
+        List.of(
+            "data:audio/wav,UklGRg==",
+            "data:audio/wav;base64,",
+            "data:audio/wav;base64,!!!!",
+            "!!!!")) {
+      ProviderRequest request = audioRequest(source);
+      ProviderException error =
+          assertThrows(ProviderException.class, () -> encoder.encode(request, descriptor));
+      assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
+    }
+  }
+
+  private ProviderRequest audioRequest(String source) {
+    ProviderMessage message =
+        new ProviderMessage(
+            ProviderMessageRole.USER, List.of(new ProviderAudioBlock("audio/wav", source)));
+    return new ProviderRequest(
+        modelDesc,
+        defaultVariant,
+        1024,
+        "Test system instruction.",
+        List.of(message),
+        List.of(),
+        ProviderCacheControl.none());
+  }
+
+  @Test
   @DisplayName("按 Chat Completions 原生 schema 编码用户媒体")
   void testMediaEncoding() throws Exception {
     ProviderMessage userImg =

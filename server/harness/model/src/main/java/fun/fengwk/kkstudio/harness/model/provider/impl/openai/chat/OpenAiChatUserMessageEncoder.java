@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderMediaValidator;
 
 import java.util.Locale;
 
@@ -95,14 +96,17 @@ final class OpenAiChatUserMessageEncoder {
     String data;
     String format;
     if (source.startsWith("data:")) {
-      int commaIdx = source.indexOf(',');
-      if (commaIdx == -1) {
+      var uri = ProviderMediaValidator.parseBase64DataUri(source);
+      if (uri == null) {
         throw new ProviderException(
             ProviderErrorKind.INVALID_REQUEST, "invalid data URI for audio");
       }
-      data = source.substring(commaIdx + 1);
-      format = extractAudioFormat(source.substring(0, commaIdx));
+      data = uri.payload();
+      format = extractAudioFormat(uri.mediaType());
     } else {
+      if (!ProviderMediaValidator.isNonEmptyBase64(source)) {
+        throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, "invalid base64 audio");
+      }
       data = source;
       format = extractAudioFormat(block.mediaType());
     }

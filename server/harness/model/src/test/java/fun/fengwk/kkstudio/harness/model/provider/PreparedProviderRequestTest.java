@@ -138,6 +138,30 @@ class PreparedProviderRequestTest {
     assertEquals(ProviderErrorKind.MEDIA_LIMIT, total.limitViolation().get().kind());
   }
 
+  @Test
+  void countsInlineBytesRegardlessOfMarkerCase() {
+    for (String source :
+        List.of(PDF, PDF.replace("base64", "BASE64"), PDF.replace("data:", "DATA:"))) {
+      ProviderRequest document =
+          request(
+              new ProviderMessage(
+                  ProviderMessageRole.USER,
+                  List.of(new ProviderDocumentBlock("application/pdf", source))));
+      RequestLimits exact =
+          limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(3L, null));
+      assertTrue(
+          PreparedProviderRequest.prepare(document, new byte[1], exact).limitViolation().isEmpty());
+      RequestLimits limit =
+          limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(2L, null));
+      assertEquals(
+          ProviderErrorKind.MEDIA_LIMIT,
+          PreparedProviderRequest.prepare(document, new byte[1], limit)
+              .limitViolation()
+              .orElseThrow()
+              .kind());
+    }
+  }
+
   private static void assertMediaLimit(ProviderRequest request, ImageRequestLimits image) {
     PreparedProviderRequest prepared =
         PreparedProviderRequest.prepare(request, new byte[1], limits(null, image, null));

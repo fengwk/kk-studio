@@ -39,7 +39,7 @@ public record ModelVariant(
       if (reasoningEffort.isBlank()) {
         throw new IllegalArgumentException("reasoningEffort must not be blank");
       }
-      String trimmed = reasoningEffort.trim();
+      String trimmed = reasoningEffort.strip();
       if (trimmed.length() > MAX_REASONING_EFFORT_LENGTH) {
         throw new IllegalArgumentException(
             "reasoningEffort length must not exceed "

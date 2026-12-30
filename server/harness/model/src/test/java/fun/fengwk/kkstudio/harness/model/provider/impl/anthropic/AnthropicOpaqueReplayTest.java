@@ -502,6 +502,22 @@ class AnthropicOpaqueReplayTest {
     return new NativeReplayFixture(affinity, payload.path("content"));
   }
 
+  @Test
+  void dropsRedactedBlockWithoutNativeDataButKeepsText() throws IOException {
+    ProviderMessage assistant =
+        new ProviderMessage(
+            ProviderMessageRole.ASSISTANT,
+            List.of(
+                new ProviderRedactedThinkingBlock("YWJj", null), new ProviderTextBlock("answer")));
+    ProviderRequest request = request(List.of(userMsg(), assistant));
+    JsonNode message = wire(encoder.encode(request, descriptor)).path("messages").get(1);
+    assertEquals("assistant", message.path("role").asString(""));
+    JsonNode content = message.path("content");
+    assertEquals(1, content.size());
+    assertEquals("text", content.get(0).path("type").asString(""));
+    assertEquals("answer", content.get(0).path("text").asString(""));
+  }
+
   private JsonNode fallbackContent(
       NativeReplayFixture nativeFixture, List<ProviderContentBlock> durableContents)
       throws IOException {
