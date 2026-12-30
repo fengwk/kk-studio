@@ -58,17 +58,21 @@ public class InteractionService {
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(principal.userId(), rootThreadId, target);
-          TurnToolInputSubmissionCommand authenticatedCommand =
-              new TurnToolInputSubmissionCommand(
-                  command.threadId(),
-                  principal.userId(),
-                  command.controlId(),
-                  command.questionId(),
-                  command.submissionId(),
-                  command.declined(),
-                  command.answers());
-          return runtime.submitTurnToolInput(authenticatedCommand);
+          return submitAuthorizedInput(principal.userId(), command);
         });
+  }
+
+  /** The caller holds the product authorization for the exact invocation's frozen turn. */
+  ToolInputAcceptance submitAuthorizedInput(Long actorId, TurnToolInputSubmissionCommand command) {
+    return runtime.submitTurnToolInput(
+        new TurnToolInputSubmissionCommand(
+            command.threadId(),
+            actorId,
+            command.controlId(),
+            command.questionId(),
+            command.submissionId(),
+            command.declined(),
+            command.answers()));
   }
 
   /**
@@ -86,16 +90,14 @@ public class InteractionService {
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(principal.userId(), rootThreadId, target);
-          ToolApprovalCommand authenticatedApproval =
-              new ToolApprovalCommand(
-                  approval.threadId(),
-                  approval.toolInvocationId(),
-                  approval.decision(),
-                  approval.decisionId(),
-                  approval.reason());
-          return runtime.decideTurnToolApproval(
-              new TurnToolApprovalCommand(
-                  principal.userId(), command.controlId(), authenticatedApproval));
+          return decideAuthorizedApproval(principal.userId(), command.controlId(), approval);
         });
+  }
+
+  /** The caller holds the product authorization for the exact invocation's frozen turn. */
+  ToolInvocation decideAuthorizedApproval(
+      Long actorId, Long controlId, ToolApprovalCommand approval) {
+    return runtime.decideTurnToolApproval(
+        new TurnToolApprovalCommand(actorId, controlId, approval));
   }
 }

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.support.DataAccessUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
@@ -11,6 +12,8 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.Ans
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Reads pending Local questions and approvals from the worker journal, within the interaction page
@@ -22,6 +25,40 @@ public class LocalPendingInteractionQuery {
 
   public LocalPendingInteractionQuery(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
+  }
+
+  public record Target(Long threadId, Long runId, Long launchEntryId) {}
+
+  /** Discovery only: also finds decided approvals and exact Local answer replays. */
+  public Optional<Target> findTarget(Long root, Long interaction, UUID key, boolean approval) {
+    String predicate =
+        approval
+            ? """
+          exists (select 1 from jsonb_each(coalesce(l.journal -> 'approvals', '{}'::jsonb)) item
+                  where item.value ->> 'interactionId' = ?)
+          """
+            : """
+          ((jsonb_exists(l.journal, 'question') and l.journal ->> 'questionInteractionId' = ?)
+           or l.journal -> 'answerAttempts' -> cast(? as text) ->> 'interactionId' = ?)
+          """;
+    Object[] params =
+        approval
+            ? new Object[] {root, interaction.toString()}
+            : new Object[] {root, interaction.toString(), key.toString(), interaction.toString()};
+    return DataAccessUtils.optionalResult(
+        jdbc.query(
+            """
+        select l.thread_id, l.id, l.launch_entry_id
+        from harness_thread t join local_execution l on l.thread_id = t.id and l.session_id = t.session_id
+        where t.root_thread_id = ? and %s
+        """
+                .formatted(predicate),
+            (row, index) ->
+                new Target(
+                    row.getObject("thread_id", Long.class),
+                    row.getObject("id", Long.class),
+                    row.getObject("launch_entry_id", Long.class)),
+            params));
   }
 
   public List<Question> questions(
@@ -152,6 +189,8 @@ public class LocalPendingInteractionQuery {
 
   /** One pending native interaction of a run. */
   public sealed interface Row permits Question, Approval {
+    Long controlId();
+
     Long threadId();
 
     Long interactionId();

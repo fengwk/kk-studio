@@ -4,6 +4,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -68,46 +70,85 @@ public class LocalInteractionService {
       throw DomainException.validation("questionId", "requestId and questionId are required");
     }
     String canonicalInput = canonicalAnswerJson(answer);
-    String digest = answerDigest(questionId, canonicalInput);
     return inRun(
         actor,
         threadId,
         runId,
         LocalInteractionService::questionInactive,
-        run -> {
-          ObjectNode journal = run.journal();
-          var answers = new LocalAnswerJournal(journal);
-          JsonNode priorAdmission = answers.find(requestId);
-          if (!priorAdmission.isMissingNode()) {
-            if (questionId.equals(priorAdmission.path("questionId").asString())
-                && digest.equals(priorAdmission.path("digest").asString())) {
-              return answers.receipt(requestId);
-            }
-            throw answerConflict();
-          }
-          run.requireActive();
+        run -> acceptAnswer(run, requestId, questionId, answer, canonicalInput));
+  }
 
-          JsonNode question = journal.path("question");
-          if (!isQuestionFrame(question)
-              || !questionId.equals(question.path("requestId").asString(""))) {
-            throw questionInactive();
+  /** For an authorized CLI turn; binds the platform interaction ID under the same run lock. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public LocalAnswerReceiptDTO answerInteraction(
+      Long threadId,
+      Long runId,
+      Long launchEntryId,
+      TurnIdentity identity,
+      Long interactionId,
+      UUID requestId,
+      JsonNode answer) {
+    String canonicalInput = canonicalAnswerJson(answer);
+    String expected = interactionId.toString();
+    return store.transaction(
+        tx -> {
+          var run =
+              lockRun(
+                  tx,
+                  threadId,
+                  runId,
+                  new FrozenTurn(launchEntryId, identity),
+                  LocalInteractionService::questionInactive);
+          JsonNode prior = new LocalAnswerJournal(run.journal()).find(requestId);
+          String questionId;
+          if (!prior.isMissingNode()) {
+            if (!expected.equals(prior.path("interactionId").asString(null))) {
+              throw answerConflict();
+            }
+            questionId = prior.required("questionId").asString();
+          } else {
+            if (!expected.equals(run.journal().path("questionInteractionId").asString(null))) {
+              throw questionInactive();
+            }
+            questionId = run.journal().path("question").path("requestId").asString();
           }
-          String canonicalAnswer = validateAndCanonicalize(question.path("question"), answer);
-          if (!canonicalInput.equals(canonicalAnswer)) {
-            throw new IllegalStateException("Local answer canonicalization changed");
-          }
-          var currentStatus = LocalAnswerJournal.status(answers.current());
-          if (currentStatus != null && currentStatus != LocalAnswerReceiptDTO.Status.REJECTED) {
-            throw answerConflict();
-          }
-          if (answers.size() >= MAX_ANSWER_REQUESTS) {
-            throw DomainException.conflict(
-                "LOCAL_ANSWER_REQUEST_LIMIT", "The Local turn has too many answer requests");
-          }
-          var receipt = answers.admit(requestId, questionId, digest, canonicalAnswer);
-          run.saveAndWake();
-          return receipt;
+          return acceptAnswer(run, requestId, questionId, answer, canonicalInput);
         });
+  }
+
+  private static LocalAnswerReceiptDTO acceptAnswer(
+      LockedRun run, UUID requestId, String questionId, JsonNode answer, String canonicalInput) {
+    ObjectNode journal = run.journal();
+    var answers = new LocalAnswerJournal(journal);
+    String digest = answerDigest(questionId, canonicalInput);
+    JsonNode priorAdmission = answers.find(requestId);
+    if (!priorAdmission.isMissingNode()) {
+      if (questionId.equals(priorAdmission.path("questionId").asString())
+          && digest.equals(priorAdmission.path("digest").asString())) {
+        return answers.receipt(requestId);
+      }
+      throw answerConflict();
+    }
+    run.requireActive();
+    JsonNode question = journal.path("question");
+    if (!isQuestionFrame(question) || !questionId.equals(question.path("requestId").asString(""))) {
+      throw questionInactive();
+    }
+    String canonicalAnswer = validateAndCanonicalize(question.path("question"), answer);
+    if (!canonicalInput.equals(canonicalAnswer)) {
+      throw new IllegalStateException("Local answer canonicalization changed");
+    }
+    var currentStatus = LocalAnswerJournal.status(answers.current());
+    if (currentStatus != null && currentStatus != LocalAnswerReceiptDTO.Status.REJECTED) {
+      throw answerConflict();
+    }
+    if (answers.size() >= MAX_ANSWER_REQUESTS) {
+      throw DomainException.conflict(
+          "LOCAL_ANSWER_REQUEST_LIMIT", "The Local turn has too many answer requests");
+    }
+    var receipt = answers.admit(requestId, questionId, digest, canonicalAnswer);
+    run.saveAndWake();
+    return receipt;
   }
 
   /**
@@ -140,20 +181,55 @@ public class LocalInteractionService {
           if (entry == null) {
             throw approvalInactive();
           }
-          JsonNode prior = LocalApprovalJournal.decision(entry);
-          if (prior != null) {
-            if (decisionId.toString().equals(prior.path("id").asString(null))
-                && allow == prior.path("allow").asBoolean()) {
-              return null;
-            }
-            throw DomainException.conflict(
-                "LOCAL_APPROVAL_ALREADY_DECIDED", "The Local approval already has a decision");
-          }
-          run.requireActive();
-          LocalApprovalJournal.decide(entry, decisionId, allow, denial);
-          run.saveAndWake();
+          recordDecision(run, entry, decisionId, allow, denial);
           return null;
         });
+  }
+
+  /**
+   * For an authorized CLI turn; a recycled native approval ID cannot match an older interaction.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void decideInteraction(
+      Long threadId,
+      Long runId,
+      Long launchEntryId,
+      TurnIdentity identity,
+      Long interactionId,
+      UUID decisionId,
+      boolean allow) {
+    store.transaction(
+        tx -> {
+          var run =
+              lockRun(
+                  tx,
+                  threadId,
+                  runId,
+                  new FrozenTurn(launchEntryId, identity),
+                  LocalInteractionService::approvalInactive);
+          var entry = new LocalApprovalJournal(run.journal()).findInteraction(interactionId);
+          if (entry == null) {
+            throw approvalInactive();
+          }
+          recordDecision(run, entry, decisionId, allow, null);
+          return null;
+        });
+  }
+
+  private static void recordDecision(
+      LockedRun run, ObjectNode entry, UUID decisionId, boolean allow, @Nullable String denial) {
+    JsonNode prior = LocalApprovalJournal.decision(entry);
+    if (prior != null) {
+      if (decisionId.toString().equals(prior.path("id").asString(null))
+          && allow == prior.path("allow").asBoolean()) {
+        return;
+      }
+      throw DomainException.conflict(
+          "LOCAL_APPROVAL_ALREADY_DECIDED", "The Local approval already has a decision");
+    }
+    run.requireActive();
+    LocalApprovalJournal.decide(entry, decisionId, allow, denial);
+    run.saveAndWake();
   }
 
   /** Runs one interaction of the run's frozen actor under the authorization, tree and run locks. */
@@ -168,27 +244,37 @@ public class LocalInteractionService {
     Long rootId =
         runtime.findRootThreadId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
     return transactions.execute(
-        status ->
-            store.transaction(
-                tx -> {
-                  authorization.lockActive(actor.userId(), rootId, identity);
-                  ThreadTreeLocks.lockForThread(tx, threadId);
-                  ThreadState thread =
-                      tx.threads()
-                          .lock(threadId)
-                          .orElseThrow(() -> DomainException.notFound("thread"));
-                  LocalExecutionStore turns = tx.driverStorage("local", LocalExecutionStore.class);
-                  LocalExecutionStore.Execution turn = turns.lock(runId).orElseThrow(inactive);
-                  if (!turn.threadId().equals(threadId)
-                      || !turn.launchEntryId().equals(frozen.launchEntryId())) {
-                    throw inactive.get();
-                  }
-                  verifyFrozenIdentity(
-                      tx.entries().find(turn.launchEntryId()).orElse(null), identity, inactive);
-                  return interaction.apply(
-                      new LockedRun(
-                          tx, turns, turn, thread, identity, journal(turn.journal()), inactive));
-                }));
+        status -> {
+          authorization.lockActive(actor.userId(), rootId, identity);
+          return store.transaction(
+              tx -> interaction.apply(lockRun(tx, threadId, runId, frozen, inactive)));
+        });
+  }
+
+  private LockedRun lockRun(
+      HarnessStore.Transaction tx,
+      Long threadId,
+      Long runId,
+      FrozenTurn frozen,
+      Supplier<DomainException> inactive) {
+    ThreadTreeLocks.lockForThread(tx, threadId);
+    var thread = tx.threads().lock(threadId).orElseThrow(() -> DomainException.notFound("thread"));
+    var turns = tx.driverStorage("local", LocalExecutionStore.class);
+    var turn = turns.lock(runId).orElseThrow(inactive);
+    if (!turn.threadId().equals(threadId)
+        || !turn.sessionId().equals(thread.sessionId())
+        || !turn.launchEntryId().equals(frozen.launchEntryId())) {
+      throw inactive.get();
+    }
+    Entry anchor = tx.entries().find(turn.launchEntryId()).orElseThrow(inactive);
+    if (!anchor.sessionId().equals(thread.sessionId())
+        || !(anchor.payload() instanceof HistoryStartPayload start)
+        || !start.ownerThreadId().equals(threadId)
+        || !frozen.identity().equals(start.identity())) {
+      throw inactive.get();
+    }
+    return new LockedRun(
+        tx, turns, turn, thread, frozen.identity(), journal(turn.journal()), inactive);
   }
 
   private final class LockedRun {
@@ -259,15 +345,6 @@ public class LocalInteractionService {
       throw inactive.get();
     }
     return new FrozenTurn(turn.launchEntryId(), start.identity());
-  }
-
-  private static void verifyFrozenIdentity(
-      Entry entry, TurnIdentity expected, Supplier<DomainException> inactive) {
-    if (entry == null
-        || !(entry.payload() instanceof HistoryStartPayload start)
-        || !expected.equals(start.identity())) {
-      throw inactive.get();
-    }
   }
 
   private static String canonicalAnswerJson(JsonNode answer) {

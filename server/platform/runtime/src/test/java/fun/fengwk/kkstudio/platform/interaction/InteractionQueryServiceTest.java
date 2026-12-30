@@ -159,7 +159,7 @@ class InteractionQueryServiceTest {
         .thenReturn(new PendingInteractionPage(rows, hasMore));
   }
 
-  private static final String ENVIRONMENT_ID = "33333333-3333-3333-3333-333333333333";
+  private static final String ENVIRONMENT_ID = "333333333333333333";
 
   private static PendingEnvironmentWait environmentWait(
       Long root, Instant at, Long invocation, int count) {
