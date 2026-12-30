@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -103,7 +104,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	var localAgentSessions atomic.Int64
 	localAgentSessions.Store(defaultLocalAgentSessions)
 	configurationApplier := &capabilityConfigurationApplier{}
-	lspService, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr, mcpServers)
+	lspService, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr, mcpServers, networks)
 	if err != nil {
 		if errors.Is(err, context.Canceled) && !errors.Is(err, errLoginEnvironmentCleanup) {
 			return nil
@@ -116,7 +117,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
-	environmentConfig, err := startEnvironmentConfig(initial, networks, loadLogin, &loginPath, mcpServers)
+	environmentConfig, err := startEnvironmentConfig(initial, lspService, networks, loadLogin, &loginPath, mcpServers)
 	if err != nil {
 		return err
 	}
@@ -143,14 +144,12 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		mcpServers:           mcpServers,
 		configurationApplier: configurationApplier,
 		localAgentSessions:   &localAgentSessions,
-		loadLogin:            loadLogin,
-		loginPath:            &loginPath,
 	})
 	if err != nil {
 		return err
 	}
 	resourceControl.runtime = core
-	r.attachExecutionTools(core, networks, mcpServers, lspService, lspService, temporaryResources, initial.EnvironmentID)
+	r.attachExecutionTools(core, networks, mcpServers, lspService, temporaryResources, initial.EnvironmentID)
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
 	}
@@ -198,7 +197,7 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 	}, nil
 }
 
-func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager) (*lsp.Service, func(), error) {
+func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager, networks *networkRuntimeStore) (*lsp.Service, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
 	loginEnvironmentSampled := err == nil
 	if err != nil {
@@ -209,9 +208,9 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 			return nil, nil, err
 		}
 		slog.Error("initial Bash login environment is unavailable; LSP disabled until configuration is applied", "error", err)
-		// An empty PATH alone would still allow absolute executable paths.
+		environment = nil
 	}
-	lspService, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: initial.DataDir, Environment: environment}, processes, lsp.PoolOptions{})
+	lspService, err := lsp.NewLocalService(lsp.LocalOptions{LoginUnavailable: !loginEnvironmentSampled, DataDir: initial.DataDir, Environment: environment, HTTPClient: &http.Client{Transport: networks}}, processes, lsp.PoolOptions{})
 	if err != nil {
 		return nil, nil, productionFailure("local language-server catalog is unavailable", err)
 	}
@@ -243,28 +242,12 @@ func startIDEService(initial config.DaemonConfig, processes native.Supervisor, i
 	}, nil
 }
 
-func startEnvironmentConfig(initial config.DaemonConfig, args ...any) (*daemonruntime.EnvironmentConfigRuntime, error) {
-	var networks *networkRuntimeStore
-	var load loginEnvironmentLoader
-	var loginPath *localAgentPath
-	var mcpManager *hostmcp.Manager
-	for _, arg := range args {
-		switch value := arg.(type) {
-		case *networkRuntimeStore:
-			networks = value
-		case loginEnvironmentLoader:
-			load = value
-		case *localAgentPath:
-			loginPath = value
-		case *hostmcp.Manager:
-			mcpManager = value
-		}
-	}
+func startEnvironmentConfig(initial config.DaemonConfig, servers *lsp.Service, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, mcpManager *hostmcp.Manager) (*daemonruntime.EnvironmentConfigRuntime, error) {
 	status := daemonruntime.NewStatusTracker()
 	environmentConfig, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
 		Status:  status,
-		Prepare: prepareProductionEnvironment(networks, load, loginPath, mcpManager),
+		Prepare: prepareProductionEnvironment(servers, networks, load, loginPath, mcpManager),
 		Report:  func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
 	})
 	if err != nil {
@@ -288,8 +271,6 @@ type productionAssembly struct {
 	mcpServers           *hostmcp.Manager
 	configurationApplier *capabilityConfigurationApplier
 	localAgentSessions   *atomic.Int64
-	loadLogin            loginEnvironmentLoader
-	loginPath            *localAgentPath
 }
 
 // assembleRuntime wires the started services into the runtime session, sharing the environment
@@ -430,6 +411,7 @@ type preparedEnvironment struct {
 	config           config.DaemonConfig
 	network          *transport.NetworkRuntime
 	networks         *networkRuntimeStore
+	lsp              *lsp.PreparedGeneration
 	publishLoginPath func()
 }
 
@@ -443,6 +425,9 @@ func (p *preparedEnvironment) Publish() (func() error, error) {
 			return nil, err
 		}
 	}
+	if p.lsp != nil {
+		p.lsp.Publish()
+	}
 	if p.publishLoginPath != nil {
 		p.publishLoginPath()
 	}
@@ -450,6 +435,9 @@ func (p *preparedEnvironment) Publish() (func() error, error) {
 }
 func (p *preparedEnvironment) Retire() error {
 	var errs []error
+	if p.lsp != nil {
+		errs = append(errs, p.lsp.Retire())
+	}
 	if p.network != nil {
 		errs = append(errs, p.networks.retireCandidate(p.network))
 	}

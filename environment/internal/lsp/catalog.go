@@ -21,11 +21,12 @@ import (
 // workspace-writable. Environment is the trusted launch environment.
 // HTTPClient carries the daemon's network/proxy policy. A nil client disables downloads.
 type LocalOptions struct {
-	DataDir      string
-	HTTPClient   *http.Client
-	Environment  []string
-	TrustedTools map[string]string        // runtime name -> trusted absolute executable
-	System       map[string]SystemVersion // service ID -> approved local installation
+	LoginUnavailable bool
+	DataDir          string
+	HTTPClient       *http.Client
+	Environment      []string
+	TrustedTools     map[string]string        // runtime name -> trusted absolute executable
+	System           map[string]SystemVersion // service ID -> approved local installation
 }
 
 // SystemVersion identifies a daemon-approved, compatible system entry. Discovery
@@ -89,6 +90,17 @@ func NewLocalService(options LocalOptions, processes native.Supervisor, pool Poo
 }
 
 func newLocalService(options LocalOptions, processes native.Supervisor, pool PoolOptions, manifest []catalogEntry) (*Service, error) {
+	options.System = maps.Clone(options.System)
+	options.TrustedTools = maps.Clone(options.TrustedTools)
+	session, err := newLocalSession(options, processes, pool, manifest)
+	if err != nil {
+		return nil, err
+	}
+	session.disabled = options.LoginUnavailable
+	options.Environment = nil
+	return &Service{current: newGeneration(session), local: options, processes: processes, options: pool, manifest: manifest}, nil
+}
+func newLocalSession(options LocalOptions, processes native.Supervisor, pool PoolOptions, manifest []catalogEntry) (*session, error) {
 	if !filepath.IsAbs(options.DataDir) {
 		return nil, errors.New("LSP DataDir must be absolute")
 	}
@@ -138,7 +150,7 @@ func newLocalService(options LocalOptions, processes native.Supervisor, pool Poo
 	}
 	d.environment = slices.Clone(options.Environment)
 	d.local = catalog
-	return NewService(d, processes, pool), nil
+	return newSession(d, processes, pool), nil
 }
 
 func validID(id string) bool {
@@ -167,7 +179,7 @@ func (e *localEntry) lock(ctx context.Context) error {
 }
 func (e *localEntry) unlock() { e.operation <- struct{}{} }
 
-func (s *Service) lookup(id string) (*localCatalog, *localEntry, error) {
+func (s *session) lookup(id string) (*localCatalog, *localEntry, error) {
 	catalog := s.Discovery.local
 	if catalog == nil || catalog.entries[id] == nil {
 		return nil, nil, errors.New("unknown local LSP server")
@@ -181,8 +193,13 @@ func (s *Service) StatusForPath(ctx context.Context, path string) (ServerInfo, b
 	if err := ctx.Err(); err != nil {
 		return ServerInfo{}, false, err
 	}
-	if c := s.Discovery.local; c != nil {
-		if server, ok := s.Discovery.Server(path); ok {
+	session, release := s.currentService()
+	defer release()
+	if session == nil {
+		return ServerInfo{}, false, errors.New("LSP closed")
+	}
+	if c := session.Discovery.local; c != nil {
+		if server, ok := session.Discovery.Server(path); ok {
 			info, _ := c.resolve(ctx, c.entries[server.ID])
 			return info, true, ctx.Err()
 		}
@@ -193,7 +210,12 @@ func (s *Service) StatusForPath(ctx context.Context, path string) (ServerInfo, b
 // List returns the local inventory in ID order; it neither launches nor downloads.
 func (s *Service) List(ctx context.Context) ([]ServerInfo, error) {
 	items := []ServerInfo{}
-	if c := s.Discovery.local; c != nil {
+	session, release := s.currentService()
+	defer release()
+	if session == nil {
+		return nil, errors.New("LSP closed")
+	}
+	if c := session.Discovery.local; c != nil {
 		for _, id := range slices.Sorted(maps.Keys(c.entries)) {
 			if err := ctx.Err(); err != nil {
 				return nil, err

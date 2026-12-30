@@ -173,23 +173,7 @@ func prepareLoginEnvironment(ctx context.Context, candidate *config.DaemonConfig
 	return environment, nil
 }
 
-func prepareProductionEnvironment(args ...any) runtime.ConfigurationPreparer {
-	var networks *networkRuntimeStore
-	var load loginEnvironmentLoader
-	var loginPath *localAgentPath
-	var mcpManager *hostmcp.Manager
-	for _, arg := range args {
-		switch value := arg.(type) {
-		case *networkRuntimeStore:
-			networks = value
-		case loginEnvironmentLoader:
-			load = value
-		case *localAgentPath:
-			loginPath = value
-		case *hostmcp.Manager:
-			mcpManager = value
-		}
-	}
+func prepareProductionEnvironment(servers *lsp.Service, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, mcpManager *hostmcp.Manager) runtime.ConfigurationPreparer {
 	return func(ctx context.Context, candidate config.DaemonConfig, previous *config.DaemonConfig) (runtime.PreparedConfiguration, error) {
 		environment, err := prepareLoginEnvironment(ctx, &candidate, load)
 		if err != nil {
@@ -205,6 +189,12 @@ func prepareProductionEnvironment(args ...any) runtime.ConfigurationPreparer {
 				mcpManager.SetLoginEnvironment(environment)
 			}
 		}}
+		if previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest {
+			prepared.lsp, err = servers.PrepareEnvironment(environment)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if previous == nil || !sameProxy(previous.ProxyURL, candidate.ProxyURL) {
 			prepared.network = transport.NewNetworkRuntime(policy)
 		}

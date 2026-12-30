@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,7 +17,7 @@ import (
 
 type generation struct {
 	mu        sync.Mutex
-	service   *Service
+	service   *session
 	active    int
 	retired   bool
 	closeOnce sync.Once
@@ -24,10 +25,10 @@ type generation struct {
 	closeErr  error
 }
 
-func newGeneration(service *Service) *generation {
+func newGeneration(service *session) *generation {
 	return &generation{service: service, done: make(chan struct{})}
 }
-func (g *generation) acquire() (*Service, func()) {
+func (g *generation) acquire() (*session, func()) {
 	g.mu.Lock()
 	g.active++
 	s := g.service
@@ -62,33 +63,32 @@ func (g *generation) close() {
 	<-g.done
 }
 
-// Facade keeps queries and file support stable while configurations hot-swap generations.
-type Facade struct {
+// Service keeps queries and file support stable while configurations hot-swap generations.
+type Service struct {
 	mu        sync.RWMutex
 	current   *generation
 	processes native.Supervisor
 	options   PoolOptions
+	local     LocalOptions
+	manifest  []catalogEntry
+	retired   []*generation
 }
 
-func NewFacade(processes native.Supervisor, options PoolOptions) *Facade {
-	return &Facade{current: newGeneration(nil), processes: processes, options: options}
-}
-
-func (f *Facade) currentService() (*Service, func()) {
+func (f *Service) currentService() (*session, func()) {
 	f.mu.RLock()
 	service, release := f.current.acquire()
 	f.mu.RUnlock()
 	return service, release
 }
-func (f *Facade) Support(path string) Support {
+func (f *Service) Support(path string) Support {
 	service, release := f.currentService()
 	defer release()
-	if service == nil {
+	if service == nil || service.disabled {
 		return Support{}
 	}
 	return service.Support(path)
 }
-func (f *Facade) FileChanged(path string) {
+func (f *Service) FileChanged(path string) {
 	service, release := f.currentService()
 	defer release()
 	if service != nil {
@@ -98,29 +98,28 @@ func (f *Facade) FileChanged(path string) {
 
 // PreparedGeneration separates candidate construction from the atomic publish step.
 type PreparedGeneration struct {
-	facade     *Facade
+	owner      *Service
 	generation *generation
 }
 
-func (f *Facade) Prepare(servers []ServerConfig, environment []string) (*PreparedGeneration, error) {
-	d, err := NewDiscovery(servers, ResolverOptionsForEnvironment(environment))
+func (f *Service) PrepareEnvironment(environment []string) (*PreparedGeneration, error) {
+	options := f.local
+	options.Environment = environment
+	session, err := newLocalSession(options, f.processes, f.options, f.manifest)
 	if err != nil {
 		return nil, err
 	}
-	d.environment = append([]string{}, environment...)
-	var service *Service
-	if len(servers) > 0 {
-		service = NewService(d, f.processes, f.options)
-	}
-	return &PreparedGeneration{facade: f, generation: newGeneration(service)}, nil
+	return &PreparedGeneration{owner: f, generation: newGeneration(session)}, nil
 }
 
 // Publish serves new queries from this generation and retires the previous one.
 func (p *PreparedGeneration) Publish() {
-	p.facade.mu.Lock()
-	old := p.facade.current
-	p.facade.current = p.generation
-	p.facade.mu.Unlock()
+	p.owner.mu.Lock()
+	old := p.owner.current
+	p.owner.current = p.generation
+	p.owner.retired = append(p.owner.retired, old)
+	p.owner.pruneRetired()
+	p.owner.mu.Unlock()
 	old.retire()
 }
 
@@ -130,21 +129,41 @@ func (p *PreparedGeneration) Retire() error {
 	<-p.generation.done
 	return p.generation.closeErr
 }
-func (f *Facade) Close() error {
+
+// An uninstall must not remove files still used by a previous login generation.
+func (f *Service) pruneRetired() {
+	f.retired = slices.DeleteFunc(f.retired, generationClosed)
+}
+func generationClosed(g *generation) bool {
+	select {
+	case <-g.done:
+		return g.closeErr == nil
+	default:
+		return false
+	}
+}
+func (f *Service) Close() error {
 	f.mu.Lock()
 	old := f.current
 	f.current = newGeneration(nil)
+	retired := f.retired
+	f.retired = nil
 	f.mu.Unlock()
 	old.retire()
 	<-old.done
-	return old.closeErr
+	err := old.closeErr
+	for _, g := range retired {
+		<-g.done
+		err = errors.Join(err, g.closeErr)
+	}
+	return err
 }
 
 const queryTimeout = 180 * time.Second
 
 // Query runs one language-server query. Its errors are written for the user of the command
 // and never carry raw server output.
-func (f *Facade) Query(ctx context.Context, op executionipc.Operation, args []string) (string, error) {
+func (f *Service) Query(ctx context.Context, op executionipc.Operation, args []string) (string, error) {
 	query, err := parseQuery(op, args)
 	if err != nil {
 		return "", err
@@ -153,7 +172,7 @@ func (f *Facade) Query(ctx context.Context, op executionipc.Operation, args []st
 	defer cancel()
 	service, release := f.currentService()
 	defer release()
-	if service == nil {
+	if service == nil || service.disabled {
 		return "", errors.New("LSP is not configured for this environment")
 	}
 	output, err := query(ctx, service)
@@ -164,7 +183,7 @@ func (f *Facade) Query(ctx context.Context, op executionipc.Operation, args []st
 }
 
 // parseQuery validates the positional arguments and returns the query they describe.
-func parseQuery(op executionipc.Operation, args []string) (func(context.Context, *Service) (string, error), error) {
+func parseQuery(op executionipc.Operation, args []string) (func(context.Context, *session) (string, error), error) {
 	switch op {
 	case executionipc.LSPGotoDefinition:
 		path, err := queryPath(args, 3, "<path> <line> [<character>]")
@@ -182,7 +201,7 @@ func parseQuery(op executionipc.Operation, args []string) (func(context.Context,
 				return nil, errors.New("character must be a positive integer")
 			}
 		}
-		return func(ctx context.Context, s *Service) (string, error) {
+		return func(ctx context.Context, s *session) (string, error) {
 			return s.GotoDefinition(ctx, path, line, character)
 		}, nil
 	case executionipc.LSPWorkspaceSymbols:
@@ -200,7 +219,7 @@ func parseQuery(op executionipc.Operation, args []string) (func(context.Context,
 				return nil, errors.New("limit must be an integer between 0 and 500")
 			}
 		}
-		return func(ctx context.Context, s *Service) (string, error) {
+		return func(ctx context.Context, s *session) (string, error) {
 			return s.WorkspaceSymbols(ctx, path, query, limit)
 		}, nil
 	case executionipc.LSPJavaDecompile:
@@ -212,7 +231,7 @@ func parseQuery(op executionipc.Operation, args []string) (func(context.Context,
 		if err != nil {
 			return nil, err
 		}
-		return func(ctx context.Context, s *Service) (string, error) {
+		return func(ctx context.Context, s *session) (string, error) {
 			return s.JavaDecompile(ctx, path, target)
 		}, nil
 	default:

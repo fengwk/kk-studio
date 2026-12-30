@@ -33,7 +33,7 @@ var typescriptPackageLock []byte
 
 // TypeScriptLibrary installs one verified Linux/amd64 TS profile into a caller-owned,
 // same-user library directory. Installed versions are immutable; sessions remain owned by
-// their Environment through the existing Facade and keyed by canonical workspace root.
+// their Environment through the local service and keyed by canonical workspace root.
 type TypeScriptLibrary struct {
 	Directory string
 	NPM       string

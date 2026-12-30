@@ -179,7 +179,12 @@ func (e *localEntry) managedCommand(ctx context.Context, dir string, verify bool
 // Install selects the daemon-pinned asset for id. The caller authorizes use of
 // the environment; no owner privilege is required for installation.
 func (s *Service) Install(ctx context.Context, id string) (info ServerInfo, changed bool, err error) {
-	c, e, err := s.lookup(id)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.current.service == nil {
+		return info, false, errors.New("LSP closed")
+	}
+	c, e, err := s.current.service.lookup(id)
 	if err != nil {
 		return info, false, err
 	}
@@ -303,7 +308,17 @@ func (c *localCatalog) download(ctx context.Context, a asset, archive string) er
 // Uninstall is an owner-only operation. The IPC layer must verify Owner using
 // trusted authorization before calling this method. It never removes system tools.
 func (s *Service) Uninstall(ctx context.Context, id string) (info ServerInfo, changed bool, err error) {
-	c, e, err := s.lookup(id)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, old := range s.retired {
+		if !generationClosed(old) {
+			return info, false, ErrInUse
+		}
+	}
+	if s.current.service == nil {
+		return info, false, errors.New("LSP closed")
+	}
+	c, e, err := s.current.service.lookup(id)
 	if err != nil {
 		return info, false, err
 	}
@@ -331,7 +346,7 @@ func (s *Service) Uninstall(ctx context.Context, id string) (info ServerInfo, ch
 		return info, false, ErrInUse
 	}
 	defer e.query.Unlock()
-	if err = s.Pool.stopServer(ctx, id); err != nil {
+	if err = s.current.service.Pool.stopServer(ctx, id); err != nil {
 		return info, false, err
 	}
 	trash, err := os.MkdirTemp(c.root, ".uninstall-")

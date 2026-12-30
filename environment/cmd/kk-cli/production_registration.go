@@ -83,6 +83,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 				}
 			}(),
 		},
+		capability.Registration{Name: "lsp", Version: capability.Version("lsp")},
 		capability.Registration{
 			Name: "mcp", Version: capability.Version("mcp"),
 			Configure: func(ctx context.Context, _ int64, payload []byte) (string, string) {

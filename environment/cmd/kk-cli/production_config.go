@@ -39,11 +39,6 @@ func (a *capabilityConfigurationApplier) apply(ctx context.Context, capability s
 	return "", ""
 }
 
-type lspConfigurationState struct{}
-
-// configureLSP is retained only as a protocol rejection for old peers; LSP is managed locally.
-func configureLSP(context.Context, ...any) (string, string) { return "UNAVAILABLE", "lsp" }
-
 func configureLocalAgent(ctx context.Context, payload []byte, applier *capabilityConfigurationApplier, sessions *atomic.Int64) (string, string) {
 	var wire protocol.LocalAgentConfiguration
 	if err := proto.Unmarshal(payload, &wire); err != nil {
