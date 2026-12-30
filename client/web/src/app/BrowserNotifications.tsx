@@ -41,6 +41,7 @@ export function BrowserNotifications() {
     }
     const invalidateInteractions = () => {
       interactionsGen++
+      queue = Promise.resolve()
       interactionsBaselineReady = false
       since = 0
       cursor = null
@@ -48,6 +49,7 @@ export function BrowserNotifications() {
     }
     const invalidateExecutions = () => {
       executionsGen++
+      executionQueue = Promise.resolve()
       executionsBaselineReady = false
       executions.clear()
     }

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useI18n } from '@/shared/i18n'
-import { notificationEnabled, notificationSupport, setNotificationEnabled } from '@/app/browser-notifications'
+import { notificationEnabled, notificationStorageKey, notificationSupport, setNotificationEnabled } from '@/app/browser-notifications'
 import { Switch } from '@/shared/ui/controls/Switch'
 
 export function NotificationPreference() {
@@ -12,6 +12,20 @@ export function NotificationPreference() {
   const [pending, setPending] = useState(false)
   const [storageFailed, setStorageFailed] = useState(false)
   const [requestFailed, setRequestFailed] = useState(false)
+  const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    const sync = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== notificationStorageKey(userId)) return
+      setEnabled(notificationEnabled(userId))
+      setSupport(notificationSupport())
+      setStorageFailed(false)
+      setRequestFailed(false)
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [userId])
+
   async function change(next: boolean) {
     if (!user) return
     setPending(true)

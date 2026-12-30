@@ -12,7 +12,7 @@ const manager = {
   subscribe: (resource: { kind: string }, listener: typeof mocks.listeners) => { if (resource.kind === 'interactions') mocks.listeners = listener; else mocks.executions = listener; return vi.fn() },
   subscribeConnectionState: (listener: typeof mocks.connection) => { mocks.connection = listener; return vi.fn() },
 }
-const user = { id: 'me' }
+const user = { id: '1' }
 
 vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user }) }))
 vi.mock('@/platform/app-events', () => ({ useApplicationEvents: () => manager }))
@@ -25,7 +25,7 @@ vi.mock('@/app/browser-notifications', async importOriginal => ({
 beforeEach(() => {
   mocks.enabled = true
   mocks.show.mockReset()
-  mocks.request.mockResolvedValue([{ threadId: 'root', currentActorId: 'me', name: 'Title', chatSpaceId: 'space' }])
+  mocks.request.mockResolvedValue([{ threadId: 'root', currentActorId: '1', name: 'Title', chatSpaceId: 'space' }])
   mocks.list.mockReset()
   mocks.list.mockResolvedValueOnce({ items: [], freshnessAt: 10 })
   mocks.list.mockResolvedValue({ items: [{ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'id', toolName: 'read' }] })
@@ -47,7 +47,7 @@ it('ignores initial/recovery snapshots; sends fresh hints once and navigates', a
     mocks.listeners.onSubscribed(); mocks.listeners.onResync(); mocks.listeners.onError()
     window.dispatchEvent(new Event('notification-preference-changed'))
     window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' }))
-    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:me' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:1' }))
     window.dispatchEvent(new StorageEvent('storage', { key: null }))
   })
   await act(async () => {})
@@ -108,7 +108,7 @@ it('discards pending actor data on resource access loss and baselines again', as
   expect(resolveThreads).toBeTypeOf('function')
   await act(async () => {
     mocks.executions.onError('RESOURCE_NOT_FOUND' as never)
-    resolveThreads([{ threadId: 'root', currentActorId: 'me', name: 'Stale title', chatSpaceId: 'old' }])
+    resolveThreads([{ threadId: 'root', currentActorId: '1', name: 'Stale title', chatSpaceId: 'old' }])
   })
   expect(mocks.show).not.toHaveBeenCalled()
   mocks.list.mockResolvedValueOnce({ items: [] })
@@ -138,7 +138,7 @@ it('renders question status and resets after failed reads', async () => {
 })
 
 it('notifies changed execution ends, suppresses recovery, and shares simultaneous thread reads', async () => {
-  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number } }]
+  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number } }]
   mocks.request.mockImplementation(async () => rows)
   render(<BrowserNotifications />)
   act(() => mocks.executions.onSubscribed())
@@ -173,7 +173,7 @@ it('does not trigger HTTP baseline reads while disconnected and rebuilds indepen
   await act(async () => {
     mocks.connection({ status: 'backoff' })
     mocks.connection({ status: 'connecting' })
-    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:me' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:1' }))
   })
   expect(mocks.list).not.toHaveBeenCalled()
   expect(mocks.request).not.toHaveBeenCalled()
@@ -196,14 +196,47 @@ it('does not trigger HTTP baseline reads while disconnected and rebuilds indepen
   })
   await act(async () => {
     resolveInteractions({ items: [], freshnessAt: 20 })
-    resolveThreads([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null }])
+    resolveThreads([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null }])
   })
   mocks.list.mockResolvedValueOnce({
     items: [{ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'after-reconnect', toolName: 'read' }],
   })
-  mocks.request.mockResolvedValueOnce([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null }])
+  mocks.request.mockResolvedValueOnce([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null }])
   act(changed)
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
+})
+
+it.each(['interactions', 'executions'])('resyncs %s without waiting for a stale delta', async kind => {
+  const interactions = kind === 'interactions'
+  const thread = { threadId: '2', chatSpaceId: '3', name: 'Title', currentActorId: user.id, status: 'RUNNING', updatedAt: 1, lastExecution: null }
+  const snapshot = (id: string) => interactions
+    ? { items: [{ type: 'APPROVAL', threadId: '2', rootThreadId: '2', createdAt: 10, toolInvocationId: id, toolName: 'read' }] }
+    : [{ ...thread, status: 'IDLE', updatedAt: Number(id), lastExecution: { turnStartEntryId: String(Number(id) - 1), endEntryId: id, outcome: 'COMPLETED', endedAt: Number(id) } }]
+  mocks.request.mockResolvedValue([thread])
+  const read = interactions ? mocks.list : mocks.request
+  read.mockReset().mockResolvedValueOnce(snapshot('5'))
+  render(<BrowserNotifications />)
+  const listener = interactions ? mocks.listeners : mocks.executions
+  const delta = () => listener.onEvent('changed' as never)
+  await act(async () => { listener.onSubscribed() })
+  let release!: () => void
+  const stale = new Promise(resolve => { release = () => resolve(snapshot('7')) })
+  read.mockReturnValueOnce(stale).mockResolvedValueOnce(snapshot('9')).mockResolvedValue(snapshot('11'))
+  try {
+    await act(async () => { delta() })
+    expect(read).toHaveBeenCalledTimes(2)
+    await act(async () => { listener.onResync() })
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(mocks.show).not.toHaveBeenCalled()
+    await act(async () => { delta() })
+    expect(mocks.show).toHaveBeenCalledOnce()
+    expect(mocks.show.mock.calls[0][1]).toBe(interactions ? 'invocation:11' : 'execution:11')
+  } finally {
+    await act(async () => { release() })
+  }
+  await act(async () => { delta() })
+  expect(read).toHaveBeenCalledTimes(5)
+  expect(mocks.show).toHaveBeenCalledOnce()
 })
 
 it('isolates interaction baseline failures from execution notifications', async () => {
@@ -214,7 +247,7 @@ it('isolates interaction baseline failures from execution notifications', async 
       chatSpaceId: 'space',
       name: 'Title',
       status: 'RUNNING',
-      currentActorId: 'me',
+      currentActorId: '1',
       updatedAt: 0,
       lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number },
     }]
@@ -258,7 +291,7 @@ it('skips HTTP work while preference is disabled and restores baselines when ena
     chatSpaceId: 'space',
     name: 'Title',
     status: 'RUNNING',
-    currentActorId: 'me',
+    currentActorId: '1',
     updatedAt: 0,
     lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number },
   }]

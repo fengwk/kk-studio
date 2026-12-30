@@ -181,7 +181,8 @@ export function createMockIDBFactory(options?: {
 
         const createTransactionObject = (storeNames: string | string[], mode?: IDBTransactionMode) => {
           const names = Array.isArray(storeNames) ? storeNames : [storeNames]
-          const txStore = dbRecord?.stores.get(names[0] ?? '')
+          const store = dbRecord?.stores.get(names[0] ?? '')
+          const txStore = mode === 'readwrite' && store ? { ...store } : store
           let explicitlyAborted = false
           const requestQueue: Array<() => void> = []
 
@@ -208,6 +209,8 @@ export function createMockIDBFactory(options?: {
             currentDb.txTail = currentDb.txTail.then(
               () => new Promise<void>((finishTx) => {
                 setTimeout(() => {
+                  // 等前一事务提交后再取快照，失败或中止时丢弃本事务写入。
+                  if (store && txStore && txStore !== store) txStore.data = new Map(store.data)
                   while (requestQueue.length > 0) {
                     const step = requestQueue.shift()
                     step?.()
@@ -224,8 +227,11 @@ export function createMockIDBFactory(options?: {
                     } else if (typeof tx.onerror === 'function') {
                       ;(tx.onerror as (e: unknown) => void)({ target: tx })
                     }
-                  } else if (typeof tx.oncomplete === 'function') {
-                    ;(tx.oncomplete as (e: unknown) => void)({ target: tx })
+                  } else {
+                    if (store && txStore && txStore !== store) store.data = txStore.data
+                    if (typeof tx.oncomplete === 'function') {
+                      ;(tx.oncomplete as (e: unknown) => void)({ target: tx })
+                    }
                   }
                   finishTx()
                 }, 0)

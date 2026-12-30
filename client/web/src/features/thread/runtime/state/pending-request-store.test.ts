@@ -52,6 +52,45 @@ async function getRawPending(targetThread: string): Promise<unknown> {
 }
 
 describe('pending-request-store', () => {
+  it.each(['shouldFailTransaction', 'shouldAbortTransaction'] as const)('preserves committed pending messages on %s', async failure => {
+    const options = { shouldFailTransaction: false, shouldAbortTransaction: false }
+    const factory = createMockIDBFactory(options)
+    const db = await openThreadDatabase(factory, '1')
+    vi.stubGlobal('indexedDB', factory)
+    try {
+      const message = {
+        ...pending, threadId: '2', idempotencyKey: '12345678-1234-4234-8234-123456789012',
+        turnRequest: { ...pending.turnRequest, expectedHeadEntryId: '3', agentId: '4' },
+        localDraft: [{ partId: '5', type: 'text' as const, text: 'bound message content' }],
+      }
+      expect((await saveBoundPendingMessage('1', '2', message)).attempt).toBe(1)
+      const clear = () => new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(PENDING_STORE, 'readwrite')
+        tx.oncomplete = () => resolve()
+        tx.onabort = tx.onerror = () => reject(tx.error)
+        tx.objectStore(PENDING_STORE).clear()
+      })
+      const original = { ...message, unknownOutcome: true }
+      const changes = [
+        () => saveBoundPendingMessage('1', '6', { ...message, threadId: '6' }),
+        () => clearBoundPendingMessage('1', '2', message.idempotencyKey),
+        clear,
+      ]
+      for (const change of changes) {
+        options[failure] = true
+        await expect(change()).rejects.toThrow(/Mock transaction/)
+        options[failure] = false
+        expect((await loadBoundPendingMessage('1', '2')).pending).toEqual(original)
+        expect(await loadBoundPendingMessage('1', '6')).toEqual({ pending: null, discardedInvalid: false })
+      }
+      await clear()
+      expect((await loadBoundPendingMessage('1', '2')).pending).toBeNull()
+    } finally {
+      factory.fireClose(db.name)
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('serializes competing claims, isolates users and recovers frozen overrides without writing back', async () => {
     const results = await Promise.all([pending, next].map((message) => saveBoundPendingMessage(user, thread, message)))
     expect(results.map(({ attempt }) => attempt)).toEqual([1, undefined])
