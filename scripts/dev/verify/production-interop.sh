@@ -102,3 +102,5 @@ mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dkk-studio.it.ide.playwright-module="$PWD/client/web/node_modules/@playwright/test" \
   -Dsurefire.failIfNoSpecifiedTests=false
 check_reports "$report_id-ide" "$ide_tests"
+# A previous test build or the fallback homepage must not stand in for this SPA.
+cmp "$work/spa/index.html" server/web/target/test-classes/static/index.html

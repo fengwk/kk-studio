@@ -55,7 +55,7 @@ Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释�
 
 [`ChatSpaceCollaborationAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java) 使用打包 SPA、共享数据库的两个 Jetty 节点、两个账号和三个独立 Chromium 上下文。它核对事件节点身份、跨节点增量、编辑冲突、同一账号多端在线、断网换节点和撤权。另由 `ChatSpaceDeploymentIsolationAcceptanceTest` 在同源浏览器中切换两套独立数据库，检查同号用户与空间的本地状态互不覆盖。
 
-生产链脚本将 Studio SPA 构建到独立临时目录，通过 `kk-studio.it.ide.studio-dist` 激活 Maven 测试资源配置，排除回退首页并将真实 SPA 复制到测试类路径，保留正常 `test` 生命周期。两组 Maven 测试分别用本轮唯一后缀核对 Surefire 报告；选中的类或指定方法必须实际执行，缺失、空报告、跳过、失败或异常均阻断验证。失败时，job 上传三类 IDE records 目录及 Surefire 报告到 `production-interop-diagnostics`，保留浏览器错误、截图、trace 和 Daemon 日志。
+生产链脚本将 Studio SPA 构建到独立临时目录，通过 `kk-studio.it.ide.studio-dist` 激活 Maven 测试资源配置，排除回退首页并将真实 SPA 复制到测试类路径，保留正常 `test` 生命周期。脚本逐字节比对本次构建和测试类路径中的 `index.html`。两组 Maven 测试分别用本轮唯一后缀核对 Surefire 报告；选中的类或指定方法必须实际执行，缺失、空报告、跳过、失败或异常均阻断验证。失败时，job 上传三类 IDE records 目录及 Surefire 报告到 `production-interop-diagnostics`，保留浏览器错误、截图、trace 和 Daemon 日志。
 
 - **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（CI 由上述脚本配置，本地单独执行须显式传参）：
 

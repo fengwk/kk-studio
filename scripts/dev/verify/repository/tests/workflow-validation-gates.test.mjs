@@ -642,6 +642,8 @@ test('production IDE stages the SPA after test resources and retains failed-run 
   assert.match(pom, /<exclude>static\/\*\*<\/exclude>/u)
   assert.ok(pom.includes('<directory>${kk-studio.it.ide.studio-dist}</directory>'))
   assert.ok(script.includes('--outDir "$work/spa"'))
+  assert.ok(script.indexOf('cmp "$work/spa/index.html" server/web/target/test-classes/static/index.html') >
+    script.indexOf('-Dkk-studio.it.ide.studio-dist='))
   const job = daemonCi.split('\n  production-interop:\n')[1]?.split('\n  test:\n')[0]
   assert.match(job, /if: failure\(\)[\s\S]*uses: actions\/upload-artifact@/u)
   for (const directory of ['kk-ide-records-', 'ide-cross-node-records-', 'r4-ide-owner-handoff-records-']) {
