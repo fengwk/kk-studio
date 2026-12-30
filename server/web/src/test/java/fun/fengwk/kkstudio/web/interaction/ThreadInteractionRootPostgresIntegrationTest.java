@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -38,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -52,9 +54,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -165,14 +165,8 @@ import java.util.stream.Collectors;
  */
 class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSupport {
 
-  private static final BranchSettings SETTINGS =
-      new BranchSettings(2L, BuiltinExecution.of(11L, "default"));
-
   private static final String AGENT = "default-assistant";
   private static final String HASH = "a".repeat(64);
-  private static final Long PROVIDER_IDENTITY = nextId();
-  private static final Long MODEL_IDENTITY = nextId();
-  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(1L, StudioRole.ADMIN);
   private static final int MAX_DEPTH = 3;
   private static final int MAX_CONCURRENT_CHILDREN = 2;
   private static final int MAX_CONCURRENT_THREADS = 8;
@@ -202,7 +196,39 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private final Map<Long, TurnIdentity> turnIdentities = new HashMap<>();
   private final List<ExecutorService> testExecutors = new ArrayList<>();
 
+  private StudioPrincipal principal;
+  private BranchSettings settings;
+  private ModelDescriptor modelDescriptor;
   private Instant previousTime;
+
+  @BeforeEach
+  void loadFixtureIdentities() {
+    principal = new StudioPrincipal(WebAccountTestFixture.adminUserId(jdbc), StudioRole.ADMIN);
+    var asset =
+        jdbc.queryForMap(
+            """
+            select a.id as agent_id, a.variant, m.id as model_id, m.provider_id, m.upstream_model_id
+            from agent a join model m on m.id = a.default_model_id
+            where a.owner_user_id = ? and a.name = ?
+            """,
+            principal.userId(),
+            AGENT);
+    Long modelId = (Long) asset.get("model_id");
+    settings =
+        new BranchSettings(
+            (Long) asset.get("agent_id"),
+            BuiltinExecution.of(modelId, (String) asset.get("variant")));
+    modelDescriptor =
+        new ModelDescriptor(
+            (Long) asset.get("provider_id"),
+            modelId,
+            (String) asset.get("upstream_model_id"),
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
+  }
 
   @AfterEach
   void stopTestDispatchers() throws InterruptedException {
@@ -228,13 +254,13 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void workspaceRootProjectsGrandchildInteractionAndIsolatesOtherRoots() {
     Tree tree = buildTree();
-    Long workspaceId = bindChatSpace(tree.rootSessionId());
-    Long cInvocation = attachWaiting(tree.c(), true, QUESTIONNAIRE, true);
+    Long workspaceId = tree.spaceId();
+    Long cInvocation = attachWaiting(tree.c(), true, QUESTIONNAIRE);
 
     // 无产品归属的无关执行树：等待行存在但任何 owner 都无法解析，因此对任何查询都不可见。
     Seed ownerless = seedStandaloneRoot(false, "{}", true, true, false);
 
-    InteractionPageDTO page = queryService.listInteractions(PRINCIPAL, tree.root(), null, 50);
+    InteractionPageDTO page = queryService.listInteractions(principal, tree.root(), null, 50);
     assertEquals(1, page.getItems().size(), "only the owner-bound grandchild row is visible");
     assertNull(page.getNextCursor());
     InteractionDTO.Input item = input(page.getItems().getFirst());
@@ -253,7 +279,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     DomainException notRoot =
         assertThrows(
             DomainException.class,
-            () -> queryService.listInteractions(PRINCIPAL, tree.a(), null, 50));
+            () -> queryService.listInteractions(principal, tree.a(), null, 50));
     assertEquals(DomainErrorCode.VALIDATION, notRoot.code());
 
     // 无关执行根看不到本树的等待行。
@@ -261,7 +287,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> queryService.listInteractions(PRINCIPAL, ownerless.threadId(), null, 50))
+                () -> queryService.listInteractions(principal, ownerless.threadId(), null, 50))
             .code());
   }
 
@@ -273,9 +299,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Long root = nextId();
     Long session = nextId();
     runtime.createSession(
-        session, root, "status", SETTINGS, null, ignored -> {}, AcceptancePreflight.IDENTITY);
+        session, root, "status", settings, null, ignored -> {}, AcceptancePreflight.IDENTITY);
     bindChatSpace(session);
-    TurnIdentity statusTurn = frozenTurnIdentity(root);
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(
@@ -289,18 +314,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       var socket = subscribeList(client, login.token(), frames, "actor-threads");
       try {
         assertEquals("0", frames.next("subscribed").path("cursor").asText());
-        runtime.submitTurn(
-            new TurnCommand.Start(
-                root,
-                statusTurn.actorId(),
-                UUID.randomUUID(),
-                threadState(root).headEntryId(),
-                null,
-                AgentMessage.user("status"),
-                statusTurn.agent(),
-                statusTurn.placement(),
-                statusTurn.spaceId()),
-            AcceptancePreflight.IDENTITY);
+        submitPlacedTurn(root, "status");
         var event = frames.next("event");
         assertEquals("actor-threads", event.at("/resource/kind").asText());
         assertEquals("changed", event.path("name").asText());
@@ -393,7 +407,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var viewer = new StudioPrincipal(viewerId, StudioRole.USER);
     var archived = seedStandaloneRoot(false, "{}", true, true, false);
     Long archivedSpace = bindChatSpace(archived.sessionId());
-    chatSpaces.putMember(PRINCIPAL.userId(), archivedSpace, viewerId, Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), archivedSpace, viewerId, Role.MEMBER);
     jdbc.update(
         "update chat_space set updated_at = current_timestamp, archived_at = now() where id = ?",
         archivedSpace);
@@ -402,13 +416,13 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     bindChatSpace(nonMember.sessionId());
     var removedMember = seedStandaloneRoot(false, "{}", true, true, false);
     Long removedSpace = bindChatSpace(removedMember.sessionId());
-    chatSpaces.putMember(PRINCIPAL.userId(), removedSpace, viewerId, Role.MEMBER);
-    chatSpaces.removeMember(PRINCIPAL.userId(), removedSpace, viewerId);
+    chatSpaces.putMember(principal.userId(), removedSpace, viewerId, Role.MEMBER);
+    chatSpaces.removeMember(principal.userId(), removedSpace, viewerId);
     var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
 
     var member = seedStandaloneRoot(false, "{}", true, true, false);
     Long memberSpace = bindChatSpace(member.sessionId());
-    chatSpaces.putMember(PRINCIPAL.userId(), memberSpace, viewerId, Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), memberSpace, viewerId, Role.MEMBER);
     var candidates = new ArrayList<>(List.of(archived, nonMember, removedMember, unplaced, member));
     for (int position = 1; position < 200; position++) {
       var seed = seedStandaloneRoot(false, "{}", true, true, false);
@@ -470,12 +484,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   void visibleMemberGetsExitSnapshotsButOnlyOriginalActorCanAbandon() throws Exception {
     var tree = buildTree();
     Long threadId = tree.root();
-    Long space = bindChatSpace(tree.rootSessionId());
+    Long space = tree.spaceId();
     accounts.create("exit-viewer", "exit-viewer-test", StudioRole.USER);
     var login = accounts.login("exit-viewer", "exit-viewer-test");
     var viewer = accounts.authenticate(login.token()).orElseThrow();
-    chatSpaces.putMember(PRINCIPAL.userId(), space, viewer.userId(), Role.MEMBER);
-    Long toolId = attachWaiting(threadId, false, "{}", true);
+    chatSpaces.putMember(principal.userId(), space, viewer.userId(), Role.MEMBER);
+    Long toolId = attachWaiting(threadId, false, "{}");
     Long startId = toolInvocation(toolId).turnStartEntryId();
     List<ExecutionExitFact> exits =
         store.transaction(
@@ -535,7 +549,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         assertEquals("TOOL", target.path("kind").asText());
         assertEquals(abandoned.registeredAt().toEpochMilli(), target.path("registeredAt").asLong());
         assertEquals(controlId(toolId).toString(), target.path("controlId").asText());
-        assertEquals(PRINCIPAL.userId().toString(), target.path("actorId").asText());
+        assertEquals(principal.userId().toString(), target.path("actorId").asText());
         assertEquals(Long.toString(stoppedVersion), target.path("expectedVersion").textValue());
 
         store.transaction(
@@ -565,7 +579,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             1, threadService.getSnapshot(viewer, threadId, null).getUnconfirmedExecutions().size());
         assertTrue(
             threadService
-                .abandonExecution(PRINCIPAL, threadId, abandoned.executionId(), version)
+                .abandonExecution(principal, threadId, abandoned.executionId(), version)
                 .getUnconfirmedExecutions()
                 .isEmpty());
         assertEquals(0, frames.nextSnapshot().path("unconfirmedExecutions").size());
@@ -651,12 +665,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void rootFilterPaginationNeverDropsWaitingSiblings() {
     Tree tree = buildTree();
-    bindChatSpace(tree.rootSessionId());
-    Long cInvocation = attachWaiting(tree.c(), true, QUESTIONNAIRE, true);
+    Long cInvocation = attachWaiting(tree.c(), true, QUESTIONNAIRE);
     // 无归属行创建时间插在 C 与 B 之间：它会被归属过滤，但游标仍必须继续前进。
     seedStandaloneRoot(false, "{}", true, true, false);
-    Long bInvocation = attachWaiting(tree.b(), false, "{}", true);
-    Long aInvocation = attachWaiting(tree.a(), false, "{}", true);
+    Long bInvocation = attachWaiting(tree.b(), false, "{}");
+    Long aInvocation = attachWaiting(tree.a(), false, "{}");
 
     for (int limit = 1; limit <= 3; limit++) {
       List<InteractionDTO> collected = drain(tree.root(), limit);
@@ -680,10 +693,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void approvalDecisionWritesBackOnlyToTheGrandchildInvocation() throws Exception {
     Tree tree = buildTree();
-    Long workspaceId = bindChatSpace(tree.rootSessionId());
-    Long cInvocation = attachWaiting(tree.c(), false, "{}", true);
-    Long aInvocation = attachWaiting(tree.a(), false, "{}", true);
-    Long rInvocation = attachWaiting(tree.root(), false, "{}", true);
+    Long workspaceId = tree.spaceId();
+    Long cInvocation = attachWaiting(tree.c(), false, "{}");
+    Long aInvocation = attachWaiting(tree.a(), false, "{}");
+    Long rInvocation = attachWaiting(tree.root(), false, "{}");
     long aVersionBefore = threadState(tree.a()).version();
     long rVersionBefore = threadState(tree.root()).version();
     Instant aUpdatedBefore = toolInvocation(aInvocation).updatedAt();
@@ -693,7 +706,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     UUID decisionId = UUID.randomUUID();
     ToolInvocation decided =
         interactionService.decideApproval(
-            PRINCIPAL,
+            principal,
             approvalCommand(
                 controlId(cInvocation),
                 tree.c(),
@@ -703,7 +716,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 null));
     assertEquals(ToolApprovalDecision.ALLOWED, decided.approval().decision());
     assertEquals(decisionId, decided.approval().decisionId());
-    assertEquals(PRINCIPAL.userId(), decided.approval().actorId());
+    assertEquals(principal.userId(), decided.approval().actorId());
     assertEquals(
         cThreadVersion + 1,
         threadState(tree.c()).version(),
@@ -728,7 +741,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     long versionAfterDecision = threadState(tree.c()).version();
     ToolInvocation replayed =
         interactionService.decideApproval(
-            PRINCIPAL,
+            principal,
             approvalCommand(
                 controlId(cInvocation),
                 tree.c(),
@@ -748,7 +761,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             DomainException.class,
             () ->
                 interactionService.decideApproval(
-                    PRINCIPAL,
+                    principal,
                     approvalCommand(
                         controlId(cInvocation),
                         tree.c(),
@@ -762,7 +775,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 另一个空间成员携带相同 decisionId 与 decision 也不能重放原决定人的审批。
     var otherDecider =
         accounts.create("another-decider", "workspace-interaction-test", StudioRole.USER);
-    chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, otherDecider.id(), Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), workspaceId, otherDecider.id(), Role.MEMBER);
     var otherDeciderPrincipal = new StudioPrincipal(otherDecider.id(), StudioRole.USER);
     DomainException crossActorApproval =
         assertThrows(
@@ -787,8 +800,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var successor =
         accounts.create(
             "interaction-space-owner", "interaction-space-owner-password", StudioRole.USER);
-    chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, successor.id(), Role.OWNER);
-    chatSpaces.removeMember(PRINCIPAL.userId(), workspaceId, PRINCIPAL.userId());
+    chatSpaces.putMember(principal.userId(), workspaceId, successor.id(), Role.OWNER);
+    chatSpaces.removeMember(principal.userId(), workspaceId, principal.userId());
     FutureTask<Void> barrier = new FutureTask<>(() -> null);
     postCommitDispatcher.submit("ThreadInteractionRootPostgresIntegrationTest barrier", barrier);
     barrier.get(5, TimeUnit.SECONDS);
@@ -799,7 +812,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             DomainException.class,
             () ->
                 interactionService.decideApproval(
-                    PRINCIPAL,
+                    principal,
                     approvalCommand(
                         controlId(cInvocation),
                         tree.c(),
@@ -815,18 +828,20 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void askUserSubmissionWritesBackOnlyToTheGrandchildInvocationAndIsIdempotent() {
     Tree tree = buildTree();
-    Long workspaceId = bindChatSpace(tree.rootSessionId());
-    Long cInvocation = attachWaiting(tree.c(), true, QUESTIONNAIRE, true);
+    Long workspaceId = tree.spaceId();
+    Long cInvocation = attachWaiting(tree.c(), true, QUESTIONNAIRE);
     long cVersionBefore = threadState(tree.c()).version();
+    assertFalse(
+        hasWork(WorkTargetType.THREAD, tree.c()), "the original input was already consumed");
 
     UUID submissionId = UUID.randomUUID();
     List<List<String>> answers =
         List.of(List.of("stable"), List.of("typed-routing", "stop-boundary"));
     ToolInputAcceptance accepted =
         interactionService.submitInput(
-            PRINCIPAL,
+            principal,
             inputCommand(
-                PRINCIPAL.userId(),
+                principal.userId(),
                 controlId(cInvocation),
                 tree.c(),
                 cInvocation,
@@ -836,7 +851,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(tree.c(), accepted.threadId());
     assertEquals(cInvocation, accepted.toolInvocationId());
     assertEquals(submissionId, accepted.receipt().submissionId());
-    assertEquals(PRINCIPAL.userId(), accepted.receipt().actorId());
+    assertEquals(principal.userId(), accepted.receipt().actorId());
     assertFalse(accepted.materialized());
     assertEquals(ToolInvocationStatus.SUCCEEDED, toolInvocation(cInvocation).status());
     assertNotNull(toolInvocation(cInvocation).inputReceipt());
@@ -850,9 +865,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     long versionAfterAccept = threadState(tree.c()).version();
     ToolInputAcceptance replayed =
         interactionService.submitInput(
-            PRINCIPAL,
+            principal,
             inputCommand(
-                PRINCIPAL.userId(),
+                principal.userId(),
                 controlId(cInvocation),
                 tree.c(),
                 cInvocation,
@@ -865,7 +880,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 另一个有权限的成员也不能重放原用户提交，即使提交 ID 和答案完全相同。
     var otherMember =
         accounts.create("another-answerer", "workspace-interaction-test", StudioRole.USER);
-    chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, otherMember.id(), Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), workspaceId, otherMember.id(), Role.MEMBER);
     var otherPrincipal = new StudioPrincipal(otherMember.id(), StudioRole.USER);
     DomainException otherActor =
         assertThrows(
@@ -891,9 +906,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             DomainException.class,
             () ->
                 interactionService.submitInput(
-                    PRINCIPAL,
+                    principal,
                     inputCommand(
-                        PRINCIPAL.userId(),
+                        principal.userId(),
                         controlId(cInvocation),
                         tree.c(),
                         cInvocation,
@@ -909,9 +924,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             DomainException.class,
             () ->
                 interactionService.submitInput(
-                    PRINCIPAL,
+                    principal,
                     inputCommand(
-                        PRINCIPAL.userId(),
+                        principal.userId(),
                         controlId(cInvocation),
                         tree.c(),
                         cInvocation,
@@ -930,10 +945,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
    */
   @Test
   void yoloEnabledRootNeverAutoAnswersAskUser() {
-    jdbc.update("update agent set tools=array['ask_user','shell'] where id=?", SETTINGS.agentId());
-    Long workspaceId = chatSpaces.create(PRINCIPAL.userId(), "ask-user").id();
+    jdbc.update("update agent set tools=array['ask_user','shell'] where id=?", settings.agentId());
+    Long workspaceId = chatSpaces.create(principal.userId(), "ask-user").id();
     Seed seed = seedStandaloneRoot(true, QUESTIONNAIRE, false, true, true, null, workspaceId);
-    place(PRINCIPAL, seed.sessionId(), workspaceId);
 
     // 前置事实：根 YOLO = ENABLE，问卷调用仍是 READY 且已有 TOOL Work（尚未被处理）。
     assertTrue(threadState(seed.threadId()).yoloEnabled());
@@ -952,7 +966,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertNull(frozen.result());
     assertTrue(threadState(seed.threadId()).yoloEnabled());
 
-    InteractionPageDTO page = queryService.listInteractions(PRINCIPAL, seed.threadId(), null, 50);
+    InteractionPageDTO page = queryService.listInteractions(principal, seed.threadId(), null, 50);
     assertEquals(1, page.getItems().size());
     InteractionDTO.Input item = input(page.getItems().getFirst());
     assertEquals(seed.invocationId().toString(), item.toolInvocationId());
@@ -973,7 +987,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     // 执行根 R1：Workspace 归属，两个不同深度的 READY TOOL 调用冻结同一环境 -> 一个分组计数 2。
     Tree tree = buildTree();
-    Long workspaceId = bindChatSpace(tree.rootSessionId());
+    Long workspaceId = tree.spaceId();
     Long firstInvocationId = attachEnvironmentWait(tree.c(), EnvironmentId.of(firstEnvironmentId));
 
     // 执行根 R2：独立根，同一环境 -> 另一个分组计数 1。
@@ -1007,7 +1021,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     var waitingTool =
         threadService
-            .getSnapshot(PRINCIPAL, second.threadId(), null)
+            .getSnapshot(principal, second.threadId(), null)
             .getToolInvocations()
             .getFirst();
     assertEquals(firstEnvironmentId.toString(), waitingTool.getRequiredEnvironmentId());
@@ -1051,11 +1065,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertFalse(
         all.stream().anyMatch(item -> ownerless.threadId().toString().equals(item.rootThreadId())));
 
-    InteractionPageDTO firstPage = queryService.listInteractions(PRINCIPAL, null, null, 2);
+    InteractionPageDTO firstPage = queryService.listInteractions(principal, null, null, 2);
     assertEquals(2, firstPage.getItems().size());
     assertNotNull(firstPage.getNextCursor());
     InteractionPageDTO secondPage =
-        queryService.listInteractions(PRINCIPAL, null, firstPage.getNextCursor(), 2);
+        queryService.listInteractions(principal, null, firstPage.getNextCursor(), 2);
     assertEquals(1, secondPage.getItems().size());
     assertNull(secondPage.getNextCursor());
 
@@ -1063,7 +1077,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     markEnvironmentReady(firstEnvironmentId, UUID.randomUUID());
     assertFalse(
         threadService
-            .getSnapshot(PRINCIPAL, second.threadId(), null)
+            .getSnapshot(principal, second.threadId(), null)
             .getToolInvocations()
             .getFirst()
             .isWaitingForEnvironment());
@@ -1071,7 +1085,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(1, afterReady.size());
     assertEnvironmentWait(afterReady.get(0), third.threadId(), secondEnvironmentId, 1, null, null);
     // limit=1 必须跨过多个在线候选分组，而不是在过滤后丢失后面的离线分组。
-    InteractionPageDTO filteredPage = queryService.listInteractions(PRINCIPAL, null, null, 1);
+    InteractionPageDTO filteredPage = queryService.listInteractions(principal, null, null, 1);
     assertNull(filteredPage.getNextCursor());
     assertEquals(third.threadId().toString(), filteredPage.getItems().getFirst().rootThreadId());
     assertEquals(
@@ -1079,7 +1093,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             "select lease_until from environment_connection where environment_id = ?",
             (rs, row) -> rs.getTimestamp(1).toInstant(),
             firstEnvironmentId),
-        queryService.listInteractions(PRINCIPAL, null, null, 10).getFreshnessAt());
+        queryService.listInteractions(principal, null, null, 10).getFreshnessAt());
     assertTrue(
         runtime.listEnvironmentToolWaits(List.of(firstInvocationId)).getFirst().workAvailable());
 
@@ -1227,7 +1241,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(version, online.path("thread").path("version").asText());
     var onlineTool = online.path("toolInvocations").get(0);
     assertFalse(onlineTool.path("waitingForEnvironment").asBoolean());
-    assertTrue(queryService.listInteractions(PRINCIPAL, null, null, 1).getItems().isEmpty());
+    assertTrue(queryService.listInteractions(principal, null, null, 1).getItems().isEmpty());
     // 新字段与既有 Instant 用同一真实 HTTP mapper，epoch 时间戳而非独立字符串转换。
     assertTrue(onlineTool.path("environmentWaitFreshnessAt").isNumber());
     assertEquals(
@@ -1241,7 +1255,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                     Boolean.class,
                     environmentId)),
         "database environment lease must naturally expire");
-    assertEquals(1, queryService.listInteractions(PRINCIPAL, null, null, 1).getItems().size());
+    assertEquals(1, queryService.listInteractions(principal, null, null, 1).getItems().size());
     var expired = snapshotHttp(mvc, seed.threadId());
     assertEquals(version, expired.path("thread").path("version").asText());
     assertTrue(expired.path("toolInvocations").get(0).path("waitingForEnvironment").asBoolean());
@@ -1254,7 +1268,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var response =
         mvc.perform(
                 get("/api/harness/threads/" + threadId)
-                    .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
+                    .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal))
             .andReturn()
             .getResponse();
     assertEquals(200, response.getStatus());
@@ -1287,24 +1301,24 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   /** 在一个既有 Thread 上挂一个 READY TOOL 调用并冻结环境亲和性（环境等待投影的原始事实）。 */
   private Long attachEnvironmentWait(Long threadId, EnvironmentId environmentId) {
-    return store.transaction(
-        tx -> {
-          ThreadState thread = tx.threads().lock(threadId).orElseThrow();
-          return attachWaiting(tx, thread, false, "{}", false, true, nextTime(), environmentId);
-        });
+    return materializeAcceptedTool(threadId, false, "{}", false, environmentId);
   }
 
   /** 注册一个稳定 Environment 并返回其 id（环境等待投影按 id 从注册表补齐展示名）。 */
   private Long bindEnvironment(String name) {
+    return bindEnvironment(principal.userId(), name);
+  }
+
+  private Long bindEnvironment(Long ownerId, String name) {
     Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?,"
             + " encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,\"proxyUrl\":null}'::jsonb)",
         environmentId,
-        PRINCIPAL.userId(),
+        ownerId,
         name,
-        "token-" + environmentId);
+        UUID.randomUUID().toString());
     return environmentId;
   }
 
@@ -1376,41 +1390,50 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   /** 用真实 Runtime 接受 R -> {A,B} 且 A -> C 的可执行树；children 携带真实 join（parent/child 订阅关系）。 */
   private Tree buildTree() {
-    Long rootThreadId = acceptRoot("root work");
-    Long rootSessionId = threadState(rootThreadId).sessionId();
+    Long rootThreadId = nextId();
+    Long rootSessionId = nextId();
+    runtime.createSession(
+        rootSessionId,
+        rootThreadId,
+        "root work",
+        settings,
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
+    Long spaceId = bindChatSpace(rootSessionId);
+    submitPlacedTurn(rootThreadId, "root work");
     Long aThreadId = acceptChild(rootThreadId, "A work");
     Long bThreadId = acceptChild(rootThreadId, "B work");
     Long cThreadId = acceptChild(aThreadId, "C work");
     return new Tree(
-        rootThreadId,
-        rootSessionId,
-        aThreadId,
-        bThreadId,
-        cThreadId,
-        threadState(cThreadId).sessionId());
+        rootThreadId, spaceId, aThreadId, bThreadId, cThreadId, threadState(cThreadId).sessionId());
   }
 
-  private Long acceptRoot(String prompt) {
-    Long threadId = nextId();
-    runtime.createSession(
-        nextId(), threadId, prompt, SETTINGS, null, ignored -> {}, AcceptancePreflight.IDENTITY);
-    var agent = new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin");
-    runtime.submitTurn(
-        new TurnCommand.Start(
-            threadId,
-            PRINCIPAL.userId(),
-            UUID.randomUUID(),
-            threadState(threadId).headEntryId(),
-            null,
-            AgentMessage.user(prompt),
-            agent,
-            null,
-            999L),
-        AcceptancePreflight.IDENTITY);
-    return threadId;
+  private void submitPlacedTurn(Long threadId, String prompt) {
+    Long head = headEntryId(threadId);
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              var grant =
+                  turnAuthorization.lockStart(principal.userId(), threadId, settings.agentId());
+              runtime.submitTurn(
+                  new TurnCommand.Start(
+                      threadId,
+                      principal.userId(),
+                      UUID.randomUUID(),
+                      head,
+                      null,
+                      AgentMessage.user(prompt),
+                      agentRef(grant.agentOwnerId()),
+                      grant.placement(),
+                      grant.spaceId()),
+                  AcceptancePreflight.IDENTITY);
+            });
   }
 
   private Long acceptChild(Long parentThreadId, String prompt) {
+    TurnIdentity parent = runtime.findActiveThreadTurn(parentThreadId).orElseThrow();
+    Long childControlId = nextId();
     SubagentTaskRequest request =
         new SubagentTaskRequest(
             store.nextId(),
@@ -1426,17 +1449,29 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             new SubagentTaskStart(
                 request,
                 headEntryId(parentThreadId),
-                SETTINGS.agentId(),
+                settings.agentId(),
                 MAX_DEPTH,
                 MAX_CONCURRENT_CHILDREN,
                 MAX_CONCURRENT_THREADS,
-                (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user(prompt))))
+                (thread, epoch) ->
+                    new UserMessageCommandPayload(
+                        AgentMessage.user(prompt),
+                        new TurnIdentity(
+                            childControlId,
+                            parent.actorId(),
+                            parent.spaceId(),
+                            parent.agent(),
+                            parent.placement(),
+                            parent.delegationPath(),
+                            epoch),
+                        settings,
+                        null)))
         .threadId();
   }
 
   /** 为执行根 Session 建立真实 Workspace 归属和成员关系。 */
   private Long bindChatSpace(Long sessionId) {
-    return bindChatSpace(PRINCIPAL, sessionId);
+    return bindChatSpace(principal, sessionId);
   }
 
   private Long bindChatSpace(StudioPrincipal principal, Long sessionId) {
@@ -1447,7 +1482,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   private void place(StudioPrincipal principal, Long sessionId, Long spaceId) {
-    Long environmentId = bindEnvironment("space-env-" + UUID.randomUUID());
+    Long environmentId = bindEnvironment(principal.userId(), "space-env-" + UUID.randomUUID());
     jdbc.update(
         """
         insert into chat_space_session (workspace_mode, group_id,
@@ -1466,29 +1501,36 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
    * ASSISTANT(tool call) + SUCCEEDED Model + ToolInvocation；{@code freeze} 时再走 READY-&gt;WAITING
    * 转换。
    */
-  private Long attachWaiting(
-      Long threadId, boolean humanInput, String argumentsJson, boolean freeze) {
-    TurnIdentity identity =
-        freeze
-            ? frozenTurnIdentity(threadId)
-            : new TurnIdentity(
-                nextId(),
-                PRINCIPAL.userId(),
-                999L,
-                new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
-                null,
-                List.of(),
-                0);
+  private Long attachWaiting(Long threadId, boolean humanInput, String argumentsJson) {
+    return materializeAcceptedTool(threadId, humanInput, argumentsJson, true, null);
+  }
+
+  private Long materializeAcceptedTool(
+      Long threadId,
+      boolean humanInput,
+      String argumentsJson,
+      boolean freeze,
+      EnvironmentId environmentId) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
-          Long invocationId =
-              attachWaiting(
-                  tx, thread, humanInput, argumentsJson, freeze, false, nextTime(), null, identity);
-          if (identity != null) {
-            turnIdentities.put(invocationId, identity);
-          }
-          return invocationId;
+          List<ThreadCommand> queued = tx.commands().loadQueued(threadId);
+          assertEquals(1, queued.size());
+          ThreadCommand command = queued.getFirst();
+          var input = assertInstanceOf(UserMessageCommandPayload.class, command.payload());
+          assertNotNull(input.identity());
+          return attachWaiting(
+              tx,
+              thread,
+              humanInput,
+              argumentsJson,
+              freeze,
+              environmentId != null,
+              nextTime(),
+              environmentId,
+              input.identity(),
+              input.message(),
+              command);
         });
   }
 
@@ -1521,7 +1563,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         yoloEnabled,
         requestToolWork,
         requiredEnvironmentId,
-        999L);
+        null);
   }
 
   private Seed seedStandaloneRoot(
@@ -1539,7 +1581,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, now));
           Long rootEntryId = tx.nextId();
           tx.entries()
-              .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), now));
+              .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(settings), now));
           Long threadId = tx.nextId();
           ThreadState thread =
               new ThreadState(
@@ -1550,7 +1592,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   HASH,
                   "standalone",
                   threadId,
-                  yoloEnabled ? PRINCIPAL.userId() : null,
+                  yoloEnabled ? principal.userId() : null,
                   ThreadKind.USER,
                   null,
                   ThreadExecutionControl.RUNNABLE,
@@ -1560,13 +1602,18 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   now,
                   now);
           tx.threads().insert(thread);
+          HarnessTurnAuthorization.Grant grant = null;
+          if (spaceId != null) {
+            place(principal, sessionId, spaceId);
+            grant = turnAuthorization.lockStart(principal.userId(), threadId, settings.agentId());
+          }
           TurnIdentity identity =
               new TurnIdentity(
                   nextId(),
-                  PRINCIPAL.userId(),
-                  spaceId,
-                  new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
-                  null,
+                  principal.userId(),
+                  grant == null ? nextId() : grant.spaceId(),
+                  agentRef(grant == null ? principal.userId() : grant.agentOwnerId()),
+                  grant == null ? null : grant.placement(),
                   List.of(),
                   tx.freezeAuthorizationEpoch());
           Long invocationId =
@@ -1579,8 +1626,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   requestToolWork,
                   now,
                   requiredEnvironmentId,
-                  identity);
-          turnIdentities.put(invocationId, identity);
+                  identity,
+                  AgentMessage.user("resolve the nested task"),
+                  null);
           return new Seed(threadId, sessionId, invocationId);
         });
   }
@@ -1592,42 +1640,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       String argumentsJson,
       boolean freeze,
       boolean requestToolWork,
-      Instant now) {
-    return attachWaiting(
-        tx, thread, humanInput, argumentsJson, freeze, requestToolWork, now, null, null);
-  }
-
-  private Long attachWaiting(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      boolean humanInput,
-      String argumentsJson,
-      boolean freeze,
-      boolean requestToolWork,
-      Instant now,
-      EnvironmentId requiredEnvironmentId) {
-    return attachWaiting(
-        tx,
-        thread,
-        humanInput,
-        argumentsJson,
-        freeze,
-        requestToolWork,
-        now,
-        requiredEnvironmentId,
-        null);
-  }
-
-  private Long attachWaiting(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      boolean humanInput,
-      String argumentsJson,
-      boolean freeze,
-      boolean requestToolWork,
       Instant now,
       EnvironmentId requiredEnvironmentId,
-      TurnIdentity identity) {
+      TurnIdentity identity,
+      AgentMessage message,
+      ThreadCommand command) {
     Long threadId = thread.id();
     Long sessionId = thread.sessionId();
     Long turnStartEntryId = tx.nextId();
@@ -1637,13 +1654,26 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 turnStartEntryId,
                 sessionId,
                 thread.headEntryId(),
-                new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, threadId, identity),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
                 now));
-    ThreadState afterTurnStart = thread.advanceHead(turnStartEntryId, now);
+    ThreadState afterTurnStart =
+        command == null
+            ? thread.advanceHead(turnStartEntryId, now)
+            : thread.advanceHeadAndInputThroughSequence(turnStartEntryId, command.sequence(), now);
     tx.threads().update(afterTurnStart);
 
     Long userEntryId = tx.nextId();
-    tx.entries().insert(new Entry(userEntryId, sessionId, turnStartEntryId, userMessage(), now));
+    tx.entries()
+        .insert(
+            new Entry(
+                userEntryId,
+                sessionId,
+                turnStartEntryId,
+                new MessagePayload(message, null, null),
+                now));
+    if (command != null) {
+      tx.commands().update(List.of(command.markApplied(turnStartEntryId)));
+    }
 
     ToolBinding binding = humanInput ? askUserBinding() : shellBinding();
     String toolName = binding.descriptor().name();
@@ -1724,9 +1754,13 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       tx.tools().update(List.of(waiting));
     }
     tx.threads().update(afterTurnStart.advanceHead(assistantEntryId, now));
+    if (command != null) {
+      assertTrue(tx.work().delete(new WorkTarget(WorkTargetType.THREAD, threadId)));
+    }
     if (requestToolWork) {
       tx.work().request(new WorkTarget(WorkTargetType.TOOL, toolId), requiredEnvironmentId);
     }
+    turnIdentities.put(toolId, identity);
     return toolId;
   }
 
@@ -1734,31 +1768,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     return turnIdentities.get(invocationId).controlId();
   }
 
-  private TurnIdentity frozenTurnIdentity(Long threadId) {
-    Long agentId =
-        jdbc.queryForObject(
-            "select id from agent where owner_user_id = ? and name = ?",
-            Long.class,
-            PRINCIPAL.userId(),
-            AGENT);
-    TransactionTemplate transactions = new TransactionTemplate(transactionManager);
-    HarnessTurnAuthorization.Grant grant =
-        transactions.execute(
-            status ->
-                turnAuthorization.lockStart(
-                    PRINCIPAL.userId(), runtime.findRootThreadId(threadId).orElseThrow(), agentId));
-    assertNotNull(grant);
-    return new TurnIdentity(
-        nextId(),
-        PRINCIPAL.userId(),
-        grant.spaceId(),
-        new TurnIdentity.AgentRef(agentId, grant.agentOwnerId(), "builtin"),
-        grant.placement(),
-        List.of(),
-        store.readSnapshot(HarnessStore.Transaction::freezeAuthorizationEpoch));
+  private TurnIdentity.AgentRef agentRef(Long ownerId) {
+    return new TurnIdentity.AgentRef(settings.agentId(), ownerId, "builtin");
   }
 
-  private static TurnToolApprovalCommand approvalCommand(
+  private TurnToolApprovalCommand approvalCommand(
       Long controlId,
       Long threadId,
       Long invocationId,
@@ -1766,7 +1780,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       UUID decisionId,
       String reason) {
     return new TurnToolApprovalCommand(
-        PRINCIPAL.userId(),
+        principal.userId(),
         controlId,
         new ToolApprovalCommand(threadId, invocationId, decision, decisionId, reason));
   }
@@ -1781,14 +1795,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
         threadId, actorId, controlId, invocationId, submissionId, declined, answers);
-  }
-
-  private static MessagePayload userMessage() {
-    return new MessagePayload(
-        new AgentMessage(
-            AgentMessageRole.USER, List.of(new TextMessageContent("resolve the nested task"))),
-        null,
-        null);
   }
 
   private static ToolBinding askUserBinding() {
@@ -1839,11 +1845,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         null);
   }
 
-  private static ModelRequestSpec requestSpec(ToolBinding binding) {
+  private ModelRequestSpec requestSpec(ToolBinding binding) {
     return new ModelRequestSpec(
         ProviderType.OPENAI,
-        modelDescriptor(),
-        new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
+        modelDescriptor,
+        new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         List.of(binding),
         List.of(),
@@ -1862,18 +1868,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         null,
         null);
-  }
-
-  private static ModelDescriptor modelDescriptor() {
-    return new ModelDescriptor(
-        PROVIDER_IDENTITY,
-        MODEL_IDENTITY,
-        "model",
-        Set.of(ModelInputModality.TEXT),
-        true,
-        true,
-        false,
-        false);
   }
 
   // ------------------------------------------------------------------ reads / helpers
@@ -1903,7 +1897,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     String cursor = null;
     for (int guard = 0; guard < 20; guard++) {
       InteractionPageDTO page =
-          queryService.listInteractions(PRINCIPAL, rootThreadId, cursor, limit);
+          queryService.listInteractions(principal, rootThreadId, cursor, limit);
       all.addAll(page.getItems());
       if (page.getNextCursor() == null) {
         return all;
@@ -2026,7 +2020,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     }
   }
 
-  private record Tree(Long root, Long rootSessionId, Long a, Long b, Long c, Long cSessionId) {}
+  private record Tree(Long root, Long spaceId, Long a, Long b, Long c, Long cSessionId) {}
 
   private record Seed(Long threadId, Long sessionId, Long invocationId) {}
 }
