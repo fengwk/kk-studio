@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
@@ -95,7 +96,8 @@ func (u *ResourceUploader) validate(ctx context.Context, invocationID string, co
 	if err := ctx.Err(); err != nil {
 		return uploadFailure("request", "cancelled", true, err)
 	}
-	if !uuid.Canonical(invocationID) {
+	// A durable tool invocation has a decimal ID; a one-shot capability call has a UUID.
+	if !id.Valid(invocationID) && !uuid.Canonical(invocationID) {
 		return uploadFailure("request", "invalid-input", true, nil)
 	}
 	if len(content.Bytes) == 0 {
