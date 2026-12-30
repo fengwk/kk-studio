@@ -8,7 +8,7 @@ import { fakeTempUpload, fileOf } from '@/test-support/composer-fixtures'
 import { AccountContext } from '@/features/account/account-context'
 import { createResourcePart, createTextPart } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
-import { clearBoundPendingMessage, loadBoundPendingMessage, saveBoundPendingMessage } from '../runtime/state/pending-request-store'
+import { clearBoundPendingMessage, loadBoundPendingMessage, retryBoundPendingMessage, saveBoundPendingMessage } from '../runtime/state/pending-request-store'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import type { PaneFocusIntent, PaneOpenTarget } from '@/features/chat-space/pane-target'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
@@ -1292,7 +1292,7 @@ describe('ThreadPaneRenderer', () => {
     if (threadId === OTHER_ROOT) expect(await screen.findByRole('button', { name: '从此处分支' })).toBeEnabled()
   })
 
-  it.each(['notice', 'stop conflict'])('replays only the saved turn from the %s while merge locks new input', async entry => {
+  it.each(['notice', 'stop conflict', 'retained turn conflict'])('binds retry to the saved turn while merge locks new input: %s', async entry => {
     const user = userEvent.setup()
     const pending = {
       threadId: THREAD, idempotencyKey: '12121212-2222-4333-8444-555555555555', unknownOutcome: true,
@@ -1302,7 +1302,15 @@ describe('ThreadPaneRenderer', () => {
     const send = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({
       sessionId: SESSION, threadId: THREAD, commandSequence: '1', controlId: 'turn-running',
     })
-    vi.spyOn(harnessService, 'stopThread').mockRejectedValue(new ApiError('stale', 409, 'conflict', undefined, 'STALE_VERSION'))
+    const stop = vi.spyOn(harnessService, 'stopThread').mockRejectedValue(new ApiError('stale', 409, 'conflict', undefined, 'STALE_VERSION'))
+    const original = [THREAD, pending.turnRequest, pending.idempotencyKey]
+    if (entry === 'retained turn conflict') {
+      send.mockImplementationOnce(async () => {
+        // Another pane claims the same key before this attempt receives its conflict.
+        await retryBoundPendingMessage('u-test', THREAD, pending.idempotencyKey)
+        throw new ApiError('busy', 409, 'conflict', undefined, 'TURN_BUSY')
+      })
+    }
     await saveBoundPendingMessage('u-test', THREAD, pending)
     try {
       setupMergePane(THREAD)
@@ -1313,14 +1321,22 @@ describe('ThreadPaneRenderer', () => {
       if (entry === 'stop conflict') {
         await user.click(screen.getByRole('button', { name: '停止全部' }))
         const dialog = await screen.findByRole('alertdialog')
-        expect(send).not.toHaveBeenCalled()
+        expect(dialog).toHaveTextContent('STALE_VERSION')
+        expect(within(dialog).queryByRole('button', { name: '重试' })).toBeNull()
+        await user.click(within(dialog).getByRole('button', { name: '刷新' }))
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect((await loadBoundPendingMessage('u-test', THREAD)).pending).toEqual(pending)
+      }
+      expect(send).not.toHaveBeenCalled()
+      await user.click(retry)
+      if (entry === 'retained turn conflict') {
+        const dialog = await screen.findByRole('alertdialog')
+        expect(dialog).toHaveTextContent('TURN_BUSY')
+        expect(send.mock.calls).toEqual([original])
         await user.click(within(dialog).getByRole('button', { name: '重试' }))
-      } else {
-        expect(send).not.toHaveBeenCalled()
-        await user.click(retry)
       }
       await waitFor(() => expect(screen.queryByRole('button', { name: '重试' })).toBeNull())
-      expect(send.mock.calls).toEqual([[THREAD, pending.turnRequest, pending.idempotencyKey]])
+      expect(send.mock.calls).toEqual(entry === 'retained turn conflict' ? [original, original] : [original])
       expect((await loadBoundPendingMessage('u-test', THREAD)).pending).toBeNull()
       expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'false')
     } finally {

@@ -75,7 +75,7 @@ export function useAgentThreadController(
     boundThreadIdRef.current === originThreadId && bindingEpochRef.current === originEpoch
 
   const [actionError, setActionError] = useState<string | null>(null)
-  const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
+  const [conflict, setConflict] = useState<(ConflictPresentation & { retryMessageKey?: string }) | null>(null)
   const [compactInFlightCount, setCompactInFlightCount] = useState(0)
   const compactInFlightBindingsRef = useRef(new Set<string>())
   // 维护局部的 in-flight 计数与按绑定隔离的在途标识，保证跨 Thread 与重叠调用下状态准确。
@@ -219,12 +219,17 @@ export function useAgentThreadController(
    * 409 意味着本地 version 已过期或 Thread 未处于静默状态。给出明确提示并重新拉取
    * 目标 Thread，使下一次尝试携带当前的 version。
    */
-  function reportMutationError(error: unknown, fallbackKey: TranslationKey, targetThreadId = threadId) {
+  function reportMutationError(
+    error: unknown,
+    fallbackKey: TranslationKey,
+    targetThreadId = threadId,
+    retryMessageKey?: string,
+  ) {
     if (error instanceof PageAccountAbortError) return
     if (isConflictError(error)) {
       const presented = presentConflict(error)
       if (presented != null) {
-        setConflict(localizeConflictPresentation(error, presented))
+        setConflict({ ...localizeConflictPresentation(error, presented), retryMessageKey })
       } else {
         setActionError(
           t('ai.runtime.action.threadStateChanged', {
@@ -335,7 +340,9 @@ export function useAgentThreadController(
           return
         }
         if (current() && pendingMessageRef.current?.idempotencyKey === key) {
-          if (removed || retained) reportMutationError(error, 'ai.runtime.action.sendFailed', threadId)
+          if (removed || retained) {
+            reportMutationError(error, 'ai.runtime.action.sendFailed', threadId, retained ? key : undefined)
+          }
           setPendingMessage(retained ? { ...pending, unknownOutcome: true } : null)
         }
         if (removed) notifySettlement(key, false)
