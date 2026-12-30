@@ -623,6 +623,26 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     assertEquals(created.path("id").asText(), updated.path("id").asText());
   }
 
+  private void assertRejectedField(String collection, ObjectNode body, String detail)
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/api/platform/" + collection)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.toString()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value(detail));
+  }
+
+  private void assertAcceptedCreate(String collection, ObjectNode body) throws Exception {
+    mockMvc
+        .perform(
+            post("/api/platform/" + collection)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.toString()))
+        .andExpect(status().isCreated());
+  }
+
   @Test
   public void shouldRejectInvalidAgentReferencesAndDatabaseIdContracts() throws Exception {
     String suffix = Long.toString(System.nanoTime());
@@ -640,49 +660,36 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.errors.resource").doesNotExist());
 
+    ObjectNode provider = objectMapper.createObjectNode();
+    provider.put("name", "contract-provider-" + suffix);
+    provider.put("providerType", "openai");
+    assertRejectedField("providers", provider.deepCopy().put("id", "1"), "id is not allowed");
+    assertAcceptedCreate("providers", provider);
+
     SingleModelCreateDTO idBasedModel = new SingleModelCreateDTO();
+    idBasedModel.setProviderName(provider.get("name").asText());
     idBasedModel.setName("id-based-model-" + suffix);
     configureExecutableModel(idBasedModel);
     ObjectNode idBasedModelBody = objectMapper.valueToTree(idBasedModel);
-    idBasedModelBody.remove("providerName");
-    idBasedModelBody.put("unknownField", "1");
-    mockMvc
-        .perform(
-            post("/api/platform/models")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(idBasedModelBody.toString()))
-        .andExpect(status().isBadRequest());
+    ObjectNode missingProvider = idBasedModelBody.deepCopy();
+    missingProvider.remove("providerName");
+    assertRejectedField("models", missingProvider, "providerName is required");
+    assertRejectedField(
+        "models",
+        idBasedModelBody.deepCopy().put("unknownField", "1"),
+        "unknownField is not allowed");
+    assertAcceptedCreate("models", idBasedModelBody);
 
     AgentCreateDTO idBasedAgent = new AgentCreateDTO();
     idBasedAgent.setName("id-based-agent-" + suffix);
     idBasedAgent.setDriver("local");
     idBasedAgent.setRuntime("claude");
-    ObjectNode unknownAgentBody = objectMapper.valueToTree(idBasedAgent);
-    unknownAgentBody.put("unknownField", "1");
-    mockMvc
-        .perform(
-            post("/api/platform/agents")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(unknownAgentBody.toString()))
-        .andExpect(status().isBadRequest());
-    ObjectNode idBasedAgentBody = objectMapper.valueToTree(idBasedAgent);
-    idBasedAgentBody.put("modelId", "1");
-    mockMvc
-        .perform(
-            post("/api/platform/agents")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(idBasedAgentBody.toString()))
-        .andExpect(status().isBadRequest());
-
-    ObjectNode idBasedProviderBody = objectMapper.createObjectNode();
-    idBasedProviderBody.put("id", "1");
-    idBasedProviderBody.put("providerType", "openai");
-    mockMvc
-        .perform(
-            post("/api/platform/providers")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(idBasedProviderBody.toString()))
-        .andExpect(status().isBadRequest());
+    idBasedAgent.setEnvironmentId(createAdminEnvironment("contract-env"));
+    ObjectNode agent = objectMapper.valueToTree(idBasedAgent);
+    assertRejectedField(
+        "agents", agent.deepCopy().put("unknownField", "1"), "unknownField is not allowed");
+    assertRejectedField("agents", agent.deepCopy().put("modelId", "1"), "modelId is not allowed");
+    assertAcceptedCreate("agents", agent);
 
     // Only the collections are readable; one entry has no GET of its own.
     mockMvc.perform(get("/api/platform/providers/1")).andExpect(status().isMethodNotAllowed());

@@ -638,9 +638,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   private ThreadState awaitRevocationStoppedTurn(
       Long threadId, ThreadState before, long minimumVersionDelta) throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    long minimumVersion = before.version() + minimumVersionDelta;
     ThreadState current = threadState(threadId);
     while (System.nanoTime() < deadline) {
-      if (current.version() >= before.version() + minimumVersionDelta
+      if (current.version() >= minimumVersion
           && current.entryCount() > before.entryCount()
           && !before.headEntryId().equals(current.headEntryId())
           && current.threadWakeVersion() == 0) {
@@ -649,6 +650,9 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
       Thread.sleep(20);
       current = threadState(threadId);
     }
+    assertTrue(
+        current.version() >= minimumVersion,
+        "Expected version >= " + minimumVersion + ", observed " + current.version());
     assertRevocationStoppedTurn(before, current);
     return current;
   }

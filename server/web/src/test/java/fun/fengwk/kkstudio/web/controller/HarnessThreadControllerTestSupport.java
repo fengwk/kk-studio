@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -121,8 +120,7 @@ abstract class HarnessThreadControllerTestSupport {
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(
                 get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
-            .setMessageConverters(
-                new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
   }

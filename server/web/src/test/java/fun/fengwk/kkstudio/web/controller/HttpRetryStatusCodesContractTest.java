@@ -5,9 +5,12 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -18,10 +21,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -32,11 +37,16 @@ import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.http.ProviderController;
+import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSchemaProvider;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import fun.fengwk.kkstudio.platform.settings.http.SystemSettingsController;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
+import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.util.List;
 
@@ -50,7 +60,19 @@ import java.util.List;
 class HttpRetryStatusCodesContractTest {
 
   private static final List<String> INVALID_LISTS =
-      List.of("429.5", "429.0", "\"429\"", "[null]", "[429,429]", "[399]", "[600]", "429", "{}");
+      List.of(
+          "[429.5]",
+          "[429.0]",
+          "[\"429\"]",
+          "429.5",
+          "429.0",
+          "\"429\"",
+          "[null]",
+          "[429,429]",
+          "[399]",
+          "[600]",
+          "429",
+          "{}");
 
   private ProviderService providerService;
   private SystemSettingsService settingsService;
@@ -72,7 +94,8 @@ class HttpRetryStatusCodesContractTest {
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(
                 post("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal))
-            .setMessageConverters(new JacksonJsonHttpMessageConverter(strictHttpMapper()))
+            .setControllerAdvice(new ProblemAdvice(new MessageService()))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
   }
 
@@ -91,7 +114,7 @@ class HttpRetryStatusCodesContractTest {
             post("/api/platform/providers")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"providerType\":\"openai\",\"credential\":{\"operation\":\"SET\",\"value\":\"k\"}}"))
+                    "{\"name\":\"p\",\"providerType\":\"openai\",\"credential\":{\"operation\":\"SET\",\"value\":\"k\"}}"))
         .andExpect(status().is2xxSuccessful())
         .andExpect(jsonPath("$.modelHttpRetryStatusCodes").value(nullValue()));
   }
@@ -129,44 +152,78 @@ class HttpRetryStatusCodesContractTest {
   /** 严格整数列表在 wire 层一律拒绝非整数/重复/越界，覆盖 system settings 与 Provider create/update。 */
   @Test
   void rejectsNonIntegerRetryStatusListsOverHttp() throws Exception {
-    for (String token : INVALID_LISTS) {
-      mockMvc
-          .perform(
-              post("/api/platform/providers")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      "{\"name\":\"p\",\"providerType\":\"openai\",\"credential\":{\"operation\":\"SET\",\"value\":\"k\"},"
-                          + "\"modelHttpRetryStatusCodes\":"
-                          + token
-                          + "}"))
-          .andExpect(status().isBadRequest());
-
-      mockMvc
-          .perform(
-              put("/api/platform/providers/p")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      "{\"credential\":{\"operation\":\"KEEP\"},"
-                          + "\"modelCallTimeoutMillis\":\"1\",\"modelCallIdleTimeoutMillis\":\"1\","
-                          + "\"modelHttpRetryStatusCodes\":"
-                          + token
-                          + "}"))
-          .andExpect(status().isBadRequest());
-
-      mockMvc
-          .perform(
-              put("/api/platform/settings")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      "{\"expectedVersion\":\"0\",\"aiRuntime\":{\"modelHttpRetryStatusCodes\":"
-                          + token
-                          + "}}"))
-          .andExpect(status().isBadRequest());
-    }
+    JsonMapper mapper = StrictHttpJsonMapperTestSupport.get();
+    ObjectNode create = mapper.createObjectNode().put("name", "p").put("providerType", "openai");
+    create.putObject("credential").put("operation", "SET").put("value", "k");
+    ObjectNode update =
+        mapper
+            .createObjectNode()
+            .put("expectedVersion", "1")
+            .put("modelCallTimeoutMillis", "60000")
+            .put("modelCallIdleTimeoutMillis", "30000");
+    update.putObject("credential").put("operation", "KEEP");
+    var dto =
+        new SystemSettingsCodec()
+            .toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsUpdateDTO());
+    dto.setExpectedVersion(1L);
+    ObjectNode settings = mapper.valueToTree(dto);
+    checkRetryLists(
+        post("/api/platform/providers"),
+        status().isCreated(),
+        create,
+        create,
+        "modelHttpRetryStatusCodes");
+    checkRetryLists(
+        put("/api/platform/providers/p"),
+        status().isOk(),
+        update,
+        update,
+        "modelHttpRetryStatusCodes");
+    checkRetryLists(
+        put("/api/platform/settings"),
+        status().isOk(),
+        settings,
+        (ObjectNode) settings.get("aiRuntime"),
+        "aiRuntime.modelHttpRetryStatusCodes");
+    List<Integer> expected = List.of(500, 503);
+    verify(providerService)
+        .createProvider(
+            eq(principal.userId()),
+            argThat(body -> expected.equals(body.getModelHttpRetryStatusCodes())));
+    verify(providerService)
+        .updateProvider(
+            eq(principal.userId()),
+            eq("p"),
+            argThat(body -> expected.equals(body.getModelHttpRetryStatusCodes())));
+    verify(settingsService)
+        .update(
+            argThat(body -> expected.equals(body.getAiRuntime().getModelHttpRetryStatusCodes())));
+    verifyNoMoreInteractions(providerService, settingsService);
   }
 
-  /** 真实 HTTP mapper：Spring Boot 装配后统一 profile 的 Jackson 3 映射器。 */
-  private static JsonMapper strictHttpMapper() {
-    return StrictHttpJsonMapperTestSupport.get();
+  private void checkRetryLists(
+      MockHttpServletRequestBuilder request,
+      ResultMatcher success,
+      ObjectNode body,
+      ObjectNode section,
+      String path)
+      throws Exception {
+    request.contentType(MediaType.APPLICATION_JSON);
+    section.putArray("modelHttpRetryStatusCodes").add(500).add(503);
+    mockMvc.perform(request.content(body.toString())).andExpect(success);
+    for (String token : INVALID_LISTS) {
+      section.set(
+          "modelHttpRetryStatusCodes", StrictHttpJsonMapperTestSupport.get().readTree(token));
+      mockMvc
+          .perform(request.content(body.toString()))
+          .andExpect(status().isBadRequest())
+          .andExpect(
+              jsonPath("$.detail")
+                  .value(
+                      path
+                          + (token.equals("[null]")
+                              ? "[0] is required"
+                              : " has an invalid value")));
+    }
   }
 }

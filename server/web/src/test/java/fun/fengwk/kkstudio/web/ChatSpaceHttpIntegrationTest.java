@@ -928,7 +928,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Test
   void forkEndpointRejectsNonCanonicalIdempotencyKeyHeader() throws Exception {
     String spaceId = createSpace(alice, "Fork header space");
-    String uppercaseKey = UUID.randomUUID().toString().toUpperCase();
+    String uppercaseKey = "ABCDEF01-2345-4678-9012-3456789ABCDE";
     String id = nextId().toString();
     String body =
         """
@@ -939,7 +939,13 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             write(post(BASE + "/" + spaceId + "/forks"), alice, body)
                 .header("Idempotency-Key", uppercaseKey))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.reason").value("INVALID_ARGUMENT"));
+        .andExpect(jsonPath("$.reason").value("INVALID_ARGUMENT"))
+        .andExpect(jsonPath("$.detail").value("Expected a canonical UUID"));
+    // With a canonical header, lookup reaches the nonexistent source session.
+    mvc.perform(
+            write(post(BASE + "/" + spaceId + "/forks"), alice, body)
+                .header("Idempotency-Key", UUID.fromString(uppercaseKey).toString()))
+        .andExpect(status().isNotFound());
   }
 
   private String createSpace(Cookie user, String title) throws Exception {

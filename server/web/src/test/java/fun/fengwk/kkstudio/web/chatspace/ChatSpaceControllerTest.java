@@ -422,7 +422,7 @@ class ChatSpaceControllerTest {
    * advice contract.
    */
   @Test
-  void invalidKeyAndMissingQueryParameterReturnProblemJson() throws Exception {
+  void invalidKeyGroupIdAndMissingQueryParameterReturnProblemJson() throws Exception {
     mvc.perform(
             post(BASE + "/" + SPACE_ID + "/sessions")
                 .header("Idempotency-Key", "not-a-uuid")
@@ -436,6 +436,12 @@ class ChatSpaceControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value(DomainErrorCode.VALIDATION.code()));
+
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.detail").value("expectedGroupId is required"));
+    verifyNoInteractions(sessions);
 
     mvc.perform(delete(BASE + "/" + SPACE_ID + "/groups/0"))
         .andExpect(status().isBadRequest())
