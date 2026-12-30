@@ -187,6 +187,38 @@ class ConfigSyncPlatformEntriesTest {
                 new ArrayList<>()));
   }
 
+  @Test
+  void rejectsInvalidPackageNamesInDefinitionsAndEnvironmentSelections() {
+    for (String name : List.of("", " ", "builtin", "Builtin", "a\nb", "x".repeat(129))) {
+      var definition =
+          Map.<String, Object>of(
+              "name",
+              name,
+              "repository",
+              "https://git.example.com/a",
+              "branch",
+              "main",
+              "commitId",
+              "a".repeat(40));
+      assertThrows(
+          DomainException.class,
+          () ->
+              entries.parsePackage(
+                  new ConfigSyncEntry(definition, "skillPackages[0]"),
+                  new ArrayList<>(),
+                  new ArrayList<>()));
+      var environment = validEntry();
+      environment.put("skillPackageNames", List.of(name));
+      assertThrows(
+          DomainException.class,
+          () ->
+              entries.parseEnvironment(
+                  new ConfigSyncEntry(environment, "environments[0]"),
+                  new ArrayList<>(),
+                  new ArrayList<>()));
+    }
+  }
+
   private static Map<String, Object> validEntry() {
     Map<String, Object> raw = new LinkedHashMap<>();
     raw.put("name", "development");

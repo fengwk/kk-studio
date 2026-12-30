@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RES
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.requireObject;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.catalog.skill.AgentSkillNames;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.EnvironmentSpec;
@@ -34,6 +35,16 @@ final class ConfigSyncPlatformEntries {
     boolean variablesRequired = entry.optBoolean("variablesRequired");
     var servers = names(entry, "mcpServerNames");
     var packages = names(entry, "skillPackageNames");
+    for (String packageName : packages) {
+      if ("builtin".equalsIgnoreCase(packageName)) {
+        throw DomainException.validation(RESOURCE, "builtin is reserved");
+      }
+      try {
+        AgentSkillNames.require(packageName);
+      } catch (IllegalArgumentException error) {
+        throw DomainException.validation(RESOURCE, "invalid skill package name");
+      }
+    }
     var config = definition(entry, "daemonConfig", EnvironmentDefinitionDTO.class);
     EnvironmentService.validateName(name);
     return new EnvironmentSpec(
