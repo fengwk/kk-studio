@@ -137,11 +137,10 @@ main() {
         if [[ -n "$TRIVY_NETWORK" && ! "$TRIVY_NETWORK" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
             die "SUPPLY_CHAIN_TRIVY_NETWORK must be a Docker network name/id"
         fi
+        require_cmd docker
     fi
     require_cmd node
-    if [[ "$MODE" == image ]]; then
-        require_cmd docker
-    else
+    if [[ "$MODE" != image ]]; then
         require_cmd mvn
         require_cmd npm
         JAVA_HOME_FOR_BUILD="$(resolve_java_home)"

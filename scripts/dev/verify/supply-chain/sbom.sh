@@ -3,6 +3,21 @@
 # Sourced by run.sh so the backend aggregate and the frontend npm project write into
 # the same RUN_DIR and contribute to one summary.
 
+cyclonedx_sbom_is_valid() {
+    [[ -s "$1" ]] || return 1
+    node --input-type=module - "$1" >/dev/null 2>&1 <<'NODE'
+import { readFileSync } from 'node:fs'
+
+const bom = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+if (bom?.bomFormat !== 'CycloneDX' ||
+    typeof bom.specVersion !== 'string' || !/^\d+\.\d+$/.test(bom.specVersion) ||
+    !Number.isSafeInteger(bom.version) || bom.version < 1 ||
+    !Array.isArray(bom.components)) {
+    process.exit(1)
+}
+NODE
+}
+
 run_backend_sbom() {
     local output_dir="$RUN_DIR/backend-sbom"
     echo "==> Generating backend CycloneDX aggregate SBOM"
@@ -16,7 +31,7 @@ run_backend_sbom() {
         "-Dsupply-chain.report.directory=$output_dir" \
         verify >"$RUN_DIR/logs/maven-sbom.log" 2>&1
     then
-        if json_object_file_is_non_empty "$output_dir/bom.json"; then
+        if cyclonedx_sbom_is_valid "$output_dir/bom.json"; then
             BACKEND_SBOM_STATUS=PASS
         else
             BACKEND_SBOM_STATUS=FAIL
@@ -64,7 +79,7 @@ run_npm_sbom() {
         --sbom-format=cyclonedx \
         >"$output_dir/bom.json" 2>"$log_file"
     then
-        if json_object_file_is_non_empty "$output_dir/bom.json"; then
+        if cyclonedx_sbom_is_valid "$output_dir/bom.json"; then
             set_npm_sbom_status "$project" PASS
         else
             set_npm_sbom_status "$project" FAIL

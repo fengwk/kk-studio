@@ -245,8 +245,8 @@ read_image_metadata() {
         return 1
     fi
     image_id=$(printf '%s' "$image_id" | tr -d '\r\n')
-    if [[ -z "$image_id" ]]; then
-        record_failure "$name image metadata did not contain an image id"
+    if [[ "$image_id" != "$image" ]]; then
+        record_failure "$name image metadata did not match the built image id"
         return 1
     fi
 
@@ -272,8 +272,10 @@ run_image_build() {
     local image=$3
     local log="$RUN_DIR/logs/${name}-image-build.log"
     local raw_log="$RUN_DIR/logs/.${name}-image-build.log.$$"
+    local iidfile="$RUN_DIR/image/$name.iid"
     local docker_args=(
         build
+        --iidfile "$iidfile"
         --file "$REPO_ROOT/$dockerfile"
         --tag "$image"
         --network "$IMAGE_BUILD_NETWORK"
@@ -297,7 +299,14 @@ run_image_build() {
         set_image_build_status "$name" FAIL
         record_failure "$name image build log could not be redacted"
     elif ((rc == 0)); then
-        if read_image_metadata "$name" "$image"; then
+        local iid=
+        if [[ -s "$iidfile" ]]; then
+            iid=$(<"$iidfile")
+        fi
+        if [[ ! "$iid" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            set_image_build_status "$name" FAIL
+            record_failure "$name build did not produce a valid image id"
+        elif read_image_metadata "$name" "$iid"; then
             set_image_build_status "$name" PASS
         else
             set_image_build_status "$name" FAIL
@@ -576,6 +585,7 @@ run_image_scan() {
         --java-db-repository "$TRIVY_JAVA_DB_REPOSITORY"
         --exit-code 1
         --scanners vuln
+        --image-src docker
     )
 
     if [[ "$name" == app ]]; then
@@ -626,10 +636,10 @@ run_image_scan() {
 run_image() {
     prepare_image_build
     run_image_build app deploy/local/Dockerfile "$APP_IMAGE"
-    run_image_smoke app "$APP_IMAGE"
+    run_image_smoke app "$APP_IMAGE_ID"
     run_image_build daemon deploy/reliability/daemon.Dockerfile "$DAEMON_IMAGE"
-    run_image_smoke daemon "$DAEMON_IMAGE"
+    run_image_smoke daemon "$DAEMON_IMAGE_ID"
     run_trivy_version
-    run_image_scan app "$APP_IMAGE"
-    run_image_scan daemon "$DAEMON_IMAGE"
+    run_image_scan app "$APP_IMAGE_ID"
+    run_image_scan daemon "$DAEMON_IMAGE_ID"
 }
