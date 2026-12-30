@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -104,7 +105,8 @@ func TestQuery_ErrorMapping(t *testing.T) {
 	})
 
 	t.Run("in-flight cancel", func(t *testing.T) {
-		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", startEntered: make(chan struct{}, 1)}
+		events := make(chan fakeRequest, 16)
+		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", events: events}
 		owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
 		executable := filepath.Join(t.TempDir(), "fake-lsp")
 		if err := os.WriteFile(executable, []byte("fake"), 0700); err != nil {
@@ -120,12 +122,10 @@ func TestQuery_ErrorMapping(t *testing.T) {
 			_, err := owner.Query(ctx, executionipc.LSPGotoDefinition, args)
 			queryErr <- err
 		}()
-		select {
-		case <-supervisor.startEntered:
-		case <-time.After(time.Second):
-			t.Fatal("server start was not observed")
-		}
-		waitForFakeRequest(t, supervisor.process, "textDocument/definition")
+		takeFakeEvent(t, events, "initialize")
+		takeFakeEvent(t, events, "initialized")
+		takeFakeEvent(t, events, "textDocument/didOpen")
+		definition := takeFakeEvent(t, events, "textDocument/definition")
 		cancel()
 		select {
 		case err := <-queryErr:
@@ -135,11 +135,7 @@ func TestQuery_ErrorMapping(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("cancelled query did not return")
 		}
-		select {
-		case <-supervisor.process.cancelled:
-		case <-time.After(time.Second):
-			t.Fatal("language server did not receive cancellation")
-		}
+		assertDefinitionCancellation(t, events, definition)
 		if err := owner.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +147,8 @@ func TestQuery_ErrorMapping(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
+			events := make(chan fakeRequest, 16)
+			supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", events: events}
 			owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
 			if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 				t.Fatal(err)
@@ -169,12 +166,26 @@ func TestQuery_ErrorMapping(t *testing.T) {
 			if output, err := owner.Query(ctx, executionipc.LSPGotoDefinition, args); output != "" || err == nil || err.Error() != "Operation timed out" {
 				t.Fatalf("output=%q error=%v", output, err)
 			}
-			waitForFakeRequest(t, supervisor.process, "textDocument/definition")
-			select {
-			case <-supervisor.process.cancelled:
-			case <-time.After(time.Second):
-				t.Fatal("language server did not receive cancellation")
-			}
+			takeFakeEvent(t, events, "initialize")
+			takeFakeEvent(t, events, "initialized")
+			takeFakeEvent(t, events, "workspace/symbol")
+			takeFakeEvent(t, events, "textDocument/didOpen")
+			definition := takeFakeEvent(t, events, "textDocument/definition")
+			assertDefinitionCancellation(t, events, definition)
 		})
 	})
+}
+
+func assertDefinitionCancellation(t *testing.T, events <-chan fakeRequest, definition fakeRequest) {
+	t.Helper()
+	cancel := takeFakeEvent(t, events, "$/cancelRequest")
+	var params struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if err := json.Unmarshal(cancel.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if len(definition.ID) == 0 || string(definition.ID) == "null" || string(params.ID) != string(definition.ID) {
+		t.Fatalf("cancel ID=%s, definition ID=%s", params.ID, definition.ID)
+	}
 }
