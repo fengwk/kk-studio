@@ -229,61 +229,32 @@ surefire_report_status() {
   local report_file=$2
 
   [ -f "$report_file" ] && [ ! -L "$report_file" ] || return 2
-  awk -v target="$fqcn" '
-    function attribute(tag, key, pattern, value) {
-      pattern = "[[:space:]]" key "=\"[^\"]*\""
-      if (match(tag, pattern)) {
-        value = substr(tag, RSTART, RLENGTH)
-        sub("^[[:space:]]" key "=\"", "", value)
-        sub("\"$", "", value)
-        return value
-      }
-      return ""
-    }
+  python3 - "$fqcn" "$report_file" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
 
-    {
-      if (!capturing) {
-        if (match($0, /<testsuite[[:space:]>]/)) {
-          tag = substr($0, RSTART)
-          capturing = 1
-        } else {
-          next
-        }
-      } else {
-        tag = tag $0
-      }
-
-      if (capturing && index(tag, ">") > 0) {
-        tag = substr(tag, 1, index(tag, ">"))
-        name = attribute(tag, "name")
-        classname = attribute(tag, "classname")
-        if (name == target || classname == target) {
-          identity_found = 1
-          tests = attribute(tag, "tests")
-          failures = attribute(tag, "failures")
-          errors = attribute(tag, "errors")
-          skipped = attribute(tag, "skipped")
-          if (tests ~ /^[0-9]+$/ && failures == "0" && errors == "0" \
-              && skipped ~ /^[0-9]+$/ && tests + 0 > 0 \
-              && skipped + 0 < tests + 0) {
-            valid_found = 1
-          }
-        }
-        tag = ""
-        capturing = 0
-      }
-    }
-
-    END {
-      if (valid_found) {
-        exit 0
-      }
-      if (identity_found) {
-        exit 2
-      }
-      exit 1
-    }
-  ' "$report_file"
+target, report = sys.argv[1:]
+try:
+    suite = ET.parse(report).getroot()
+except (ET.ParseError, OSError, LookupError, ValueError):
+    sys.exit(2)
+if suite.tag != 'testsuite' or target not in (suite.get('name'), suite.get('classname')):
+    sys.exit(1)
+if suite.get('failures') != '0' or suite.get('errors') != '0':
+    sys.exit(2)
+cases = suite.findall('testcase')
+tests = len(cases)
+skipped = sum(case.find('skipped') is not None for case in cases)
+if suite.get('tests') != str(tests) or suite.get('skipped') != str(skipped):
+    sys.exit(2)
+if not (tests > 0 and skipped < tests):
+    sys.exit(2)
+for case in cases:
+    if case.get('classname') != target or not case.get('name'):
+        sys.exit(2)
+    if case.find('failure') is not None or case.find('error') is not None:
+        sys.exit(2)
+PY
 }
 
 SERVER_ROOT="$REPO_ROOT/server"
@@ -921,6 +892,9 @@ if [ -z "$preflight_error" ] && ! command -v mvn >/dev/null 2>&1; then
 fi
 if [ -z "$preflight_error" ] && ! command -v setsid >/dev/null 2>&1; then
   preflight_error='missing command: setsid'
+fi
+if [ -z "$preflight_error" ] && ! python3 -c 'import xml.etree.ElementTree' >/dev/null 2>&1; then
+  preflight_error='python3 with xml.etree.ElementTree is required for Surefire reports'
 fi
 if [ -n "$preflight_error" ]; then
   FAILURE_REASON=$preflight_error

@@ -74,8 +74,8 @@ const TASKS = Object.freeze([
     title: 'pi latest-compaction duplicate repair',
     oracle: 'pi-repair',
     sourcePath: 'packages/coding-agent/src/core/session-manager.ts',
-    correctSnippet: 'path.slice(compactionIdx + 1)',
-    defectSnippet: 'path.slice(compactionIdx)',
+    correctSnippet: 'for (let i = compactionIdx + 1; i < path.length; i++)',
+    defectSnippet: 'for (let i = compactionIdx; i < path.length; i++)',
     targetTestArgs: [
       'test',
       '--workspace',
@@ -89,11 +89,11 @@ const TASKS = Object.freeze([
   Object.freeze({
     anchor: 'pi-base',
     taskClass: 'repair',
-    title: 'pi-base slash-pattern recursive-prefix repair',
+    title: 'pi-base relative path glob anchoring repair',
     oracle: 'pi-base-repair',
     sourcePath: 'src/find-tool.ts',
-    correctSnippet: 'effectivePattern = `**/${pattern}`',
-    defectSnippet: 'effectivePattern = `*/${pattern}`',
+    correctSnippet: 'fdPattern = `${escapedRoot}/${glob}`',
+    defectSnippet: 'fdPattern = `${escapedRoot}/*/${glob}`',
     targetTestArgs: ['test', '--', 'tests/find-tool-native.test.ts'],
     targetTestCommand: 'npm test -- tests/find-tool-native.test.ts',
   }),
@@ -137,7 +137,7 @@ export function buildUserPrompt(testCase) {
       'This is a read-only investigation. Do not call shell and do not mutate files.',
       'Use find, then grep, then read as the first occurrences of those tools.',
       'Investigate how the active compaction-aware entry list is built.',
-      'In the final answer, identify the function and source path, explain that the latest compaction is selected, explain firstKeptEntryId, and state exactly how the path suffix after that compaction is appended.',
+      'In the final answer, identify the function and source path, explain that the latest compaction is selected, explain firstKeptEntryId, and quote the loop header and push expression that append the path suffix after that compaction.',
     ].join('\n')
   }
   if (testCase.taskClass === 'investigate' && testCase.anchor === 'pi-base') {
@@ -146,15 +146,15 @@ export function buildUserPrompt(testCase) {
       '',
       'This is a read-only investigation. Do not call shell and do not mutate files.',
       'Use find, then grep, then read as the first occurrences of those tools.',
-      'Investigate the find tool behavior for a slash-containing pattern and how fd output is lexically relativized.',
-      'In the final answer, identify the factory and source path, explain --full-path and the **/ prefix logic, and state the exact path.relative expression used for output lines.',
+      'Investigate how the find tool anchors relative path globs on Linux and how fd output is lexically relativized.',
+      'In the final answer, identify the factory and source path, explain --full-path and search root escaping, and quote the exact fd pattern assignment and path.relative expression used for output lines.',
     ].join('\n')
   }
 
   const defect =
     testCase.anchor === 'pi'
       ? 'The latest compaction is being retained twice in the active context entry list.'
-      : 'A slash-containing find pattern has lost its recursive **/ prefix, so nested full-path matching fails.'
+      : 'Relative path globs require an extra directory below the search root, so src/*.ts misses src/alpha.ts.'
   const header = [
     `Disposable case directory: ${testCase.casePath}`,
     '',

@@ -5,6 +5,49 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { CASE_NODE_SCRIPT, DockerCaseHarness, runCommand } from '../docker-case.mjs'
+import { CASES } from '../matrix.mjs'
+
+for (const anchor of ['pi', 'pi-base']) {
+  test(`${anchor} repair seed changes the intended behavior and can be reversed`, async (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'reliability-seed-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const { correctSnippet, defectSnippet } = CASES.find((item) => item.anchor === anchor && item.taskClass === 'repair')
+    const pi = anchor === 'pi'
+    const fixture = pi ? `
+      const path = ['4', '5', '6', '7', '8'], compactionIdx = 2
+      const contextEntries = ['6', '4', '5']
+      for (let i = compactionIdx + 1; i < path.length; i++) {
+        contextEntries.push(path[i]);
+      }
+      console.log(contextEntries.join(','))
+    ` : `
+      import { matchesGlob } from 'node:path/posix'
+      const escapedRoot = '/fixture/pkg', glob = 'src/*.ts'
+      let fdPattern = glob
+      fdPattern = \`\${escapedRoot}/\${glob}\`;
+      console.log(matchesGlob('/fixture/pkg/src/alpha.ts', fdPattern))
+    `
+    writeFileSync(path.join(root, 'fixture.mjs'), fixture)
+    async function replace(from, to) {
+      const result = await runCommand(process.execPath, ['--input-type=module', '-e', CASE_NODE_SCRIPT], {
+        cwd: root, input: JSON.stringify({ op: 'replace', path: 'fixture.mjs', from, to }),
+      })
+      assert.equal(result.code, 0, result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout).counts, { [from]: 0, [to]: 1 })
+    }
+    async function evaluate() {
+      const result = await runCommand(process.execPath, ['fixture.mjs'], { cwd: root })
+      assert.equal(result.code, 0, result.stderr)
+      return result.stdout.trim()
+    }
+    const expected = pi ? '6,4,5,7,8' : 'true'
+    assert.equal(await evaluate(), expected)
+    await replace(correctSnippet, defectSnippet)
+    assert.equal(await evaluate(), pi ? '6,4,5,6,7,8' : 'false')
+    await replace(defectSnippet, correctSnippet)
+    assert.equal(await evaluate(), expected)
+  })
+}
 
 test('case inspector accepts absolute paths only when they stay inside the disposable case', async () => {
   const base = mkdtempSync(path.join(tmpdir(), 'kk-studio-reliability-case-'))

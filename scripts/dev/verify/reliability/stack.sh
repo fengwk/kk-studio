@@ -183,9 +183,7 @@ up_stack() {
   stack_check_local_docker
   require_cmd curl
   require_cmd node
-  if [ -n "$(compose ps --all --quiet 2>/dev/null)" ]; then
-    die "Compose project $PROJECT_NAME already has containers; inspect it or select another RELIABILITY_PROJECT_NAME"
-  fi
+  stack_require_empty_project "$PROJECT_NAME"
 
   stack_create_tls
   TLS_CREATED=true
@@ -199,6 +197,7 @@ up_stack() {
     step "skipping app/daemon image builds (--skip-build)"
   fi
 
+  stack_require_empty_project "$PROJECT_NAME"
   UP_OWNED_STACK=true
   step "starting reliability app and TLS ingress"
   compose up --detach reliability-app daemon-ingress

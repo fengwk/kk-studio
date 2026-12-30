@@ -8,6 +8,7 @@ import {
   assertThreadSettings,
   createReliabilitySession,
   createReliabilitySpace,
+  prepareCase,
   startReliabilityTurn,
   stopReliabilityTurn,
 } from '../run-agent-matrix.mjs'
@@ -21,6 +22,79 @@ const created = { sessionId: '105', threadId: '106' }
 const controlId = '107'
 const threadPath = `/api/harness/threads/${created.threadId}`
 const uuid = /^[0-9a-f-]{36}$/
+
+for (const anchor of ['pi', 'pi-base']) {
+  const repair = CASES.find((item) => item.anchor === anchor && item.taskClass === 'repair')
+  const target = repair.targetTestArgs.at(-1)
+  const ok = { code: 0, stdout: '', stderr: '', timedOut: false, signal: null }
+  // Synthetic Vitest records, not captured output from either anchor.
+  const pi = anchor === 'pi'
+  const title = pi
+    ? 'buildSessionContext > with compaction > buildContextEntries returns compaction-aware entries including custom entries'
+    : 'createFindToolDefinition native fd path > uses full-path matching for slash patterns and relativizes fd output'
+  const otherTitle = pi
+    ? 'buildSessionContext > with compaction > multiple compactions uses latest'
+    : 'createFindToolDefinition native fd path > preserves trailing spaces in matched file names'
+  const diff = pi
+    ? '[\n  "6",\n  "4",\n  "5",\n+ "6",\n  "7",\n  "8",\n]'
+    : '[\n  "--",\n- "/fixture/work/pkg/src/*.ts",\n+ "/fixture/work/pkg/*/src/*.ts",\n  "/fixture/work/pkg",\n]'
+  const otherDiff = pi
+    ? '[\n  "compactionSummary",\n+ "compactionSummary",\n  "user",\n  "assistant",\n]'
+    : '[\n  "--",\n- "/fixture/work/pkg/src/*.ts",\n+ "*/src/*.ts",\n  "/fixture/work/pkg",\n]'
+  const assertion = `AssertionError: expected arrays to deeply equal\n\n- Expected\n+ Received\n\n${diff}\n\n ❯ ${target}:42:3`
+  const failed = { ...ok, code: 1, stderr: ` FAIL  ${target} > ${title}\n${assertion}` }
+  function docker(result, baseline = ok) {
+    let seeded = false
+    return {
+      reset: () => ok,
+      installDependencies: () => ok,
+      gitStatus: () => ({ ...ok, stdout: seeded ? ` M ${repair.sourcePath}\n` : '' }),
+      inspectFiles: () => ({ files: [{
+        exists: true, path: repair.sourcePath,
+        counts: { [repair.correctSnippet]: 1, [repair.defectSnippet]: 0 },
+      }] }),
+      seedDefect: () => { seeded = true },
+      runTargetTest: () => seeded ? result : baseline,
+    }
+  }
+  test(`${anchor} repair confirms a new target assertion failure`, async () => {
+    const check = await prepareCase(docker(failed), repair)
+    assert.equal(check.targetTest.exitCode, 1)
+  })
+  test(`${anchor} repair ignores source coordinates and temporary roots`, async () => {
+    const stderr = failed.stderr.replace(':42:3', ':987:21').replaceAll('/fixture/work', '/different root')
+    const check = await prepareCase(docker({ ...failed, stderr }), repair)
+    assert.equal(check.targetTest.exitCode, 1)
+  })
+  for (const [reason, result, baseline] of [
+    ['timeout', { ...failed, timedOut: true }],
+    ['signal', { ...failed, signal: 'SIGTERM' }],
+    ['compose error', { ...failed, stderr: 'service is not running' }],
+    ['startup error', { ...failed, stderr: `npm test -- ${target}\nError: cannot load module` }],
+    ['other assertion', { ...failed, stderr: 'AssertionError: mismatch\n ❯ other.test.ts:42:3' }],
+    ['another case in the same file', { ...failed, stderr: failed.stderr.replace(title, otherTitle) }],
+    ['another assertion in the same case', { ...failed, stderr: failed.stderr.replace(diff, otherDiff) }],
+    ['another matcher in the same case', {
+      ...failed, stderr: ` FAIL  ${target} > ${title}\nAssertionError: expected to contain --full-path\n ❯ ${target}:51:4`,
+    }],
+    ['missing case identity', { ...failed, stderr: assertion }],
+    ['unrelated case file', { ...failed, stderr: ` FAIL  other.test.ts > fixture\n${assertion}` }],
+    ['separate failures', {
+      ...failed,
+      stderr: failed.stderr.replace(`❯ ${target}`, `FAIL  ${target} > startup\nTypeError: broken fixture\n ❯ ${target}`),
+    }],
+    ['another assertion followed by a target caller', {
+      ...failed,
+      stderr: failed.stderr.replace(`❯ ${target}`, `❯ other.test.ts:42:3\n ❯ ${target}`),
+    }],
+    ['existing failure', failed, failed],
+    ['unexpected pass', ok],
+  ]) {
+    test(`${anchor} repair rejects ${reason}`, async () => {
+      await assert.rejects(prepareCase(docker(result, baseline), repair), { category: 'setup' })
+    })
+  }
+}
 
 function thread(overrides = {}) {
   return {
