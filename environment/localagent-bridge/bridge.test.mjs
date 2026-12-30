@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -20,8 +20,9 @@ const main = fileURLToPath(new URL('./main.mjs', import.meta.url));
 const execute = promisify(execFile);
 
 async function fakeCLI(t, command) {
-  const cwd = await mkdtemp(join(tmpdir(), 'kk-bridge-'));
-  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const directory = await mkdtemp(join(tmpdir(), 'kk-bridge-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cwd = await realpath(directory);
   const script = join(cwd, command);
   await copyFile(new URL('./fake-claude.mjs', import.meta.url), script);
   let executable = script;
