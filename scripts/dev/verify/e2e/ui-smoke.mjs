@@ -27,7 +27,7 @@ import { createDurationTimer } from './lib/time.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
 import { DEFAULT_DAEMON_ENV_NAME, baseModelConfig, encodePathTail } from './lib/fixtures.mjs'
 import {
-  archiveChatSpace,
+  deleteChatSpace,
   createChatSpace,
   createChatSpaceSession,
   deleteChatSpaceSession,
@@ -615,7 +615,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
           description: `Temporary e2e agent for ${args.daemonEnv}`,
           systemPrompt: 'Reply concisely with the mock output.',
           driver: 'builtin', defaultModelId: modelCreateRes.json.id, variant: 'default',
-          tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
+          tools: [], cliPermissions: ['READ'], subagentIds: [], launchArgs: [],
         })
         assert(
           agentCreateRes.status === 201,
@@ -729,7 +729,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         expectNoFatal(pageErrors, consoleErrors)
       }, [
         () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
-        () => (spaceId ? archiveChatSpace(apiCtx, spaceId) : undefined),
+        () => (spaceId ? deleteChatSpace(apiCtx, spaceId) : undefined),
         () => apiDeleteByName(args.backendUrl, 'agents', tempAgentName),
         () => apiDeleteByName(args.backendUrl, 'models', tempModelName),
         () => apiDeleteByName(args.backendUrl, 'providers', tempProviderName),
@@ -798,7 +798,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         description: 'Temporary real UI E2E agent.',
         systemPrompt: 'Reply concisely and never call tools.',
         driver: 'builtin', defaultModelId: realModel.id, variant: args.realModel.variant,
-        tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
+        tools: [], cliPermissions: ['READ'], subagentIds: [], launchArgs: [],
       })
       assert(
         agentCreateRes.status === 201,
@@ -845,7 +845,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         expectNoFatal(pageErrors, consoleErrors)
       }, [
         () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
-        () => (spaceId ? archiveChatSpace(apiCtx, spaceId) : undefined),
+        () => (spaceId ? deleteChatSpace(apiCtx, spaceId) : undefined),
         () => apiDeleteByName(args.backendUrl, 'agents', realAgentName),
       ], args.resultsOnly)
     })

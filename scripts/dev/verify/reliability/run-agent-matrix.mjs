@@ -39,7 +39,7 @@ import { assert, assertDecimalVersion, canonicalId, listResults, cid, createHttp
 import {
   assertChatSpaceSessionPlacement,
   assertRootYoloEnabled,
-  archiveChatSpace,
+  deleteChatSpace,
   createChatSpaceSession,
   deleteChatSpaceSession,
   getThreadSnapshot,
@@ -251,9 +251,7 @@ async function createTemporaryAgent(ctx, model, systemPrompt, runId) {
     defaultModelId: catalogModel.id,
     variant: VARIANT,
     tools: [...TOOL_NAMES],
-    skillIds: [],
-    useProjectSkills: false,
-    allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     launchArgs: [],
   }
@@ -262,7 +260,7 @@ async function createTemporaryAgent(ctx, model, systemPrompt, runId) {
   const agent = json
   assert(agent?.name === name, `created Agent identity mismatch: ${JSON.stringify(agent)}`)
   assert(agent.systemPrompt === systemPrompt, 'created Agent systemPrompt mismatch')
-  for (const field of ['driver', 'defaultModelId', 'variant', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs']) {
+  for (const field of ['driver', 'defaultModelId', 'variant', 'tools', 'cliPermissions', 'subagentIds', 'launchArgs']) {
     assert(
       JSON.stringify(agent[field]) === JSON.stringify(body[field]),
       `created Agent ${field} mismatch: ${JSON.stringify(agent[field])}`,
@@ -427,7 +425,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     if (space?.id) {
       try {
         if (sessionId) await deleteChatSpaceSession(ctx, space.id, sessionId)
-        await archiveChatSpace(ctx, space.id)
+        await deleteChatSpace(ctx, space.id)
       } catch (error) {
         if (result.status !== 'fail') {
           result.status = 'fail'

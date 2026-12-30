@@ -1,6 +1,6 @@
 import { assert, assertExactFields, expectHttpError, listResults, cid } from '../lib/http.mjs'
 import { baseModelConfig, encodePathTail, providerCreateBody, providerUpdateBody, deleteAgentFixture } from '../lib/fixtures.mjs'
-import { archiveChatSpace, canonicalUuid, createChatSpace, createChatSpaceSession } from '../lib/harness.mjs'
+import { deleteChatSpace, createChatSpace, createChatSpaceSession } from '../lib/harness.mjs'
 import { requireReadyEnvironment } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 import { assertEntityId } from '../ui/wire-ids.mjs'
@@ -9,11 +9,11 @@ export const cases = []
 const registerCase = createCaseAdder(cases)
 
 registerCase({
-  id: 'crud.space.directory_and_trash',
+  id: 'crud.space.directory_and_branch_deletion',
   level: 'L1',
   requires: ['tools'],
-  title: 'ChatSpace 目录并发校验与 Trash 所有者确认',
-  docs: '成员可编辑目录，重命名和移动携带原名/原父级；移出目录时核对 expectedGroupId。仅 Owner 可查看、恢复或确认永久删除 Trash 项；恢复后旧确认失效，使用新确认按原范围删除。会话只创建，不发送消息。',
+  title: 'ChatSpace 目录并发校验与末分支删除确认',
+  docs: '成员可编辑目录，重命名和移动核对原名和原父级；拒绝非 Owner 删空间、删除非空空间和错误分支确认，末分支删除时同步移除会话。',
   async run(ctx) {
     const title = `e2e-directory-${cid().slice(0, 8)}`
     const environment = await requireReadyEnvironment(ctx)
@@ -27,7 +27,10 @@ registerCase({
     const ownerRequired = { status: 403, code: 'forbidden', reason: 'CHAT_SPACE_OWNER_REQUIRED' }
     const directoryChanged = { status: 409, code: 'conflict', reason: 'DIRECTORY_CHANGED' }
     try {
-      await ctx.call('PUT', `${base}/members/${memberId}`, { role: 'MEMBER' })
+      await ctx.call('PUT', `${base}/members/${memberId}`)
+      const members = (await member.call('GET', `${base}/members`)).json
+      assert(members.some(item => item.userId === memberId) && members.every(item => !('role' in item)),
+        'members must include the new user without a space role')
       const group = (await member.call('POST', `${base}/groups`, { name: 'Inbox', parentId: null })).json
       assertExactFields(group, ['id'], 'created group')
       const groupId = assertEntityId(group.id, 'group id')
@@ -43,55 +46,36 @@ registerCase({
       const sessionId = assertEntityId(created.sessionId, 'session id')
       const threadId = assertEntityId(created.threadId, 'thread id')
       const sessionPath = `${base}/sessions/${sessionId}`
-      const trashPath = `${base}/trash/${sessionId}`
       const view = async () => (await ctx.call('GET', `${base}/tree`)).json
-      const trash = async () => (await ctx.call('GET', `${base}/trash`)).json
-      const remove = (expectedGroupId) => member.call('DELETE', `${sessionPath}?expectedGroupId=${expectedGroupId}`)
-      const prepare = (actor) => actor.call('POST', `${trashPath}/delete-confirmation`)
-      const deleteConfirmed = (actor, confirmation) => actor.request(trashPath, {
-        method: 'DELETE', headers: { 'Trash-Confirmation': confirmation },
-      })
-      const restore = (actor) => actor.call('POST', `${trashPath}/restore`, { parentId: groupId })
-
-      await member.call('PUT', `${sessionPath}/position`, { groupId, expectedGroupId: null })
-      await expectHttpError(() => remove('root'), directoryChanged)
+      const move = () => member.call('PUT', `${sessionPath}/position`, { groupId, expectedGroupId: null })
+      await move()
+      await expectHttpError(move, directoryChanged)
       const tree = await view()
       assert(tree.groups.some((item) => item.id === groupId && item.name === 'Review'), 'current group name was lost')
       assert(tree.sessions.some((item) => item.id === sessionId && item.groupId === groupId), 'session must be in the destination group')
       await expectHttpError(() => member.call('DELETE', groupPath), {
         status: 409, code: 'conflict', reason: 'GROUP_NOT_EMPTY',
       })
-      assert((await remove(groupId)).status === 204, 'remove must return 204')
-      assert(!(await view()).sessions.some((item) => item.id === sessionId), 'removed session still visible in directory')
-      assert((await trash()).some((item) => item.sessionId === sessionId && item.title === title), 'removed session missing from Trash')
-      await expectHttpError(() => member.call('GET', `${base}/trash`), ownerRequired)
-      await expectHttpError(() => restore(member), ownerRequired)
-      await expectHttpError(() => prepare(member), ownerRequired)
-
-      const preview = async () => {
-        const { json } = await prepare(ctx)
-        assertExactFields(json, ['confirmation', 'sessions', 'threads'], 'Trash deletion scope')
-        assert(json.sessions.length === 1 && json.sessions[0].id === sessionId && json.sessions[0].title === title,
-          'Trash confirmation must cover only the expected session')
-        assert(json.threads.length === 1 && json.threads[0].id === threadId && json.threads[0].sessionId === sessionId,
-          'Trash confirmation must cover the expected thread')
-        return canonicalUuid(json.confirmation, 'Trash confirmation')
-      }
-      const stale = await preview()
-      await expectHttpError(() => deleteConfirmed(member, stale), ownerRequired)
-      assert((await restore(ctx)).status === 204, 'restore must return 204')
-      assert((await view()).sessions.some((item) => item.id === sessionId && item.groupId === groupId), 'restore must return to the requested group')
-      await remove(groupId)
-      await expectHttpError(() => deleteConfirmed(ctx, stale), {
-        status: 409, code: 'conflict', reason: 'TRASH_CONFIRMATION_REQUIRED',
-      })
-      const fresh = await preview()
-      assert(fresh !== stale, 'permanent deletion needs a fresh confirmation')
-      assert((await deleteConfirmed(ctx, fresh)).status === 204, 'confirmed permanent deletion must return 204')
-      assert(!(await trash()).some((item) => item.sessionId === sessionId), 'permanently deleted session still listed')
+      const current = (await ctx.call('GET', '/api/chat-spaces')).json.find(item => item.id === space.id)
+      const removeSpace = (actor, name) => actor.call('DELETE', base, { name, expectedVersion: current.version })
+      assertEntityId(current.ownerUserId, 'owner user id')
+      assert(current.ownerUserId === space.ownerUserId && current.ownerUserId !== memberId, 'membership changed the owner')
+      await expectHttpError(() => removeSpace(member, title), ownerRequired)
+      await expectHttpError(() => removeSpace(ctx, `${title}-wrong`), { status: 400, code: 'validation' })
+      await expectHttpError(() => removeSpace(ctx, title), { status: 409, code: 'conflict', reason: 'SPACE_NOT_EMPTY' })
+      const session = tree.sessions.find(item => item.id === sessionId)
+      assert(session.threads.length === 1 && session.threads[0].id === threadId, 'unexpected branch scope')
+      const confirmation = `${title}/${session.threads[0].title}`
+      const remove = (confirmation, lastBranch, actor = ctx) => actor.call('DELETE', `${base}/threads/${threadId}`, { confirmation, lastBranch })
+      await expectHttpError(() => remove(confirmation, true, member), ownerRequired)
+      await expectHttpError(() => remove(confirmation, false), { status: 409, code: 'conflict', reason: 'BRANCH_SCOPE_CHANGED' })
+      await expectHttpError(() => remove(`${confirmation}-wrong`, true), { status: 400, code: 'validation' })
+      assert((await view()).sessions.some(item => item.id === sessionId), 'rejected deletion changed the tree')
+      assert((await remove(confirmation, true)).status === 204, 'confirmed branch deletion must return 204')
+      assert(!(await view()).sessions.some(item => item.id === sessionId), 'last branch must remove the session')
       assert((await member.call('DELETE', groupPath)).status === 204, 'empty group must be removable by a member')
     } finally {
-      await archiveChatSpace(ctx, space.id)
+      await deleteChatSpace(ctx, space.id)
     }
   },
 })
@@ -196,7 +180,7 @@ registerCase({
   id: 'crud.agent.invalid_name',
   level: 'L1',
   title: 'Agent 非法 name 拒绝',
-  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds；name 空白或包含 / => 400',
+  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/cliPermissions/subagentIds；name 空白或包含 / => 400',
   async run(ctx) {
     const model = await firstModel(ctx)
     for (const [name, messageIncludes] of [
@@ -213,9 +197,7 @@ registerCase({
             defaultModelId: model.id,
             variant: model.config.defaultVariant,
             tools: [],
-            skillIds: [],
-            useProjectSkills: false,
-            allowDelegation: false,
+            cliPermissions: ['READ'],
             subagentIds: [],
             launchArgs: [],
           }),
@@ -242,9 +224,7 @@ registerCase({
           defaultModelId: model.id,
           variant: '__missing_variant__',
           tools: [],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         }),
@@ -534,7 +514,7 @@ registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
   title: 'Agent name identity 创建/更新/直接删除/同名重建',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds；返回 规范十进制字符串 id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/cliPermissions/subagentIds；返回 规范十进制字符串 id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -547,9 +527,7 @@ registerCase({
           defaultModelId: model.id,
           variant: model.config.defaultVariant,
           tools: [],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         })
@@ -564,9 +542,7 @@ registerCase({
           defaultModelId: updatedModel.id,
           variant: updatedModel.config.defaultVariant,
           tools: [],
-          skillIds: [],
-          useProjectSkills: true,
-          allowDelegation: false,
+          cliPermissions: ['COLLABORATE'],
           subagentIds: [],
           launchArgs: [],
           expectedVersion: agent.version,
@@ -578,7 +554,7 @@ registerCase({
     )
     assert(assertEntityId(updated.id, 'updated Agent.id') === agent.id, JSON.stringify(updated))
     assert(updated.systemPrompt === 'updated prompt', JSON.stringify(updated))
-    assert(updated.tools.length === 0 && updated.skillIds.length === 0 && updated.useProjectSkills === true && updated.subagentIds.length === 0, JSON.stringify(updated))
+    assert(updated.tools.length === 0 && updated.cliPermissions.join() === 'COLLABORATE' && updated.subagentIds.length === 0, JSON.stringify(updated))
     await expectHttpError(
       () => ctx.call(
         'DELETE',
@@ -605,9 +581,7 @@ registerCase({
           defaultModelId: model.id,
           variant: model.config.defaultVariant,
           tools: [],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         })
@@ -632,7 +606,7 @@ registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagent 数字 ID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds 字段；subagentIds 请求使用 child 数字 ID，读回 数字 ID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/cliPermissions/subagentIds 字段；subagentIds 请求使用 child 数字 ID，读回 数字 ID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -648,9 +622,7 @@ registerCase({
             defaultModelId: model.id,
             variant: model.config.defaultVariant,
             tools: [],
-            skillIds: [],
-            useProjectSkills: false,
-            allowDelegation: false,
+            cliPermissions: ['READ'],
             subagentIds: [],
             launchArgs: [],
           })
@@ -669,9 +641,7 @@ registerCase({
             defaultModelId: model.id,
             variant: model.config.defaultVariant,
             tools: [],
-            skillIds: [],
-            useProjectSkills: false,
-            allowDelegation: false,
+            cliPermissions: ['READ'],
             subagentIds: [childId],
             launchArgs: [],
           })
@@ -682,9 +652,7 @@ registerCase({
           && parent.defaultModelId === model.id
           && Array.isArray(parent.tools)
           && parent.tools.length === 0
-          && Array.isArray(parent.skillIds)
-          && parent.skillIds.length === 0
-          && parent.useProjectSkills === false
+          && parent.cliPermissions.join() === 'READ'
           && JSON.stringify(parent.subagentIds) === JSON.stringify([childId]),
         JSON.stringify(parent),
       )
@@ -709,9 +677,7 @@ registerCase({
               defaultModelId: parent.defaultModelId,
               variant: parent.variant,
               tools: parent.tools,
-              skillIds: parent.skillIds,
-              useProjectSkills: parent.useProjectSkills,
-              allowDelegation: parent.allowDelegation,
+              cliPermissions: parent.cliPermissions,
               subagentIds: [],
               launchArgs: parent.launchArgs,
               expectedVersion: parent.version,

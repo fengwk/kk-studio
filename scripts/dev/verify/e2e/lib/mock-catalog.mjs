@@ -72,9 +72,7 @@ export async function provisionMockCatalog(
       defaultModelId: model.id,
       variant: 'default',
       tools,
-      skillIds: [],
-      useProjectSkills: false,
-      allowDelegation: false,
+      cliPermissions: ['READ'],
       subagentIds: [],
       launchArgs: [],
     })

@@ -423,20 +423,17 @@ export function agentConfigMatrix() {
     {
       id: 'valid.empty_lists',
       ok: true,
-      title: '空 tools/skillIds/subagentIds，不使用项目技能',
+      title: '空 tools/subagentIds，默认只读',
       build: () => ({
         tools: [],
-        skillIds: [],
-        useProjectSkills: false,
+        cliPermissions: undefined,
         subagentIds: [],
       }),
       assertCreated: (agent) => {
         assert(
           Array.isArray(agent.tools)
             && agent.tools.length === 0
-            && Array.isArray(agent.skillIds)
-            && agent.skillIds.length === 0
-            && agent.useProjectSkills === false
+            && agent.cliPermissions?.join() === 'READ'
             && Array.isArray(agent.subagentIds)
             && agent.subagentIds.length === 0,
           `unexpected Agent flat config shape: ${JSON.stringify(agent)}`,
@@ -444,70 +441,66 @@ export function agentConfigMatrix() {
       },
     },
     {
-      id: 'valid.project_skills',
+      id: 'valid.write_only',
       ok: true,
-      title: '使用项目技能',
+      title: '写权限不隐含读',
       build: () => ({
-        useProjectSkills: true,
+        cliPermissions: ['COLLABORATE'],
       }),
       assertCreated: (agent) => {
         assert(
-          agent.useProjectSkills === true && Array.isArray(agent.skillIds) && agent.skillIds.length === 0,
-          `project skills must round-trip without library selections: ${JSON.stringify(agent)}`,
+          agent.cliPermissions?.join() === 'COLLABORATE',
+          `write-only permission must round-trip: ${JSON.stringify(agent)}`,
         )
       },
     },
     {
-      id: 'invalid.missing_tools',
+      id: 'invalid.blank_tool',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /tools is required/,
-      title: 'tools 必填',
+      messageIncludes: /tools must contain valid model-visible tool names/,
+      title: '工具名不能为空',
       build: () => ({
-        tools: undefined,
+        tools: [''],
       }),
     },
     {
-      id: 'invalid.missing_skill_ids',
+      id: 'invalid.blank_cli',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /skillIds is required/,
-      title: 'skillIds 必填',
-      build: () => ({
-        skillIds: undefined,
-      }),
+      messageIncludes: /cliPermissions must contain distinct supported permissions/,
+      title: '拒绝无效 CLI 权限 ',
+      build: () => ({ cliPermissions: [''] }),
     },
     {
-      id: 'invalid.missing_use_project_skills',
+      id: 'invalid.lowercase_cli',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /useProjectSkills is required/,
-      title: 'useProjectSkills 必填',
-      build: () => ({
-        useProjectSkills: undefined,
-      }),
+      messageIncludes: /cliPermissions must contain distinct supported permissions/,
+      title: '拒绝无效 CLI 权限 read',
+      build: () => ({ cliPermissions: ['read'] }),
     },
     {
-      id: 'invalid.missing_allow_delegation',
+      id: 'invalid.preset_cli',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /allowDelegation is required/,
-      title: 'allowDelegation 必填',
-      build: () => ({ allowDelegation: undefined }),
+      messageIncludes: /cliPermissions must contain distinct supported permissions/,
+      title: '拒绝无效 CLI 权限 ADMIN',
+      build: () => ({ cliPermissions: ['ADMIN'] }),
     },
     {
-      id: 'invalid.missing_subagents',
+      id: 'invalid.null_subagent',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /subagentIds is required/,
-      title: 'subagentIds 必填',
+      messageIncludes: /subagentIds must contain positive IDs/,
+      title: '子 Agent ID 不能为 null',
       build: () => ({
-        subagentIds: undefined,
+        subagentIds: [null],
       }),
     },
     {
@@ -522,29 +515,22 @@ export function agentConfigMatrix() {
       }),
     },
     {
-      id: 'invalid.duplicate_skill',
+      id: 'invalid.duplicate_cli',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /skillIds must not contain duplicates/,
-      title: 'skillIds 重复',
-      build: () => ({
-        skillIds: [
-          '9223372036854775803',
-          '9223372036854775803',
-        ],
-      }),
+      messageIncludes: /cliPermissions must contain distinct supported permissions/,
+      title: '拒绝无效 CLI 权限 READ,READ',
+      build: () => ({ cliPermissions: ['READ', 'READ'] }),
     },
     {
-      id: 'invalid.unknown_skill',
+      id: 'invalid.unknown_cli',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /skill reference is unavailable/,
-      title: '未知技能 ID 引用',
-      build: () => ({
-        skillIds: ['9223372036854775804'],
-      }),
+      messageIncludes: /cliPermissions must contain distinct supported permissions/,
+      title: '拒绝无效 CLI 权限 UNKNOWN',
+      build: () => ({ cliPermissions: ['UNKNOWN'] }),
     },
     {
       id: 'invalid.duplicate_subagent',

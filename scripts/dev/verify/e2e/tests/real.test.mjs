@@ -1113,8 +1113,9 @@ function reasoningMockCtx(correctAnswer) {
       return { status: 200, json: { sessionId, threadId } }
     }
     if (requestPath === '/api/platform/agents') return { status: 200, json: [] }
-    if (requestPath === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
-    if (method === 'GET' && requestPath.includes('/tree')) return { status: 200, json: { groups: [], sessions: [] } }
+    if (method === 'DELETE' && requestPath.startsWith('/api/chat-spaces/')) return { status: 204 }
+    if (requestPath === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', title: 'fixture' }] }
+    if (method === 'GET' && requestPath.includes('/tree')) return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
     if (method === 'GET' && requestPath.startsWith('/api/harness/threads/')) return { status: 200, json: snapshot() }
     return { status: 200, json: {} }
   }

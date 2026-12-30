@@ -61,7 +61,7 @@ export KK_EXECUTION_TEST_PEER="$work/cli.test"
 export KK_EXECUTION_TEST_CLI="$work/kk-cli"
 (cd environment && go test -c ./internal/transport -o "$IDE_MUX_TEST_PEER" && go test -c ./cmd/kk-cli -o "$KK_EXECUTION_TEST_PEER" && go build -o "$KK_EXECUTION_TEST_CLI" ./cmd/kk-cli)
 (cd environment && go test -count=1 ./internal/localagent ./internal/skillstore ./internal/lsp)
-execution_tests='MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnFixtureTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest'
+execution_tests='MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,EnvironmentExecProcessIntegrationTest#managedComparisonPinsLiveFilesWithoutChangingEitherBranch,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnFixtureTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest'
 mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dtest="$execution_tests" -Dsurefire.reportNameSuffix="$report_id-execution" \
   -Dsurefire.failIfNoSpecifiedTests=false
@@ -90,7 +90,7 @@ node scripts/dev/lib/stage-ide-static.mjs "$PWD/server/web/target/test-classes/i
 # Keep the test lifecycle: direct surefire:test cannot resolve reactor outputs.
 test -f "$work/spa/index.html"
 grep -q 'type="module"' "$work/spa/index.html"
-ide_tests='ChatSpaceCollaborationAcceptanceTest,ChatSpaceDeploymentIsolationAcceptanceTest,ChatSpaceScheduleConflictAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest'
+ide_tests='ChatSpaceCollaborationAcceptanceTest,ChatSpaceDeploymentIsolationAcceptanceTest,ChatSpaceScheduleConflictAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest,IdeRecoveryControlChainTest'
 mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dkk-studio.it.ide.studio-dist="$work/spa" \
   -DforkCount=2 -Dsurefire.runOrder=alphabetical \

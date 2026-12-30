@@ -24,7 +24,8 @@ import {
   OFFLINE_ENVIRONMENT_FIELDS,
 } from '../lib/fixtures.mjs'
 import {
-  archiveChatSpace,
+  deleteChatSpace,
+  deleteChatSpaceSession,
   createChatSpaceSession,
   submitTurn,
 } from '../lib/harness.mjs'
@@ -36,7 +37,6 @@ const registerCase = createCaseAdder(cases)
 async function createRelaySpace(ctx) {
   const { json: space } = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
   const id = assertDistributedId(space?.id, 'relay ChatSpace ID')
-  await ctx.call('PUT', `/api/chat-spaces/${id}/environments/${ENV_B_ID}`)
   return id
 }
 
@@ -190,15 +190,8 @@ async function createDistributedSession(ctx, suffix, agent, message, environment
 
 async function cleanupDistributedSession(ctx, session) {
   if (!session?.spaceId) return
-  try {
-    if (session.sessionId) {
-      // All distributed fixtures create directly at the root, with no concurrent directory writers.
-      await ctx.call('DELETE', `/api/chat-spaces/${session.spaceId}/sessions/${session.sessionId}?expectedGroupId=root`)
-    }
-  } catch {
-    // Best-effort cleanup must not replace the case result.
-  }
-  await archiveChatSpace(ctx, session.spaceId).catch(() => undefined)
+  if (session.sessionId) await deleteChatSpaceSession(ctx, session.spaceId, session.sessionId)
+  await deleteChatSpace(ctx, session.spaceId)
 }
 
 /**
@@ -669,9 +662,7 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
     defaultModelId: model.id,
     variant: 'default',
     tools: ['shell'],
-    skillIds: [],
-    useProjectSkills: false,
-    allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     launchArgs: [],
   })

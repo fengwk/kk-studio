@@ -279,7 +279,7 @@ for (const target of ['mock catalog', 'G2a']) {
     states.push('EXIT_PENDING', 'IDLE', 'IDLE')
     const ctx = {
       async call(method, path, body) {
-        if (path.endsWith(`/threads/${threadId}`)) {
+        if (method === 'GET' && path.endsWith(`/threads/${threadId}`)) {
           const status = states.shift()
           assert.ok(status)
           events.push(status)
@@ -297,14 +297,17 @@ for (const target of ['mock catalog', 'G2a']) {
             stoppedThreads: [{ threadId, stopRequestId: body.stopRequestId, stopBoundaryEntryId: '126', cancelledCommandCount: 0, cancelledInputs: [] }],
           } }
         }
-        if (path.endsWith('/tree')) return { status: 200, json: { groups: [], sessions: [{ id: sessionId }] } }
-        if (method === 'POST') return { status: 200, json: { confirmation: cid() } }
+        if (path.endsWith('/tree')) return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
+        if (path.endsWith(`/threads/${threadId}`)) {
+          assert.equal(method, 'DELETE')
+          assert.deepEqual(body, { confirmation: 's/main', lastBranch: true })
+        }
         events.push(path)
         return { status: 204 }
       },
       async request(path) { events.push(path); return { status: 204 } },
     }
-    const expected = [...states, '/api/chat-spaces/120/sessions/101?expectedGroupId=root', '/api/chat-spaces/120/trash/101']
+    const expected = [...states, `/api/chat-spaces/${spaceId}/threads/${threadId}`]
     if (target === 'G2a') {
       const errors = []
       await cleanupG2aSession(ctx, { space: { id: spaceId }, sessionId, threadId }, errors)
@@ -318,7 +321,7 @@ for (const target of ['mock catalog', 'G2a']) {
       assert.equal(error, null)
       assert.deepEqual(stops.map(stop => stop.expectedVersion), ['1', '2'])
       assert.equal(stops[0].stopRequestId, stops[1].stopRequestId)
-      expected.splice(-2, 0, 'close')
+      expected.splice(-1, 0, 'close')
       expected.push('/api/platform/providers/mock?expectedVersion=1')
     }
     assert.deepEqual(events, expected)

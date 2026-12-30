@@ -133,14 +133,13 @@ registerCase({
     assert(agent, 'missing default-assistant seed Agent')
     assertExactFields(agent, [
       'id', 'name', 'description', 'systemPrompt', 'driver', 'defaultModelId', 'variant',
-      'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs', 'sharedSpaceCount',
+      'tools', 'cliPermissions', 'subagentIds', 'launchArgs',
       'version', 'createdAt', 'updatedAt',
     ], 'AgentDTO')
     assertEntityId(agent.id, 'AgentDTO.id')
     assertEntityId(agent.defaultModelId, 'AgentDTO.defaultModelId')
-    assert(agent.driver === 'builtin' && agent.sharedSpaceCount === 0, JSON.stringify(agent))
-    assert(agent.useProjectSkills === false, 'seed Agent must not use project skills')
-    for (const field of ['tools', 'skillIds', 'subagentIds', 'launchArgs']) {
+    assert(agent.driver === 'builtin' && agent.cliPermissions.join() === 'READ', JSON.stringify(agent))
+    for (const field of ['tools', 'subagentIds', 'launchArgs']) {
       assert(isDeepStrictEqual(agent[field], []), `seed Agent ${field} must be empty`)
     }
     const models = listResults((await ctx.call('GET', '/api/platform/models')).json)
@@ -253,7 +252,6 @@ registerCase({
       await ctx.call(
         'PUT',
         `/api/chat-spaces/${encodeURIComponent(space.id)}/members/${encodeURIComponent(other.user.id)}`,
-        { role: 'MEMBER' },
       )
       await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
       const endpoint = `/api/harness/builtin/threads/${encodeURIComponent(threadId)}/request-summary`

@@ -1,5 +1,5 @@
 import {
-  archiveChatSpace,
+  deleteChatSpace,
   canonicalUuid,
   deleteChatSpaceSession,
   stopThreadForCleanup,
@@ -182,8 +182,8 @@ export async function cleanupChatSpaceFixtureState(state) {
         })
       }
     })
-    await cleanupStep(errors, `archive space ${state.space.id}`, async () => {
-      await archiveChatSpace(state.apiCtx, state.space.id)
+    await cleanupStep(errors, `delete space ${state.space.id}`, async () => {
+      await deleteChatSpace(state.apiCtx, state.space.id)
     })
   }
   const agents = [...(state.agents ?? []), ...(state.parentAgent ? [state.parentAgent] : []), ...(state.childAgent ? [state.childAgent] : []), ...(state.agent ? [state.agent] : [])]

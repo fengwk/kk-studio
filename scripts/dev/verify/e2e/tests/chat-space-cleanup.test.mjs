@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cid } from '../lib/http.mjs'
 import { cleanupChatSpaceFixtureState } from '../ui/chat-space-helpers.mjs'
 
 function stoppedFixture(nextStatus) {
-  const space = { id: '101', version: '1' }
+  const space = { id: '101', title: 'space', version: '1' }
   const threadId = '102'
-  const confirmation = cid()
   const thread = {
     threadId, rootThreadId: threadId, sessionId: '103', headEntryId: '104', name: 'main', version: '2',
     executionControl: 'STOPPED', yoloEnabled: false, parentThreadId: null,
   }
   const events = []
   const apiCtx = {
-    async call(method, path) {
+    async call(method, path, body) {
       if (path === `/api/harness/threads/${thread.threadId}`) {
         const status = nextStatus()
         events.push(status)
@@ -22,21 +20,19 @@ function stoppedFixture(nextStatus) {
           queuedCommands: [], toolInvocations: [],
         } }
       }
-      if (path.endsWith('/tree')) return { status: 200, json: { groups: [], sessions: [{ id: thread.sessionId }] } }
-      if (path === `/api/chat-spaces/${space.id}/trash/${thread.sessionId}/delete-confirmation` && method === 'POST') {
-        events.push('preview')
-        return { status: 200, json: { confirmation } }
+      if (path.endsWith('/tree')) return { status: 200, json: { groups: [], sessions: [
+        { id: thread.sessionId, title: 's', threads: [{ id: threadId, title: thread.name }] },
+      ] } }
+      if (path === '/api/chat-spaces') return { status: 200, json: [space] }
+      assert.equal(method, 'DELETE')
+      if (path === `/api/chat-spaces/${space.id}/threads/${threadId}`) {
+        assert.deepEqual(body, { confirmation: 's/main', lastBranch: true })
+        events.push('delete')
+      } else {
+        assert.equal(path, `/api/chat-spaces/${space.id}`)
+        assert.deepEqual(body, { name: space.title, expectedVersion: space.version })
+        events.push('delete space')
       }
-      if (path === `/api/chat-spaces/${space.id}/sessions/${thread.sessionId}?expectedGroupId=root` && method === 'DELETE') events.push('remove')
-      else if (path === '/api/chat-spaces') return { status: 200, json: [space] }
-      else if (path.endsWith('/archive')) events.push('archive')
-      else assert.fail(`${method} ${path}`)
-      return { status: 204 }
-    },
-    async request(path, options) {
-      assert.equal(path, `/api/chat-spaces/${space.id}/trash/${thread.sessionId}`)
-      assert.deepEqual(options, { method: 'DELETE', headers: { 'Trash-Confirmation': confirmation } })
-      events.push('delete')
       return { status: 204 }
     },
   }
@@ -48,7 +44,7 @@ test('fixture closes the provider and observes stable idle before deleting a sto
   const statuses = ['EXIT_PENDING', 'EXIT_PENDING', 'IDLE', 'IDLE']
   const { state, events } = stoppedFixture(() => statuses.shift())
   await cleanupChatSpaceFixtureState(state)
-  assert.deepEqual(events, ['EXIT_PENDING', 'close', 'EXIT_PENDING', 'IDLE', 'IDLE', 'remove', 'preview', 'delete', 'archive'])
+  assert.deepEqual(events, ['EXIT_PENDING', 'close', 'EXIT_PENDING', 'IDLE', 'IDLE', 'delete', 'delete space'])
 })
 
 test('fixture reports unconfirmed exit timeout without attempting session deletion', async t => {
@@ -58,5 +54,5 @@ test('fixture reports unconfirmed exit timeout without attempting session deleti
     return 'EXIT_PENDING'
   })
   await assert.rejects(cleanupChatSpaceFixtureState(state), /thread did not become quiescent: .*EXIT_PENDING/)
-  assert.deepEqual(events, ['EXIT_PENDING', 'close', 'EXIT_PENDING', 'archive'])
+  assert.deepEqual(events, ['EXIT_PENDING', 'close', 'EXIT_PENDING', 'delete space'])
 })

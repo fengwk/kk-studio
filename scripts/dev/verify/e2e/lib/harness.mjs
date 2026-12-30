@@ -192,15 +192,6 @@ export async function createChatSpace(ctx, { title }) {
   return space
 }
 
-/** Share the explicit Agent and Environment needed by sessions in this ChatSpace. */
-export async function shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId }) {
-  canonicalId(spaceId, 'spaceId')
-  canonicalId(agentId, 'agentId')
-  canonicalId(environmentId, 'environmentId')
-  await chatSpaceMutation(ctx, 'PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`)
-  await chatSpaceMutation(ctx, 'PUT', `/api/chat-spaces/${spaceId}/environments/${environmentId}`)
-}
-
 /** Create a ChatSpace Session using explicit execution assets and an optional opening turn. */
 export async function createChatSpaceSession(ctx, spaceId, {
   idempotencyKey,
@@ -219,7 +210,6 @@ export async function createChatSpaceSession(ctx, spaceId, {
   assert(typeof title === 'string' && title.trim(), 'session title must be non-blank')
   assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
   if (contents !== null) assertInputContents(contents)
-  await shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId })
   const created = await chatSpaceMutation(ctx, 'POST', `/api/chat-spaces/${spaceId}/sessions`, {
     headers: { 'Idempotency-Key': idempotencyKey },
     body: { title, groupId, environmentId, workspaceMode: 'EXISTING', cwd, agentId, contents },
@@ -230,28 +220,23 @@ export async function createChatSpaceSession(ctx, spaceId, {
   return created
 }
 
-/** Remove a case-owned Session from its current group, then confirm its permanent deletion as owner. */
+/** Delete only the observed branches of a case-owned session, confirming the last branch explicitly. */
 export async function deleteChatSpaceSession(ctx, spaceId, sessionId) {
   canonicalId(spaceId, 'spaceId')
   canonicalId(sessionId, 'sessionId')
   const { sessions } = await getChatSpaceTree(ctx, spaceId)
   const session = sessions.find(({ id }) => id === sessionId)
   assert(session, `Session ${sessionId} missing from ChatSpace tree`)
-  // Root groupId may be omitted by the server's NON_NULL JSON policy.
-  const expectedGroupId = session.groupId == null ? 'root' : canonicalId(session.groupId, 'session.groupId')
-  const spacePath = `/api/chat-spaces/${spaceId}`
-  const removed = await ctx.call('DELETE', `${spacePath}/sessions/${sessionId}?expectedGroupId=${expectedGroupId}`)
-  assert(removed.status === 204, `remove session failed: HTTP ${removed.status}: ${JSON.stringify(removed.json)}`)
-
-  const trashPath = `${spacePath}/trash/${sessionId}`
-  const { status, json: preview } = await ctx.call('POST', `${trashPath}/delete-confirmation`)
-  assert(status === 200, `prepare trash delete failed: HTTP ${status}`)
-  const confirmation = canonicalUuid(preview?.confirmation, 'trash confirmation')
-  const deleted = await ctx.request(trashPath, {
-    method: 'DELETE',
-    headers: { 'Trash-Confirmation': confirmation },
-  })
-  assert(deleted.status === 204, `delete trash session failed: HTTP ${deleted.status}`)
+  assert(session.title && session.threads?.length, 'expected named session with public branches')
+  for (const [index, thread] of session.threads.entries()) {
+    const threadId = canonicalId(thread.id, 'threadId')
+    assert(thread.title, 'expected named branch')
+    const removed = await ctx.call('DELETE', `/api/chat-spaces/${spaceId}/threads/${threadId}`, {
+      confirmation: `${session.title}/${thread.title}`,
+      lastBranch: index === session.threads.length - 1,
+    })
+    assert(removed.status === 204, `delete branch failed: HTTP ${removed.status}: ${JSON.stringify(removed.json)}`)
+  }
 }
 
 /** Read the flat ChatSpace directory. */
@@ -280,20 +265,18 @@ export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, {
   )
 }
 
-/** Archive a ChatSpace through its versioned member API. */
-export async function archiveChatSpace(ctx, spaceId) {
+/** Delete an empty fixture space with its current title and version. */
+export async function deleteChatSpace(ctx, spaceId) {
   canonicalId(spaceId, 'spaceId')
   const { status, json: spaces } = await ctx.call('GET', '/api/chat-spaces')
   assert(status === 200 && Array.isArray(spaces), `expected ChatSpace list: HTTP ${status} ${JSON.stringify(spaces)}`)
   const space = spaces.find((item) => item.id === spaceId)
   assert(space, `ChatSpace ${spaceId} missing from member list`)
-  if (space.archivedAt != null) return
-  const response = await ctx.call('PUT', `/api/chat-spaces/${spaceId}/archive`, {
-    archived: true,
-    expectedVersion: space.version,
+  assert(space.title && space.version != null, 'space deletion requires the observed title and version')
+  const response = await ctx.call('DELETE', `/api/chat-spaces/${spaceId}`, {
+    name: space.title, expectedVersion: space.version,
   })
-  assert(response.status >= 200 && response.status < 300,
-    `archive ChatSpace failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
+  assert(response.status === 204, `delete ChatSpace failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
 }
 
 /** Create a branch from a source Thread at exactly one explicit history cut. */

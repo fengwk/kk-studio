@@ -2,7 +2,7 @@ import { baseModelConfig } from '../lib/fixtures.mjs'
 import { assert, assertExactFields, cid } from '../lib/http.mjs'
 import { assertEntityId } from './wire-ids.mjs'
 import {
-  archiveChatSpace,
+  deleteChatSpace,
   assertChatSpaceSessionPlacement,
   createChatSpace,
   deleteChatSpaceSession,
@@ -190,9 +190,7 @@ async function createMockCatalog(apiCtx, mock, state, suffix) {
     defaultModelId: state.model.id,
     variant: 'default',
     tools: [],
-    skillIds: [],
-    useProjectSkills: false,
-    allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     launchArgs: [],
   })
@@ -274,7 +272,7 @@ export async function runG2a({
   const memberContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   const ownerPage = await ownerContext.newPage()
   const memberPage = await memberContext.newPage()
-  const state = { apiCtx, space: null, threadId: null, sessionId: null, provider: null, model: null, agent: null }
+  const state = { apiCtx, grants: [], space: null, threadId: null, sessionId: null, provider: null, model: null, agent: null }
   let primaryError
   let result
   try {
@@ -298,7 +296,6 @@ export async function runG2a({
     const memberAdded = await apiCtx.call(
       'PUT',
       `/api/chat-spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
-      { role: 'MEMBER' },
     )
     assert(memberAdded.status >= 200 && memberAdded.status < 300, `add space member failed: ${JSON.stringify(memberAdded)}`)
 
@@ -318,11 +315,12 @@ export async function runG2a({
     await dialog.getByRole('button', { name: SESSION_LABELS.cancel }).click()
     await dialog.waitFor({ state: 'detached', timeout: 5_000 })
 
-    const shares = await Promise.all([
-      apiCtx.call('PUT', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/environments/${encodeURIComponent(environment.id)}`),
-      apiCtx.call('PUT', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/agents/${encodeURIComponent(agent.id)}`),
-    ])
-    assert(shares.every((response) => response.status >= 200 && response.status < 300), `share assets failed: ${JSON.stringify(shares)}`)
+    for (const [kind, asset] of [['environments', environment], ['agents', agent]]) {
+      const path = `/api/platform/${kind}/${asset.id}/shares/${member.id}`
+      const result = await apiCtx.call('PUT', path)
+      assert(result.status >= 200 && result.status < 300, `share ${kind} failed: HTTP ${result.status}`)
+      state.grants.push(path)
+    }
     // Reload through the production route so its normal queries observe product-shared assets.
     const reloaded = await memberPage.reload({ waitUntil: 'domcontentloaded' })
     assert(reloaded?.ok(), `member ChatSpace reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
@@ -416,8 +414,14 @@ export async function runG2a({
   } finally {
     const cleanupErrors = []
     await cleanupG2aSession(apiCtx, state, cleanupErrors)
+    for (const path of state.grants) {
+      try {
+        const result = await apiCtx.call('DELETE', path)
+        assert(result.status >= 200 && result.status < 300, `revoke share: HTTP ${result.status}`)
+      } catch (error) { cleanupErrors.push(error.message) }
+    }
     if (state.space?.id) {
-      try { await archiveChatSpace(apiCtx, state.space.id) } catch (error) { cleanupErrors.push(`archive space: ${error.message}`) }
+      try { await deleteChatSpace(apiCtx, state.space.id) } catch (error) { cleanupErrors.push(`delete space: ${error.message}`) }
     }
     for (const [kind, value] of [
       ['agents', state.agent],

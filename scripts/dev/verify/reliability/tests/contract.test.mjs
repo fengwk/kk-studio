@@ -123,7 +123,7 @@ test('reliability selects only the model-visible filesystem and shell tools', ()
   assert.deepEqual(TOOL_NAMES, ['read', 'write', 'edit', 'shell', 'grep', 'find'])
 })
 
-test('reliability shares assets and creates an empty Session in the case directory', async () => {
+test('reliability uses owned assets and creates an empty Session in the case directory', async () => {
   const spacePath = `/api/chat-spaces/${spaceId}`
   const placement = { environmentId, cwd: testCase.casePath }
   const session = { id: created.sessionId, ...placement, workspaceMode: 'EXISTING', threads: [{ id: created.threadId, title: 'main', cwd: placement.cwd }] }
@@ -144,9 +144,6 @@ test('reliability shares assets and creates an empty Session in the case directo
     },
     async request(path, { method, body, headers }) {
       calls.push(`${method} ${path}`)
-      if (method === 'PUT' && [ `${spacePath}/agents/${agent.id}`, `${spacePath}/environments/${environmentId}` ].includes(path)) {
-        return { status: 204, json: null }
-      }
       assert.equal(`${method} ${path}`, `POST ${spacePath}/sessions`)
       assert.match(headers['Idempotency-Key'], uuid)
       assert.deepEqual(body, {
@@ -166,8 +163,6 @@ test('reliability shares assets and creates an empty Session in the case directo
   await assertChatSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement)
   assert.deepEqual(calls, [
     'POST /api/chat-spaces',
-    `PUT ${spacePath}/agents/${agent.id}`,
-    `PUT ${spacePath}/environments/${environmentId}`,
     `POST ${spacePath}/sessions`,
     `GET ${spacePath}/tree`,
   ])

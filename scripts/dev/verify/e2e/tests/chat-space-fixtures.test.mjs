@@ -14,8 +14,6 @@ test('fixture reports the failed ChatSpace mutation before reading IDs or sendin
   const environmentId = '3'
   const mutations = [
     ['POST', '/api/chat-spaces'],
-    ['PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`],
-    ['PUT', `/api/chat-spaces/${spaceId}/environments/${environmentId}`],
     ['POST', `/api/chat-spaces/${spaceId}/sessions`],
   ]
   for (const [index, [failedMethod, failedPath]] of mutations.entries()) {

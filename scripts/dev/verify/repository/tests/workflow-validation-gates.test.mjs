@@ -556,7 +556,7 @@ function interopTests(command) {
 test('production interop exercises managed language servers through both real execution paths', () => {
   assert.match(interop, /^export KK_LOCALAGENT_PRODUCTION_TEST=1$/mu)
   const command = interopLines.find(line => line.startsWith('mvn '))
-  assert.match(interopTests(command), /(?:^|,)EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,/u)
+  assert.match(interopTests(command), /(?:^|,)EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,EnvironmentExecProcessIntegrationTest#managedComparisonPinsLiveFilesWithoutChangingEitherBranch,LocalTurnProductionChainTest,/u)
 })
 
 test('production execution runs the gated bridge EOF regression with the real Node runtime', () => {
@@ -569,6 +569,7 @@ test('production IDE runs real lease expiry alongside the main chain in separate
   const args = command.split(/\s+/u)
   const tests = interopTests(command).split(',')
   assert.ok(tests.includes('IdeLeaseExpiryAcceptanceTest'))
+  assert.ok(tests.includes('IdeRecoveryControlChainTest'))
   assert.ok(tests.includes('IdeProductionChainAcceptanceTest'))
   assert.ok(tests.includes('IdeSharedDocumentsProductionChainAcceptanceTest'))
   assert.ok(tests.includes('ChatSpaceCollaborationAcceptanceTest'))
