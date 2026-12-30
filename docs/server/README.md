@@ -2,7 +2,7 @@
 
 [Server](../../server/pom.xml) 是 KK Studio 的 Java 服务端。浏览器提交消息后，Server 先确认发起人有权使用这个空间、Agent 和执行环境，把输入和待办任务一起保存，再由后台推进对话。用户关闭页面，不会删除这份工作记录。
 
-图中从上到下表示**代码依赖方向**。上层可直接使用允许的下层模块。它们随同一份应用部署，并非五个需要依次调用的网络服务。
+改一条请求，先找负责业务的模块，再沿接口找到保存状态的模块。图中从上到下表示**允许的代码依赖方向**，不是网络调用顺序。五层随同一份应用部署，上层可直接使用允许的下层模块。
 
 ```mermaid
 ---
@@ -49,6 +49,33 @@ block-beta
   l3 --> l2
   l2 --> l1
 ```
+
+例如，Web 组装了整个应用，但提交回合的控制器在 Platform。Harness 决定何时登记任务，却不负责写任务表。
+
+## 从提交到后台执行
+
+以浏览器在已有对话分支（Thread）上发起新回合（Turn）为例。为什么宿主机准备成功，用户仍可能拿不到接纳回执？
+
+```mermaid
+---
+title: 回合接纳
+---
+flowchart TD
+  A[事务一：核对授权与请求] --> B{已接纳的重放？}
+  B -->|是| R[返回回执]
+  B -->|否| C[事务外：按需准备宿主环境]
+  C --> D[事务二：复核授权和配置]
+  D -->|通过| E[提交命令、分支更新与待办]
+  D -->|不通过| F[拒绝接纳]
+  E --> R
+  E --> G[后台认领并推进分支]
+```
+
+两次事务之间，Agent 配置可能发生变化。只有接纳事务提交后，新命令才交给后台；回执说明请求已接纳，不表示模型已经回答。
+
+1. **找入口**：`POST /api/harness/threads/{threadId}/turns` 进入 [`HarnessTurnController`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnController.java)。沿 [`HarnessTurnSubmissionService`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionService.java) 的 `submit` 进入 `start`。带 `controlId` 的追加输入走另一条路径。
+2. **找事务**：[`TurnAdmission`](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/TurnAdmission.java) 核对幂等键对应的提交人和请求摘要。新输入由 [`ThreadInputs.accept`](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ThreadInputs.java) 在同一事务内插入命令、更新分支并请求 `THREAD` 待办。前两项由 Platform 写入，最后一项由 Work 写入。
+3. **找回归**：[`HarnessTurnSubmissionServiceTest`](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionServiceTest.java) 验证宿主离线时不会继续接纳、准备后配置变化会被拒绝、匹配的重放无需再准备宿主。若已有回执却不见进度，沿下方 Platform 的任务分发和 Work 的认领条件继续查。
 
 ## L5 · Web 接入与装配
 

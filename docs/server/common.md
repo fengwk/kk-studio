@@ -22,7 +22,7 @@
 ## 严格 JSON 与有界输出（`json`）
 
 - **拒绝歧义 JSON**：全局严格编解码器显式开启重复键拒绝、尾随内容拒绝与 `BigDecimal` 精确浮点解析（不经 `double` 退化精度）。`requireJsonObject` 把空白或 Java `null` 归一为 `{}`，拒绝 JSON 字面量 `null` 和其他非对象。普通 JSON 校验拒绝空白，成功时保留原文本。
-- **流式字节上限保护**：提供带 UTF-8 字节计数的流式输出流（`BoundedOutputStream` 超限时立即原子中止并抛出 `LimitExceededException`）与有界 JSON 写出器（`BoundedJsonWriter` 超限时捕获中止并返回 `null`），防止大结果先在内存中展开撑爆堆内存。
+- **按字节限制输出**：`BoundedOutputStream` 按写入的字节数计量，单次写入会越界时抛出 `LimitExceededException`，不撤销此前的写入。`BoundedJsonWriter` 边序列化边检查 UTF-8 字节数，超限返回 Java `null`，不返回截断的 JSON。
 - **中性只读参数读取**：供历史记录渲染读取工具调用参数，遇畸形或缺失字段返回空值而不抛异常，绝不改写已持久化历史事实。
 
 ## 资源引用与 URI 校验（`resource`）
@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | `resource://files/<fileToken>` | `size` + `sha256` | 正式文件的读取凭据，不是 Blob ID。已登录用户或有效执行持完整链接可读，不依赖原会话权限；最后一条正式引用释放后凭据失效 |
 | `blob-upload:<uploadId>` | `size` + `sha256` | Daemon 直传对象存储后的瞬时上传引用，须经上传确认契约转为会话持有 |
-| `data` | `size` + `sha256`（解码 ≤ **64 KiB**） | 内联小数据；须以 `data:<mediaType>,` 或 `data:<mediaType>;base64,` 开头，解码后核对长度和摘要。非 Base64 正文仅允许非保留字符和 `/` 原样出现，其余字节须规范转义 |
+| `data` | `size` + `sha256`（解码 ≤ **64 KiB**） | 内联小数据；须以 `data:<mediaType>,` 或 `data:<mediaType>;base64,` 开头，Base64 正文必须与解码后再用标准 Base64 编码的结果完全一致。解码后核对长度和摘要。非 Base64 正文仅允许非保留字符和 `/` 原样出现，其余字节须规范转义 |
 | `http` / `https` | `size` 与 `sha256` 可空 | host 非空且小写；显式端口限 1–65535 且不能是默认端口。禁止 userinfo、query、fragment 与 `.` / `..` 路径段。格式校验不提供 SSRF 防护 |
 
 ## 封闭结果载荷（`result`）
@@ -52,14 +52,18 @@
 
 ## 统一输入 Schema（`schema`）
 
+同一份工具参数为什么在一个入口通过，在另一个入口被拒绝？**归一化与校验是两次独立调用**。[`ToolArgumentCanonicalizer`](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/tool/ToolArgumentCanonicalizer.java) 先归一化再校验；[`EnvironmentCapabilityCall`](../../server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCall.java) 直接校验。对声明为整数的字段，字符串 `"12"` 经归一化变为数字 `12`，直接校验则类型不符。
+
+### 声明与处理顺序
+
 - 节点模型限定 7 种基本类型（`String`、`Integer`、`Number`、`Boolean`、`Enum`、`Array`、`Object`），编码时 `properties` 和 `required` 按字典序排列，枚举值保留声明顺序。
 - 根节点必须是对象。对象 Schema 显式声明 `properties`、`required` 和 `additionalProperties`。校验时先检查必填字段，再在 `additionalProperties=false` 时拒绝未声明字段，最后逐项检查已声明字段。
 - `InputNormalizer` 递归处理对象与数组，只移除已声明的可选字段的显式 `null`。整数文本匹配 `-?\d+` 且能转为 `long` 才转换；数值文本匹配 `-?\d+(\.\d+)?([eE][+-]?\d+)?` 且能转为 `BigDecimal` 才转换。不能转换的字符串保留给类型校验。
-- `InputValidator` 按 Unicode 码点检查字符串与字符串枚举的 `minLength`，枚举值还须在候选集中。数组先检查 `maxItems`，再逐项校验。参数不匹配时抛出 `IllegalArgumentException`，消息格式为 `argumentsJson does not match inputSchema: <路径> <原因>`，例如路径 `$.files[0]`。
+- `InputValidator` 按 Unicode 码点检查字符串与字符串枚举的 `minLength`，枚举值还须在候选集中。普通字符串声明 `pattern` 时使用 Java 正则的 `find()`，匹配子串即可；要求匹配整串时需在表达式中限定边界。数组先检查 `maxItems`，再逐项校验。参数不匹配时抛出 `IllegalArgumentException`，消息格式为 `argumentsJson does not match inputSchema: <路径> <原因>`，例如路径 `$.files[0]`。
 
 ## 纯调度状态机（`work`）
 
-定义 `WorkState` 公共状态跃迁计算，使持久化队列的租约、唤醒版本与到期逻辑与 SQL 存储解耦，可独立单测。
+[`WorkState`](../../server/common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java) 接收调用方提供的时间，计算唤醒版本、租约和到期时间，不读数据库。`complete` 在认领版本仍是当前版本时返回空，表示可删行；有更新的唤醒时返回解除租约的状态。实际加锁与写表由 Work 负责。
 
 ## NotificationBus
 
@@ -71,7 +75,7 @@
 
 ## 测试入口
 
-所有格式边界、资源 URI、输入归一化、Schema 编解码与有界输出流的单元测试位于 [`server/common/src/test`](../../server/common/src/test/java/fun/fengwk/kkstudio/common)。
+在 [Common 单元测试](../../server/common/src/test/java/fun/fengwk/kkstudio/common) 中按包找边界用例。参数转换看 `InputNormalizerTest`，类型拒绝看 `InputValidatorTest`，不要用前者代替后者。资源构造看 `ResourceRefTest`，写出超限分别看 `BoundedOutputStreamTest` 与 `BoundedJsonWriterTest`。
 
 ---
 
