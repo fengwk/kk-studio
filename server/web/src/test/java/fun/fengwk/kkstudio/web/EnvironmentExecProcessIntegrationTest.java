@@ -204,6 +204,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void realCliListsAndCallsConfiguredMcpTools(@TempDir Path temp) throws Exception {
+    new RealMcpScenario(accounts, chatSpaces).run(temp, this, this::createWorkflowAgent);
+  }
+
+  @Test
   void realCliDeliversPublicThreadCommandsWithinSourceAuthority(@TempDir Path temp)
       throws Exception {
     new RealThreadDeliveryScenario(this, accounts, chatSpaces, jdbc, store, threadProcessor, mapper)
