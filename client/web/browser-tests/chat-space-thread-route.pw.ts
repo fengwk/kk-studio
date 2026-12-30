@@ -398,13 +398,13 @@ async function mockChatSpace(
       ] : [])])
     }
     const tempArchiveMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/sessions\/([^/]+)\/temp-attachments\/([^/]+)\/archive$/)
-    if (tempArchiveMatch && method === 'GET') return json({ blobId: '42' })
+    if (tempArchiveMatch && method === 'GET') return json({ archived: true })
     if (path === `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive/download` && method === 'GET') {
       return route.fulfill({ contentType: 'application/octet-stream', body: 'archived' })
     }
     if (tempArchiveMatch && method === 'POST') {
       tempArchiveRequests.push(path)
-      return json({})
+      return json({ archived: true })
     }
     if (path === '/api/harness/actor-threads' && method === 'GET' && crossSpace) return json([
       { threadId: THREAD_ID, name: 'A root', status: 'RUNNING', currentActorId: USER_ID,

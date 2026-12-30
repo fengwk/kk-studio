@@ -128,6 +128,8 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(902)));
     seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(903)));
     seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(904)));
+    seedEnvironment(jdbc, WAITING_ENVIRONMENT);
+    seedEnvironment(jdbc, SECOND_ENVIRONMENT);
     return store;
   }
 
@@ -918,7 +920,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         """,
         env.value(),
         ownerId,
-        "env-" + env.value().toString().substring(0, 8),
+        "env-" + env.value().toString(),
         "token-" + env.value());
   }
 

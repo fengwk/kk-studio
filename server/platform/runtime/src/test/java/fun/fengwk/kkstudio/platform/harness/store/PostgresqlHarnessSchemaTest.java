@@ -271,7 +271,7 @@ class PostgresqlHarnessSchemaTest {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerUserId,
-        "harness-schema-" + ownerUserId.toString().substring(0, 8));
+        "harness-schema-" + ownerUserId.toString());
     Long envId = nextFixtureId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, description, registration_token_hash,"
@@ -576,7 +576,6 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_env_operation_exit_copy_from",
             "idx_harness_env_operation_exit_due",
             "idx_harness_env_operation_exit_receipt_environment",
-            "idx_harness_env_operation_source",
             "idx_harness_execution_exit_environment",
             "idx_harness_execution_exit_invocation",
             "idx_harness_execution_exit_parent",

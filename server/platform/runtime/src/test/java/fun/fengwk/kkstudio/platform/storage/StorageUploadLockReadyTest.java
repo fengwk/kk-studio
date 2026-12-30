@@ -90,9 +90,9 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
         first,
-        "owner-" + first.toString().substring(0, 8),
+        "owner-" + first,
         second,
-        "owner-" + second.toString().substring(0, 8));
+        "owner-" + second);
     byte[] bytes = "ownership".getBytes(StandardCharsets.UTF_8);
     StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
     request.setFilename("own.txt");

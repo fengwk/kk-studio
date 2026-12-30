@@ -59,7 +59,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import javax.sql.DataSource;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,8 +101,8 @@ class PostgresqlEntryCurrentQueryTest {
   @Test
   void coldCurrentStopsAtClosedAnchorsAndDoesNotCachePartialPath() {
     Baseline baseline = seedThreadBaseline(store);
-    BranchSettings live = settings("live");
-    BranchSettings applied = settings("applied");
+    BranchSettings live = settings(200);
+    BranchSettings applied = settings(201);
     Long start =
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
     Long user = insert(baseline, start, userPayload(), 2);
@@ -167,7 +166,7 @@ class PostgresqlEntryCurrentQueryTest {
   @Test
   void trailingNativeCompactionYieldsConsistentEntryCurrentState() {
     Baseline baseline = seedThreadBaseline(store);
-    BranchSettings live = settings("live");
+    BranchSettings live = settings(200);
     Long start =
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
     Long user = insert(baseline, start, userPayload(), 2);
@@ -199,7 +198,7 @@ class PostgresqlEntryCurrentQueryTest {
   @Test
   void compactionTurnDoesNotPolluteSettingsAndStopsAtOpenTurn() {
     Baseline baseline = seedThreadBaseline(store);
-    BranchSettings live = settings("live");
+    BranchSettings live = settings(200);
     Long start =
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
     Long user = insert(baseline, start, userPayload(), 2);
@@ -210,7 +209,7 @@ class PostgresqlEntryCurrentQueryTest {
             end,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("poison"),
+                settings(202),
                 baseline.threadId(),
                 null),
             4);
@@ -240,7 +239,7 @@ class PostgresqlEntryCurrentQueryTest {
                 counting, plan, "with recursive ancestor_path", 3));
     Baseline left = seedThreadBaseline(store);
     Long start =
-        insert(left, left.rootEntryId(), turn(left, TurnStartReason.INPUT, settings("live")), 1);
+        insert(left, left.rootEntryId(), turn(left, TurnStartReason.INPUT, settings(200)), 1);
     Long head = insert(left, start, userPayload(), 2);
     Long otherRoot =
         store.transaction(
@@ -315,15 +314,14 @@ class PostgresqlEntryCurrentQueryTest {
         insert(
             baseline,
             baseline.rootEntryId(),
-            turn(baseline, TurnStartReason.INPUT, settings("live")),
+            turn(baseline, TurnStartReason.INPUT, settings(200)),
             1);
     Long user = insert(baseline, input, userPayload(), 2);
     Long assistant = insert(baseline, user, assistantPayload(1), 3);
     Long toolResult = insert(baseline, assistant, toolResultPayload(assistant), 4);
     Long inputEnd = insert(baseline, toolResult, closed(input), 5);
     Long continuation =
-        insert(
-            baseline, inputEnd, turn(baseline, TurnStartReason.CONTINUATION, settings("live")), 6);
+        insert(baseline, inputEnd, turn(baseline, TurnStartReason.CONTINUATION, settings(200)), 6);
     Long continuationAssistant = insert(baseline, continuation, assistantPayload(0), 7);
     Long continuationEnd = insert(baseline, continuationAssistant, closed(continuation), 8);
     Long compaction =
@@ -332,7 +330,7 @@ class PostgresqlEntryCurrentQueryTest {
             continuationEnd,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("poison"),
+                settings(202),
                 baseline.threadId(),
                 null),
             9);
@@ -385,7 +383,7 @@ class PostgresqlEntryCurrentQueryTest {
         insert(
             baseline,
             baseline.rootEntryId(),
-            turn(baseline, TurnStartReason.INPUT, settings("prefix")),
+            turn(baseline, TurnStartReason.INPUT, settings(203)),
             1);
     Long prefixUser = insert(baseline, prefixStart, userPayload(), 2);
     Long prefixAssistant = insert(baseline, prefixUser, assistantPayload(0), 3);
@@ -393,7 +391,7 @@ class PostgresqlEntryCurrentQueryTest {
     assertMetricsMatchFullPath(closedPrefix, new EntryPathMetrics(1, 0));
 
     Long inputStart =
-        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.INPUT, settings("input")), 5);
+        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.INPUT, settings(204)), 5);
     Long inputUser = insert(baseline, inputStart, userPayload(), 6);
     Long inputAssistant = insert(baseline, inputUser, assistantPayload(0), 7);
     Long inputEnd = insert(baseline, inputAssistant, closed(inputStart), 8);
@@ -401,10 +399,7 @@ class PostgresqlEntryCurrentQueryTest {
 
     Long continuationStart =
         insert(
-            baseline,
-            closedPrefix,
-            turn(baseline, TurnStartReason.CONTINUATION, settings("continuation")),
-            9);
+            baseline, closedPrefix, turn(baseline, TurnStartReason.CONTINUATION, settings(205)), 9);
     Long continuationAssistant = insert(baseline, continuationStart, assistantPayload(0), 10);
     Long continuationEnd = insert(baseline, continuationAssistant, closed(continuationStart), 11);
     assertMetricsMatchFullPath(continuationEnd, new EntryPathMetrics(2, 0));
@@ -423,7 +418,7 @@ class PostgresqlEntryCurrentQueryTest {
             closedPrefix,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("compaction"),
+                settings(206),
                 baseline.threadId(),
                 null),
             13);
@@ -435,7 +430,7 @@ class PostgresqlEntryCurrentQueryTest {
           insert(
               baseline,
               closedPrefix,
-              turn(baseline, TurnStartReason.INPUT, settings("tools-" + index)),
+              turn(baseline, TurnStartReason.INPUT, settings(300L + index)),
               14 + index * 3);
       Long user = insert(baseline, start, userPayload(), 15 + index * 3);
       Long assistant =
@@ -532,10 +527,7 @@ class PostgresqlEntryCurrentQueryTest {
         null);
   }
 
-  private static BranchSettings settings(String agent) {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("claude".getBytes(StandardCharsets.UTF_8)), "default"));
+  private static BranchSettings settings(long agent) {
+    return new BranchSettings(agent, BuiltinExecution.of(102L, "default"));
   }
 }

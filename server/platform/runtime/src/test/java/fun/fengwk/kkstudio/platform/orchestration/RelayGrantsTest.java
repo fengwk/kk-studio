@@ -265,7 +265,7 @@ class RelayGrantsTest {
     verify(fixture.registry)
         .endExecutionOwner(
             eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), owner.capture());
-    assertEquals(EXECUTION, owner.getValue().holderId());
+    assertEquals(RelayGrants.executionHolder(EXECUTION), owner.getValue().holderId());
   }
 
   @Test
@@ -329,8 +329,7 @@ class RelayGrantsTest {
             argThat(
                 matches ->
                     matches.test(entry(owner, OPERATION, type, fixture.grant.getParams()))
-                        && !matches.test(
-                            entry(owner, GENERATION, type, fixture.grant.getParams()))));
+                        && !matches.test(entry(owner, nextId(), type, fixture.grant.getParams()))));
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
   }
 
@@ -352,7 +351,11 @@ class RelayGrantsTest {
             OPERATION,
             "file",
             FileStreamGrant.newBuilder()
-                .setCopy(FileCopyGrant.newBuilder().setWritePath("/to/file"))
+                .setCopy(
+                    FileCopyGrant.newBuilder()
+                        .setExecutionId(EXECUTION)
+                        .setControlId(TURN)
+                        .setWritePath("/to/file"))
                 .build()
                 .toByteString());
     var read =
@@ -363,7 +366,11 @@ class RelayGrantsTest {
             upload.grant().toBuilder()
                 .setParams(
                     FileStreamGrant.newBuilder()
-                        .setCopy(FileCopyGrant.newBuilder().setReadPath("/from/file"))
+                        .setCopy(
+                            FileCopyGrant.newBuilder()
+                                .setExecutionId(EXECUTION)
+                                .setControlId(TURN)
+                                .setReadPath("/from/file"))
                         .build()
                         .toByteString())
                 .build());
@@ -428,8 +435,8 @@ class RelayGrantsTest {
   @Test
   void delayedDisableHintAfterRecoveryRevokesOnlyTheOriginalLogin() throws Exception {
     RegistryFixture fixture = registryFixture();
-    var oldLogin = new DaemonGrantRegistry.Owner(ACTOR, nextId(), UUID.randomUUID());
-    var newLogin = new DaemonGrantRegistry.Owner(ACTOR, nextId(), UUID.randomUUID());
+    var oldLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
+    var newLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
     var oldGrant = entry(oldLogin, OPERATION, "ide-data", ByteString.EMPTY);
     var newGrant = entry(newLogin, nextId(), "ide-data", ByteString.EMPTY);
     when(fixture.registry.reconcileSnapshot())
@@ -591,10 +598,11 @@ class RelayGrantsTest {
   @MethodSource("executionEntries")
   void targetOwnerRenewsActiveExecutionAndRevokesEndedExecution(DaemonGrantRegistry.Entry entry) {
     RegistryFixture fixture = registryFixture();
+    Long malformedId = nextId();
     var malformed =
         entry(
             new DaemonGrantRegistry.Owner(ACTOR, null, GENERATION),
-            GENERATION,
+            malformedId,
             "file",
             ByteString.copyFrom(new byte[] {0}));
     when(fixture.registry.reconcileSnapshot())
@@ -616,7 +624,7 @@ class RelayGrantsTest {
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
 
     grants.reconcileGrants();
-    verify(lookup, never()).find(GENERATION);
+    verify(lookup, never()).find(malformedId);
     verify(fixture.registry).setHoldersPresent(Map.of(entry.owner(), false));
     verify(fixture.registry)
         .endExecutionOwner(entry.environmentId(), entry.daemonInstanceId(), entry.owner());
@@ -659,8 +667,7 @@ class RelayGrantsTest {
 
   @Test
   void relayOnlySourceSuppressesP2pForNonOwner() {
-    RelayGrants.Target target =
-        issueWithRelayOnly(true, false, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target target = issueWithRelayOnly(true, false, nextId());
 
     assertNotNull(target);
     assertNull(target.p2p());
@@ -668,8 +675,7 @@ class RelayGrantsTest {
 
   @Test
   void relayOnlySourceOwnerMayUseP2p() {
-    RelayGrants.Target target =
-        issueWithRelayOnly(true, false, ACTOR, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target target = issueWithRelayOnly(true, false, ACTOR, nextId());
 
     assertNotNull(target);
     assertNotNull(target.p2p());
@@ -677,8 +683,7 @@ class RelayGrantsTest {
 
   @Test
   void relayOnlyTargetSuppressesP2pForNonOwnerButNotItsOwner() {
-    RelayGrants.Target denied =
-        issueWithRelayOnly(false, true, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target denied = issueWithRelayOnly(false, true, nextId());
     RelayGrants.Target owner = issueWithRelayOnly(false, true, ACTOR);
 
     assertNotNull(denied);
@@ -754,8 +759,7 @@ class RelayGrantsTest {
 
   private RelayGrants.Target issueWithRelayOnly(
       boolean sourceRelayOnly, boolean targetRelayOnly, Long targetOwner) {
-    return issueWithRelayOnly(
-        sourceRelayOnly, targetRelayOnly, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), targetOwner);
+    return issueWithRelayOnly(sourceRelayOnly, targetRelayOnly, nextId(), targetOwner);
   }
 
   private RelayGrants.Target issueWithRelayOnly(
@@ -787,7 +791,7 @@ class RelayGrantsTest {
         ledger,
         fixture,
         environment(SOURCE_ENV, ACTOR, false),
-        environment(TARGET_ENV, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), false));
+        environment(TARGET_ENV, nextId(), false));
   }
 
   private RelayGrants grants(
@@ -869,7 +873,8 @@ class RelayGrantsTest {
         TARGET_ENV,
         INSTANCE,
         null,
-        null);
+        null,
+        "0".repeat(64));
   }
 
   private static JdbcClient jdbcFor(Daemon source, Daemon target) {

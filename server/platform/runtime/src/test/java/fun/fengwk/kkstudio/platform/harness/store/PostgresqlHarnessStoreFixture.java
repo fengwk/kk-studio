@@ -104,6 +104,11 @@ final class PostgresqlHarnessStoreFixture {
 
   private static final AtomicLong FIXTURE_IDS = new AtomicLong(100_000);
 
+  /** Matches the reserved child candidate supplied by SpawnTestSupport.acceptAndJoin. */
+  static Long spawnedThreadId(Long invocationId) {
+    return TestIds.id(100_000L + invocationId);
+  }
+
   static Long nextFixtureId() {
     return FIXTURE_IDS.getAndIncrement();
   }

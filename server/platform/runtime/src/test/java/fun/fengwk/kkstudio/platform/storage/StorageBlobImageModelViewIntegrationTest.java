@@ -185,7 +185,7 @@ class StorageBlobImageModelViewIntegrationTest extends PostgresSpringTestSupport
         "insert into storage_blob(id, sha256, size_bytes, media_type, ref_count)"
             + " values (?, ?, 1, 'image/png', ?)",
         id,
-        id.toString().replace("-", "") + "0".repeat(32),
+        "%064x".formatted(id),
         refCount);
   }
 

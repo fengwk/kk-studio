@@ -35,7 +35,7 @@ public class StorageIntegrationSupport {
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
         userId,
-        "owner-" + userId.toString().substring(0, 20));
+        "owner-" + userId);
     return userId;
   }
 

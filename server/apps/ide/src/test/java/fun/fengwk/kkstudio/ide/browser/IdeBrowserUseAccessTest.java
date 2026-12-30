@@ -64,9 +64,9 @@ class IdeBrowserUseAccessTest {
     assertTrue(gateway.findExactIntent(LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, USER));
     assertFalse(
         gateway.findExactIntent(
-            LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, UUID.randomUUID()));
+            LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, 9007199254740992L));
     assertTrue(
-        gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, UUID.randomUUID()).isEmpty());
+        gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, 9007199254740992L).isEmpty());
     IdeBrowserUseAccess.Proofs proofs =
         gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, USER).orElseThrow();
     IdeBrowserUseAccess.Proofs authenticated =

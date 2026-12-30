@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
-
 /** Verifies the directory event projection against the PostgreSQL-backed HTTP tree. */
 class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final String BASE = "/api/chat-spaces";
@@ -72,8 +71,7 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupp
                 .cookie(actorCookie)
                 .header("Origin", ORIGIN)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    "{\"parentId\":null,\"name\":\"Resumed group\"}"));
+                .content("{\"parentId\":null,\"name\":\"Resumed group\"}"));
     JsonNode currentHttpTree = requestJson(get(treePath).cookie(actorCookie));
     var current = publisher.project(actor.userId(), spaceId);
     var delta = ChatSpaceTreeEventPublisher.diff(baseline, current);

@@ -120,7 +120,7 @@ public final class LocalTurnStoreTestSupport {
             "",
             "",
             "",
-            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "fixture")),
             false);
     Long actor = nextFixtureId();
     Long agent = nextFixtureId();
@@ -231,7 +231,7 @@ public final class LocalTurnStoreTestSupport {
             "",
             "",
             "",
-            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "fixture")),
             false);
     String preparationJson = localPreparation(env);
     String configHash = LocalAgentDriver.configHash(preparationJson, LOCAL_EXECUTION);

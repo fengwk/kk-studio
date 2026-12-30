@@ -161,7 +161,7 @@ class SkillRelayTest {
               return List.of(outdated, unrelated, missing);
             });
     SkillPackage staleSecond = item(SECOND, "second", content(9, 5));
-    SkillPackage revoked = item(UUID.randomUUID(), "revoked", content(8, 5));
+    SkillPackage revoked = item(nextId(), "revoked", content(8, 5));
     daemon(
         inventory(revoked, item(THIRD, "third", content(7, 5)), staleSecond),
         received ->
@@ -171,7 +171,7 @@ class SkillRelayTest {
 
     assertEquals(List.of(FIRST, SECOND, THIRD), installed.stream().map(Installed::id).toList());
     assertEquals(new Installed(THIRD, "third", sha256(large), large.length), installed.getLast());
-    assertEquals(List.of(SECOND.toString(), THIRD.toString()), plan.getRetainIdsList());
+    assertEquals(List.of(SECOND, THIRD), plan.getRetainIdsList());
     assertEquals(
         List.of(item(FIRST, "first", small), item(THIRD, "third", large)), plan.getInstallList());
     assertArrayEquals(small, archives.get(0));
@@ -368,8 +368,7 @@ class SkillRelayTest {
   @Test
   void rejectsAnOversizedPackageBeforeSendingThePlan() throws Exception {
     when(plans.allowed(environmentId))
-        .thenReturn(
-            List.of(new Asset(FIRST, "first", UUID.randomUUID(), "0".repeat(64), (17L << 20) + 1)));
+        .thenReturn(List.of(new Asset(FIRST, "first", nextId(), "0".repeat(64), (17L << 20) + 1)));
     daemon(inventory(), received -> inventory());
 
     assertEquals(SkillRelay.PACKAGE_INVALID, failure(List.of(FIRST)).reason());

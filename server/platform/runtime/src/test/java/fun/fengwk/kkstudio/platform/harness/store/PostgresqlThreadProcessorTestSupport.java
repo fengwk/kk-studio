@@ -150,7 +150,8 @@ final class PostgresqlThreadProcessorTestSupport {
         command.stopRequestId(),
         command.cancelledAt(),
         command.createdAt(),
-        command.submittedBy());
+        command.submittedBy(),
+        command.keyKind());
   }
 
   /** Aligns a fixture request spec with the candidate turn's owner-scoped model identity. */
@@ -159,15 +160,14 @@ final class PostgresqlThreadProcessorTestSupport {
     if (start.settings().execution() == null) {
       return base;
     }
-    TurnIdentity identity = start.identity();
     BuiltinExecution.Selection selection = BuiltinExecution.parse(start.settings().execution());
     ModelDescriptor descriptor = base.model();
-    String encoded = selection.modelId().toString();
+
     return new ModelRequestSpec(
         base.providerType(),
         new ModelDescriptor(
             descriptor.providerRef(),
-            encoded,
+            selection.modelId(),
             descriptor.modelId(),
             descriptor.inputModalities(),
             descriptor.tools(),
@@ -205,7 +205,7 @@ final class PostgresqlThreadProcessorTestSupport {
         .update(
             "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
             actorId,
-            actorId.toString().substring(0, 32));
+            actorId.toString());
     TurnIdentity.AgentRef agent = new TurnIdentity.AgentRef(AGENT_ID, actorId, "builtin");
     TurnReceipt receipt =
         runtime.submitTurn(

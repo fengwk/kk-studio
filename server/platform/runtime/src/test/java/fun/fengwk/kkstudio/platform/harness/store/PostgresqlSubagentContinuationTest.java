@@ -64,7 +64,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -123,10 +122,7 @@ class PostgresqlSubagentContinuationTest {
       Long firstJoin) {}
 
   private static BranchSettings branchSettings(TurnIdentity identity) {
-    return new BranchSettings(
-        identity.agent().agentId(),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(identity.agent().agentId(), BuiltinExecution.of(101L, "v1"));
   }
 
   private Delegation runningChild() {

@@ -1227,7 +1227,7 @@ class PostgresqlCompactionChildTest {
   @Test
   void compactionChildFirstRequestBudgetIsCappedAndVariantRetentionPreserved() {
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "child-session");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 101L);
     resolvedOutputTokens = 9000;
     resolvedCacheControl = cacheControl;
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
@@ -1258,8 +1258,7 @@ class PostgresqlCompactionChildTest {
   @Test
   void compactionChildToolLoopContinuationTurnIsCappedAndVariantRetentionPreserved() {
     resolvedOutputTokens = 1024;
-    resolvedCacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "child-session");
+    resolvedCacheControl = ProviderCacheControl.session(PromptCacheRetention.SHORT, 101L);
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
     Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
@@ -2321,14 +2320,13 @@ class PostgresqlCompactionChildTest {
     BuiltinExecution.Selection selection =
         BuiltinExecution.parse(
             settings.execution() == null ? branchSettings().execution() : settings.execution());
-    ModelSelection model =
-        ModelSelection.model(selection.modelId().toString(), selection.variant());
+    ModelSelection model = ModelSelection.model(selection.modelId(), selection.variant());
     return new ModelRequestSpec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
+            102L,
             model.modelRef(),
-            model.modelRef(),
+            model.modelRef().toString(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

@@ -195,13 +195,8 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         "update provider set http_retry_status_codes = ARRAY[503] where id = ?", providerA.getId());
     assertEquals(
         List.of(503),
-        providerRepository
-            .findHttpRetryPolicy(providerA.getId().toString())
-            .orElseThrow()
-            .retryStatusCodes());
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> providerRepository.findHttpRetryPolicy("owner:provider"));
+        providerRepository.findHttpRetryPolicy(providerA.getId()).orElseThrow().retryStatusCodes());
+    assertThrows(IllegalArgumentException.class, () -> providerRepository.findHttpRetryPolicy(-1L));
 
     // Deleting and recreating a same-name model creates a new asset ID and cannot take over.
     jdbc.update("delete from model where id = ?", modelB);

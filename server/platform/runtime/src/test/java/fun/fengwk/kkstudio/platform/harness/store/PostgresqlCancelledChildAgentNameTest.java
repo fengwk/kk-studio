@@ -76,7 +76,7 @@ class PostgresqlCancelledChildAgentNameTest {
     var prompt =
         new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null);
     Long invocation = nextFixtureId();
-    Long childThread = nextFixtureId();
+    Long childThread = PostgresqlHarnessStoreFixture.spawnedThreadId(invocation);
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new Child(nextFixtureId(), childThread, parent.threadId(), prompt),

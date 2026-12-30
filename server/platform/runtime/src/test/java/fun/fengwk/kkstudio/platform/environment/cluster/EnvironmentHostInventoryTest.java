@@ -44,7 +44,7 @@ class EnvironmentHostInventoryTest {
 
   private static final HostStamp STAMP =
       new HostStamp(EnvironmentId.of(TestIds.id(23)), UUID.randomUUID());
-  private static final Long OWNER = TestIds.id(152);
+  private static final UUID OWNER = TestIds.key(152);
   private static final String CWD = "/host/work space";
 
   private final EnvironmentDaemonServer daemons = mock(EnvironmentDaemonServer.class);

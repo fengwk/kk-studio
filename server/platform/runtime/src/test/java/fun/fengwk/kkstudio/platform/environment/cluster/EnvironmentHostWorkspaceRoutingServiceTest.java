@@ -43,7 +43,7 @@ import java.util.UUID;
 
 class EnvironmentHostWorkspaceRoutingServiceTest {
 
-  private static final Long OWNER = TestIds.id(141);
+  private static final UUID OWNER = TestIds.key(141);
   private static final HostStamp STAMP =
       new HostStamp(EnvironmentId.of(TestIds.id(12)), UUID.randomUUID());
   private static final Long SESSION = TestIds.id(142);
