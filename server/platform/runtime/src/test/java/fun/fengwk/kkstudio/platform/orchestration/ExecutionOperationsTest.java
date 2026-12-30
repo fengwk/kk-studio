@@ -15,6 +15,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -297,19 +298,23 @@ class ExecutionOperationsTest {
         .thenReturn(
             EnvOperationKey.newBuilder().setOperationId(operationId).setKind(Kind.EXEC).build());
     when(registered.matches(Kind.EXEC, EXECUTION, ENVIRONMENT, TURN)).thenReturn(true);
-    when(registered.requestHash()).thenReturn(ExecutionOperations.requestHash(json, "EXEC", args));
+    when(registered.requestHash())
+        .thenReturn(
+            Sha256.hex(json.writeValueAsBytes(List.of("EXEC", List.of(target.toString(), CWD)))));
     when(ledger.findByRequest(EXECUTION, requestKey)).thenReturn(Optional.of(registered));
     when(ledger.visible(operationId)).thenReturn(Optional.of(registered));
     when(access.canUseEnv(ACTOR, target, SPACE)).thenReturn(true);
     var op =
         new ExecutionEnvironmentExec(
-            ledger,
-            grants,
-            json,
-            access,
-            Clock.systemUTC(),
-            registry,
-            mock(PlatformTransactionManager.class));
+            new EnvironmentExecutionService(
+                ledger,
+                grants,
+                json,
+                access,
+                Clock.systemUTC(),
+                registry,
+                mock(PlatformTransactionManager.class)),
+            json);
 
     var replay = json.readTree(op.execute(execution, EXECUTION, args, null).getResultJson());
     assertTrue(replay.path("operationId").isString());
@@ -323,6 +328,10 @@ class ExecutionOperationsTest {
                 List.of("start", requestKey.toString(), target.toString(), "/changed"),
                 null)
             .getErrorCode());
+    when(ledger.visible(operationId)).thenReturn(Optional.empty());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        op.execute(execution, EXECUTION, args, null).getErrorCode());
     verifyNoInteractions(grants, registry);
   }
 

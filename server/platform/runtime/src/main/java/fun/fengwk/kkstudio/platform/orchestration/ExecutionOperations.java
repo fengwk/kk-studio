@@ -4,13 +4,11 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -18,9 +16,14 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.CopyGrants;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.ExecGrant;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.Reference;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.Rejection;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.Status;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -148,38 +151,16 @@ public class ExecutionOperations implements ExecutionCallHandler {
     }
   }
 
-  static String requestHash(ObjectMapper json, String kind, List<String> args) {
-    return Sha256.hex(json.writeValueAsBytes(List.of(kind, args.subList(2, args.size()))));
-  }
-
-  static Long resolveOperationId(
-      PostgresqlEnvOperationLedger ledger, Long source, List<String> args) {
-    Long id = operationId(args);
-    if (id != null || args.size() != 2) {
-      return id;
+  static Reference operationReference(List<String> args) {
+    if (args.size() != 2) {
+      return null;
+    }
+    Long id = parseId(args.get(1));
+    if (id != null) {
+      return new Reference(id, null);
     }
     UUID key = Uuids.parseCanonicalOrNull(args.get(1));
-    return key == null
-        ? null
-        : ledger.findByRequest(source, key).map(op -> op.key().getOperationId()).orElse(null);
-  }
-
-  static ExecutionResult replay(
-      ObjectMapper json,
-      PostgresqlEnvOperationLedger ledger,
-      PostgresqlEnvOperationLedger.Operation op,
-      Kind kind,
-      Long source,
-      Execution execution,
-      String requestHash) {
-    if (!op.matches(kind, source, execution.environment(), execution.controlId())
-        || !requestHash.equals(op.requestHash())) {
-      return invalid();
-    }
-    return ledger
-        .visible(op.key().getOperationId())
-        .map(visible -> outcome(json, visible))
-        .orElseGet(ExecutionOperations::forbidden);
+    return key == null ? null : new Reference(null, key);
   }
 
   static ExecutionResult invalid() {
@@ -194,19 +175,33 @@ public class ExecutionOperations implements ExecutionCallHandler {
     return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
   }
 
-  static ExecutionResult outcome(ObjectMapper json, PostgresqlEnvOperationLedger.Operation op) {
-    String state = op.outcome() == null ? "PENDING" : op.outcome();
-    return success(
-        json,
-        op.exitCode() == null
-            ? Map.of("operationId", Long.toString(op.key().getOperationId()), "status", state)
-            : Map.of(
-                "operationId",
-                Long.toString(op.key().getOperationId()),
-                "status",
-                state,
-                "exitCode",
-                op.exitCode()));
+  static ExecutionResult environmentResult(
+      ObjectMapper json, EnvironmentExecutionService.Result result) {
+    return switch (result) {
+      case Rejection rejection -> switch (rejection) {
+        case INVALID -> invalid();
+        case FORBIDDEN -> forbidden();
+        case UNAVAILABLE -> unavailable();
+      };
+      case ExecGrant grant -> success(
+          json, Map.of("operationId", grant.id().toString(), "target", grant.target()));
+      case CopyGrants grants -> {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("operationId", grants.id().toString());
+        fields.put("read", grants.read());
+        fields.put("write", grants.write());
+        yield success(json, fields);
+      }
+      case Status status -> {
+        String state = status.outcome() == null ? "PENDING" : status.outcome();
+        String id = status.id().toString();
+        yield success(
+            json,
+            status.exitCode() == null
+                ? Map.of("operationId", id, "status", state)
+                : Map.of("operationId", id, "status", state, "exitCode", status.exitCode()));
+      }
+    };
   }
 
   public static ExecutionResult failure(ExecutionErrorCode code) {
