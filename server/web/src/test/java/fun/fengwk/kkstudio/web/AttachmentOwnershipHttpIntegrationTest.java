@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -31,8 +32,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -41,14 +40,10 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
@@ -61,6 +56,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -89,9 +85,6 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private InMemoryS3StorageService s3;
   @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceShares chatSpaceShares;
-  @Autowired private SessionBlobRefManager refs;
-  @Autowired private PlatformTransactionManager transactions;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private SkillRelay skills;
@@ -331,10 +324,10 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
     // A different Session's hold preserves the shared credential, but a READY upload alone does
     // not.
-    releaseRef(aliceSession, blobId);
+    deleteLastBranch(alice, aliceSpace, aliceSession);
     assertEquals(2, blobRefCount(blobId));
     assertResourceBytes(bob, aliceToken);
-    releaseRef(bobSession, blobId);
+    deleteLastBranch(bob, bobSpace, bobSession);
     assertEquals(1, blobRefCount(blobId));
     assertEquals(
         Long.valueOf(blobId),
@@ -413,12 +406,18 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     return new Upload(pending.id(), ready.get("blobId").asText());
   }
 
-  private String createSpace(String title, String username) {
+  private String createSpace(String title, String username) throws Exception {
     Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
     var space = chatSpaces.create(administratorId, title + " chat");
-    chatSpaces.putMember(administratorId, space.id(), userId(username), Role.OWNER);
-    chatSpaceShares.share(administratorId, space.id(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
-    chatSpaceShares.share(administratorId, space.id(), AssetKind.AGENT, agentId);
+    Long recipient = userId(username);
+    chatSpaces.putMember(administratorId, space.id(), recipient);
+    for (String asset : List.of("environments/" + ENVIRONMENT_ID, "agents/" + agentId)) {
+      mvc.perform(
+              put("/api/platform/" + asset + "/shares/" + recipient)
+                  .cookie(administrator)
+                  .header("Origin", ORIGIN))
+          .andExpect(status().isNoContent());
+    }
     return space.id().toString();
   }
 
@@ -428,8 +427,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void addMember(String spaceId, Long userId) {
-    chatSpaces.putMember(
-        WebAccountTestFixture.adminUserId(jdbc), Long.valueOf(spaceId), userId, Role.MEMBER);
+    chatSpaces.putMember(WebAccountTestFixture.adminUserId(jdbc), Long.valueOf(spaceId), userId);
   }
 
   private ResultActions createSession(Cookie owner, String spaceId, String message)
@@ -501,10 +499,36 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(content().bytes(CONTENT));
   }
 
-  private void releaseRef(String sessionId, String blobId) {
-    new TransactionTemplate(transactions)
-        .executeWithoutResult(
-            ignored -> refs.releaseRef(Long.valueOf(sessionId), Long.valueOf(blobId)));
+  private void deleteLastBranch(Cookie actor, String spaceId, String sessionId) throws Exception {
+    var branch =
+        jdbc.queryForMap(
+            "select t.id,t.name,t.version,c.payload->>'identity' as control from harness_thread t join harness_thread_command c on c.thread_id=t.id where t.session_id=? and t.kind='USER' and c.payload->>'identity' is not null",
+            Long.valueOf(sessionId));
+    postJson(
+            "/api/harness/threads/" + branch.get("id") + "/stop",
+            actor,
+            mapper.writeValueAsString(
+                Map.of(
+                    "controlId",
+                    branch.get("control"),
+                    "stopRequestId",
+                    UUID.randomUUID().toString(),
+                    "expectedVersion",
+                    branch.get("version"))))
+        .andExpect(status().isAccepted());
+    String path = "/api/chat-spaces/" + spaceId + "/threads/" + branch.get("id");
+    String confirmation = "Attachment session/" + branch.get("name");
+    mvc.perform(
+            delete(path)
+                .cookie(administrator)
+                .header("Origin", ORIGIN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(
+                        Map.of("confirmation", confirmation, "lastBranch", true))))
+        .andExpect(status().isNoContent());
+    assertEquals(
+        0, count("select count(*) from harness_session where id=?", Long.valueOf(sessionId)));
   }
 
   private ResultActions postJson(String path, Cookie user, String body) throws Exception {
