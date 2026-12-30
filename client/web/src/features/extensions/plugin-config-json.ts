@@ -19,9 +19,9 @@ export type StrictJsonUpdateResult =
 
 /**
  * 递归检查对象属性是否存在重复键。
- * 返回具体的重复键名（可能为 ""），若无重复返回 null。
+ * 只返回重复键的起始偏移，不回显输入。
  */
-function findDuplicateKeyInNode(node: Node): string | null {
+function findDuplicateKeyInNode(node: Node): number | null {
   if (node.type === 'object' && node.children) {
     const seenKeys = new Set<string>()
     for (const child of node.children) {
@@ -29,7 +29,7 @@ function findDuplicateKeyInNode(node: Node): string | null {
         const keyNode = child.children[0]
         const key = keyNode.value as string
         if (seenKeys.has(key)) {
-          return key
+          return keyNode.offset
         }
         seenKeys.add(key)
         // 递归检查属性值
@@ -90,9 +90,9 @@ export function parseStrictJsonContainer(
     return { ok: false, error: `Root JSON value must be ${expectedType ?? 'an object or array'}` }
   }
 
-  const duplicateKey = findDuplicateKeyInNode(tree)
-  if (duplicateKey !== null) {
-    return { ok: false, error: `Duplicate key detected: "${duplicateKey}"` }
+  const offset = findDuplicateKeyInNode(tree)
+  if (offset !== null) {
+    return { ok: false, error: `Duplicate key at offset ${offset}` }
   }
 
   return { ok: true, tree }

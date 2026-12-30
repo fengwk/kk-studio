@@ -693,9 +693,21 @@ describe('PluginConfigModal', () => {
     expect(onSuccess).toHaveBeenCalledTimes(1)
   })
 
-  it('clears in-memory secrets on unmount and keeps global mutationCache empty', () => {
+  it('does not restore unsubmitted secret text on remount', async () => {
+    const user = userEvent.setup()
+    async function selectSet() {
+      await user.click(screen.getByRole('button', { name: 'Operation for apiKey' }))
+      await user.click(screen.getByRole('option', { name: '设置新值' }))
+      return screen.getByLabelText('New secret for apiKey')
+    }
     const { unmount } = renderModal()
+    const input = await selectSet()
+    await user.type(input, 'local-draft')
+    expect(input).toHaveValue('local-draft')
     unmount()
+    renderModal()
+    expect(await selectSet()).toHaveValue('')
+    expect(request).not.toHaveBeenCalled()
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
   })
 

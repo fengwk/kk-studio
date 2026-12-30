@@ -473,6 +473,68 @@ describe('PluginConfigModal nested editing', () => {
     expect(values.settingsJson).toBe('{"manual":1}')
   })
 
+  it.each([
+    ['outputs[0]', 0, true],
+    ['entries[1]', 0, true],
+    ['entries[0]', 0, false],
+    ['entries[0]', 1, false],
+  ] as const)('deleting %s during a read in entries[%i] preserves only stable paths', async (target, index, stable) => {
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
+    renderModal()
+    const row = screen.getByRole('group', { name: `entries[${index}]` })
+    fireEvent.click(within(row).getByRole('button', { name: 'note 的多行/JSON 文本编辑器' }))
+    const read = deferredRead('{"imported":1}')
+    fireEvent.change(fileInputOf(), { target: { files: [read.file] } })
+    expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
+    const other = target === 'outputs[0]'
+    const scope = other ? within(screen.getByRole('group', { name: 'entries[1]' })) : screen
+    fireEvent.click(scope.getByRole('button', { name: `删除 ${target}` }))
+    if (!stable) fireEvent.click(screen.getByRole('button', { name: '添加 entries 条目' }))
+    read.release()
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存配置' })).toBeEnabled())
+    const { entries } = await save()
+    if (stable) {
+      expect(entries).toMatchObject(other
+        ? [{ id: 'a', note: '{"imported":1}' }, { id: 'b', outputs: [] }]
+        : [{ id: 'a', note: '{"imported":1}' }])
+    } else {
+      expect(entries).toMatchObject([{ id: 'b' }, { id: '' }])
+      expect(JSON.stringify(entries)).not.toContain('imported')
+    }
+  })
+
+  it('omits optional containers but preserves explicit empty and defaulted arrays', async () => {
+    const raw = { type: 'array', items: { type: 'string' } }
+    const properties = {
+      options: { type: 'object', properties: { count: { type: 'integer' } }, required: [], additionalProperties: false },
+      rows: WORKFLOW_SCHEMA.properties.entries, tags: raw, requiredTags: raw, defaults: raw,
+    }
+    vi.mocked(request).mockResolvedValue(nestedPlugin)
+    renderModal({ ...nestedPlugin, configuration: {
+      ...nestedPlugin.configuration!, defaults: { defaults: ['initial'] },
+      valuesSchema: { ...WORKFLOW_SCHEMA, properties, required: ['requiredTags'] },
+      valuesJson: '{"options":{"count":1},"rows":[],"tags":[],"requiredTags":[],"defaults":[]}',
+    } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'count' }), { target: { value: '-' } })
+    for (const name of ['options', 'rows', 'tags']) {
+      fireEvent.click(screen.getByRole('button', { name: `未设置 ${name}` }))
+    }
+    expect(screen.queryByRole('button', { name: /^未设置 / })).not.toBeInTheDocument()
+    expect(await save()).toEqual({ requiredTags: [], defaults: [] })
+  })
+
+  it('reports duplicate position without echoing imported keys or replacing text', async () => {
+    renderModal()
+    fireEvent.click(screen.getByRole('button', { name: 'settingsJson 的多行/JSON 文本编辑器' }))
+    const read = deferredRead('{"marker":1,"marker":2}')
+    fireEvent.change(fileInputOf(), { target: { files: [read.file] } })
+    read.release()
+    const error = await screen.findByRole('alert')
+    expect(error).toHaveTextContent('Duplicate key at offset 12')
+    expect(error).not.toHaveTextContent('marker')
+    expect(screen.getByRole('textbox', { name: 'settingsJson' })).toHaveValue(JSON.parse(WORKFLOW_VALUES_JSON).settingsJson)
+  })
+
   it('keeps edits made in other fields while a file read is still pending', async () => {
     vi.mocked(request).mockResolvedValue(nestedPlugin)
     renderModal()

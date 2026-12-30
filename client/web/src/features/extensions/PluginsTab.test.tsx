@@ -758,6 +758,32 @@ describe('PluginsTab', () => {
     expect(client.checkConnection).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a disappeared check closed across same-id return and late settlement', async () => {
+    const user = userEvent.setup()
+    const pending = deferred<PluginConnectionCheckDTO>()
+    vi.mocked(client.checkConnection).mockReturnValueOnce(pending.promise).mockResolvedValue(checkResult())
+    vi.mocked(client.listPlugins).mockResolvedValue([checkablePlugin()])
+    renderTab()
+    await screen.findByText('OpenCLI Probe')
+    await user.click(checkButton('OpenCLI Probe'))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    queryClient.setQueryData(queryKeys.plugins.list, [])
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    queryClient.setQueryData(queryKeys.plugins.list, [checkablePlugin()])
+    await screen.findByText('OpenCLI Probe')
+    const opener = checkButton('OpenCLI Probe')
+    expect(opener).toBeDisabled()
+    fireEvent.click(opener)
+    expect(client.checkConnection).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => pending.resolve(checkResult()))
+    expect(opener).toBeEnabled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(opener)
+    expect(client.checkConnection).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
   it('discards a late response for a plugin the user has left', async () => {
     const user = userEvent.setup()
     vi.mocked(client.listPlugins).mockResolvedValue([

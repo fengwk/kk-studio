@@ -40,7 +40,7 @@ function PluginConnection({
   const [awaitReceipt, setAwaitReceipt] = useState(false)
   const [prepareError, setPrepareError] = useState<string | null>(null)
   const [completeError, setCompleteError] = useState<string | null>(null)
-  const [loginOpened, setLoginOpened] = useState(false)
+  const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [preparePending, setPreparePending] = useState(false)
   const [completePending, setCompletePending] = useState(false)
 
@@ -52,6 +52,7 @@ function PluginConnection({
   const setAttempt = useCallback((attempt: string | null) => {
     attemptRef.current = attempt
     setAuthAttemptId(attempt)
+    setLoginUrl(null)
     setAwaitReceipt(false)
   }, [])
 
@@ -114,7 +115,6 @@ function PluginConnection({
     setPrepareError(null)
     setCompleteError(null)
     setCallbackUrl('')
-    setLoginOpened(false)
     // 开始新 prepare 时清空旧 nonce，绝不复活旧 attemptId
     setAttempt(null)
 
@@ -130,7 +130,7 @@ function PluginConnection({
       setAttempt(data.authAttemptId)
       if (data.loginUrl) {
         window.open(data.loginUrl, '_blank', 'noopener,noreferrer')
-        setLoginOpened(true)
+        setLoginUrl(data.loginUrl)
       }
     } catch (err) {
       if (!mountedRef.current) return
@@ -210,7 +210,6 @@ function PluginConnection({
                 onChange={(next) => {
                   setSelectedRegion(next)
                   setAttempt(null)
-                  setLoginOpened(false)
                   setCompleteError(null)
                   setCallbackUrl('')
                 }}
@@ -238,6 +237,16 @@ function PluginConnection({
                 ? t('plugins.connectDialog.preparing')
                 : t('plugins.connectDialog.openLogin')}
             </Button>
+            {loginUrl && !awaitReceipt ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                onClick={() => window.open(loginUrl, '_blank', 'noopener,noreferrer')}
+              >
+                {t('plugins.connectDialog.reopenLogin')}
+              </Button>
+            ) : null}
             {prepareError ? (
               <span className="inline-hint danger" role="alert">
                 {prepareError}
@@ -262,7 +271,7 @@ function PluginConnection({
               }}
             />
             <span className="inline-hint">
-              {loginOpened
+              {loginUrl
                 ? t(automatic ? 'plugins.connectDialog.automaticHint' : 'plugins.connectDialog.afterLoginHint')
                 : t('plugins.connectDialog.beforeLoginHint')}
             </span>

@@ -54,7 +54,7 @@ describe('plugin-config-json', () => {
     const resRoot = parseStrictJsonObject(dupRoot)
     expect(resRoot.ok).toBe(false)
     if (!resRoot.ok) {
-      expect(resRoot.error).toContain('Duplicate key detected: "a"')
+      expect(resRoot.error).toBe('Duplicate key at offset 17')
     }
 
     // 2. Empty string key duplicate
@@ -62,7 +62,7 @@ describe('plugin-config-json', () => {
     const resEmptyKey = parseStrictJsonObject(dupEmptyKey)
     expect(resEmptyKey.ok).toBe(false)
     if (!resEmptyKey.ok) {
-      expect(resEmptyKey.error).toContain('Duplicate key detected: ""')
+      expect(resEmptyKey.error).toBe('Duplicate key at offset 8')
     }
 
     // 3. Escape equivalent keys
@@ -70,7 +70,7 @@ describe('plugin-config-json', () => {
     const resEscaped = parseStrictJsonObject(dupEscaped)
     expect(resEscaped.ok).toBe(false)
     if (!resEscaped.ok) {
-      expect(resEscaped.error).toContain('Duplicate key detected: "foo"')
+      expect(resEscaped.error).toBe('Duplicate key at offset 11')
     }
 
     // 4. Nested duplicate empty key
@@ -78,7 +78,7 @@ describe('plugin-config-json', () => {
     const resNestedEmpty = parseStrictJsonObject(dupNestedEmpty)
     expect(resNestedEmpty.ok).toBe(false)
     if (!resNestedEmpty.ok) {
-      expect(resNestedEmpty.error).toContain('Duplicate key detected: ""')
+      expect(resNestedEmpty.error).toBe('Duplicate key at offset 25')
     }
 
     // 5. Duplicate in array item
@@ -86,7 +86,7 @@ describe('plugin-config-json', () => {
     const resInArray = parseStrictJsonObject(dupInArray)
     expect(resInArray.ok).toBe(false)
     if (!resInArray.ok) {
-      expect(resInArray.error).toContain('Duplicate key detected: ""')
+      expect(resInArray.error).toBe('Duplicate key at offset 18')
     }
   })
 
