@@ -60,7 +60,7 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 
 | 任务 | 入口 | 前置条件与影响 |
 | --- | --- | --- |
-| 暂存 Daemon 发布资产 | [daemon/prepare-release.sh](daemon/prepare-release.sh) `<release-tag> <os> <arch>` | 发布流程以 [`environment/`](../environment/README.md) 的 Go 源码构建平台二进制，并将 `ide-extension/`、受管 code-server、LocalAgent bridge 与许可文件打入发行归档；目标平台、归档布局和校验文件由发布工具负责；本步骤不上传发布 |
+| 暂存 Daemon 发布资产 | [daemon/prepare-release.sh](daemon/prepare-release.sh) `<release-tag> <os> <arch>` | 发布流程以 [`environment/`](../environment/README.md) 的 Go 源码构建平台二进制，并将 `ide-extension/`、受管 code-server、LocalAgent bridge 与许可文件打入发行归档；可用 `IDE_ARCHIVE_DIR` 指向与应用打包共用的官方 code-server 归档目录，指定后缺包或 SHA-256 不符即失败，不回退到下载；Node 许可和 npm 依赖仍需单独获取。本步骤不上传发布 |
 | 备份、冻结旧库、建空库 | [ops/reset-database.sh](ops/reset-database.sh) | psql/pg_dump/pg_restore/createdb、Node，owner 或 superuser 且有建库权限、无其它会话；完整备份与校验写仓库外，旧库改名禁连接，按原元数据建空库；非 `--yes` 需交互确认 |
 
 配置导出与导入在产品的「设置 → 同步」完成。个人配置 YAML 不含 Provider 凭据或环境注册令牌，但分享前仍须检查自填内容。

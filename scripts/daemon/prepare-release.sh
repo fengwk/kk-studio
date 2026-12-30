@@ -26,6 +26,7 @@ usage() {
   echo 'Usage: scripts/daemon/prepare-release.sh <tag> <os> <arch>'
   echo 'Stages a Daemon tar.gz and its SHA256 and metadata under environment/release/<os>-<arch>.'
   echo 'Requires Node 24+ and npm on PATH to build the locked LocalAgent bundle.'
+  echo 'IDE_ARCHIVE_DIR may point to the pinned code-server release archives instead of downloading them.'
 }
 die() { echo "ERROR: $*" >&2; exit 1; }
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -68,7 +69,7 @@ main() {
   checksum="$artifact.sha256"
   metadata="kk-cli-${tag}-${os}-${arch}.json"
   if [ "$os" = windows ]; then bin_name=kk-cli.exe; node_name=node.exe; else bin_name=kk-cli; node_name=node; fi
-  local host_goos= host_arch native=false
+  local host_goos='' host_arch native=false
   case "$(uname -s)" in Linux) host_goos=linux ;; Darwin) host_goos=darwin ;; esac
   host_arch=$(uname -m)
   case "$host_arch" in x86_64) host_arch=amd64 ;; aarch64) host_arch=arm64 ;; esac
@@ -83,7 +84,11 @@ main() {
   fi
   local runtime_archive
   runtime_archive="$WORK_DIR/code-server.tar.gz"
-  curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$runtime_archive" "$runtime_url"
+  if [ -n "${IDE_ARCHIVE_DIR:-}" ]; then
+    cp "$IDE_ARCHIVE_DIR/${runtime_url##*/}" "$runtime_archive"
+  else
+    curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$runtime_archive" "$runtime_url"
+  fi
   [ "$(sha256_of "$runtime_archive")" = "$runtime_sha" ] || die 'code-server SHA256 mismatch'
   tar -xzf "$runtime_archive" -C "$STAGING_DIR/runtime/code-server" --strip-components=1
   [ "$("$NODE_BIN" -p 'require(process.argv[1]).version' "$STAGING_DIR/runtime/code-server/package.json")" = "$server_version" ] ||

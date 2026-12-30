@@ -133,6 +133,7 @@ printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{
     GO_BIN: '', // Use the fixture compiler through the default PATH lookup.
     NODE_BIN: nodeBin,
     PATH: `${path.join(fixture, 'bin')}${path.delimiter}${process.env.PATH}`,
+    IDE_ARCHIVE_DIR: '',
     FIXTURE_RUNTIME: runtime,
     FIXTURE_NODE_LICENSE: path.join(fixture, 'node-LICENSE'),
     FIXTURE_OVERLAY_FAIL: 'no',
@@ -143,6 +144,14 @@ printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{
   const badInput = build({ FIXTURE_RUNTIME: path.join(fixture, 'invalid-runtime.tar.gz') })
   assert.equal(badInput.status, 1)
   assert.match(badInput.stderr, /code-server SHA256 mismatch/)
+  const cache = path.join(fixture, 'release cache')
+  const missing = build({ IDE_ARCHIVE_DIR: cache })
+  assert.notEqual(missing.status, 0)
+  assert.match(missing.stderr, /runtime\.tar\.gz/)
+  write('release cache/runtime.tar.gz', 'damaged')
+  const corrupted = build({ IDE_ARCHIVE_DIR: cache })
+  assert.equal(corrupted.status, 1)
+  assert.match(corrupted.stderr, /code-server SHA256 mismatch/)
   const badLicense = build({ FIXTURE_NODE_LICENSE: runtime })
   assert.equal(badLicense.status, 1)
   assert.match(badLicense.stderr, /Node license SHA256 mismatch/)
@@ -204,4 +213,6 @@ printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{
   // Ensure a timestamp from the second run cannot match due to gzip's one-second resolution.
   await new Promise((resolve) => setTimeout(resolve, 1000))
   assert.equal(stage({ GO_BIN: path.join(fixture, 'bin/go') }), first)
+  // The pinned local input must produce exactly the same archive without a network fallback.
+  assert.equal(stage({ IDE_ARCHIVE_DIR: fixture, FIXTURE_RUNTIME: 'unavailable' }), first)
 })
