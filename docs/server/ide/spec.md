@@ -21,6 +21,13 @@
 | `bindingEpoch` | 已提交绑定代次（正 int64，满足 `bindingEpoch <= revision`），换代即废止旧流与 Cookie |
 | `environmentId` + `daemonInstanceId` | 环境数字 ID 与进程 UUID。Daemon 重启后，旧绑定与旧快照失效 |
 
+### 如何判断响应是否过期
+
+- `ide-use.revision` 排序同一事件连接上的整份使用声明；`intentRevision` 标识其中某次开窗意图首次出现的位置。
+- Daemon 实例内的快照 `revision` 排序视图状态。`bindingEpoch` 只标识当前绑定，切目录不换代。重绑时不能假设新代次等于旧代次加一。
+- [重绑注册](../../../environment/internal/ide/view_open.go)待确认时，Daemon 暂停旧绑定访问。若 code-server 未直接确认，核对同一进程代次的原生视图清单：同一工作区的 `OPEN` 记录已是新代次则提交，仍是旧代次则解除待定并返回注册错误；无法核实则保留为 `CLOSING`、`cleanupFailed=true`，等待显式关闭。
+- 共享文档的 `revision` 用于校验编辑所依据的内容，不可与上述任一版本比较。
+
 ## 控制协议与管理 API
 
 - **7 类 Protobuf 命令**（定义于 [`ide.proto`](../../../server/platform/daemon-server/src/main/protocol/ide.proto)）：`OPEN_VIEW`、`CHANGE_DIRECTORY`、`COLLAPSE_MOBILE`、`CLOSE_VIEW`、`RELEASE_CONNECTION`、`REVOKE_VIEW_ACCESS`、`LIST_VIEWS`。`LIST_VIEWS` 只用于 Server 向 Daemon 读取当前实例快照以对账和复核授权，不是面向用户的窗口清单。
@@ -32,9 +39,11 @@
 | 相对接口 | 核心语义与限额 |
 | --- | --- |
 | `PUT /{viewId}` | `action: create / resume / recover`；确认 `OPEN` 可进入后签发一次性 bootstrap 票据与 `ide-data` grant |
-| `PUT /{viewId}/directory` | 切换受管目录（`bridgeCommandTimeout = 20s`）；新 host 确认后落盘 `.code-workspace` |
+| `PUT /{viewId}/directory` | 切换受管目录（`bridgeCommandTimeout = 20s`）；扩展确认后落盘 `.code-workspace` |
 | `POST /{viewId}/apply-mobile-layout` | 折叠原生侧栏与面板（不改用户设置） |
 | `POST /{viewId}/close` | `discard=false` 走原生关闭流程，已同步的共享草稿无需另存；`discard=true` 请求强制关闭，受窗口状态限制 |
+
+### 从登记到签发入口
 
 **开窗登记**：先在 `/ws/client` 的 `events` 流上发 `ide-use`，登记 `{browserSessionId, publicKey, revision, views[]}`。公钥为 32 字节的无填充 base64url 编码；每条连接固定标签页，最多登记 64 个不重复的 `viewId`。每项带 `environmentId`、`viewId`、`claimId`，另在开窗意图和已绑定的 `bindingEpoch` 中二选一，只有后者可证明仍在使用。列表 `revision` 为正数，递增时整表替换，同版本同内容幂等，倒退或同版本不同内容拒绝。`ide-use-accepted.intents[]` 按 `viewId`、`claimId` 返回意图首次登记的 `intentRevision`，不表示开窗成功。
 
@@ -46,7 +55,11 @@
 
 可直接进入时，Owner 等待 Daemon 确认数据授权并复核当前公钥后，返回 `entryUrl`、`daemonPublicKey` 和可选 `p2p`。切目录、折叠和关闭均需 `browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId`；核对未释放的绑定、用户、事件连接上的使用声明及原范围使用权。切目录另需 `directory`，返回更新后的视图；折叠和关闭成功返回 204。
 
-**切目录和关闭**：切目录先由扩展宿主确认目标，再写工作区文件、提交快照版本。迟到的确认须仍匹配 `OPEN` 视图、代次、操作 ID 和目标目录。持久化失败转入 `CLOSING`，再次关闭须 `discard=true`，否则返回 `IDE_CONTROL_UNAVAILABLE`。对 `OPEN` 视图，桥接可用且未因结果未知允许强关时，直接强关返回 `BUSY`（HTTP 409 `IDE_UNAVAILABLE`）。桥接不可用时普通关闭返回 `IDE_CONTROL_UNAVAILABLE`，用户确认后可强关。
+### 切目录和关闭
+
+切目录先由扩展宿主确认目标（同一根目录无需重启），再写工作区文件、提交快照版本。迟到的确认须仍匹配 `OPEN` 视图、代次、操作 ID 和目标目录。持久化失败转入 `CLOSING`，再次关闭须 `discard=true`，否则返回 `IDE_CONTROL_UNAVAILABLE`。
+
+对 `OPEN` 视图，桥接可用且未因结果未知允许强关时，直接强关返回 `BUSY`（HTTP 409 `IDE_UNAVAILABLE`）。桥接不可用时普通关闭返回 `IDE_CONTROL_UNAVAILABLE`，用户确认后可强关。
 
 ## 结构化错误与状态对账
 
@@ -61,11 +74,12 @@
 | `STALE_BINDING` / `CLAIM_CONFLICT` / `IDE_CONFLICT` | 409 | 代次过期、同 claim 参数漂移或跨节点冲突；纯读快照对账 |
 | `IDE_CAPACITY_EXCEEDED` / `VIEW_IN_USE` | 409 | 达 64 视图上限 / 其他连接的绑定未释放且未到期；退避重试或另开视图 |
 | `IDE_OUTCOME_UNKNOWN` / `IDE_CLEANUP_FAILED` | 409 | 命令已发但结果未知 / 清理未完成；只读对账不重放 |
-| `IDE_CONTROL_UNAVAILABLE` / `IDE_PROTOCOL_ERROR` / `IDE_UNAUTHORIZED` | 409 | 无控制通道（可显式强关）/ 快照违反不变量 / 集群内部 HMAC 401 |
+| `IDE_CONTROL_UNAVAILABLE` / `IDE_PROTOCOL_ERROR` / `IDE_UNAUTHORIZED` | 409 | 无控制通道（可显式强关）/ 快照违反不变量 / 集群握手被拒（401 或 403） |
 
 ## 会话 Cookie、续期与在途复核
 
-- **宿主 HTTP 请求**：Owner 核验 Cookie 和访问权（失败 401）。非 GET/HEAD 必须精确匹配 IDE Origin。视图内路径须以 `/` 开头，禁止 `//`、反斜杠、点段及编码的点、斜杠、反斜杠或 NUL，违反返回 400；查询参数禁用 `folder`、`ew`，`workspace` 至多一次且须属于授权工作区，否则返回 403。无路由或隧道返回 503，隧道与授权对应的控制连接不一致返回 409。向 Daemon 转发时去除 Cookie、Authorization、Origin、Referer 和集群身份头，不向浏览器转发宿主的 Set-Cookie。跨节点 Mux 请求体按流的 FIN 定界，不以转发请求包装器的 HTTP 内容长度定界。
+- **宿主 HTTP 请求**：Owner 核验 Cookie 和访问权（失败 401）。非 GET/HEAD 必须精确匹配 IDE Origin。视图内路径须以 `/` 开头，禁止 `//`、反斜杠、点段及编码的点、斜杠、反斜杠或 NUL，违反返回 400；查询参数禁用 `folder`、`ew`，`workspace` 至多一次且须属于授权工作区，否则返回 403。无路由或隧道返回 503，隧道与授权对应的控制连接不一致返回 409。向 Daemon 转发时去除 Cookie、Authorization、Origin、Referer 和集群身份头，不向浏览器转发宿主的 Set-Cookie。
+- **跨节点复用流（Mux）**：网关只额外携带单个视图会话 Cookie，不复制浏览器原始 Cookie 头；两端按[请求头规则](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeDataHeaderPolicy.java)校验。请求体按流的结束标记 FIN 定界，不以转发请求包装器的 HTTP 内容长度定界。Owner 已提交响应后若处理失败，取消流，不发正常 FIN，避免把截断响应当成完整内容。
 - **响应路径**：宿主返回的站内绝对路径 `Location` 改写到浏览器视图下；越界的 Service Worker 作用域收窄到视图根。
 - **Bootstrap 一次性跳转与 Cookie**：签发 **30 秒**一次性 HMAC 票据；`GET /ide/{env}/{view}/__ide/bootstrap?token=...` 核验后写入视图级 `kk_ide_session` Cookie（`Path=/ide/{env}/{view}/`、`Max-Age=43200` 即 12 小时、`HttpOnly; SameSite=Strict`，HTTPS 加 `Secure`）并 303 跳转工作区。票据由 Owner 本地保存；非 GET 返回 405，票据无效、已消费或过期返回 410。
 - **跨源探测与自动续期**（`GET / POST /ide/{env}/{view}/__ide/session`）：
@@ -73,6 +87,38 @@
   - 响应码语义：`200 {serverTime, expiresAt}`、`401`（会话失效）、`403`（来源不符；若为 `CHAT_SPACE_ACCESS_REVOKED` 则清 Cookie、卸载 iframe）、`409`（转绑定对账）、`503`（保留状态待重连）。
 - **在途复核**：`ide-http` 在途流每 **5 秒**复核授权（硬截止 **10 秒**）。Server 每 **60 秒**以及在 `READY`、权限变更或环境删除时复核，续发或撤销 `ide-data` 授权。单次租期 **10 分钟**；Daemon 的控制连接断开时会清除授权、关闭对等会话，不能依赖剩余租期继续传输。
 - **数据桥接**：浏览器 MessagePort（`kk-studio.ide.connect`）分块 ≤ **64 KiB**；托管 code-server 补丁在初次 remote-agent 握手遇断开时最多重试 **5** 次。
+
+## 共享文档操作
+
+[文档服务](../../../environment/internal/ide/document_service.go)按实际视图、绑定代次、未到期的占用期限和 code-server 进程代次接纳连接。即使回收推迟，原占用期限届满仍切断文档流。下列错误是[文档协议](../../../environment/internal/ide/documents/protocol.go)响应码，不是管理 API 的 HTTP 状态。
+
+### 从打开到保存
+
+请求为 UTF-8 JSON，必填 `op` 和连接内不重复的 `id`（1–64 字节 ASCII），拒绝重复或多余字段。除 `list` 外都带 `path`：宿主绝对路径，须已清理、无 NUL、最多 `4 × 32767` 字节。打开后使用返回的规范路径。
+
+| 操作 | 前置条件和结果 |
+| --- | --- |
+| `list` / `open` | 前者列出未保存路径；后者解析别名、订阅并返回当前文档。后续操作要求已订阅，否则 `UNAVAILABLE` |
+| `edit` | 带 `revision`、完整 `text` 和 `edits`。每项 `{start,end,text}` 用 UTF-16 代码单元表示左闭右开范围，起点严格递增、不得重叠或切开代理对。应用结果必须等于完整正文，否则 `INVALID` |
+| `save` | 带 `revision`。保存当前共享正文，不接受另传一份本地正文 |
+| `disk` / `revert` | 先读磁盘正文和原始字节摘要 `digest`；确认采用磁盘版本时提交 `revision` 和该小写十六进制摘要。摘要已变则 `DISK_CHANGED`，不丢弃草稿 |
+| `close` | 取消订阅，不保存、不删除未保存草稿 |
+
+[Daemon](../../../environment/internal/ide/documents/hub.go)串行处理文档状态变更，约每秒检查订阅路径。修改前先刷新磁盘观察，再比较 `revision`（正 uint64 十进制字符串）。只有共享状态提交成功才确认变更并通知其他订阅者。未修改的文档可吸收身份明确、可读的外部更新。
+
+### 冲突和保存失败
+
+| 信号 | 判断与处理 |
+| --- | --- |
+| `STALE` | 文档版本已变，包括刚观察到的冲突变化。以返回的当前文档核对本地修改，不重放旧偏移量 |
+| `DISK_CHANGED` | 版本匹配仍可能有磁盘冲突。可继续编辑草稿，但不能直接保存；先比较 `disk` 和草稿，保留所需修改再决定是否 `revert` |
+| `UNSUPPORTED` | 非普通文件、文本无效或无法安全替换。改写内容要求文件可写、单硬链接且权限可保留 |
+| `UNCERTAIN` | 先核对磁盘和草稿，不直接重试。[保存实现](../../../environment/internal/ide/documentstore/store.go)在同目录替换文件后才清理草稿，两步之间中断可能两份都在。最终检查与替换也不能阻止外部进程并发写入 |
+
+### 文档预算
+
+- 单份基线或草稿 ≤ **2 MiB**（含原有 UTF-8 字节序标记 BOM）；正文不带该标记，不归一化换行。每次最多 8192 个编辑项，替换文字合计 ≤ 2 MiB。`ide/documents` 已提交状态含检查点和元数据限 **64 MiB**，不计暂存空间。
+- 文档中心最多 64 个客户端、64 条不同订阅路径、8 个在途请求。每客户端最多订阅 32 条路径、累计使用 16384 个请求 ID、同时处理 1 个请求，速率 40 次/秒、突发 80 次。单个请求或响应 ≤ **16 MiB**；请求超限返回 `LIMIT`。
 
 ## 回收与撤权
 
@@ -92,9 +138,27 @@ Daemon 只读核对共享草稿是否仍为允许访问的同一路径、同一�
 
 ## 跨节点 RPC 与测试入口
 
-- **超时**：视图命令 RPC 和 Daemon 控制命令默认各 30 秒，使用证明查询 RPC 5 秒；跨节点 HTTP 转发建流 10 秒，请求期限 5 分钟。
-- **4 个视图命令 RPC**（发往 Owner 节点）：`ide.open-view`、`ide.change-directory`、`ide.collapse-mobile`、`ide.close-view`。跨节点关闭请求获接纳后若超时，返回 `IDE_OUTCOME_UNKNOWN`，普通关闭和强关均按是否已接纳区分超时结果。
-- **3 个使用证明查询 RPC**（发往事件节点）：`ide.browser-use.claim-open-intent`、`ide.browser-use.find-exact-intent`、`ide.browser-use.active-bound-proofs`。
+### 按调用方向核对预算
+
+跨节点远程调用（RPC）的请求预算按序列化字节计，以下响应上限均为 **64 KiB**。
+
+| 目标 | 操作 | 请求上限 | 超时 |
+| --- | --- | --- | --- |
+| [Owner](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeNodeRpc.java) | `ide.open-view`、`ide.change-directory` | 32 KiB | 30 秒 |
+| Owner | `ide.collapse-mobile`、`ide.close-view` | 16 KiB | 30 秒 |
+| [事件节点](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeBrowserUseRpc.java) | `ide.browser-use.claim-open-intent` | 64 KiB | 5 秒 |
+| 事件节点 | `ide.browser-use.find-exact-intent`、`ide.browser-use.active-bound-proofs` | 16 KiB | 5 秒 |
+
+开窗和切目录在 16 KiB 元数据之外预留 `4096 × 4` 字节给 UTF-8 路径。能通过 RPC 不代表目录合法：4097 码点仍须拒绝。视图 RPC 请求超限映射为参数错误，响应超限或无效为 `IDE_UNAVAILABLE`。
+
+[Owner 等待 Daemon](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandCaller.java)默认 30 秒，**普通关闭 `discard=false` 例外**：由 Daemon 决定何时结束，允许等待原生提示。跨节点关闭仍有 RPC 期限，普通关闭和强关超时均按是否已接纳区分：未接纳为 `IDE_UNAVAILABLE`，已接纳为 `IDE_OUTCOME_UNKNOWN`。跨节点 HTTP 转发另计建流 10 秒、请求期限 5 分钟。
+
+### 按现象定位回归
+
+- **远端开窗失败**：先区分目录校验和传输预算。[集群客户端测试](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClientTest.java)覆盖四字节字符构成的 4096 / 4097 码点目录与关闭超时。
+- **页面仍在但编辑中断**：分别检查会话探测和当前代次的使用证明。[租约测试](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinatorTest.java)区分证明缺席和撤权失败；单视图失败不应跳过后续视图。
+- **切目录时断线**：对照[连接释放与目录确认的两种顺序](../../../environment/internal/ide/service_close_regression_test.go)；重绑期间释放或撤权见[绑定生命周期测试](../../../environment/internal/ide/service_binding_lifecycle_test.go)。
+- **同伴看到修改但文件没变**：先确认是 `edit` 还是 `save`。[文档中心测试](../../../environment/internal/ide/documents/hub_test.go)覆盖并发版本竞争与外部改写；[真实工作台验收](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java)验证同伴保存、重启恢复及重开不写盘；[回收测试](../../../environment/internal/ide/service_draft_recovery_test.go)验证撤权后读取备份证据。
 - **测试入口**：应用层测试位于 [`server/apps/ide/src/test`](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide)，Web 控制器测试位于 [`server/web/src/test/.../web/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/ide)，跨节点与真实 code-server 端到端验收位于 [`server/web/src/test/.../web/environment/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide)，扩展宿主测试见 [`extension.test.cjs`](../../../environment/ide-extension/extension.test.cjs)。
 
 ## 参考文档
