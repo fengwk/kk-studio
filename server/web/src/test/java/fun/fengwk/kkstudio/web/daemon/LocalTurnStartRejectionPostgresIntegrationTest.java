@@ -46,7 +46,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -140,7 +139,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     try {
       await(
           () -> {
-            assertTrue(peer.isAlive(), () -> "Go Mux peer exited: " + read(peerLog));
+            assertTrue(peer.isAlive(), () -> "Go Mux peer exited: " + PeerCompiler.read(peerLog));
             return Files.exists(readyFile) && isReady(environment) ? Boolean.TRUE : null;
           },
           "registered READY Go Mux peer with local-agent enabled");
@@ -211,39 +210,83 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         peer.destroyForcibly();
         peer.waitFor(5, TimeUnit.SECONDS);
       }
-      assertEquals(0, peer.exitValue(), () -> "Go Mux peer failed: " + read(peerLog));
+      assertEquals(0, peer.exitValue(), () -> "Go Mux peer failed: " + PeerCompiler.read(peerLog));
     }
   }
 
   private void compileInteropPeer(Path root, Path binary, Path log) throws Exception {
     ProcessBuilder builder =
-        new ProcessBuilder("go", "test", "-c", "-o", binary.toString(), "./internal/transport")
+        PeerCompiler.builder("go", "test", "-c", "-o", binary.toString(), "./internal/transport")
             .directory(root.resolve("environment").toFile())
             .redirectErrorStream(true)
             .redirectOutput(log.toFile());
-    awaitCompilation(builder.start(), log, 90);
+    PeerCompiler.awaitCompilation(builder.start(), log, 90);
   }
 
-  static void awaitCompilation(Process process, Path log, long seconds) throws Exception {
-    try (AutoCloseable cleanup = () -> stopCompiler(process)) {
-      assertTrue(
-          process.waitFor(seconds, TimeUnit.SECONDS), "Go interop peer compilation timed out");
-      assertEquals(
-          0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
-    }
-  }
+  static final class PeerCompiler {
+    // Linux: keep the session leader unreaped until cancellation so its PGID cannot be reused.
+    // The supervisor owns stdin; closing it cancels only the new session's compiler group.
+    static ProcessBuilder builder(String... command) {
+      var builder =
+          new ProcessBuilder(
+              "python3",
+              "-I",
+              "-c",
+              """
+        import ctypes, os, select, signal, subprocess, sys
 
-  private static void stopCompiler(Process process) throws Exception {
-    if (!process.isAlive()) {
-      return;
+        PR_SET_CHILD_SUBREAPER = 36
+        if ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+            sys.exit('Cannot supervise compiler descendants')
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+        compiler = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, start_new_session=True)
+        try:
+            pidfd = os.pidfd_open(compiler.pid)
+            ready, _, _ = select.select([sys.stdin, pidfd], [], [])
+            if sys.stdin not in ready:
+                sys.exit(compiler.wait())
+        finally:
+            if compiler.returncode is None:
+                # setsid completed before Popen returned. Never signal a group supplied by the caller.
+                if os.getsid(compiler.pid) != compiler.pid or os.getpgid(compiler.pid) != compiler.pid:
+                    sys.exit('Unexpected compiler session')
+                os.killpg(compiler.pid, signal.SIGKILL)
+                signal.alarm(5)
+                compiler.wait()
+                while True:
+                    try:
+                        os.wait()
+                    except ChildProcessError:
+                        break
+        """);
+      builder.command().addAll(List.of(command));
+      return builder;
     }
-    var children = process.descendants().toList();
-    try (AutoCloseable parent =
-        () -> assertTrue(process.destroyForcibly().waitFor(5, TimeUnit.SECONDS))) {
-      children.forEach(ProcessHandle::destroyForcibly);
-      CompletableFuture.allOf(
-              children.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new))
-          .get(5, TimeUnit.SECONDS);
+
+    static void awaitCompilation(Process process, Path log, long seconds) throws Exception {
+      try (AutoCloseable cleanup = () -> stopCompiler(process)) {
+        assertTrue(
+            process.waitFor(seconds, TimeUnit.SECONDS), "Go interop peer compilation timed out");
+        assertEquals(
+            0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
+      }
+    }
+
+    private static void stopCompiler(Process process) throws Exception {
+      if (!process.isAlive()) {
+        return;
+      }
+      process.getOutputStream().close();
+      assertTrue(process.waitFor(5, TimeUnit.SECONDS), "compiler group did not exit");
+      assertEquals(0, process.exitValue(), "compiler supervisor failed");
+    }
+
+    private static String read(Path file) {
+      try {
+        return Files.readString(file);
+      } catch (IOException error) {
+        return error.toString();
+      }
     }
   }
 
@@ -380,14 +423,6 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
       throw new IllegalStateException("cannot locate repository root from working directory");
     }
     return current;
-  }
-
-  private static String read(Path file) {
-    try {
-      return Files.readString(file);
-    } catch (IOException error) {
-      return error.toString();
-    }
   }
 
   private static <T> T await(Check<T> check, String what) throws Exception {
