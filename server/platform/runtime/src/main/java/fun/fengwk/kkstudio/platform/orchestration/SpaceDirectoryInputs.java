@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 
 import java.util.Collection;
 import java.util.List;
@@ -76,6 +77,27 @@ public class SpaceDirectoryInputs {
       query = query.param("shared", sharedIds);
     }
     return query.query(AgentSharedProjection.Key.class).list();
+  }
+
+  public record DeletedAsset(Long id, Long ownerId) {}
+
+  /** Only permanent deletions, never temporary account disablement. */
+  public List<DeletedAsset> deletedAssets(AssetType type, Collection<Long> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    String table =
+        switch (type) {
+          case ENVIRONMENT -> "environment";
+          case AGENT -> "agent";
+        };
+    return jdbc.sql(
+            "select id, owner_user_id as owner_id from "
+                + table
+                + " where id in (:ids) and deleted_at is not null order by id")
+        .param("ids", ids)
+        .query(DeletedAsset.class)
+        .list();
   }
 
   public List<Long> ownedEnvironments(Long owner) {

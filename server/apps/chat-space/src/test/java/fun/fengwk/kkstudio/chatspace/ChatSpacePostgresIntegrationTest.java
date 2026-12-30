@@ -13,10 +13,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -160,6 +162,8 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -1742,6 +1746,163 @@ class ChatSpacePostgresIntegrationTest {
   @Test
   void archiveAndAccountDisableRevokeDependenciesInOneTransactionAndPreserveAccountShares()
       throws Exception {
+    checkAssetRevocations(true);
+  }
+
+  @Test
+  void reconcilesDeletedAssetsAfterLostCallbacks() throws Exception {
+    checkAssetRevocations(false);
+  }
+
+  private ChatSpaceAssetReconciliation reconciliation(SpaceDirectoryInputs assets) {
+    return new ChatSpaceAssetReconciliation(
+        jdbc,
+        assets,
+        context.getBean(ChatSpaceRevocations.class),
+        mock(ScheduledExecutorService.class));
+  }
+
+  @Test
+  void reconciliationTicksPagePastLiveSharesWrapAndStop() {
+    Long owner = user("page-owner", false);
+    Long space = spaces.create(owner, "Page rotation").id();
+    var timer = mock(ScheduledExecutorService.class);
+    var future = mock(ScheduledFuture.class);
+    var tick = ArgumentCaptor.forClass(Runnable.class);
+    doReturn(future)
+        .when(timer)
+        .scheduleWithFixedDelay(any(), eq(1L), eq(1L), eq(TimeUnit.MINUTES));
+    var assets = spy(new SpaceDirectoryInputs(jdbc));
+    var worker =
+        new ChatSpaceAssetReconciliation(
+            jdbc, assets, context.getBean(ChatSpaceRevocations.class), timer);
+    worker.start();
+    worker.start();
+    verify(timer).scheduleWithFixedDelay(tick.capture(), eq(1L), eq(1L), eq(TimeUnit.MINUTES));
+    // Keep the low-ID page local to this transaction in the shared test container.
+    context
+        .getBean(TransactionTemplate.class)
+        .executeWithoutResult(
+            status -> {
+              status.setRollbackOnly();
+              jdbc.sql(
+                      """
+          insert into environment(id,owner_user_id,name,config)
+          select id,:owner,'page-' || id,'{}' from generate_series(10000,10128) id
+          """)
+                  .param("owner", owner)
+                  .update();
+              jdbc.sql(
+                      """
+          insert into chat_space_environment(space_id, environment_id, shared_by_user_id)
+          select :space,id,:owner from generate_series(10000,10128) id
+          """)
+                  .param("owner", owner)
+                  .param("space", space)
+                  .update();
+              var sharesLeft =
+                  jdbc.sql("select count(*) from chat_space_environment where space_id=:space")
+                      .param("space", space)
+                      .query(Long.class);
+              jdbc.sql("update environment set deleted_at=current_timestamp where id=10128")
+                  .update();
+              tick.getValue().run();
+              assertEquals(129L, sharesLeft.single());
+              jdbc.sql("update environment set deleted_at=current_timestamp where id=10000")
+                  .update();
+              tick.getValue().run();
+              assertEquals(128L, sharesLeft.single());
+              assertEquals(
+                  10000L,
+                  jdbc.sql(
+                          "select min(environment_id) from chat_space_environment where space_id=:space")
+                      .param("space", space)
+                      .query(Long.class)
+                      .single());
+              tick.getValue().run();
+              assertEquals(127L, sharesLeft.single());
+              worker.stop();
+              worker.stop();
+              verify(future).cancel(false);
+              clearInvocations(assets);
+              jdbc.sql("update environment set deleted_at=current_timestamp where id=10001")
+                  .update();
+              tick.getValue().run();
+              verifyNoInteractions(assets);
+              assertEquals(127L, sharesLeft.single());
+            });
+  }
+
+  @Test
+  void reconcilesUnsharedSessionEnvironmentOnce() throws Exception {
+    Long owner = user("session-owner", false);
+    Long space = spaces.create(owner, "Session dependency").id();
+    Long env = environment(owner, "session-env");
+    Long agent = agent(owner, "session-agent");
+    Long session = nextId();
+    Long thread = nextId();
+    seedHarnessRoot(session, nextId(), thread, branchSettings(agent));
+    insertSessionPlacement(space, owner, env, session, 0);
+    Long schedule = nextId();
+    jdbc.sql(
+            """
+        insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          target_kind,agent_id,session_id,thread_id)
+        values (:id,:space,'schedule','message',true,'{}','UTC',:owner,'CONTINUE',:agent,:session,:thread)
+        """)
+        .param("id", schedule)
+        .param("space", space)
+        .param("owner", owner)
+        .param("agent", agent)
+        .param("session", session)
+        .param("thread", thread)
+        .update();
+    jdbc.sql("update environment set deleted_at=current_timestamp where id=:id")
+        .param("id", env)
+        .update();
+    // Both workers must have observed the same deletion before either transaction cleans it.
+    var barrier = new CyclicBarrier(2);
+    var assets = spy(new SpaceDirectoryInputs(jdbc));
+    doAnswer(
+            call -> {
+              Object deleted = call.callRealMethod();
+              assertTrue(
+                  ((List<?>) deleted).contains(new SpaceDirectoryInputs.DeletedAsset(env, owner)));
+              barrier.await(10, TimeUnit.SECONDS);
+              return deleted;
+            })
+        .when(assets)
+        .deletedAssets(eq(AssetType.ENVIRONMENT), any());
+    try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = pool.submit(reconciliation(assets)::sweep);
+      var second = pool.submit(reconciliation(assets)::sweep);
+      first.get(20, TimeUnit.SECONDS);
+      second.get(20, TimeUnit.SECONDS);
+    }
+    verify(assets, times(2)).deletedAssets(eq(AssetType.ENVIRONMENT), any());
+    var reconciliation = reconciliation(context.getBean(SpaceDirectoryInputs.class));
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", schedule)
+            .query(Boolean.class)
+            .single());
+    reconciliation.sweep();
+    // A stale page from another node must also be harmless.
+    context
+        .getBean(ChatSpaceRevocations.class)
+        .reconcileAsset(
+            new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.ENVIRONMENT, env, owner));
+    verify(context.getBean(NotificationBus.class))
+        .publish("chat_space_access", "delete:environment:" + env);
+    assertEquals(
+        2L,
+        jdbc.sql("select version from chat_space_schedule where id=:id")
+            .param("id", schedule)
+            .query(Long.class)
+            .single());
+  }
+
+  private void checkAssetRevocations(boolean deliver) throws Exception {
     Long assetOwner = user("revoke-owner", false);
     Long actor = user("revoke-actor", false);
     Long space = spaces.create(assetOwner, "Transactional revocation").id();
@@ -1787,11 +1948,18 @@ class ChatSpacePostgresIntegrationTest {
           jdbc.sql("update environment set deleted_at=current_timestamp where id=:id")
               .param("id", env)
               .update();
-          context.publishEvent(
-              new PlatformAccessRevokedEvent.AssetUnavailable(
-                  AssetType.ENVIRONMENT, env, assetOwner));
+          if (deliver) {
+            context.publishEvent(
+                new PlatformAccessRevokedEvent.AssetUnavailable(
+                    AssetType.ENVIRONMENT, env, assetOwner));
+          }
         });
     awaitPostCommit();
+    assertTrue(context.getBeansOfType(ChatSpaceAssetReconciliation.class).isEmpty());
+    var reconciliation = reconciliation(context.getBean(SpaceDirectoryInputs.class));
+    if (!deliver) {
+      reconciliation.sweep();
+    }
 
     assertEquals(
         0L,
@@ -1832,6 +2000,7 @@ class ChatSpacePostgresIntegrationTest {
           context.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(assetOwner));
         });
     awaitPostCommit();
+    reconciliation.sweep();
     assertTrue(
         jdbc.sql("select enabled from chat_space_schedule where id=:id")
             .param("id", disabledSchedule)
@@ -1910,10 +2079,16 @@ class ChatSpacePostgresIntegrationTest {
           jdbc.sql("update agent set deleted_at=current_timestamp where id=:id")
               .param("id", agent)
               .update();
-          context.publishEvent(
-              new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent, assetOwner));
+          if (deliver) {
+            context.publishEvent(
+                new PlatformAccessRevokedEvent.AssetUnavailable(
+                    AssetType.AGENT, agent, assetOwner));
+          }
         });
     awaitPostCommit();
+    if (!deliver) {
+      reconciliation.sweep();
+    }
     assertEquals(
         0L,
         jdbc.sql("select count(*) from chat_space_agent where agent_id=:id")
