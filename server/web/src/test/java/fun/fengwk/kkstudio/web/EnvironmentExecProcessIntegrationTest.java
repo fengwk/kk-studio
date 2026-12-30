@@ -1215,9 +1215,21 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void realCliManagedWorkspaceRequiresScopedRebuildConfirmation(@TempDir Path temp)
+      throws Exception {
+    managedWorkspaceScenario().rebuild(temp);
+  }
+
+  @Test
   void realCliManagedSessionForkCopiesOnlyHistoryThroughTheCut(@TempDir Path temp)
       throws Exception {
     managedWorkspaceScenario().fork(temp);
+  }
+
+  @Test
+  void realCliManagedMergeAdmitsTwoIdleRootsAndRejectsStaleHeads(@TempDir Path temp)
+      throws Exception {
+    managedWorkspaceScenario().merge(temp);
   }
 
   private RealManagedWorkspaceScenario managedWorkspaceScenario() {
