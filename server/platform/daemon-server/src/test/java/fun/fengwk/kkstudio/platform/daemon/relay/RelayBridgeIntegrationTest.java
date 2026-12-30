@@ -12,11 +12,13 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import fun.fengwk.kkstudio.mux.Frame;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -115,7 +117,8 @@ class RelayBridgeIntegrationTest {
       finishing.output().write(tail);
       finishing.output().close();
 
-      Thread.sleep(200); // Let the end of stream overtake a reader that has not started yet.
+      MuxPair receivingPair = daemonFinishes ? fixture.browser : fixture.daemon;
+      assertEquals(reading.id(), receivingPair.firstFin().get(5, TimeUnit.SECONDS).longValue());
       reading.output().write(new byte[] {1, 2, 3});
       assertArrayEquals(new byte[] {1, 2, 3}, finishing.input().readNBytes(3));
       assertArrayEquals(tail, reading.input().readAllBytes());
@@ -167,14 +170,17 @@ class RelayBridgeIntegrationTest {
     }
   }
 
-  private record MuxPair(MuxSession client, MuxSession peer) implements AutoCloseable {
+  private record MuxPair(MuxSession client, MuxSession peer, CompletableFuture<Long> firstFin)
+      implements AutoCloseable {
     static MuxPair open() throws IOException {
       try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
         Socket clientSocket = new Socket("127.0.0.1", listener.getLocalPort());
         Socket peerSocket = listener.accept();
+        var firstFin = new CompletableFuture<Long>();
         return new MuxPair(
-            MuxSession.plaintext(carrier(clientSocket), true),
-            MuxSession.plaintext(carrier(peerSocket), false));
+            MuxSession.plaintext(carrier(clientSocket, firstFin), true),
+            MuxSession.plaintext(carrier(peerSocket, firstFin), false),
+            firstFin);
       }
     }
 
@@ -185,8 +191,34 @@ class RelayBridgeIntegrationTest {
     }
   }
 
-  private static MuxTransport carrier(Socket socket) throws IOException {
-    var input = socket.getInputStream();
+  private static MuxTransport carrier(Socket socket, CompletableFuture<Long> firstFin)
+      throws IOException {
+    var input =
+        new FilterInputStream(socket.getInputStream()) {
+          private Long fin;
+
+          @Override
+          public byte[] readNBytes(int length) throws IOException {
+            byte[] body = in.readNBytes(length);
+            if (body.length == length) {
+              Frame frame = Frame.decode(body);
+              if (frame.type() == Frame.Type.FIN) {
+                fin = Integer.toUnsignedLong(frame.streamId());
+              }
+            }
+            return body;
+          }
+
+          @Override
+          public int read() throws IOException {
+            // Mux reads the next record header only after dispatching the previous frame.
+            if (fin != null) {
+              firstFin.complete(fin);
+              fin = null;
+            }
+            return in.read();
+          }
+        };
     var output = socket.getOutputStream();
     return new MuxTransport() {
       @Override

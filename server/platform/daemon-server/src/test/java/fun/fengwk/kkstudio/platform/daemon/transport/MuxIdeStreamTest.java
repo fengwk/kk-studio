@@ -8,11 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.google.protobuf.InvalidProtocolBufferException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream.DataStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeDataStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 
@@ -28,8 +32,10 @@ class MuxIdeStreamTest {
   private static final String VIEW_ID = "11111111-2222-4333-8444-555555555555";
   private static final byte[] EMPTY = new byte[0];
 
-  @Test
-  void exchangesRawRequestAndResponseBytesWithIndependentHalfCloses() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void exchangesRawRequestAndResponseBytesWithIndependentHalfCloses(boolean requestFirst)
+      throws Exception {
     // OPEN binds the view/epoch; response metadata and raw bytes travel separately from
     // OPEN_ACK.
     var identity = new DaemonConnectionIdentity(new EnvironmentId(9136L), "daemon-1");
@@ -43,10 +49,9 @@ class MuxIdeStreamTest {
       assertEquals(request(), IdeStreamOpen.parseFrom(peer.parameters()));
       peer.acknowledge(EMPTY);
 
-      byte[] requestBody = "request".getBytes(StandardCharsets.UTF_8);
-      exchange.write(ByteBuffer.wrap(requestBody)).toCompletableFuture().get(5, TimeUnit.SECONDS);
-      exchange.endOutput().toCompletableFuture().get(5, TimeUnit.SECONDS);
-      assertArrayEquals(requestBody, peer.input().readAllBytes());
+      if (requestFirst) {
+        sendRequest(exchange, peer);
+      }
       byte[] metadata = frame(201);
       byte[] reply = "reply".getBytes(StandardCharsets.UTF_8);
       peer.output()
@@ -56,12 +61,56 @@ class MuxIdeStreamTest {
       assertEquals(201, exchange.readResponse().getStatus());
       // The body in the same DATA frame was read ahead into the shared reader.
       assertEquals(reply.length, ((MuxIdeStream) exchange).input().available());
-      assertEquals(
-          "reply",
-          StandardCharsets.UTF_8
-              .decode(exchange.read().toCompletableFuture().get(5, TimeUnit.SECONDS))
-              .toString());
-      assertNull(exchange.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+      assertReply(exchange);
+      if (!requestFirst) {
+        sendRequest(exchange, peer);
+      }
+    }
+  }
+
+  private static void sendRequest(DataStream exchange, MuxStream peer) throws Exception {
+    writeRequest(exchange);
+    assertArrayEquals("request".getBytes(StandardCharsets.UTF_8), peer.input().readAllBytes());
+    assertEquals(-1, peer.input().read());
+  }
+
+  private static void writeRequest(DataStream exchange) throws Exception {
+    exchange
+        .write(StandardCharsets.UTF_8.encode("request"))
+        .toCompletableFuture()
+        .get(5, TimeUnit.SECONDS);
+    exchange.endOutput().toCompletableFuture().get(5, TimeUnit.SECONDS);
+  }
+
+  private static void assertReply(DataStream exchange) throws Exception {
+    assertEquals(
+        StandardCharsets.UTF_8.encode("reply"),
+        exchange.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+    assertNull(exchange.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+    assertNull(exchange.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void inMemoryStreamMatchesSerialHalfCloseContract(boolean requestFirst) throws Exception {
+    try (var exchange = new FakeIdeDataStream()) {
+      var peer = exchange.peer();
+      for (boolean request : new boolean[] {requestFirst, !requestFirst}) {
+        if (request) {
+          writeRequest(exchange);
+          assertEquals(
+              StandardCharsets.UTF_8.encode("request"),
+              peer.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+          assertNull(peer.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+          assertNull(peer.read().toCompletableFuture().get(5, TimeUnit.SECONDS));
+        } else {
+          peer.write(StandardCharsets.UTF_8.encode("reply"))
+              .toCompletableFuture()
+              .get(5, TimeUnit.SECONDS);
+          peer.endOutput().toCompletableFuture().get(5, TimeUnit.SECONDS);
+          assertReply(exchange);
+        }
+      }
     }
   }
 
