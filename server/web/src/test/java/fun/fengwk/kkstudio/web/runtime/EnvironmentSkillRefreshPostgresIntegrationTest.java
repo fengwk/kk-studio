@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
@@ -60,6 +61,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -88,7 +90,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
   @Autowired private ChatSpaceShares chatShares;
   @Autowired private AgentService agents;
   @Autowired private SkillLibraryService skills;
-  @Autowired private EnvironmentSkillRefresh refresh;
+  @MockitoSpyBean private EnvironmentSkillRefresh refresh;
   @Autowired private EnvironmentSkillPlan plans;
   @Autowired private EnvironmentSessionListener sessionListener;
 
@@ -251,6 +253,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
   void userDisabledRefreshesOnlyOtherEnvironments() throws Exception {
     clearInvocations(routes);
     accounts.update(carol, null, null, null, false);
+    verify(refresh).revoked(new PlatformAccessRevokedEvent.UserDisabled(carol));
 
     awaitIdle();
     assertCalls(Set.of(aliceHome, aliceExtra, bobHome), false);
@@ -582,19 +585,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     Field field = EnvironmentSkillRefresh.class.getDeclaredField("executor");
     field.setAccessible(true);
     ThreadPoolExecutor executor = (ThreadPoolExecutor) field.get(refresh);
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    int idle = 0;
-    while (System.nanoTime() < deadline) {
-      if (executor.getActiveCount() == 0 && executor.getQueue().isEmpty()) {
-        if (++idle == 3) {
-          return;
-        }
-      } else {
-        idle = 0;
-      }
-      Thread.sleep(10);
+    // AFTER_COMMIT schedules synchronously. Fence every FIFO worker after those submissions.
+    var barrier = new CyclicBarrier(executor.getMaximumPoolSize() + 1);
+    for (int i = 0; i < executor.getMaximumPoolSize(); i++) {
+      executor.submit(() -> barrier.await(10, TimeUnit.SECONDS));
     }
-    throw new AssertionError("skill refresh executor did not become idle");
+    barrier.await(10, TimeUnit.SECONDS);
   }
 
   private static SkillSource.Candidate candidate(String path, String name, String content) {

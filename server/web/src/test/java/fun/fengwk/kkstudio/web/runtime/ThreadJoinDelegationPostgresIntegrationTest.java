@@ -86,6 +86,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -1636,7 +1637,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                               entry.payload() instanceof MessagePayload message
                                   && message.toolResultMetadata() != null
                                   && !message.toolResultMetadata().invocationId().equals(jobId)
-                                  && message.toString().contains(expectedKind)),
+                                  && message.message().contents().stream()
+                                      .anyMatch(
+                                          content ->
+                                              content instanceof ToolResultMessageContent result
+                                                  && expectedKind.equals(
+                                                      HarnessJson.STRICT
+                                                          .readTree(result.detailsJson())
+                                                          .path("kind")
+                                                          .asString()))),
               "continuation result must reflect the winning tree-lock boundary");
           echoGateway.release(heldPrompt);
           int jobs = mode.equals("RACE_APPEND_FIRST") ? 1 : 2;

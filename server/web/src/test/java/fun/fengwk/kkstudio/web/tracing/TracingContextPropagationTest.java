@@ -96,8 +96,14 @@ class TracingContextPropagationTest {
       }
 
       assertNull(MDC.get("traceId"), "origin scope close must clear MDC");
-      assertNull(wrapped.submit(() -> MDC.get("traceId")).get(5, TimeUnit.SECONDS));
-      assertNull(wrapped.submit(() -> tracer.currentSpan()).get(5, TimeUnit.SECONDS));
+      worker
+          .submit(
+              () -> {
+                assertNull(MDC.get("traceId"));
+                assertNull(MDC.get("spanId"));
+                assertNull(tracer.currentSpan());
+              })
+          .get(5, TimeUnit.SECONDS);
     } finally {
       worker.shutdownNow();
     }

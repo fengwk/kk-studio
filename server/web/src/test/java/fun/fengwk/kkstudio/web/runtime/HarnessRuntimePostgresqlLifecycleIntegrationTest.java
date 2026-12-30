@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,6 +33,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -94,6 +97,14 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
 
   @Autowired private PostgresNotificationBus notificationBus;
 
+  @Autowired
+  @Qualifier("harnessDispatcherPollScheduler")
+  private ExecutorService poll;
+
+  @Autowired
+  @Qualifier("harnessDispatcherDrainExecutor")
+  private ExecutorService drain;
+
   @Autowired private JdbcTemplate jdbc;
 
   @BeforeEach
@@ -120,13 +131,27 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
     assertTrue(harnessRuntimeLifecycle.isRunning(), "lifecycle must be running");
     assertTrue(notificationBus.isRunning(), "notification bus must be running");
 
-    seedDueThreadWork();
-    jdbc.execute("select pg_notify('durable_work', 'THREAD')");
-
-    awaitTrue(
-        () -> workRowCount(THREAD_ID) == 0,
-        5,
-        "NOTIFY must wake and complete due THREAD work before the 10s periodic poll");
+    var paused = new CompletableFuture<Void>();
+    var release = new CompletableFuture<Void>();
+    var blocker =
+        poll.submit(
+            () -> {
+              paused.complete(null);
+              release.orTimeout(10, TimeUnit.SECONDS).join();
+            });
+    try {
+      paused.get(5, TimeUnit.SECONDS);
+      // Both executors are single-threaded. Finish startup and any already queued poll drain.
+      drain.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      seedDueThreadWork();
+      assertEquals(1, workRowCount(THREAD_ID));
+      jdbc.execute("select pg_notify('durable_work', 'THREAD')");
+      awaitTrue(
+          () -> workRowCount(THREAD_ID) == 0, 5, "NOTIFY must complete work with polling paused");
+    } finally {
+      release.complete(null);
+      blocker.get(5, TimeUnit.SECONDS);
+    }
   }
 
   @Test

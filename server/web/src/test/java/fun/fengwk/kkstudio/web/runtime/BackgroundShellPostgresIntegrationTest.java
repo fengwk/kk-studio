@@ -547,9 +547,13 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void stopsShellWhileParentModelIsGenerating() {
     String prompt = "BG_SHELL|generating";
     echoGateway.hold("reply:" + prompt);
+    var release = new CompletableFuture<Void>();
+    transport.afterPublish = () -> release.orTimeout(10, TimeUnit.SECONDS).join();
     try {
       start(prompt, true);
       Long id = onlyJob();
+      assertFalse(transport.cancelled(id));
+      assertTrue(release.complete(null));
       awaitTrue(() -> echoGateway.started("reply:" + prompt), "parent model is generating");
       int calls = echoGateway.calls();
       runtime.stopRoot(parentId);
@@ -558,6 +562,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
       awaitIdleWith(1);
       assertEquals(calls, echoGateway.calls());
     } finally {
+      release.complete(null);
       echoGateway.release("reply:" + prompt);
     }
   }
@@ -568,9 +573,13 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> !store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId)).isEmpty(),
         "child is delegated");
-    store.readSnapshot(
-        tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    Long childId =
+        store.readSnapshot(
+            tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
     Long id = onlyJob();
+    assertEquals(
+        childId,
+        jdbc.queryForObject("select thread_id from harness_shell_job where id=?", Long.class, id));
     awaitTrue(
         () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
         "parent waits for child");
@@ -991,7 +1000,8 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
 
   /** 每次启动只记录；由测试决定何时以及如何结束。 */
   static final class FakeTransport implements EnvironmentCapabilityTransport {
-    private record Call(JsonNode arguments, EnvironmentCapabilityExecutionListener listener) {}
+    private record Call(
+        JsonNode arguments, EnvironmentCapabilityExecutionListener listener, Handle handle) {}
 
     private record Attach(
         EnvironmentId environmentId,
@@ -1005,7 +1015,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
           throw new AssertionError("unexpected attach");
         };
 
-    private final Map<Long, Handle> handles = Collections.synchronizedMap(new LinkedHashMap<>());
+    private volatile Runnable afterPublish = () -> {};
     private final Map<String, String> foregroundOutputs =
         Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> foregroundFailures =
@@ -1020,7 +1030,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     }
 
     boolean cancelled(Long id) {
-      return handles.get(id).isCancelled();
+      return calls.get(id).handle().isCancelled();
     }
 
     private final Map<Long, Call> calls = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -1089,12 +1099,14 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         return new Handle();
       }
       Long job = Long.valueOf(callId);
+      var handle = new Handle();
       var previous =
           calls.putIfAbsent(
-              job, new Call(HarnessJson.STRICT.readTree(request.call().argumentsJson()), listener));
+              job,
+              new Call(
+                  HarnessJson.STRICT.readTree(request.call().argumentsJson()), listener, handle));
       assertNull(previous, "a background command starts at most once");
-      var handle = new Handle();
-      handles.put(job, handle);
+      afterPublish.run();
       return handle;
     }
 

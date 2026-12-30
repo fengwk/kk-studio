@@ -16,6 +16,12 @@ import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -27,6 +33,8 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,6 +51,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -161,7 +170,12 @@ class TracingWiringIntegrationTest {
     String message = logs.get(0);
     assertTrue(message.contains("operation=GET /tracing/fail"), message);
     assertTrue(message.contains("status=500"), message);
-    assertNull(MDC.get("traceId"), "test thread must not retain request MDC");
+    var probe = context.getBean(FailureProbe.class);
+    assertEquals(traceId, probe.observedTrace);
+    var state = probe.restored.get(5, TimeUnit.SECONDS);
+    assertNull(state.span());
+    assertNull(state.traceId());
+    assertNull(state.spanId());
   }
 
   @Test
@@ -239,8 +253,33 @@ class TracingWiringIntegrationTest {
 
   @SpringBootConfiguration
   @EnableAutoConfiguration
-  @Import({ProbeController.class, TracingConfiguration.class})
+  @Import({ProbeController.class, FailureProbe.class, TracingConfiguration.class})
   static class ProbeApplication {}
+
+  @Order(Ordered.HIGHEST_PRECEDENCE)
+  static class FailureProbe implements Filter {
+    record State(Span span, String traceId, String spanId) {}
+
+    private final Tracer tracer;
+    private final CompletableFuture<State> restored = new CompletableFuture<>();
+    private volatile String observedTrace;
+
+    FailureProbe(Tracer tracer) {
+      this.tracer = tracer;
+    }
+
+    @Override
+    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+        throws IOException, ServletException {
+      try {
+        chain.doFilter(request, response);
+      } finally {
+        if (request.getAttribute("failureThread") == Thread.currentThread()) {
+          restored.complete(new State(tracer.currentSpan(), MDC.get("traceId"), MDC.get("spanId")));
+        }
+      }
+    }
+  }
 
   @RestController
   @RequestMapping("/tracing")
@@ -248,8 +287,11 @@ class TracingWiringIntegrationTest {
 
     private final Tracer tracer;
 
-    ProbeController(Tracer tracer) {
+    private final FailureProbe failure;
+
+    ProbeController(Tracer tracer, FailureProbe failure) {
       this.tracer = tracer;
+      this.failure = failure;
     }
 
     @GetMapping(value = "/probe", produces = "text/plain")
@@ -268,7 +310,9 @@ class TracingWiringIntegrationTest {
     }
 
     @GetMapping(value = "/fail", produces = "text/plain")
-    String fail() {
+    String fail(HttpServletRequest request) {
+      failure.observedTrace = tracer.currentSpan().context().traceId();
+      request.setAttribute("failureThread", Thread.currentThread());
       throw new IllegalStateException("probe failure");
     }
   }
