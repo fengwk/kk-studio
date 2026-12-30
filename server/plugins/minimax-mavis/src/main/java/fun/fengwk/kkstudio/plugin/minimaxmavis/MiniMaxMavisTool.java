@@ -128,7 +128,7 @@ public final class MiniMaxMavisTool implements PluginTool {
       InputValidator.validate(normalized, definition.inputSchema());
       arguments = JsonValues.readTree(normalized);
       // 资源鉴权身份只来自本次 invocation context：没有它就绝不发送引用会话资源的请求。
-      arguments = resourceAccess.resolveInputs(request.sessionId(), arguments);
+      arguments = resourceAccess.resolveInputs(capability, request.sessionId(), arguments);
     } catch (PluginResourceUnavailableException error) {
       return errorResult(CODE_RESOURCE_UNAVAILABLE, error.getMessage());
     } catch (IllegalArgumentException error) {

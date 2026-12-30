@@ -133,6 +133,8 @@ class MiniMaxMavisToolFailureTest {
       strings = {
         "resource://files/11111111-2222-3333-4444-55555555555A",
         "resource://files/11111111-2222-3333-4444-555555555555/extra",
+        "resource://files/11111111-2222-3333-4444-555555555555.",
+        "resource://files/11111111-2222-3333-4444-555555555555?q=1",
         "resource://other/11111111-2222-3333-4444-555555555555"
       })
   void malformedSessionResourceIsRejectedBeforeTransport(String uri) throws InterruptedException {
@@ -853,28 +855,19 @@ class MiniMaxMavisToolFailureTest {
     }
   }
 
-  @Test
-  void nestedSessionResourcesAreResolvedRecursively() throws Exception {
-    String resource = "resource://files/" + BLOB_UUID;
-    JsonNode arguments =
-        JSON.readTree(
-            "{\"image\":\""
-                + resource
-                + "\",\"gallery\":[\""
-                + resource
-                + "\",{\"nested\":\""
-                + resource
-                + "\"}],\"count\":3,\"note\":\"plain\"}");
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"resource: terminology", "resource://files/11111111-2222-3333-4444-555555555555"})
+  void freeTextIsForwardedUnchangedWithoutResolvingResources(String query)
+      throws InterruptedException {
+    PluginTool tool = webSearchTool(validCredentialAccess(), gateway, permits);
 
-    JsonNode resolved =
-        new MiniMaxMavisResourceAccess(gateway).resolveInputs(SESSION_ID, arguments);
+    PluginTool.Result result =
+        execute(tool, "plain-query", JSON.createObjectNode().put("query", query).toString(), null);
 
-    String signed = "https://resolved.files.local/" + BLOB_UUID;
-    assertEquals(signed, resolved.get("image").textValue());
-    assertEquals(signed, resolved.get("gallery").get(0).textValue());
-    assertEquals(signed, resolved.get("gallery").get(1).get("nested").textValue());
-    assertEquals("plain", resolved.get("note").textValue());
-    assertEquals(3, gateway.resolveCallCount());
+    assertFalse(result.error());
+    assertEquals(0, gateway.resolveCallCount());
+    assertTrue(invocationRequest().body().contains("\"query\":\"" + query + "\""));
   }
 
   private PluginTool.Result executeWebSearch(PluginCredentialAccess credentials)

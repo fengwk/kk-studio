@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -360,6 +361,7 @@ final class PluginRemoteMediaStaging {
     private final byte[] head = new byte[SNIFF_BYTES];
 
     private PluginResourceUnavailableException failure;
+    private boolean completed;
     private long total;
     private int headLength;
 
@@ -404,6 +406,8 @@ final class PluginRemoteMediaStaging {
                   "remote media download exceeded the response deadline"));
           closeQuietly(source);
           worker.interrupt();
+        } else if (!completed) {
+          fail(new PluginResourceUnavailableException("remote media copy did not complete"));
         }
       } catch (IOException error) {
         closeQuietly(source);
@@ -428,9 +432,11 @@ final class PluginRemoteMediaStaging {
           headLength = copyHead(buffer, head, headLength, read);
           read = body.read(buffer);
         }
-      } catch (IOException error) {
+      } catch (IOException | RuntimeException error) {
         fail(new PluginResourceUnavailableException("cannot stage remote media", error));
+        return;
       }
+      completed = true;
     }
 
     private synchronized void fail(PluginResourceUnavailableException error) {
@@ -448,7 +454,7 @@ final class PluginRemoteMediaStaging {
     }
 
     byte[] head() {
-      return head;
+      return Arrays.copyOf(head, headLength);
     }
 
     byte[] digest() {
