@@ -114,7 +114,7 @@ test('Model pricing fixture uses current rules and date plans, and distinguishes
 function rejectedSkills({ skillIds, useProjectSkills }) {
   if (skillIds == null) return 'skillIds is required'
   if (typeof useProjectSkills !== 'boolean') return 'useProjectSkills is required'
-  for (const id of skillIds) assert.match(id, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+  for (const id of skillIds) assert.match(id, /^[1-9][0-9]{0,18}$/)
   if (new Set(skillIds).size !== skillIds.length) return 'skillIds must not contain duplicates'
   return skillIds.length > 0 ? 'skill reference is unavailable' : null
 }
@@ -126,9 +126,9 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   const rejections = []
   const deletedAgents = new Set()
   const agents = new Map()
-  const modelId = '00000000-0000-4000-8000-000000000001'
-  const leftoverId = '00000000-0000-4000-8000-000000000002'
-  const createdId = '00000000-0000-4000-8000-000000000003'
+  const modelId = '1'
+  const leftoverId = '2'
+  const createdId = '3'
   const ctx = {
     vars: {},
     writeArtifact: () => {},

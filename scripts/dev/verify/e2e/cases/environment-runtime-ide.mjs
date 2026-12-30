@@ -1,4 +1,5 @@
 import { assert, cid, expectHttpError } from '../lib/http.mjs'
+import { requireEnvironmentId } from '../lib/daemon-binding.mjs'
 import { createEnvironmentFixture, deleteEnvironmentFixture } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
@@ -43,10 +44,11 @@ registerCase({
   docs: 'GET /api/platform/environments/{id}/runtime 在没有本代 READY 快照（无 READY owner 路由）时返回 409 unavailable + ENVIRONMENT_UNAVAILABLE，响应不含 revision/daemonVersion/update 等运行快照字段，绝不伪造 update=null 的假快照；非 canonical environmentId 返回 400 validation；用例创建的 Environment 在结束时按权威 version 清理',
   async run(ctx) {
     const environment = await createEnvironmentFixture(ctx, `e2e-runtime-absent-${cid().slice(0, 8)}`)
+    const environmentId = requireEnvironmentId(environment.id)
 
     try {
       const error = await expectHttpError(
-        () => ctx.call('GET', `/api/platform/environments/${encodeURIComponent(environment.id)}/runtime`),
+        () => ctx.call('GET', `/api/platform/environments/${environmentId}/runtime`),
         { status: 409, code: 'unavailable', reason: 'ENVIRONMENT_UNAVAILABLE' },
       )
       assertProblemEnvelope(error)
@@ -65,12 +67,12 @@ registerCase({
 
       // 非 canonical environmentId 在进入服务之前即被拒绝，不落到运行快照读取。
       const invalid = await expectHttpError(
-        () => ctx.call('GET', '/api/platform/environments/not-a-uuid/runtime'),
+        () => ctx.call('GET', '/api/platform/environments/01/runtime'),
         { status: 400, code: 'validation' },
       )
       assertProblemEnvelope(invalid)
     } finally {
-      await deleteEnvironmentFixture(ctx, environment.id)
+      await deleteEnvironmentFixture(ctx, environmentId)
     }
   },
 })
@@ -79,10 +81,11 @@ registerCase({
   id: 'environment.ide_view_no_ready_owner_rejected',
   level: 'L1',
   title: 'IDE 视图在没有 READY owner 时明确拒绝，不伪造绑定',
-  docs: '在新建 Environment 上先以 runtime 的 409 unavailable + ENVIRONMENT_UNAVAILABLE 确认没有 READY 快照，再验证 IDE 视图集合读取（无 query）、打开无目录视图、仅带实例围栏的纯读对账、切换目录、终端、移动布局和关闭均返回 409 unavailable + DAEMON_NOT_READY，且不伪造视图或绑定；非 canonical environmentId 返回 400 validation；结束时按权威 version 清理。本用例只证明无 owner 路由拒绝，不证明 exact-intent 强制校验；READY owner 下的精确意图校验由生产链路集成测试验收',
+  docs: '在新建 Environment 上先以 runtime 的 409 unavailable + ENVIRONMENT_UNAVAILABLE 确认没有 READY 快照，再验证按 viewId 打开无目录视图、恢复视图、切换目录、应用移动布局和关闭均返回 409 unavailable + DAEMON_NOT_READY，且不伪造视图或绑定；非 canonical environmentId 返回 400 validation；结束时按权威 version 清理。本用例只证明无 owner 路由拒绝，不证明 exact-intent 强制校验；READY owner 下的精确意图校验由生产链路集成测试验收',
   async run(ctx) {
     const environment = await createEnvironmentFixture(ctx, `e2e-ide-no-owner-${cid().slice(0, 8)}`)
-    const viewsPath = `/api/ide/environments/${encodeURIComponent(environment.id)}/views`
+    const environmentId = requireEnvironmentId(environment.id)
+    const viewsPath = `/api/ide/environments/${environmentId}/views`
     const openViewPath = `${viewsPath}/${IDE_VIEW_ID}`
     const openBody = {
       action: 'create',
@@ -99,17 +102,11 @@ registerCase({
         () =>
           ctx.call(
             'GET',
-            `/api/platform/environments/${encodeURIComponent(environment.id)}/runtime`,
+            `/api/platform/environments/${environmentId}/runtime`,
           ),
         { status: 409, code: 'unavailable', reason: 'ENVIRONMENT_UNAVAILABLE' },
       )
       assertProblemEnvelope(runtimeError)
-
-      const listError = await expectHttpError(
-        () => ctx.call('GET', viewsPath),
-        { status: 409, code: 'unavailable', reason: 'DAEMON_NOT_READY' },
-      )
-      assertProblemEnvelope(listError)
 
       const openError = await expectHttpError(
         () => ctx.call('PUT', openViewPath, openBody),
@@ -135,7 +132,7 @@ registerCase({
       )
       assertProblemEnvelope(recoverError)
 
-      // 没有 READY owner 时，目录切换、终端聚焦与关闭同样由路由拒绝。
+      // 没有 READY owner 时，目录切换、移动布局与关闭同样由路由拒绝。
       const directoryError = await expectHttpError(
         () =>
           ctx.call('PUT', `${viewsPath}/${IDE_VIEW_ID}/directory`, {
@@ -172,12 +169,12 @@ registerCase({
 
       // 非 canonical environmentId 在进入路由判定之前即被拒绝。
       const invalid = await expectHttpError(
-        () => ctx.call('PUT', `/api/ide/environments/not-a-uuid/views/${IDE_VIEW_ID}`, openBody),
+        () => ctx.call('PUT', `/api/ide/environments/01/views/${IDE_VIEW_ID}`, openBody),
         { status: 400, code: 'validation' },
       )
       assertProblemEnvelope(invalid)
     } finally {
-      await deleteEnvironmentFixture(ctx, environment.id)
+      await deleteEnvironmentFixture(ctx, environmentId)
     }
   },
 })

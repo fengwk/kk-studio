@@ -34,15 +34,18 @@ import {
   writeCaseResult,
   writeSummaryAndReport,
 } from './report.mjs'
-import { assert, listResults, cid, createHttpClient } from '../e2e/lib/http.mjs'
+import { assert, assertDecimalVersion, canonicalId, listResults, cid, createHttpClient, HttpError } from '../e2e/lib/http.mjs'
 import {
   assertChatSpaceSessionPlacement,
   assertRootYoloEnabled,
-  canonicalUuid,
-  getChatSpaceTree,
+  archiveChatSpace,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
   getThreadSnapshot,
   listEnvironments,
+  setThreadYolo,
   stopThread,
+  submitTurn,
   waitForQuiescentThread,
 } from '../e2e/lib/harness.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
@@ -80,12 +83,9 @@ export async function main(argv = process.argv.slice(2)) {
   const http = createHttpClient({ baseUrl: args.baseUrl, origin: new URL(args.baseUrl).origin })
   const ctx = {
     baseUrl: args.baseUrl,
-    async call(method, requestPath, body, timeoutMs, headers = {}) {
-      const response = await http.request(requestPath, { method, headers, body, timeoutMs })
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(`HTTP ${response.status} ${method} ${requestPath}: ${response.text}`)
-      }
-      return response
+    request: http.request,
+    call(method, requestPath, body, timeoutMs, headers) {
+      return http.request(requestPath, { method, headers, body, timeoutMs })
     },
   }
   const docker = new DockerCaseHarness({ repoRoot: REPO_ROOT })
@@ -214,7 +214,7 @@ async function validatePreflight(ctx, daemonEnv) {
     `required Environment is not READY: ${daemonEnv}`,
   )
   const environmentCapabilities = new Set(
-    (environment.capabilities ?? []).map((capability) => capability.id),
+    (environment.capabilities ?? []).filter(({ enabled }) => enabled === true).map(({ name }) => name),
   )
   const catalogByName = new Map(toolCatalog.map((tool) => [tool.name, tool]))
   for (let index = 0; index < TOOL_NAMES.length; index += 1) {
@@ -284,6 +284,16 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
   let space = null
   let sessionId = null
   let threadId = null
+  let controlId = null
+  let stopAttempted = false
+  const stopTurn = async () => {
+    stopAttempted = true
+    try {
+      await stopReliabilityTurn(ctx, threadId, controlId)
+    } catch (error) {
+      artifacts['cleanup-error'] = `stop Thread ${threadId}: ${error.message}`
+    }
+  }
   let latestSnapshot = null
   let primaryError = null
 
@@ -296,20 +306,15 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     const accepted = await createReliabilitySession(ctx, {
       spaceId: space.id,
       testCase,
-      prompt: buildUserPrompt(testCase),
       agent,
       environmentId,
     })
     sessionId = accepted.sessionId
     threadId = accepted.threadId
     await assertChatSpaceSessionPlacement(ctx, space.id, sessionId, { environmentId, cwd: testCase.casePath })
-    const acceptedSnapshot = await getThreadSnapshot(ctx, threadId)
-    assertThreadSettings(
-      { thread: acceptedSnapshot.thread, acceptedCommands: [{ threadId }] },
-      testCase,
-      { agentId: agent.id, agentName: agent.name, defaultModelId: agent.defaultModelId },
-    )
-    result.turnStarted = true
+    controlId = await startReliabilityTurn(ctx, accepted, testCase, agent, result)
+    const thread = await setThreadYolo(ctx, threadId, { controlId, yoloEnabled: true })
+    assertThreadSettings(thread, threadId, testCase, agent)
 
     try {
       await waitForQuiescentThread(ctx, threadId, {
@@ -319,7 +324,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
       latestSnapshot = await getThreadSnapshot(ctx, threadId)
     } catch (error) {
       primaryError = new ReliabilityError('model', `model turn did not become quiescent: ${error.message}`)
-      await bestEffortStop(ctx, threadId)
+      await stopTurn()
       latestSnapshot = await bestEffortSnapshot(ctx, threadId)
     }
 
@@ -371,6 +376,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
       error,
       result.turnStarted ? 'model' : 'setup',
     )
+    if (result.turnStarted && !latestSnapshot && !stopAttempted) await stopTurn()
     if (artifacts.precheck && !artifacts.postcheck) {
       try {
         artifacts.postcheck = await postcheckCase(docker, testCase, artifacts.precheck)
@@ -389,8 +395,8 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     result.error = normalized.message
     result.errorDetails = normalized.details
   } finally {
-    if (threadId && !latestSnapshot) {
-      await bestEffortStop(ctx, threadId)
+    if (result.turnStarted && !latestSnapshot) {
+      if (!stopAttempted) await stopTurn()
       latestSnapshot = await bestEffortSnapshot(ctx, threadId)
     }
     if (latestSnapshot && !artifacts.trace) {
@@ -416,18 +422,8 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     }
     if (space?.id) {
       try {
-        if (sessionId) {
-          const tree = await getChatSpaceTree(ctx, space.id)
-          canonicalDecimal(tree.treeVersion, 'treeVersion')
-          await ctx.call(
-            'DELETE',
-            `/api/chat-spaces/${space.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
-          )
-        }
-        await ctx.call('PUT', `/api/chat-spaces/${space.id}/archive`, {
-          expectedVersion: space.version,
-          archived: true,
-        })
+        if (sessionId) await deleteChatSpaceSession(ctx, space.id, sessionId)
+        await archiveChatSpace(ctx, space.id)
       } catch (error) {
         if (result.status !== 'fail') {
           result.status = 'fail'
@@ -445,6 +441,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     'precheck.json': artifacts.precheck ?? { status: 'not-completed' },
     'postcheck.json': artifacts.postcheck ?? { status: 'not-completed' },
     'git-diff-summary.json': artifacts['git-diff-summary'] ?? { status: 'not-collected' },
+    ...(artifacts['cleanup-error'] && { 'cleanup-error.json': { message: artifacts['cleanup-error'] } }),
   })
   return result
 }
@@ -590,66 +587,46 @@ async function postcheckCase(docker, testCase, precheck) {
   }
 }
 
-/** Build the initial Chat Space Session request with an explicit Agent and probed placement. */
-export function buildNewSessionRequest({ testCase, prompt, agentId, environmentId, cwd }) {
-  assert(path.isAbsolute(cwd) || path.win32.isAbsolute(cwd), 'Session cwd must be absolute')
-  return {
-    title: `reliability-${testCase.id}`,
-    groupId: null,
-    environmentId,
-    workspaceMode: 'EXISTING',
-    cwd,
-    agentId,
-    contents: [{ type: 'TEXT', text: prompt }],
-  }
-}
-
 export async function createReliabilitySpace(ctx, testCase) {
   const title = `reliability-${testCase.id}-${cid().slice(0, 8)}`
   const { status, json } = await ctx.call('POST', '/api/chat-spaces', { title })
   assert(status === 200, `create Chat Space status ${status}`)
-  canonicalUuid(json?.id, 'spaceId')
+  canonicalId(json?.id, 'spaceId')
   assert(json.title === title, `created Chat Space title mismatch: ${JSON.stringify(json)}`)
-  canonicalDecimal(json.version, 'version')
-  canonicalDecimal(json.treeVersion, 'treeVersion')
+  assertDecimalVersion(json.version, 'version')
   return json
 }
 
-export async function createReliabilitySession(ctx, { spaceId, testCase, prompt, agent, environmentId }) {
-  const request = buildNewSessionRequest({
-    testCase,
-    prompt,
+export function createReliabilitySession(ctx, { spaceId, testCase, agent, environmentId }) {
+  return createChatSpaceSession(ctx, spaceId, {
+    idempotencyKey: cid(),
+    title: `reliability-${testCase.id}`,
     agentId: agent.id,
     environmentId,
     cwd: testCase.casePath,
+    contents: null,
   })
-  const { status, json } = await ctx.call(
-    'POST',
-    `/api/chat-spaces/${spaceId}/sessions`,
-    request,
-    undefined,
-    { 'Idempotency-Key': cid() },
-  )
-  assert(status === 200, `create Chat Space Session status ${status}`)
-  canonicalUuid(json?.sessionId, 'sessionId')
-  canonicalUuid(json?.threadId, 'threadId')
-  canonicalUuid(json?.initialCommandId, 'initialCommandId')
-  canonicalDecimal(json?.treeVersion, 'treeVersion')
-  return json
 }
 
-function canonicalDecimal(value, label) {
-  assert(typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value), `${label} must be a canonical decimal string`)
-  return value
+export async function startReliabilityTurn(ctx, { threadId, sessionId }, testCase, agent, result) {
+  const { thread } = await getThreadSnapshot(ctx, threadId)
+  assert(thread.sessionId === sessionId, 'Thread Session mismatch')
+  assertRootYoloEnabled(thread, false)
+  const contents = [{ type: 'TEXT', text: buildUserPrompt(testCase) }]
+  // Once Start is sent, even a lost or invalid receipt cannot prove that no paid work began.
+  result.turnStarted = true
+  const receipt = await submitTurn(ctx, threadId, {
+    idempotencyKey: cid(),
+    expectedHeadEntryId: thread.headEntryId,
+    agentId: agent.id,
+    contents,
+  })
+  assert(receipt.sessionId === sessionId, 'Turn Session mismatch')
+  return receipt.controlId
 }
 
-export function assertThreadSettings(accepted, testCase, agent) {
-  const thread = accepted.thread
-  const firstAccepted = accepted.acceptedCommands?.[0]
-  assert(
-    firstAccepted && String(thread.threadId) === String(firstAccepted.threadId),
-    'Thread identity mismatch',
-  )
+export function assertThreadSettings(thread, threadId, testCase, agent) {
+  assert(thread.threadId === threadId, 'Thread identity mismatch')
   // 首条 USER command 已接受：version 至少 1。
   // 不锁定瞬时 status/head（processor 可能已异步消费）。
   assert(
@@ -657,8 +634,8 @@ export function assertThreadSettings(accepted, testCase, agent) {
     `Thread version must be at least 1: ${JSON.stringify(thread)}`,
   )
   assertRootYoloEnabled(thread, true)
-  assert(thread.branchSettings?.agentId === agent.agentId, 'Thread Agent mismatch')
-  assert(thread.branchSettings?.agentName === agent.agentName, 'Thread Agent mismatch')
+  assert(thread.branchSettings?.agentId === agent.id, 'Thread Agent mismatch')
+  assert(thread.branchSettings?.agentName === agent.name, 'Thread Agent mismatch')
   assert(thread.branchSettings?.driver === 'builtin', `Thread driver mismatch: ${JSON.stringify(thread.branchSettings)}`)
   assert(thread.branchSettings?.execution === null, `Thread execution mismatch: ${JSON.stringify(thread.branchSettings?.execution)}`)
   assert(
@@ -686,18 +663,30 @@ function assertNoAssistantError(entries) {
   }
 }
 
-async function bestEffortStop(ctx, threadId) {
+export async function stopReliabilityTurn(ctx, threadId, controlId) {
+  const stopRequestId = cid()
   for (let attempt = 0; attempt < 2; attempt++) {
+    const snapshot = await getThreadSnapshot(ctx, threadId)
+    if (snapshot.thread.executionControl === 'STOPPED' || snapshot.activeControlId == null) return
+    // Never stop a different active turn, even if this Start's receipt was lost.
+    assert(controlId != null, 'cannot stop active turn without a verified Start controlId')
+    if (snapshot.activeControlId !== controlId) return
     try {
-      const snapshot = await getThreadSnapshot(ctx, threadId)
-      await stopThread(ctx, threadId, {
-        stopRequestId: cid(),
-        expectedVersion: snapshot.thread.version,
-      })
+      await stopThread(ctx, threadId, { controlId, stopRequestId, expectedVersion: snapshot.thread.version })
       return
-    } catch {
-      // Retry once with the newest durable version.
+    } catch (error) {
+      if (attempt !== 0 || !isStaleStopVersion(error)) throw error
     }
+  }
+}
+
+function isStaleStopVersion(error) {
+  if (!(error instanceof HttpError) || error.status !== 409) return false
+  try {
+    const problem = JSON.parse(error.body)
+    return problem?.code === 'conflict' && problem.reason === 'STALE_VERSION'
+  } catch {
+    return false
   }
 }
 

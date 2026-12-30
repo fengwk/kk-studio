@@ -12,8 +12,8 @@ import { cid, HttpError, httpJson, setStudioCookie } from '../lib/http.mjs'
 
 const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', headEntryId } = {}) => ({
   threadId,
-  sessionId: cid(),
-  headEntryId: headEntryId ?? cid(),
+  sessionId: '101',
+  headEntryId: headEntryId ?? '102',
   name: 'main',
   parentThreadId: null,
   version: '1',
@@ -24,18 +24,18 @@ const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', h
 })
 
 const turnReceipt = (threadId, overrides = {}) => ({
-  sessionId: cid(),
+  sessionId: '103',
   threadId,
-  controlId: cid(),
-  commandSequence: 12,
+  controlId: '104',
+  commandSequence: '12',
   ...overrides,
 })
 
 test('Start submits the exact head-bound turn request and validates its receipt', async () => {
   // 测试意图：Start 用 Idempotency-Key header 和 head/agent/contents body 创建 turn，不泄漏 key 到 body。
-  const threadId = cid()
-  const headEntryId = cid()
-  const agentId = cid()
+  const threadId = '105'
+  const headEntryId = '106'
+  const agentId = '107'
   const idempotencyKey = cid()
   const contents = [{ type: 'TEXT', text: 'ship it' }]
   const receipt = turnReceipt(threadId)
@@ -60,11 +60,15 @@ test('Start submits the exact head-bound turn request and validates its receipt'
 
 test('Append submits only its explicit controlId and contents', async () => {
   // 测试意图：Append 只指向回执给出的 controlId，不携带 Start 字段或 body 幂等键。
-  const threadId = cid()
-  const controlId = cid()
+  const threadId = '108'
+  const controlId = '109'
   const idempotencyKey = cid()
-  const contents = [{ type: 'TEXT', text: 'append' }]
-  const receipt = turnReceipt(threadId, { controlId, commandSequence: 13 })
+  const contents = [
+    { type: 'TEXT', text: 'append' },
+    { type: 'TEMP_ATTACHMENT', receiptId: '9007199254740993' },
+    { type: 'ATTACHMENT', uploadId: '9223372036854775807' },
+  ]
+  const receipt = turnReceipt(threadId, { controlId, commandSequence: '13' })
   let request
   await submitTurn({
     async request(path, options) {
@@ -84,24 +88,29 @@ test('Append submits only its explicit controlId and contents', async () => {
 })
 
 test('submitTurn rejects malformed request/receipt and unexpected success status', async () => {
-  const threadId = cid()
-  const valid = { idempotencyKey: cid(), expectedHeadEntryId: cid(), agentId: cid(), contents: [{ type: 'TEXT', text: 'start' }] }
+  const threadId = '110'
+  const valid = { idempotencyKey: cid(), expectedHeadEntryId: '111', agentId: '112', contents: [{ type: 'TEXT', text: 'start' }] }
   let called = false
   const ctx = { async request() { called = true; return { status: 200, json: turnReceipt(threadId) } } }
   await assert.rejects(submitTurn(ctx, threadId, { ...valid, unexpected: true }), /Start request fields/)
-  await assert.rejects(submitTurn(ctx, threadId, { ...valid, controlId: cid() }), /Append request fields/)
+  await assert.rejects(submitTurn(ctx, threadId, { ...valid, controlId: '113' }), /Append request fields/)
   await assert.rejects(
     submitTurn(ctx, threadId, { idempotencyKey: cid(), turnId: cid(), contents: valid.contents }),
     /Legacy turnId append target/,
   )
+  await assert.rejects(submitTurn(ctx, threadId, { ...valid, idempotencyKey: '113' }), /canonical UUID idempotencyKey/)
+  await assert.rejects(submitTurn(ctx, threadId, {
+    ...valid, contents: [{ type: 'TEMP_ATTACHMENT', receiptId: valid.idempotencyKey }],
+  }), /receiptId must be a canonical positive decimal/)
   assert.equal(called, false)
 
   for (const json of [
-    { ...turnReceipt(threadId), threadId: cid() },
-    { ...turnReceipt(threadId), commandSequence: 0 },
+    { ...turnReceipt(threadId), threadId: '114' },
+    { ...turnReceipt(threadId), commandSequence: '0' },
+    { ...turnReceipt(threadId), commandSequence: 12 },
     { ...turnReceipt(threadId), unexpected: true },
     { ...turnReceipt(threadId), turnId: turnReceipt(threadId).controlId },
-    { sessionId: cid(), threadId, turnId: cid(), commandSequence: 12 },
+    { sessionId: '115', threadId, turnId: cid(), commandSequence: '12' },
   ]) {
     await assert.rejects(
       submitTurn({ request: async () => ({ status: 200, json }) }, threadId, valid),
@@ -114,11 +123,11 @@ test('submitTurn rejects malformed request/receipt and unexpected success status
 })
 
 test('submitTurn propagates HTTP errors without converting them to success', async () => {
-  const threadId = cid()
+  const threadId = '116'
   const error = new HttpError(409, '{"code":"TURN_TARGET_INACTIVE"}', `/api/harness/threads/${threadId}/turns`)
   await assert.rejects(
     submitTurn({ request: async () => { throw error } }, threadId, {
-      idempotencyKey: cid(), controlId: cid(), contents: [{ type: 'TEXT', text: 'append' }],
+      idempotencyKey: cid(), controlId: '117', contents: [{ type: 'TEXT', text: 'append' }],
     }),
     (actual) => actual === error,
   )
@@ -126,10 +135,10 @@ test('submitTurn propagates HTTP errors without converting them to success', asy
 
 test('tool approval sends the exact authenticated, turn-bound PUT', async () => {
   // 走矩阵的真实 HTTP 传输，锁定审批的目标回合与 body 幂等键，避免仅在付费路径发现漂移。
-  const threadId = cid()
-  const controlId = cid()
+  const threadId = '118'
+  const controlId = '119'
   const decisionId = cid()
-  const invocation = { id: cid(), status: 'READY' }
+  const invocation = { id: '120', status: 'READY' }
   const cookie = 'studio_session=wire-fixture'
   const requests = []
   const server = createServer(async (request, response) => {
@@ -165,17 +174,21 @@ test('tool approval rejects missing and non-canonical turn IDs before sending', 
   // 不允许把未观测到的活动回合或非 canonical 标识发给后端。
   const ctx = { call: () => assert.fail('invalid approval must not reach HTTP') }
   const options = { decision: 'ALLOW', decisionId: cid() }
-  for (const target of [{}, { controlId: null }, { controlId: 'not-a-uuid' }, { controlId: 'ABCDEF00-0000-4000-8000-000000000000' }]) {
+  for (const target of [{}, { controlId: null }, { controlId: 1 }, { controlId: 'abcdef00-0000-4000-8000-000000000000' }]) {
     await assert.rejects(
-      approveToolInvocation(ctx, cid(), cid(), { ...options, ...target }),
-      /expected canonical UUID controlId/,
+      approveToolInvocation(ctx, '121', '122', { ...options, ...target }),
+      /controlId must be a canonical positive decimal/,
     )
   }
+  await assert.rejects(
+    approveToolInvocation(ctx, '121', '122', { ...options, controlId: '123', decisionId: '124' }),
+    /canonical UUID decisionId/,
+  )
 })
 
 test('cleanup does not repeat an accepted stop while the Thread remains RUNNING', async () => {
   // 停止请求已生效不代表退出；cleanup 不重复发 stop，也不改写活动事实。
-  const threadId = cid()
+  const threadId = '123'
   const snapshot = {
     thread: threadDto(threadId, { status: 'RUNNING', executionControl: 'STOPPED' }),
     queuedCommands: [],
@@ -197,8 +210,8 @@ test('cleanup does not repeat an accepted stop while the Thread remains RUNNING'
 test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and rejects other conflicts', async () => {
   // UI HTTP calls return the problem response rather than throwing; the next snapshot decides whether to stop.
   for (const next of ['idle', 'active', 'other-conflict']) {
-    const threadId = cid()
-    const controlId = cid()
+    const threadId = '124'
+    const controlId = '125'
     let stopRequestId
     const calls = []
     const cleanup = stopThreadForCleanup({
@@ -222,7 +235,7 @@ test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and reje
         return { status: 202, json: {
           status: 'STOPPED',
           thread: threadDto(threadId, { executionControl: 'STOPPED' }),
-          stoppedThreads: [{ threadId, stopRequestId, stopBoundaryEntryId: cid(), cancelledCommandCount: 0, cancelledInputs: [] }],
+          stoppedThreads: [{ threadId, stopRequestId, stopBoundaryEntryId: '126', cancelledCommandCount: 0, cancelledInputs: [] }],
         } }
       },
     }, threadId)
@@ -239,10 +252,10 @@ test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and reje
 
 test('stopThread validates per-thread receipts', async () => {
   // 测试意图：Stop 结果的权威形状是每个受影响 Thread 一条回执。
-  const threadId = cid()
+  const threadId = '127'
   const stopRequestId = cid()
-  const controlId = cid()
-  const stopBoundaryEntryId = cid()
+  const controlId = '128'
+  const stopBoundaryEntryId = '129'
   const receipt = {
     threadId,
     stopRequestId,

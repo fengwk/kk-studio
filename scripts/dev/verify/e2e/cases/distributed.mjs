@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, httpJson, sleep } from '../lib/http.mjs'
+import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, sleep } from '../lib/http.mjs'
 import {
   assertDistributedContext,
+  assertDistributedId,
+  assertDistributedTempUpload,
   ENV_A_ID,
   ENV_B_ID,
   ENV_C_ID,
   queryDistributedEnvironmentOwners,
+  readDistributedDeployment,
   readDistributedReadyLease,
+  readDistributedRemoteAttempts,
+  RTC_UPLOAD_CWD,
 } from '../lib/distributed.mjs'
 import { distributedRtcBrowserBaseUrl, runDistributedRtcBrowserProbe } from '../lib/distributed-rtc-browser.mjs'
 import { createDurationTimer } from '../lib/time.mjs'
@@ -20,7 +24,6 @@ import {
 import {
   archiveChatSpace,
   createChatSpaceSession,
-  deleteChatSpaceSession,
   submitTurn,
 } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
@@ -28,42 +31,21 @@ import { createCaseAdder } from '../lib/registry.mjs'
 export const cases = []
 const registerCase = createCaseAdder(cases)
 
-const ENV_C_NAME = 'distributed-c'
-
 async function createRelaySpace(ctx) {
-  const space = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
-  assert(typeof space.json?.id === 'string', 'could not create a relay ChatSpace')
-  await ctx.call('PUT', `/api/chat-spaces/${encodeURIComponent(space.json.id)}/environments/${ENV_B_ID}`)
-  return space.json.id
+  const { json: space } = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
+  const id = assertDistributedId(space?.id, 'relay ChatSpace ID')
+  await ctx.call('PUT', `/api/chat-spaces/${id}/environments/${ENV_B_ID}`)
+  return id
 }
 
-function assertBrowserReceipt(space, operation, expectedEnvironment) {
-  const rows = execFileSync('docker', [
-    'exec', '-i', 'z0-distributed-stack-postgres-1', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
-    '-U', 'kk_studio', '-d', 'kk_studio_distributed', '-v', `space=${space}`,
-    '-v', `filename=rtc-probe-${operation.operationId}.txt`,
-  ], {
-    input: "SELECT id, environment_id FROM temp_upload WHERE space_id = :'space' AND filename = :'filename';",
-    encoding: 'utf8', timeout: 10_000,
-  }).trim()
-  assert(rows === (expectedEnvironment ? `${operation.receipt}|${expectedEnvironment}` : ''),
-    `unexpected persisted Temp receipt for ${operation.role}: ${rows}`)
-}
+const DAEMON_B_UPLOAD = { container: 'z0-distributed-stack-daemon-b-1', environmentId: ENV_B_ID }
+const DAEMON_C_UPLOAD = { container: 'z0-distributed-stack-daemon-c-takeover', environmentId: ENV_B_ID }
 
 function assertGrantedBrowserUpload(operation) {
   assert(operation?.fileGrants === 1 && operation.grantResults === 1 && operation.fileOpens === 1 && operation.acceptedOpens === 1
-    && operation.results === 1 && /^[0-9a-f-]{36}$/.test(operation.receipt),
+    && operation.results === 1,
   `expected one grant request/result, accepted FILE OPEN and Temp receipt: ${JSON.stringify(operation)}`)
-}
-
-function distributedAppARegistration() {
-  const [instanceId, ...other] = execFileSync('docker', [
-    'exec', 'z0-distributed-stack-postgres-1', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
-    '-U', 'kk_studio', '-d', 'kk_studio_distributed', '-c',
-    "SELECT id FROM cluster_node WHERE internal_url = 'https://daemon-ingress:8444' AND lease_until > now();",
-  ], { encoding: 'utf8', timeout: 10_000 }).trim().split('\n')
-  assert(instanceId && other.length === 0, 'expected exactly one live registration for app-a')
-  return instanceId
+  assertDistributedId(operation.receipt, 'Temp receipt ID')
 }
 
 registerCase({
@@ -71,26 +53,28 @@ registerCase({
   title: 'Chromium DataChannel and relay uploads to Daemon B',
   level: 'L5',
   requires: ['distributed'],
-  docs: 'Chromium 经 App A 的 /ws/client 分别验证到 Daemon B 的直接 P2P FILE 上传、强制 answer 失败后的 Relay 上传，以及 FILE 受理后关闭浏览器事件路由的一次性失败；每个操作恰好一次 file-grant 和结果/故障，并核对 B 当前 READY 实例及 Temp 回执。',
+  docs: 'Chromium 经 App A 的 /ws/client 分别验证到 Daemon B 的直接 P2P FILE 上传、强制 answer 失败后的 Relay 上传，以及 FILE 受理后关闭浏览器事件路由的一次性失败；每个操作恰好一次 file-grant 和结果/故障，并核对 B 当前 READY 实例、数字回执及按部署和环境划分的 Temp 文件。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const leaseA = readDistributedReadyLease(ENV_A_ID)
     const leaseB = readDistributedReadyLease(ENV_B_ID)
-    assert(leaseA && leaseB && leaseA.owner !== leaseB.owner, 'expected distinct READY owners on Studio A and B')
+    assert(leaseA?.node === 'a' && leaseB?.node === 'b' && leaseA.owner !== leaseB.owner,
+      'expected distinct READY registrations on Studio A and B')
+    const deploymentId = await readDistributedDeployment(ctx)
     const chatSpaceId = await createRelaySpace(ctx)
     const baseUrl = distributedRtcBrowserBaseUrl('a')
     const direct = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'direct',
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'direct',
     })
     const fallback = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'fallback',
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'fallback',
     })
     const cut = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'cut-after-accepted',
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'cut-after-accepted',
     })
     for (const [label, result] of [['direct', direct], ['fallback', fallback]]) {
       assertGrantedBrowserUpload(result.measured)
-      assertBrowserReceipt(chatSpaceId, result.measured, ENV_B_ID)
+      assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: result.measured, target: DAEMON_B_UPLOAD })
       assert(result.target.environmentId === ENV_B_ID, `${label}: grant must target daemon-b Environment`)
       assert(result.target.daemonInstanceId === leaseB.daemonInstanceId, `${label}: grant must target B's current Daemon instance`)
       assert(result.peerGrants.length > 0, `${label}: expected a P2P signaling grant`)
@@ -105,7 +89,7 @@ registerCase({
       'cut transfer must request one grant and open exactly one accepted FILE')
     assert(cut.results === 0 && cut.receipt === null && cut.error && cut.visibleFailure,
       'cut transfer must show an error and publish no receipt')
-    assertBrowserReceipt(chatSpaceId, cut.measured, null)
+    assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: cut.measured })
     assert(cut.target.environmentId === ENV_B_ID && cut.target.daemonInstanceId === leaseB.daemonInstanceId,
       'cut transfer must target B current READY instance')
     ctx.writeArtifact('z0-browser-daemon-rtc.json', JSON.stringify({
@@ -126,12 +110,13 @@ registerCase({
   async run(ctx) {
     assertDistributedContext(ctx)
     const old = readDistributedReadyLease(ENV_B_ID)
-    assert(old, 'Daemon B must start READY')
+    assert(old?.node === 'b', 'Daemon B must start READY on App B')
+    const deploymentId = await readDistributedDeployment(ctx)
     const chatSpaceId = await createRelaySpace(ctx)
     const barrier = Promise.withResolvers()
     const release = Promise.withResolvers()
     const probe = runDistributedRtcBrowserProbe({
-      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, chatSpaceId, mode: 'target-change',
+      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'target-change',
       beforeFileOpen: async target => {
         assert(target.daemonInstanceId === old.daemonInstanceId, 'initial grant must name the original B instance')
         barrier.resolve()
@@ -159,8 +144,8 @@ registerCase({
       'stale operation must fail as not started, without FILE OPEN, replay, or a receipt')
       assertGrantedBrowserUpload(result.fresh)
       assert(result.fresh.operationId !== result.stale.operationId, 'fresh upload requires a new operation ID')
-      assertBrowserReceipt(chatSpaceId, result.stale, null)
-      assertBrowserReceipt(chatSpaceId, result.fresh, ENV_B_ID)
+      assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: result.stale })
+      assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: result.fresh, target: DAEMON_C_UPLOAD })
       assert(result.originalTarget.daemonInstanceId === old.daemonInstanceId,
         'the original operation must retain only its stale instance target')
       assert(result.target.environmentId === ENV_B_ID && result.target.daemonInstanceId === moved.daemonInstanceId,
@@ -187,29 +172,17 @@ async function createDistributedSession(ctx, suffix, agent, message, environment
     contents: null,
   })
   const threadPath = `/api/harness/threads/${encodeURIComponent(created.threadId)}`
-  const { json: snapshot } = await ctx.call('GET', threadPath)
-  assert(snapshot?.thread?.threadId === created.threadId, `read distributed Thread: ${JSON.stringify(snapshot)}`)
-  assert(typeof snapshot.thread.headEntryId === 'string', `distributed Thread has no head: ${JSON.stringify(snapshot)}`)
-  const idempotencyKey = randomUUID()
-  const response = await ctx.request(`${threadPath}/turns`, {
-    method: 'POST',
-    headers: { 'Idempotency-Key': idempotencyKey },
-    body: {
-      expectedHeadEntryId: snapshot.thread.headEntryId,
-      agentId: agent.id,
-      contents: [{ type: 'TEXT', text: message }],
-    },
+  // Set the fixture Thread policy before admitting the Turn; do not race an active tool approval.
+  const { json: thread } = await ctx.call('PUT', `${threadPath}/yolo`, { yoloEnabled: true })
+  assert(thread?.threadId === created.threadId && thread.yoloEnabled === true, 'could not enable YOLO on the fixture Thread')
+  const receipt = await submitTurn(ctx, created.threadId, {
+    expectedHeadEntryId: assertDistributedId(thread.headEntryId, 'Thread head entry ID'),
+    agentId: agent.id,
+    contents: [{ type: 'TEXT', text: message }],
+    idempotencyKey: randomUUID(),
   })
-  assert(response.status === 200, `start distributed Turn status ${response.status}: ${JSON.stringify(response.json)}`)
-  const receipt = response.json
-  assert(receipt?.sessionId === created.sessionId, `start distributed Turn returned wrong Session: ${JSON.stringify(receipt)}`)
-  assert(receipt?.threadId === created.threadId, `start distributed Turn returned wrong Thread: ${JSON.stringify(receipt)}`)
-  assert(typeof receipt?.controlId === 'string', `start distributed Turn returned no controlId: ${JSON.stringify(receipt)}`)
-  const yolo = await ctx.call('PUT', `${threadPath}/yolo`, {
-    controlId: receipt.controlId,
-    yoloEnabled: true,
-  })
-  assert(yolo.status === 200, `set thread yolo status ${yolo.status}: ${JSON.stringify(yolo.json)}`)
+  assert(receipt.sessionId === created.sessionId, 'start distributed Turn returned the wrong Session')
+  assertDistributedId(receipt.controlId, 'Turn control ID')
   return { spaceId, sessionId: created.sessionId, threadId: created.threadId }
 }
 
@@ -217,7 +190,8 @@ async function cleanupDistributedSession(ctx, session) {
   if (!session?.spaceId) return
   try {
     if (session.sessionId) {
-      await deleteChatSpaceSession(ctx, session.spaceId, session.sessionId)
+      // All distributed fixtures create directly at the root, with no concurrent directory writers.
+      await ctx.call('DELETE', `/api/chat-spaces/${session.spaceId}/sessions/${session.sessionId}?expectedGroupId=root`)
     }
   } catch {
     // Best-effort cleanup must not replace the case result.
@@ -243,7 +217,7 @@ async function waitForEnvironmentReady(callNode, node, envId, maxAttempts = 60) 
     try {
       const res = await callNode(node, 'GET', `/api/platform/environments/${encodeURIComponent(envId)}`)
       const environment = res.json
-      if (environment?.status === 'READY') {
+      if (environment?.id === envId && environment.status === 'READY') {
         return environment
       }
     } catch {
@@ -317,7 +291,7 @@ registerCase({
         environmentCreateBody(envName),
       )
       const created = createRes.json
-      assert(created?.id, 'expected created environment id')
+      assertDistributedId(created?.id, 'created Environment ID')
       assert(created.name === envName, `expected name ${envName}, got ${created.name}`)
       assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'node A created environment')
       assertDecimalVersion(created.version, 'created.version')
@@ -693,6 +667,7 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
   })
   const model = modelRes.json
   assert(model?.name, 'model creation failed')
+  assertDistributedId(model.id, 'created Model ID')
 
   const agentRes = await ctx.callNode('a', 'POST', '/api/platform/agents', {
     name: `e2e-dist-agent-${suffix}`,
@@ -709,7 +684,8 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
     launchArgs: [],
   })
   const agent = agentRes.json
-  assert(agent?.id && agent?.name, 'agent creation failed')
+  assert(agent?.name, 'agent creation failed')
+  assertDistributedId(agent.id, 'created Agent ID')
 
   return { provider, model, agent }
 }
@@ -723,11 +699,10 @@ registerCase({
   async run(ctx) {
     assertDistributedContext(ctx)
     const leaseBefore = readDistributedReadyLease(ENV_A_ID)
-    const nodeA = distributedAppARegistration()
-    assert(leaseBefore?.owner === nodeA, 'distributed-a READY owner must match app-a cluster registration')
+    assert(leaseBefore?.node === 'a', 'distributed-a READY owner must match app-a cluster registration')
     const onB = {
       request: (path, { method = 'GET', body, timeoutMs, headers } = {}) =>
-        httpJson(ctx.baseUrls.b, method, path, body, timeoutMs, headers),
+        ctx.callNode('b', method, path, body, timeoutMs, headers),
     }
 
     const suffix = randomUUID().slice(0, 8)
@@ -785,12 +760,10 @@ registerCase({
         && fromA.json.thread.headEntryId === closed.thread.headEntryId,
       `node A did not observe the same durable head: ${JSON.stringify(fromA.json?.thread)}`)
       const leaseAfter = readDistributedReadyLease(ENV_A_ID)
-      const nodeAAfter = distributedAppARegistration()
-      assert(leaseAfter?.owner === leaseBefore.owner
+      assert(leaseAfter?.node === 'a' && leaseAfter.owner === leaseBefore.owner
         && leaseAfter.generation === leaseBefore.generation
         && leaseAfter.daemonInstanceId === leaseBefore.daemonInstanceId,
       `distributed-a READY route changed during case: before=${JSON.stringify(leaseBefore)} after=${JSON.stringify(leaseAfter)}`)
-      assert(nodeAAfter === nodeA, 'app-a cluster registration changed during the case')
       ctx.writeArtifact('host-preparation-non-owner.json', JSON.stringify({
         owner: leaseBefore,
         session,
@@ -876,28 +849,25 @@ function extractToolExecution(snapshot) {
       attempt: t.attempt,
     }
   }
-  for (let i = (snapshot?.entries?.length || 0) - 1; i >= 0; i--) {
-    const entry = snapshot.entries[i]
-    if (entry.entryType !== 'MESSAGE') continue
-    let payload = null
-    try {
-      payload = entry.payload
-    } catch {
-      continue
-    }
-    if (payload?.message?.role === 'TOOL') {
-      const toolResult = payload.message.contents?.find((c) => c.type === 'tool_result')
-      const metadata = payload.toolResultMetadata
-      const text = toolResult?.contents?.map((c) => c.text || '').join('') || ''
-      return {
-        id: metadata?.invocationId || toolResult?.toolCallId,
-        status: metadata?.status || (toolResult?.error ? 'FAILED' : 'SUCCEEDED'),
-        result: text,
-        attempt: metadata?.attempt ?? 1,
-      }
+  for (let i = snapshot.entries.length - 1; i >= 0; i--) {
+    const { entryType, payload } = snapshot.entries[i]
+    const metadata = payload?.toolResultMetadata
+    if (entryType !== 'MESSAGE' || payload?.message?.role !== 'TOOL' || metadata?.invocationId == null) continue
+    const toolResult = payload.message.contents.find((content) => content.type === 'tool_result')
+    assert(toolResult, 'durable tool result is missing from its MESSAGE entry')
+    return {
+      id: assertDistributedId(metadata.invocationId, 'Tool invocation ID'),
+      status: metadata.status,
+      result: toolResult.contents.filter((content) => content.type === 'text').map((content) => content.text).join(''),
     }
   }
   return null
+}
+
+function assertExactFirstRemoteAttempt(threadId, invocationId) {
+  const attempts = readDistributedRemoteAttempts(threadId, invocationId)
+  assert(attempts.length === 1 && attempts[0].attempt === '1',
+    `expected one REMOTE execution at attempt 1, got ${JSON.stringify(attempts)}`)
 }
 
 async function restoreDistributedStack(ctx) {
@@ -1026,8 +996,8 @@ registerCase({
     assertDistributedContext(ctx)
     const leaseA = readDistributedReadyLease(ENV_A_ID)
     const leaseB = readDistributedReadyLease(ENV_B_ID)
-    assert(leaseA && leaseB && leaseA.owner !== leaseB.owner,
-      'daemon-a and daemon-b must have distinct READY node owners')
+    assert(leaseA?.node === 'a' && leaseB?.node === 'b' && leaseA.owner !== leaseB.owner,
+      'daemon-a and daemon-b must have distinct READY node registrations')
     await runZ0CliEnvExec(ctx, leaseA, leaseB)
   },
 })
@@ -1065,8 +1035,8 @@ registerCase({
       for (let i = 0; i < 60; i++) {
         const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
         const tool = snap.toolInvocations?.[0]
-        if (tool && tool.status === 'RUNNING') {
-          toolId = tool.id
+        if (tool?.status === 'RUNNING' && tool.attempt === 1) {
+          toolId = assertDistributedId(tool.id, 'running Tool invocation ID')
           break
         }
         await sleep(500)
@@ -1119,7 +1089,8 @@ registerCase({
         JSON.stringify(finalTool?.result).includes('handover-done'),
         `expected result to contain handover-done: ${JSON.stringify(finalTool?.result)}`,
       )
-      assert(finalTool?.attempt === 1, `expected attempt 1, got ${finalTool?.attempt}`)
+      assert(finalTool.id === toolId, 'handover must complete the original Tool invocation')
+      assertExactFirstRemoteAttempt(threadId, toolId)
       assert(
         Array.isArray(finalSnapshot.unconfirmedExecutions) && finalSnapshot.unconfirmedExecutions.length === 0,
         `expected unconfirmedExecutions to be empty, got: ${JSON.stringify(finalSnapshot.unconfirmedExecutions)}`,
@@ -1193,6 +1164,7 @@ registerCase({
       )
       const { threadId } = session
 
+      let toolId = null
       let ownerExecutionId = null
       for (let i = 0; i < 60; i++) {
         const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
@@ -1201,7 +1173,8 @@ registerCase({
           exit.kind === 'TOOL' && exit.controlId != null && exit.controlId === snap.activeControlId,
         )
         if (tool?.status === 'RUNNING' && tool.attempt === 1 && ownerExit) {
-          ownerExecutionId = ownerExit.executionId
+          toolId = assertDistributedId(tool.id, 'running Tool invocation ID')
+          ownerExecutionId = assertDistributedId(ownerExit.executionId, 'owner execution ID')
           break
         }
         await sleep(500)
@@ -1222,7 +1195,7 @@ registerCase({
           const snap = await getThreadSnapshotFromNode(ctx.callNode, takeoverNode, threadId)
           const tool = extractToolExecution(snap)
           // 接管节点在租约过期后重新挂接，并在同一 attempt=1 下交付 SUCCEEDED 结果
-          if (tool && tool.status === 'SUCCEEDED' && JSON.stringify(tool.result).includes('handover-done')) {
+          if (snap.thread.status === 'EXIT_PENDING' && tool?.status === 'SUCCEEDED' && JSON.stringify(tool.result).includes('handover-done')) {
             finalSnapshot = snap
             finalTool = tool
             break
@@ -1240,6 +1213,9 @@ registerCase({
         JSON.stringify(finalTool?.result).includes('handover-done'),
         `expected result to contain handover-done: ${JSON.stringify(finalTool?.result)}`,
       )
+
+      assert(finalTool.id === toolId, 'failover must complete the original Tool invocation')
+      assertExactFirstRemoteAttempt(threadId, toolId)
 
       // 【退出事实模型预期（Exit Fact Model Invariant）】：
       // 崩溃节点被 SIGKILL 终止，无真实退出凭据，故被杀节点的 TOOL 代次严格保持 UNCONFIRMED；
@@ -1298,7 +1274,7 @@ registerCase({
   level: 'L5',
   title: '双节点远端 Daemon 重启崩溃恢复收敛为 UNKNOWN',
   requires: ['distributed'],
-  docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；确认 TOOL 与 REMOTE 退出事实均已登记且 REMOTE 未确认后，SIGKILL 并重启 daemon-c（丢失内存 journal）；验证 RECOVER_NOT_FOUND 使工具收敛为 UNKNOWN，REMOTE 事实保持 UNCONFIRMED 且 Thread 为 EXIT_PENDING',
+  docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；确认同一调用的 REMOTE 代次未确认后，SIGKILL 并重启 daemon-c（保留 journal，但不能恢复进程）；验证 RECOVER_NOT_FOUND 使工具收敛为 UNKNOWN，REMOTE 事实保持 UNCONFIRMED 且 Thread 为 EXIT_PENDING',
   async run(ctx) {
     assertDistributedContext(ctx)
     const ownerNode = await ensureDistributedCRouteOwner(ctx, 'a')
@@ -1326,12 +1302,14 @@ registerCase({
       for (let i = 0; i < 60; i++) {
         const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
         const tool = snap.toolInvocations?.[0]
-        const exits = snap.unconfirmedExecutions || []
-        const remote = exits.find((exit) => exit.kind === 'REMOTE')
-        if (tool && tool.status === 'RUNNING' && remote) {
-          toolId = tool.id
-          remoteExecutionId = remote.executionId
-          break
+        if (tool?.status === 'RUNNING' && tool.attempt === 1) {
+          const [remote] = readDistributedRemoteAttempts(threadId, tool.id)
+          if (remote?.status === 'UNCONFIRMED' && snap.unconfirmedExecutions.some((exit) =>
+            exit.kind === 'REMOTE' && exit.executionId === remote.executionId)) {
+            toolId = tool.id
+            remoteExecutionId = remote.executionId
+            break
+          }
         }
         await sleep(500)
       }
@@ -1342,7 +1320,7 @@ registerCase({
       // 等待上限与准入时间依据：
       // 1. 同节点重连（daemon-ingress 首选 app-a，即原 owner 节点）：
       //    原节点命中 environment_connection.cluster_node_id = excluded.cluster_node_id，
-      //    无需等待 60s 路由断开宽限期，在 1 秒内即可完成准入（日志核实：18:28:01 被 app-a 准入）。
+      //    无需等待 60s 路由断开宽限期。
       // 2. 跨节点重连（若发生网络漂移由 app-b 接管）：
       //    非原 owner 节点必须等待 60s 宽限期（lease_until 到期）才能抢占路由并准入。
       // 因此轮询上限设置为 90s，足以覆盖同节点快速恢复（~1-5s）及跨节点宽限期超时（~60-70s）。
@@ -1354,7 +1332,7 @@ registerCase({
         try {
           const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
           const tool = extractToolExecution(snap)
-          if (tool?.status === 'UNKNOWN' && (snap.toolInvocations?.length || 0) === 0) {
+          if (snap.thread.status === 'EXIT_PENDING' && tool?.status === 'UNKNOWN' && snap.toolInvocations.length === 0) {
             finalSnapshot = snap
             finalTool = tool
             break
@@ -1367,6 +1345,8 @@ registerCase({
 
       assert(finalSnapshot, 'thread did not converge with UNKNOWN tool status after daemon restart')
       assert(finalTool?.status === 'UNKNOWN', `expected tool status UNKNOWN, got ${finalTool?.status}`)
+      assert(finalTool.id === toolId, 'recovery must close the original Tool invocation as UNKNOWN')
+      assertExactFirstRemoteAttempt(threadId, toolId)
 
       // 【退出事实模型预期（Exit Fact Model Invariant）】：
       // Daemon 重启后 RECOVER 返回 NOT_FOUND（未找到可恢复的执行记录）时证据不足，远端代次保持 UNCONFIRMED。

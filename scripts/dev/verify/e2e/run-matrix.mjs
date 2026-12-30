@@ -30,9 +30,9 @@ import {
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
+import { canonicalId, createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
 import { DEFAULT_DAEMON_ENV_NAME } from './lib/fixtures.mjs'
-import { canonicalUuid, createChatSpace } from './lib/harness.mjs'
+import { createChatSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
@@ -140,7 +140,7 @@ class CaseContext {
     await this.admin.request('/api/users', { method: 'POST', body: { username, password, role: 'USER' } })
     const client = createHttpClient({ baseUrl: this.baseUrl })
     const user = await client.login(username, password)
-    canonicalUuid(user?.id, 'test user id')
+    canonicalId(user?.id, 'test user id')
     return new CaseContext({ baseUrl: this.baseUrl, client, admin: this.admin, user })
   }
 }
@@ -578,7 +578,7 @@ async function main(argv) {
   if (!args.resultsOnly) console.log(`Report dir: ${runDir}`)
 
   const { json: user } = await httpJson(args.baseUrl, 'GET', '/api/auth/me')
-  canonicalUuid(user?.id, 'administrator id')
+  canonicalId(user?.id, 'administrator id')
   const ctx = new CaseContext({
     baseUrl: args.baseUrl,
     user,

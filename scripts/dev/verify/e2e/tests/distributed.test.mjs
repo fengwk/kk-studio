@@ -9,10 +9,14 @@ import {
   ENV_A_ID,
   ENV_B_ID,
   ENV_C_ID,
+  assertDistributedTempUpload,
   createBaseUrls,
   createNodeCall,
   copyDistributedAppLogs,
   queryDistributedEnvironmentOwners,
+  readDistributedDeployment,
+  readDistributedReadyLease,
+  readDistributedRemoteAttempts,
   runDistributedCommand,
 } from '../lib/distributed.mjs'
 import { redactSecrets } from '../lib/redact.mjs'
@@ -116,13 +120,14 @@ test('the Chromium RTC case requires the distributed stack, not the UI matrix', 
   assert.deepEqual([...z0Case.requires], ['distributed'])
 })
 
-test('createNodeCall forwards the body as JSON like the single-node path', async () => {
-  // Test intent: dual-node routing must not change the httpJson wire contract.
+test('createNodeCall preserves a UUID request key and exact decimal Session IDs on node B', async () => {
   const seen = []
-  const spaceId = '00000000-0000-4000-8000-000000000001'
-  const requestPath = `/api/chat-spaces/${spaceId}/groups`
-  const body = { parentId: null, name: 't', expectedTreeVersion: '0' }
-  const receipt = { id: '00000000-0000-4000-8000-000000000003', treeVersion: '1' }
+  const spaceId = '9007199254740993'
+  const requestPath = `/api/chat-spaces/${spaceId}/sessions`
+  const body = { groupId: null, title: 't', environmentId: ENV_A_ID, agentId: '9007199254740994',
+    workspaceMode: 'EXISTING', cwd: '/workspace', contents: null }
+  const receipt = { sessionId: '9007199254740995', threadId: '9007199254740996' }
+  const requestKey = '00000000-0000-4000-8000-000000000001'
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url, options) => {
     seen.push({ url, body: options?.body, headers: options?.headers })
@@ -130,10 +135,12 @@ test('createNodeCall forwards the body as JSON like the single-node path', async
   }
   try {
     const call = createNodeCall(createBaseUrls('http://a.test', 'http://b.test'))
-    const result = await call('b', 'POST', requestPath, body, 5000)
+    const result = await call('b', 'POST', requestPath, body, 5000, { 'Idempotency-Key': requestKey })
     assert.deepEqual(JSON.parse(seen[0].body), body)
     assert.deepEqual(result.json, receipt)
-    assert.equal(seen[0].headers['Content-Type'], 'application/json')
+    const headers = new Headers(seen[0].headers)
+    assert.equal(headers.get('Content-Type'), 'application/json')
+    assert.equal(headers.get('Idempotency-Key'), requestKey)
     assert.equal(seen[0].url, `http://b.test${requestPath}`)
   } finally {
     globalThis.fetch = originalFetch
@@ -266,6 +273,8 @@ test('DB loss case keeps one 10s fault request and restores both READY projectio
         disconnected = command === 'disconnect-db-a'
       },
       async callNode(node, method, requestPath, body, timeoutMs) {
+        assert.equal(method, 'GET')
+        assert.equal(requestPath, `/api/platform/environments/${ENV_A_ID}`)
         if (disconnected) {
           faultRequests++
           assert.equal(node, 'a')
@@ -274,7 +283,7 @@ test('DB loss case keeps one 10s fault request and restores both READY projectio
           throw problemError(500, 'internal', 'database disconnected', requestPath)
         }
         if (commands.length) recoveredNodes.push(node)
-        return { json: { status: 'READY', homeDirectory: '/home/test' } }
+        return { json: { id: ENV_A_ID, status: 'READY', homeDirectory: '/home/test' } }
       },
       writeArtifact(name, data) {
         assert.equal(name, 'recovery-summary.json')
@@ -301,7 +310,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   // 测试意图：stub 按真实卡片 PUT 语义解析 body/CAS，而不是只匹配 405/400 状态；证明非法 name
   // 在携带最新 expectedVersion、note、relayOnly、完整 daemonConfig 时仍被 400 拒绝，且有效 node B PUT 让 node A
   // 读到新版本与配置。
-  const environmentId = '00000000-0000-4000-8000-000000000123'
+  const environmentId = '9007199254740993'
   const environmentPath = `/api/platform/environments/${environmentId}`
   let environmentName = null
   let note = null
@@ -444,7 +453,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.equal(
     invalidPut.body.expectedVersion,
     String(BigInt(validPut.body.expectedVersion) + 1n),
-    'rejected rename must not advance version before archive',
+    'rejected rename must not advance card version before direct deletion',
   )
 
   const deleteCall = calls.find((call) => call.method === 'DELETE')
@@ -546,6 +555,86 @@ test('queryDistributedEnvironmentOwners propagates query failures and parses own
   const unowned = queryDistributedEnvironmentOwners({ exec: () => `${ENV_A_ID}|node-a|READY` })
   assert.equal(unowned.envCOwner, null)
   assert.equal(unowned.statusC, null)
+})
+
+test('distributed route proof uses the live registered App origin and shared deployment identity', async () => {
+  const owner = '00000000-0000-4000-8000-000000000001'
+  const generation = '00000000-0000-4000-8000-000000000002'
+  const daemonInstanceId = '00000000-0000-4000-8000-000000000003'
+  const deploymentId = '00000000-0000-4000-8000-000000000004'
+  const registered = (origin) => ({ exec(_command, args, { input }) {
+    assert.ok(args.includes(`environment_id=${ENV_B_ID}`))
+    assert.match(input, /JOIN cluster_node n ON n\.id = c\.cluster_node_id/)
+    assert.match(input, /c\.lease_until > now\(\) AND n\.lease_until > now\(\)/)
+    return origin ? `${owner}|${generation}|${daemonInstanceId}|${origin}\n` : ''
+  } })
+  assert.deepEqual(readDistributedReadyLease(ENV_B_ID, registered('https://daemon-ingress:8445')),
+    { owner, generation, daemonInstanceId, node: 'b' })
+  assert.equal(readDistributedReadyLease(ENV_B_ID, registered(null)), null)
+  assert.throws(() => readDistributedReadyLease(ENV_B_ID, registered('https://unknown-node.test')), /invalid.*registration/)
+
+  let nodeBDeployment = deploymentId
+  const nodes = []
+  const ctx = { async callNode(node, method, route) {
+    nodes.push(node)
+    assert.equal(method, 'GET')
+    assert.equal(route, '/api/auth/deployment')
+    return { json: { deploymentId: node === 'a' ? deploymentId : nodeBDeployment } }
+  } }
+  assert.equal(await readDistributedDeployment(ctx), deploymentId)
+  assert.deepEqual(nodes, ['a', 'b'])
+  nodeBDeployment = '00000000-0000-4000-8000-000000000005'
+  await assert.rejects(readDistributedDeployment(ctx), /same deployment/)
+})
+
+test('Temp receipt uses the deployment, decimal Environment ID and UUID handle on the replacement Daemon', () => {
+  const spaceId = '9007199254740993'
+  const receipt = '9007199254740995'
+  const deploymentId = '00000000-0000-4000-8000-000000000001'
+  const managedEntryId = '00000000-0000-4000-8000-000000000002'
+  const operationId = '00000000-0000-4000-8000-000000000003'
+  const filename = `rtc-probe-${operationId}.txt`
+  const container = 'z0-distributed-stack-daemon-c-takeover'
+  const operation = { role: 'fresh', receipt, operationId }
+  const args = { deploymentId, spaceId, operation, target: { environmentId: ENV_B_ID, container } }
+  let row = `${receipt}|${ENV_B_ID}|${managedEntryId}|/workspace|321`
+  const diskChecks = []
+  const options = { exec(command, argv, { input }) {
+    assert.equal(command, 'docker')
+    if (argv[1] === '-i') {
+      assert.equal(argv[2], 'z0-distributed-stack-postgres-1')
+      assert.ok(argv.includes(`space=${spaceId}`))
+      assert.ok(argv.includes(`filename=${filename}`))
+      assert.match(input, /SELECT id, environment_id, managed_entry_id, cwd, size_bytes FROM temp_upload/)
+      return row
+    }
+    diskChecks.push(argv)
+    return '321\n'
+  } }
+  assertDistributedTempUpload(args, options)
+  assert.deepEqual(diskChecks, [[
+    'exec', container, 'stat', '-c', '%s', '--',
+    `/workspace/.kk-studio/temp/${deploymentId}/${ENV_B_ID}/${managedEntryId}/${filename}`,
+  ]])
+  assert.throws(() => assertDistributedTempUpload({ ...args, operation: { ...operation, receipt: managedEntryId } }, options), /Temp receipt ID/)
+  assert.throws(() => assertDistributedTempUpload({ ...args, target: null }, options), /unexpected persisted Temp receipt/)
+  row = ''
+  assertDistributedTempUpload({ ...args, target: null }, options)
+  assert.equal(diskChecks.length, 1, 'failed uploads must not inspect a nonexistent host file')
+})
+
+test('REMOTE attempts are read by exact Thread and invocation IDs after clearing the active tool row', () => {
+  const threadId = '9007199254740993'
+  const invocationId = '9007199254740995'
+  const executionId = '9007199254740997'
+  const attempts = readDistributedRemoteAttempts(threadId, invocationId, { exec(_command, args, { input }) {
+    assert.ok(args.includes(`thread=${threadId}`))
+    assert.ok(args.includes(`invocation=${invocationId}`))
+    assert.match(input, /FROM harness_execution_exit/)
+    assert.match(input, /thread_id = :'thread' AND invocation_id = :'invocation' AND kind = 'REMOTE'/)
+    return `${executionId}|1|REMOTE_ACKNOWLEDGED\n`
+  } })
+  assert.deepEqual(attempts, [{ executionId, attempt: '1', status: 'REMOTE_ACKNOWLEDGED' }])
 })
 
 test('distributed Environment C owner callers never fall back to node a or return on timeout', () => {

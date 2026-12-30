@@ -1,245 +1,236 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { cid } from '../../e2e/lib/http.mjs'
 import { assertChatSpaceSessionPlacement } from '../../e2e/lib/harness.mjs'
-import { MODELS, TOOL_NAMES, VARIANT } from '../matrix.mjs'
+import { HttpError } from '../../e2e/lib/http.mjs'
+import { CASES, TOOL_NAMES, VARIANT } from '../matrix.mjs'
 import {
   assertThreadSettings,
-  buildNewSessionRequest,
   createReliabilitySession,
   createReliabilitySpace,
+  startReliabilityTurn,
+  stopReliabilityTurn,
 } from '../run-agent-matrix.mjs'
 
-test('reliability contract freezes model-visible tool names as the only selectable identity', () => {
-  // Test intent: the model-visible name is the single Agent-facing tool identity used by
-  // Agent config, permission keys and the catalog; internal resolver tools stay unselectable.
+const testCase = CASES.find(({ id }) => id === 'm3-pi-investigate')
+const { model } = testCase
+const spaceId = '9007199254740993'
+const environmentId = '102'
+const agent = { id: '103', name: 'reliability-probe', defaultModelId: '104' }
+const created = { sessionId: '105', threadId: '106' }
+const controlId = '107'
+const threadPath = `/api/harness/threads/${created.threadId}`
+const uuid = /^[0-9a-f-]{36}$/
+
+function thread(overrides = {}) {
+  return {
+    ...created,
+    headEntryId: '108',
+    version: '3',
+    name: 'main',
+    parentThreadId: null,
+    rootThreadId: created.threadId,
+    yoloEnabled: false,
+    branchSettings: {
+      agentId: agent.id,
+      agentName: agent.name,
+      driver: 'builtin',
+      execution: null,
+      modelName: model.modelName,
+      variant: VARIANT,
+    },
+    status: 'IDLE',
+    executionControl: 'RUNNABLE',
+    ...overrides,
+  }
+}
+
+test('reliability selects only the model-visible filesystem and shell tools', () => {
   assert.deepEqual(TOOL_NAMES, ['read', 'write', 'edit', 'shell', 'grep', 'find'])
-  assert.equal(TOOL_NAMES.includes('task'), false)
 })
 
-test('run-agent-matrix Chat Space Session request freezes explicit placement, Agent, and initial contents', () => {
-  const model = fakeModel()
-  const prompt = 'repair this case'
-  const testCase = { ...fakeCase(model), id: 'fixture-case', casePath: '/workspace/cases/fixture-case' }
-  const environmentId = cid()
-  const agentId = cid()
-  assert.deepEqual(buildNewSessionRequest({ testCase, prompt, environmentId, agentId, cwd: testCase.casePath }), {
-    title: 'reliability-fixture-case',
-    groupId: null,
-    environmentId,
-    workspaceMode: 'EXISTING',
-    cwd: testCase.casePath,
-    agentId,
-    contents: [{ type: 'TEXT', text: prompt }],
-  })
-  assert.throws(
-    () => buildNewSessionRequest({ testCase, prompt, environmentId, agentId, cwd: 'relative/case' }),
-    /absolute/,
-  )
-})
-
-test('run-agent-matrix creates a named Chat Space and submits an idempotent, explicitly placed Session', async () => {
-  const spaceId = cid()
-  const environmentId = cid()
-  const agentId = cid()
-  const sessionId = cid()
-  const threadId = cid()
-  const initialCommandId = cid()
-  const testCase = { ...fakeCase(fakeModel()), id: 'fixture-case', casePath: '/workspace/cases/fixture-case' }
-  let storedCwd = testCase.casePath
+test('reliability shares assets and creates an empty Session in the case directory', async () => {
+  const spacePath = `/api/chat-spaces/${spaceId}`
+  const placement = { environmentId, cwd: testCase.casePath }
+  const session = { id: created.sessionId, ...placement, workspaceMode: 'EXISTING', threads: [{ id: created.threadId, title: 'main', cwd: placement.cwd }] }
+  let storedSession = session
   const calls = []
   const ctx = {
-    async call(method, requestPath, body, timeoutMs, headers) {
-      calls.push({ method, requestPath, body, timeoutMs, headers })
-      if (method === 'POST' && requestPath === '/api/chat-spaces') {
-        return { status: 200, json: { id: spaceId, title: body.title, version: '0', treeVersion: '0' } }
+    async call(method, path, body) {
+      calls.push(`${method} ${path}`)
+      if (method === 'POST' && path === '/api/chat-spaces') {
+        assert.deepEqual(Object.keys(body), ['title'])
+        assert.match(body.title, /^reliability-m3-pi-investigate-[0-9a-f]{8}$/)
+        return { status: 200, json: { id: spaceId, title: body.title, version: '0' } }
       }
-      if (method === 'POST' && requestPath === `/api/chat-spaces/${spaceId}/sessions`) {
-        return { status: 200, json: { sessionId, threadId, treeVersion: '1', initialCommandId } }
+      if (method === 'GET' && path === `${spacePath}/tree`) {
+        return { status: 200, json: { groups: [], sessions: [storedSession] } }
       }
-      if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
-        return { status: 200, json: { groups: [], sessions: [{ id: sessionId, environmentId, workspaceMode: 'EXISTING', cwd: storedCwd, threads: [{ id: threadId, title: 'main', cwd: storedCwd }] }] } }
+      assert.fail(`unexpected call ${method} ${path}`)
+    },
+    async request(path, { method, body, headers }) {
+      calls.push(`${method} ${path}`)
+      if (method === 'PUT' && [ `${spacePath}/agents/${agent.id}`, `${spacePath}/environments/${environmentId}` ].includes(path)) {
+        return { status: 204, json: null }
       }
-      throw new Error(`unexpected request: ${method} ${requestPath}`)
+      assert.equal(`${method} ${path}`, `POST ${spacePath}/sessions`)
+      assert.match(headers['Idempotency-Key'], uuid)
+      assert.deepEqual(body, {
+        title: `reliability-${testCase.id}`,
+        groupId: null,
+        ...placement,
+        workspaceMode: 'EXISTING',
+        agentId: agent.id,
+        contents: null,
+      })
+      return { status: 200, json: created }
     },
   }
-  const agent = { id: agentId, name: 'reliability-probe' }
   const space = await createReliabilitySpace(ctx, testCase)
-  const receipt = await createReliabilitySession(ctx, {
-    spaceId: space.id,
-    testCase,
-    prompt: 'repair this case',
-    agent,
-    environmentId,
-  })
-
   assert.equal(space.id, spaceId)
-  assert.equal(receipt.initialCommandId, initialCommandId)
-  const placement = { environmentId, cwd: testCase.casePath }
-  await assertChatSpaceSessionPlacement(ctx, spaceId, receipt.sessionId, placement)
-  assert.deepEqual(calls.map(({ method, requestPath }) => [method, requestPath]), [
-    ['POST', '/api/chat-spaces'],
-    ['POST', `/api/chat-spaces/${spaceId}/sessions`],
-    ['GET', `/api/chat-spaces/${spaceId}/tree`],
+  assert.deepEqual(await createReliabilitySession(ctx, { spaceId, testCase, agent, environmentId }), created)
+  await assertChatSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement)
+  assert.deepEqual(calls, [
+    'POST /api/chat-spaces',
+    `PUT ${spacePath}/agents/${agent.id}`,
+    `PUT ${spacePath}/environments/${environmentId}`,
+    `POST ${spacePath}/sessions`,
+    `GET ${spacePath}/tree`,
   ])
-  assert.match(calls[0].body.title, /^reliability-fixture-case-[0-9a-f]{8}$/)
-  assert.deepEqual(Object.keys(calls[0].body), ['title'])
-  assert.equal(calls[0].headers, undefined, 'space creation does not require an idempotency key')
-  assert.deepEqual(calls[1].body, {
-    title: 'reliability-fixture-case',
-    groupId: null,
-    environmentId,
-    workspaceMode: 'EXISTING',
-    cwd: testCase.casePath,
-    agentId,
-    contents: [{ type: 'TEXT', text: 'repair this case' }],
-  })
-  assert.match(calls[1].headers['Idempotency-Key'], /^[0-9a-f-]{36}$/)
-  storedCwd = '/workspace/wrong'
-  await assert.rejects(
-    assertChatSpaceSessionPlacement(ctx, spaceId, receipt.sessionId, placement),
-    /placement mismatch/,
-  )
-  storedCwd = testCase.casePath
-  const baseSession = { id: sessionId, environmentId, workspaceMode: 'EXISTING', cwd: testCase.casePath, threads: [{ id: threadId, title: 'main', cwd: testCase.casePath }] }
-  for (const invalidSession of [
-    { ...baseSession, workspaceMode: 'MANAGED' },
-    { ...baseSession, workspaceMode: undefined },
-    { ...baseSession, threads: [] },
-    { ...baseSession, threads: [{ id: threadId, title: 'main', cwd: '/other' }] },
+
+  const { threads, ...withoutThreads } = session
+  for (const invalid of [
+    { ...session, cwd: '/workspace/wrong' },
+    { ...session, workspaceMode: 'MANAGED' },
+    { ...session, workspaceMode: undefined },
+    { ...session, threads: [] },
+    { ...session, threads: [{ ...threads[0], cwd: '/other' }] },
+    { ...withoutThreads, branches: threads },
   ]) {
-    const badCtx = {
-      call: async () => ({ status: 200, json: { groups: [], sessions: [invalidSession] } }),
-    }
-    await assert.rejects(
-      assertChatSpaceSessionPlacement(badCtx, spaceId, sessionId, placement),
-      /EXISTING placement mismatch/,
-    )
+    storedSession = invalid
+    await assert.rejects(assertChatSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement), /EXISTING placement mismatch/)
   }
-  // Legacy branches alias must never satisfy the threads[].cwd contract.
-  const { threads: _threads, ...withoutThreads } = baseSession
-  await assert.rejects(
-    assertChatSpaceSessionPlacement(
-      { call: async () => ({ status: 200, json: { groups: [], sessions: [{ ...withoutThreads, branches: [{ id: threadId, cwd: testCase.casePath }] }] } }) },
-      spaceId,
-      sessionId,
-      placement,
-    ),
-    /EXISTING placement mismatch/,
-  )
+  await assert.rejects(createReliabilitySession(ctx, {
+    spaceId, testCase: { ...testCase, casePath: 'relative/case' }, agent, environmentId,
+  }), /absolute/)
 })
 
-test('run-agent-matrix contract: accepted snapshot assertions enforce the canonical envelope', () => {
-  const chat = fakeChat()
-  const model = fakeModel()
-  const accepted = acceptedEnvelope(chat, model)
-  assert.doesNotThrow(() =>
-    assertThreadSettings(accepted, fakeCase(model), chat),
-  )
-  // 不匹配的 agentName 必须拒绝。
-  const mismatchedAgent = structuredClone(accepted)
-  mismatchedAgent.thread.branchSettings.agentName = 'other-agent'
-  assert.throws(
-    () => assertThreadSettings(
-      mismatchedAgent,
-      fakeCase(model),
-      chat,
-    ),
-    /Thread Agent mismatch/,
-  )
-  // 非规范执行字段必须被精确的 execution 校验拒绝。
-  const invalidExecution = structuredClone(accepted)
-  invalidExecution.thread.branchSettings.execution = {
-    driver: 'builtin',
-    settings: { modelId: chat.defaultModelId, variant: 'high', invalidField: 'unexpected' },
-    modelName: model.modelName,
-  }
-  assert.throws(
-    () => assertThreadSettings(
-      invalidExecution,
-      fakeCase(model),
-      chat,
-    ),
-    /Thread execution mismatch/,
-  )
-  // 携带未预期字段时，branch settings shape 校验必须拒绝。
-  const unexpectedShape = structuredClone(accepted)
-  unexpectedShape.thread.branchSettings.unexpected = 'invalid'
-  assert.throws(
-    () => assertThreadSettings(
-      unexpectedShape,
-      fakeCase(model),
-      chat,
-    ),
-    /Thread branch settings shape mismatch/,
-  )
-  // 断言必须拒绝非原子形状：无首条 accepted command 时不可能通过身份/游标校验。
-  const nonAtomic = structuredClone(accepted)
-  nonAtomic.acceptedCommands = []
-  assert.throws(
-    () => assertThreadSettings(nonAtomic, fakeCase(model), chat),
-    /Thread identity mismatch/,
-  )
-})
-
-test('accepted Thread requires an enabled root YOLO switch', () => {
-  // 查询快照必须投影执行根自指与显式开启的 YOLO 开关。
-  const chat = fakeChat()
-  const model = fakeModel()
-  const accepted = acceptedEnvelope(chat, model)
-  for (const corrupt of [
-    (thread) => delete thread.yoloEnabled,
-    (thread) => (thread.yoloEnabled = false),
-    (thread) => (thread.rootThreadId = cid()),
-    (thread) => delete thread.rootThreadId,
-  ]) {
-    const invalid = structuredClone(accepted)
-    corrupt(invalid.thread)
-    assert.throws(() => assertThreadSettings(invalid, fakeCase(model), chat))
-  }
-})
-
-// ---------- 最小保真 fixture（只承载被测函数真正读取的字段） ----------
-
-function fakeChat() {
-  return {
-    agentId: cid(),
-    agentName: 'reliability-probe',
-    defaultModelId: '11111111-1111-4111-8111-111111111111',
-  }
-}
-
-function fakeModel() {
-  return MODELS.find((model) => model.key === 'm3')
-}
-
-function fakeCase(model) {
-  return { model }
-}
-
-function acceptedEnvelope(chat, model) {
-  const threadId = cid()
-  return {
-    thread: {
-      threadId,
-      sessionId: cid(),
-      headEntryId: cid(),
-      version: '1',
-      parentThreadId: null,
-      rootThreadId: threadId,
-      yoloEnabled: true,
-      branchSettings: {
-        agentId: chat.agentId,
-        agentName: chat.agentName,
-        driver: 'builtin',
-        execution: null,
-        modelName: model.modelName,
-        variant: model.variant ?? 'default',
+test('reliability starts a head-bound turn from default-off YOLO and counts an uncertain receipt', async () => {
+  for (const mode of ['accepted', 'response lost', 'unexpected YOLO']) {
+    const result = { turnStarted: false }
+    let startCalls = 0
+    const idle = thread({ yoloEnabled: mode === 'unexpected YOLO' })
+    const ctx = {
+      async call(method, path) {
+        assert.equal(`${method} ${path}`, `GET ${threadPath}`)
+        return { status: 200, json: { thread: idle, activeControlId: null } }
       },
-      status: 'RUNNING',
-      executionControl: 'RUNNABLE',
-    },
-    acceptedCommands: [{ threadId }],
+      async request(path, { method, body, headers }) {
+        startCalls++
+        assert.equal(`${method} ${path}`, `POST ${threadPath}/turns`)
+        assert.equal(result.turnStarted, true)
+        assert.match(headers['Idempotency-Key'], uuid)
+        assert.deepEqual(Object.keys(body).sort(), ['agentId', 'contents', 'expectedHeadEntryId'])
+        assert.equal(body.expectedHeadEntryId, idle.headEntryId)
+        assert.equal(body.agentId, agent.id)
+        assert.equal(body.contents[0].type, 'TEXT')
+        assert.ok(body.contents[0].text.length > 0)
+        if (mode === 'response lost') throw new Error(mode)
+        return { status: 200, json: { ...created, controlId, commandSequence: '1' } }
+      },
+    }
+    const start = startReliabilityTurn(ctx, created, testCase, agent, result)
+    if (mode === 'accepted') assert.equal(await start, controlId)
+    else await assert.rejects(start, mode === 'response lost' ? /response lost/ : /yoloEnabled/)
+    assert.equal(result.turnStarted, mode !== 'unexpected YOLO')
+    assert.equal(startCalls, mode === 'unexpected YOLO' ? 0 : 1)
   }
-}
+})
+
+test('reliability Thread settings check the actual updated root and its Agent/model', () => {
+  const enabled = thread({ yoloEnabled: true })
+  assert.doesNotThrow(() => assertThreadSettings(enabled, created.threadId, testCase, agent))
+  for (const [corrupt, error] of [
+    [(t) => (t.branchSettings.agentName = 'other-agent'), /Thread Agent mismatch/],
+    [(t) => (t.branchSettings.execution = { driver: 'builtin' }), /Thread execution mismatch/],
+    [(t) => (t.branchSettings.unexpected = 'invalid'), /Thread branch settings shape mismatch/],
+    [(t) => (t.threadId = '109'), /Thread identity mismatch/],
+    [(t) => (t.version = '0'), /version must be at least 1/],
+    [(t) => delete t.yoloEnabled, /yoloEnabled/],
+    [(t) => (t.yoloEnabled = false), /yoloEnabled/],
+    [(t) => (t.rootThreadId = '109'), /rootThreadId/],
+    [(t) => delete t.rootThreadId, /rootThreadId/],
+  ]) {
+    const invalid = structuredClone(enabled)
+    corrupt(invalid)
+    assert.throws(() => assertThreadSettings(invalid, created.threadId, testCase, agent), error)
+  }
+})
+
+test('reliability cleanup stops only the verified active control, without retrying unknown outcomes', async () => {
+  for (const [activeControlId, expectedControlId] of [[controlId, controlId], ['109', controlId], [null, controlId], [controlId, null]]) {
+    const calls = []
+    const ctx = {
+      async call(method, path, body) {
+        calls.push(`${method} ${path}`)
+        if (method === 'GET') {
+          return { status: 200, json: { thread: thread({ status: 'RUNNING' }), activeControlId } }
+        }
+        assert.equal(`${method} ${path}`, `POST ${threadPath}/stop`)
+        assert.equal(body.controlId, controlId)
+        assert.equal(body.expectedVersion, '3')
+        assert.match(body.stopRequestId, uuid)
+        throw new Error('stop unavailable')
+      },
+    }
+    const stop = stopReliabilityTurn(ctx, created.threadId, expectedControlId)
+    if (activeControlId === controlId && expectedControlId == null) {
+      await assert.rejects(stop, /without a verified Start controlId/)
+      assert.deepEqual(calls, [`GET ${threadPath}`])
+    } else if (activeControlId === controlId) {
+      await assert.rejects(stop, /stop unavailable/)
+      assert.deepEqual(calls, [`GET ${threadPath}`, `POST ${threadPath}/stop`])
+    } else {
+      await stop
+      assert.deepEqual(calls, [`GET ${threadPath}`])
+    }
+  }
+})
+
+test('stale stop version can retry only with the original control and request key', async () => {
+  for (const nextControlId of [controlId, '109']) {
+    let reads = 0
+    const writes = []
+    const ctx = {
+      async call(method, path, body) {
+        if (method === 'GET') {
+          assert.equal(path, threadPath)
+          const first = reads++ === 0
+          return { status: 200, json: {
+            thread: thread({ version: first ? '3' : '4', status: 'RUNNING' }),
+            activeControlId: first ? controlId : nextControlId,
+          } }
+        }
+        assert.equal(`${method} ${path}`, `POST ${threadPath}/stop`)
+        writes.push(body)
+        if (writes.length === 1) {
+          throw new HttpError(409, JSON.stringify({ code: 'conflict', reason: 'STALE_VERSION' }), path)
+        }
+        return { status: 202, json: {
+          status: 'STOPPED',
+          thread: thread({ version: '5', executionControl: 'STOPPED' }),
+          stoppedThreads: [{
+            threadId: created.threadId, stopRequestId: body.stopRequestId, stopBoundaryEntryId: null,
+            cancelledCommandCount: 0, cancelledInputs: [],
+          }],
+        } }
+      },
+    }
+    await stopReliabilityTurn(ctx, created.threadId, controlId)
+    assert.equal(reads, 2)
+    assert.deepEqual(writes, [
+      { controlId, stopRequestId: writes[0].stopRequestId, expectedVersion: '3' },
+      ...(nextControlId === controlId ? [{ controlId, stopRequestId: writes[0].stopRequestId, expectedVersion: '4' }] : []),
+    ])
+  }
+})

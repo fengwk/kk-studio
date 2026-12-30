@@ -1,31 +1,46 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { createChatSpace } from '../lib/harness.mjs'
+import { cid } from '../lib/http.mjs'
 import { REAL_MODEL_DEFINITIONS } from '../lib/real-models.mjs'
 import { getCase } from '../run-matrix.mjs'
 
 const usages = JSON.parse(readFileSync(new URL('./resources/text-cache/usage.json', import.meta.url), 'utf8'))
+const workspace = '/fixture/workspace'
+test.beforeEach((t) => {
+  const previous = process.env.DAEMON_ENV_ROOT
+  process.env.DAEMON_ENV_ROOT = workspace
+  t.after(() => {
+    if (previous === undefined) delete process.env.DAEMON_ENV_ROOT
+    else process.env.DAEMON_ENV_ROOT = previous
+  })
+})
 
 // 完整执行已注册 case；只模拟 HTTP 边界，保留真实 harness DTO 校验与两次稳定快照轮询。
 function mockContext(def, { hitAt = 2, fault } = {}) {
+  let id = 100n
+  const nextId = () => String(++id)
   const artifacts = []
   const deleted = []
-  const spaceId = randomUUID()
-  const environmentId = randomUUID()
-  const agentId = randomUUID()
-  const modelId = randomUUID()
-  const userId = randomUUID()
+  const spaceId = nextId()
+  const environmentId = nextId()
+  const agentId = nextId()
+  const modelId = nextId()
+  const userId = nextId()
   let thread
   let entries = []
   let requestCount = 0
   let snapshotReads = 0
   let agentRecord = null
+  let trashed = false
+  const confirmation = cid()
+  const spacePath = `/api/chat-spaces/${spaceId}`
+  const trashPath = () => `${spacePath}/trash/${thread?.sessionId}`
   const response = (json, status = 200) => ({ status, json })
   const entry = (entryType, payload) => ({
-    entryId: randomUUID(), entryType, payload,
+    entryId: nextId(), sessionId: thread.sessionId, entryType, payload, usageCost: null,
   })
   return {
     userId,
@@ -40,19 +55,25 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
+      if (method === 'DELETE' && url === trashPath()) {
+        assert.ok(trashed)
+        assert.deepEqual(options.headers, { 'Trash-Confirmation': confirmation })
+        deleted.push(url)
+        return response(null, 204)
+      }
       if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) return response(null, 204)
       if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) return response(null, 204)
       if (method === 'POST' && url === '/api/chat-spaces') {
-        return response({ id: spaceId, title: options.body.title, version: '0', treeVersion: '0', archivedAt: null })
+        return response({ id: spaceId, title: options.body.title, version: '0', archivedAt: null })
       }
       if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/sessions`) {
         assert.deepEqual(Object.keys(options.body), ['title', 'groupId', 'environmentId', 'workspaceMode', 'cwd', 'agentId', 'contents'])
         assert.equal(options.body.workspaceMode, 'EXISTING')
         assert.equal(options.body.environmentId, environmentId)
         assert.equal(options.body.agentId, agentId)
-        assert.equal(options.body.cwd, '/')
-        const sessionId = randomUUID()
-        const threadId = randomUUID()
+        assert.equal(options.body.cwd, workspace)
+        const sessionId = nextId()
+        const threadId = nextId()
         thread = { threadId, sessionId, name: 'cache-test', parentThreadId: null,
           status: 'IDLE', executionControl: 'RUNNABLE', rootThreadId: threadId, yoloEnabled: false }
         requestCount = 1
@@ -71,7 +92,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
           entry('TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ]
         thread = { ...thread, headEntryId: entries.at(-1).entryId, version: '1' }
-        return response({ sessionId, threadId, initialCommandId: randomUUID(), treeVersion: '1' })
+        return response({ sessionId, threadId })
       }
       if (method === 'POST' && url === `/api/harness/threads/${thread?.threadId}/turns`) {
         assert.match(options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i)
@@ -98,16 +119,27 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         if (!(requestCount === 2 && fault === 'missingEnd')) entries.push(entry('TURN_END', end))
         thread = { ...thread, headEntryId: entries.at(-1).entryId, version: String(requestCount) }
         return response({ sessionId: thread.sessionId, threadId: thread.threadId,
-          controlId: randomUUID(), commandSequence: sequence })
+          controlId: nextId(), commandSequence: sequence })
       }
       throw new Error(`Unexpected mock request: ${method} ${url}`)
     },
     async call(method, url, body) {
-      if (method === 'DELETE') {
+      if (method === 'DELETE' && url === `${spacePath}/sessions/${thread?.sessionId}?expectedGroupId=root`) {
+        trashed = true
         deleted.push(url)
         return response(null, 204)
       }
-      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) return response({ treeVersion: '2', groups: [], sessions: [] })
+      if (method === 'POST' && url === `${trashPath()}/delete-confirmation`) {
+        assert.ok(trashed)
+        return response({ confirmation })
+      }
+      if (method === 'DELETE' && url === `/api/platform/agents/${agentId}?expectedVersion=0`) {
+        deleted.push(url)
+        return response(null, 204)
+      }
+      if (method === 'GET' && url === `${spacePath}/tree`) {
+        return response({ groups: [], sessions: thread && !trashed ? [{ id: thread.sessionId }] : [] })
+      }
       if (method === 'GET' && url === '/api/chat-spaces') {
         return response([{ id: spaceId, title: 'fixture', version: '3', archivedAt: null }])
       }
@@ -143,7 +175,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         const snapshot = { thread, entries, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [] }
         // 稳定轮询之后的独立快照发生变化，验证 case 自身也会拒绝新出现的 active work。
         if (requestCount === 2 && snapshotReads === 3) {
-          if (fault === 'activeInvocation') snapshot.activeAssistantOutput = { generationId: randomUUID() }
+          if (fault === 'activeInvocation') snapshot.activeAssistantOutput = { generationId: nextId() }
           if (fault === 'queuedCommands') snapshot.queuedCommands = [{ sequence: '3' }]
           if (fault === 'status') snapshot.thread = { ...thread, status: 'RUNNING' }
         }
@@ -162,7 +194,7 @@ for (const def of REAL_MODEL_DEFINITIONS) {
     const ctx = mockContext(def)
     await c.run(ctx)
     assert.equal(ctx.requestCount, 2)
-    assert.equal(ctx.deleted.length, 2)
+    assert.equal(ctx.deleted.length, 3)
     assert.equal(ctx.artifacts.length, 2)
     const artifact = ctx.artifacts.at(-1)
     assert.equal(artifact.name, `real-text-cache-${def.idSuffix}.json`)
@@ -200,7 +232,7 @@ for (const suffix of ['deepseek_chat', 'google_gemini']) {
     assert.equal(evidence.cacheOutcome, 'NOT_OBSERVED')
     assert.deepEqual(evidence.rounds.map((round) => round.ordinal), Array.from({ length: budget }, (_, i) => i + 1))
     assert.ok(evidence.rounds.every((round) => round.cacheReadRatio === 0))
-    assert.equal(ctx.deleted.length, 2)
+    assert.equal(ctx.deleted.length, 3)
   })
 }
 
@@ -232,6 +264,6 @@ for (const [fault, error] of [
     assert.equal(ctx.artifacts.length, 1)
     assert.equal(ctx.artifacts[0].data.modelRequestCount, 1)
     assert.equal(ctx.artifacts[0].data.cacheOutcome, 'NOT_EVALUATED')
-    assert.equal(ctx.deleted.length, 2)
+    assert.equal(ctx.deleted.length, 3)
   })
 }

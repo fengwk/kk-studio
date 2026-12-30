@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
 import { TINY_PNG } from './fixtures.mjs'
-import { assert } from './http.mjs'
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+import { assert, canonicalId } from './http.mjs'
 
 export async function uploadPng(ctx, content = TINY_PNG, filename = 'tiny.png') {
   // PNG IHDR dimensions; these fixtures are uploaded without resizing.
@@ -19,9 +17,10 @@ export async function uploadPng(ctx, content = TINY_PNG, filename = 'tiny.png') 
     sizeBytes: String(content.length),
     sha256,
   })
-  assert(UUID.test(pending.id) && !('bucket' in pending) && !('key' in pending), 'invalid PNG upload reservation')
+  const uploadId = canonicalId(pending?.id, 'PNG upload id')
+  assert(!('bucket' in pending) && !('key' in pending), 'invalid PNG upload reservation')
   if (pending.type === 'READY') {
-    return assertReady(pending)
+    return assertReady(pending, uploadId)
   }
   assert(pending.type === 'PENDING' && pending.presignedPut?.method === 'PUT' && !('blobId' in pending), 'expected a pending PNG PUT upload')
   const put = await fetch(pending.presignedPut.url, {
@@ -36,12 +35,13 @@ export async function uploadPng(ctx, content = TINY_PNG, filename = 'tiny.png') 
   assert(put.ok, `presigned PNG PUT failed: ${put.status}`)
   const { json: ready } = await ctx.call(
     'POST',
-    `/api/platform/storage/uploads/${encodeURIComponent(String(pending.id))}/complete`,
+    `/api/platform/storage/uploads/${uploadId}/complete`,
   )
-  return assertReady(ready)
+  return assertReady(ready, uploadId)
 }
 
-function assertReady(upload) {
-  assert(upload.type === 'READY' && UUID.test(upload.id) && UUID.test(upload.blobId) && !('presignedPut' in upload), 'expected a READY PNG upload with a blob ID')
+function assertReady(upload, uploadId) {
+  assert(upload?.type === 'READY' && upload.id === uploadId && !('presignedPut' in upload), 'expected the reserved READY PNG upload')
+  canonicalId(upload.blobId, 'PNG blob id')
   return upload
 }

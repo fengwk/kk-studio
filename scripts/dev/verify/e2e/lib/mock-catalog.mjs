@@ -8,7 +8,7 @@ import {
   waitForQuiescentThread,
 } from './harness.mjs'
 import { allowHostMockLoopback } from './host-mock-settings.mjs'
-import { assert, cid } from './http.mjs'
+import { assert, canonicalId, cid } from './http.mjs'
 
 /** ChatSpace Session 的 cwd 校验要求一个 READY Environment。 */
 export async function requireReadyEnvironment(ctx) {
@@ -60,7 +60,8 @@ export async function provisionMockCatalog(
       config: baseModelConfig({ limit: { context: 4096, output: outputLimit }, abilities }),
     })
   ).json
-  assert(model?.providerName === provider.name && model?.id && model?.name, JSON.stringify(model))
+  assert(model?.providerName === provider.name && model?.name, JSON.stringify(model))
+  canonicalId(model.id, 'model.id')
   catalog.model = model
   const agent = (
     await ctx.call('POST', '/api/platform/agents', {
@@ -82,6 +83,7 @@ export async function provisionMockCatalog(
     agent?.name && agent.driver === 'builtin' && agent.defaultModelId === model.id,
     JSON.stringify(agent),
   )
+  canonicalId(agent.id, 'agent.id')
   catalog.agent = agent
 }
 

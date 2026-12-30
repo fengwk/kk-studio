@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { getCase, parseArgs } from '../run-matrix.mjs'
 import { submitTurn } from '../lib/harness.mjs'
+import { cid, HttpError } from '../lib/http.mjs'
 
 const identity = {
   type: 'connected',
@@ -43,9 +44,10 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
     assert.ok(getCase(id).requires.has('tools'), `${id} must require --with-tools`)
   }
 
-  const threadId = '33333333-3333-4333-8333-333333333333'
-  const agentId = '44444444-4444-4444-8444-444444444444'
-  const controlId = '55555555-5555-4555-8555-555555555555'
+  const threadId = '109'
+  const agentId = '110'
+  const controlId = '111'
+  const headEntryId = '104'
   const calls = []
   const ctx = {
     async request(path, options) {
@@ -53,7 +55,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
       return {
         status: 200,
         json: {
-          sessionId: identity.eventNodeId,
+          sessionId: '105',
           threadId,
           controlId,
           commandSequence: String(calls.length),
@@ -63,7 +65,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
   }
   const startBody = {
     idempotencyKey: '66666666-6666-4666-8666-666666666666',
-    expectedHeadEntryId: identity.connectionId,
+    expectedHeadEntryId: headEntryId,
     agentId,
     contents: [{ type: 'TEXT', text: 'start' }],
   }
@@ -79,7 +81,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
     `/api/harness/threads/${threadId}/turns`,
   ])
   assert.deepEqual(calls.map(({ options }) => options.body), [
-    { expectedHeadEntryId: identity.connectionId, agentId, contents: startBody.contents },
+    { expectedHeadEntryId: headEntryId, agentId, contents: startBody.contents },
     { controlId, contents: appendBody.contents },
   ])
   assert.deepEqual(calls.map(({ options }) => options.headers['Idempotency-Key']), [
@@ -107,7 +109,7 @@ const capabilities = [
   'mcp', 'process.exec',
 ].map((name) => ({ name, enabled: name !== 'ide' }))
 const environment = {
-  id: identity.eventNodeId, name: 'fixture', status: 'READY',
+  id: '106', name: 'fixture', status: 'READY',
   daemonConfig: {
     bashExecutable: null,
     lsp: null,
@@ -157,12 +159,12 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
         return { json: [{ name: realModel.providerName, providerType: realModel.providerType, baseUrl: 'http://fixture.invalid', credential: { configured: true } }] }
       }
       if (method === 'GET' && route === '/api/platform/models') {
-        return { json: [{ id: identity.eventNodeId, name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
+        return { json: [{ id: '107', name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
       }
       assert.equal(method, 'POST')
       assert.equal(route, '/api/platform/agents')
       assert.equal(body.driver, 'builtin')
-      assert.equal(body.defaultModelId, identity.eventNodeId)
+      assert.equal(body.defaultModelId, '107')
       assert.equal(body.variant, realModel.variant)
       assert.deepEqual(body.tools, ['read'])
       assert.deepEqual(body.skillIds, [])
@@ -196,26 +198,26 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
         return { json: [{ name: realModel.providerName, providerType: realModel.providerType, baseUrl: 'http://fixture.invalid', credential: { configured: true } }] }
       }
       if (route === '/api/platform/models') {
-        return { json: [{ id: identity.eventNodeId, name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
+        return { json: [{ id: '107', name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
       }
       if (method === 'GET' && route === '/api/platform/agents') return { json: [] }
       assert.equal(`${method} ${route}`, 'POST /api/platform/agents')
       // Null properties are omitted, so a builtin Agent has no environment or Local fields.
       return {
         status: 201,
-        json: { ...body, id: identity.connectionId, sharedSpaceCount: 0, version: '0', createdAt: 0, updatedAt: 0, ...extra },
+        json: { ...body, id: '108', sharedSpaceCount: 0, version: '0', createdAt: 0, updatedAt: 0, ...extra },
       }
     },
   })
   await assert.rejects(run({}), (error) => error === stopAfterValidation)
-  for (const extra of [{ archived: false }, { environmentId: identity.eventNodeId }, { skills: [] }]) {
+  for (const extra of [{ archived: false }, { environmentId: environment.id }, { skills: [] }]) {
     await assert.rejects(run(extra), /AgentDTO fields must be/)
   }
 })
 
 test('only cases creating a session require a READY Environment for the attachment and debug contracts', () => {
   for (const [id, requires] of [
-    ['session.attachment_missing_session', []],
+    ['session.attachment_unknown_file', []],
     ['thread.request_summary_missing_thread', []],
     ['session.attachment_sign_and_stream', ['tools']],
     ['session.attachment_image_model_input', ['host-mock', 'tools']],
@@ -226,6 +228,36 @@ test('only cases creating a session require a READY Environment for the attachme
     assert.equal(entry.level, 'L1')
     assert.deepEqual([...entry.requires], requires)
   }
+})
+
+test('an uploaded blob ID is rejected as a token and unissued file tokens are not found', async () => {
+  const blobId = '9007199254740993'
+  const denied = []
+  let unknownToken
+  await getCase('session.attachment_unknown_file').run({
+    async call(method, route) {
+      if (route === '/api/platform/storage/uploads') {
+        assert.equal(method, 'POST')
+        return { status: 201, json: { id: '128', blobId, type: 'READY' } }
+      }
+      const { pathname, searchParams } = new URL(route, 'http://fixture.invalid')
+      const token = searchParams.get('fileToken')
+      denied.push([method, pathname, token === blobId])
+      if (token === blobId) throw new HttpError(400, '{"code":"validation"}', route)
+      assert.match(token, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+      unknownToken ??= token
+      assert.equal(token, unknownToken)
+      throw new HttpError(404, '{"code":"not_found"}', route)
+    },
+  })
+  assert.deepEqual(denied, [
+    ['POST', '/api/harness/files/download-url', true],
+    ['POST', '/api/harness/files/preview-url', true],
+    ['GET', '/api/harness/files', true],
+    ['POST', '/api/harness/files/download-url', false],
+    ['POST', '/api/harness/files/preview-url', false],
+    ['GET', '/api/harness/files', false],
+  ])
 })
 
 test('model image checks reject missing images, paths and different bytes', async () => {
@@ -243,10 +275,9 @@ test('model image checks reject missing images, paths and different bytes', asyn
   }
 })
 
-test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool, approves WAITING_APPROVAL, and checks all session resource boundaries', async (t) => {
+test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool, approves WAITING_APPROVAL, and checks file-token reads and rejects unknown tokens', async (t) => {
   const { createServer } = await import('node:http')
   const { readdirSync, readFileSync } = await import('node:fs')
-  const { HttpError } = await import('../lib/http.mjs')
   const { TINY_PNG } = await import('../lib/fixtures.mjs')
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-session-attachment-'))
   const previousRoot = process.env.DAEMON_ENV_ROOT
@@ -272,17 +303,16 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
     await new Promise((resolve, reject) => blobServer.close((err) => (err ? reject(err) : resolve())))
   })
 
-  const spaceId = '33333333-3333-4333-8333-333333333331'
-  const heldSessionId = '33333333-3333-4333-8333-333333333332'
-  const heldThreadId = '33333333-3333-4333-8333-333333333333'
-  const unrelatedSessionId = '33333333-3333-4333-8333-333333333334'
-  const unrelatedThreadId = '33333333-3333-4333-8333-333333333335'
-  const controlId = '33333333-3333-4333-8333-333333333336'
-  const headEntryId = '33333333-3333-4333-8333-333333333337'
-  const invocationId = '33333333-3333-4333-8333-333333333338'
-  const blobId = '33333333-3333-4333-8333-333333333339'
-  const modelId = '33333333-3333-4333-8333-33333333333a'
-  const agentId = '33333333-3333-4333-8333-33333333333b'
+  const spaceId = '112'
+  const heldSessionId = '113'
+  const heldThreadId = '114'
+  const controlId = '117'
+  const headEntryId = '118'
+  const invocationId = '119'
+  const fileToken = cid()
+  const confirmation = cid()
+  const modelId = '120'
+  const agentId = '121'
 
   let createdProvider = null
   let createdModel = null
@@ -291,16 +321,19 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
   let writtenBytes = null
   let approvedBody = null
   let approved = false
-  let sessionCount = 0
+  let turnStarted = false
+  let createdSession = false
+  let trashed = false
   let mockToolCallArgs = null
   let mockFinalChunk = null
   const notFoundChecks = []
+  const anonymousChecks = []
 
   const notFound = (route) => {
     throw new HttpError(404, JSON.stringify({ code: 'not_found' }), route)
   }
 
-  const makeHandler = (isMember) => async (method, route, body) => {
+  const handle = async (method, route, body, headers) => {
     if (route === '/api/platform/environments') return { status: 200, json: [environment] }
     if (method === 'GET' && route === '/api/platform/settings') {
       return {
@@ -326,22 +359,34 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
     if (method === 'GET' && route === '/api/platform/agents') {
       return { status: 200, json: createdAgent ? [{ id: agentId, name: createdAgent.name, version: '1' }] : [] }
     }
-    if (method === 'DELETE') return { status: 204, json: null }
+    if (method === 'DELETE' && route === `/api/chat-spaces/${spaceId}/sessions/${heldSessionId}?expectedGroupId=root`) {
+      trashed = true
+      return { status: 204 }
+    }
+    const trashPath = `/api/chat-spaces/${spaceId}/trash/${heldSessionId}`
+    if (method === 'POST' && route === `${trashPath}/delete-confirmation`) {
+      assert.ok(trashed)
+      return { status: 200, json: { confirmation } }
+    }
+    if (method === 'DELETE' && route === trashPath) {
+      assert.equal(headers['Trash-Confirmation'], confirmation)
+      return { status: 204 }
+    }
+    if (method === 'DELETE' && route.startsWith('/api/platform/')) return { status: 204, json: null }
     if (method === 'PUT' && route.startsWith(`/api/chat-spaces/${spaceId}/`)) return { status: 204, json: null }
     if (method === 'POST' && route === `/api/chat-spaces/${spaceId}/sessions`) {
-      sessionCount += 1
+      assert.equal(createdSession, false)
+      createdSession = true
       assert.equal(body.contents, null)
       const files = readdirSync(directory).filter((name) => name.endsWith('.png'))
       if (files.length > 0 && writtenBytes == null) {
         writtenFile = path.join(directory, files[0])
         writtenBytes = readFileSync(writtenFile)
       }
-      return sessionCount === 1
-        ? { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId, treeVersion: '1' } }
-        : { status: 200, json: { sessionId: unrelatedSessionId, threadId: unrelatedThreadId, treeVersion: '2' } }
+      return { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId } }
     }
     if (method === 'GET' && route === `/api/chat-spaces/${spaceId}/tree`) {
-      return { status: 200, json: { treeVersion: '2', groups: [], sessions: [] } }
+      return { status: 200, json: { groups: [], sessions: createdSession && !trashed ? [{ id: heldSessionId }] : [] } }
     }
     if (method === 'POST' && route === `/api/harness/threads/${heldThreadId}/turns`) {
       // Exercise the live local OpenAI SSE mock registered by the case.
@@ -373,7 +418,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
       return { status: 200, json: { id: invocationId, status: 'READY' } }
     }
     if (method === 'GET' && route === `/api/harness/threads/${heldThreadId}`) {
-      const state = makeHandler.turnStarted
+      const state = turnStarted
         ? (approved ? 'done' : 'waiting')
         : 'empty'
       if (state === 'empty') {
@@ -421,6 +466,8 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
           entries: [
             {
               entryId: headEntryId,
+              sessionId: heldSessionId,
+              usageCost: null,
               entryType: 'MESSAGE',
               payload: {
                 message: {
@@ -434,7 +481,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
                     detailsJson: '{}',
                     contents: [{
                       type: 'resource',
-                      blobId,
+                      fileToken,
                       name: 'tiny.png',
                       totalBytes: null,
                       totalLines: null,
@@ -453,24 +500,20 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
         },
       }
     }
-    const blobMatch = route.match(/^\/api\/harness\/sessions\/([^/]+)\/blobs\/([^/]+)\/(download-url|preview-url)$/)
-    if (method === 'POST' && blobMatch) {
-      const [, reqSession, reqBlob, op] = blobMatch
-      if (!isMember || reqSession !== heldSessionId || reqBlob !== blobId) {
-        notFoundChecks.push({ isMember, session: reqSession, endpoint: op })
+    const { pathname, searchParams } = new URL(route, 'http://fixture.invalid')
+    const file = pathname.match(/^\/api\/harness\/files(?:\/(download-url|preview-url))?$/)
+    if (file) {
+      const [, op] = file
+      assert.equal(method, op ? 'POST' : 'GET')
+      const token = searchParams.get('fileToken')
+      assert.match(token, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+      if (token !== fileToken) {
+        notFoundChecks.push(op ?? 'stream')
         notFound(route)
       }
-      return {
+      if (op) return {
         status: 200,
         json: { method: 'GET', url: `${blobBase}/${op === 'download-url' ? 'download' : 'preview'}`, headers: {} },
-      }
-    }
-    const streamMatch = route.match(/^\/api\/harness\/sessions\/([^/]+)\/resources\/([^/]+)$/)
-    if (method === 'GET' && streamMatch) {
-      const [, reqSession, reqBlob] = streamMatch
-      if (!isMember || reqSession !== heldSessionId || reqBlob !== blobId) {
-        notFoundChecks.push({ isMember, session: reqSession, endpoint: 'resources' })
-        notFound(route)
       }
       return {
         status: 200,
@@ -480,27 +523,24 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
     }
     throw new Error(`unexpected ${method} ${route}`)
   }
-  makeHandler.turnStarted = false
-
-  const wrapCtx = (isMember) => {
-    const handler = makeHandler(isMember)
-    const dispatch = async (method, route, body) => {
-      if (method === 'POST' && route === `/api/harness/threads/${heldThreadId}/turns`) {
-        makeHandler.turnStarted = true
-      }
-      return handler(method, route, body)
-    }
-    return {
-      daemonEnv: 'fixture',
-      call: dispatch,
-      request: (route, { method = 'GET', body } = {}) => dispatch(method, route, body),
-      createSpace: async () => spaceId,
-      createUser: async () => wrapCtx(false),
-      writeArtifact() {},
-    }
+  const dispatch = async (method, route, body, headers) => {
+    if (method === 'POST' && route === `/api/harness/threads/${heldThreadId}/turns`) turnStarted = true
+    return handle(method, route, body, headers)
   }
-
-  await getCase('session.tool_read_image_sign_and_stream').run(wrapCtx(true))
+  const ctx = {
+    daemonEnv: 'fixture',
+    call: dispatch,
+    request: (route, { method = 'GET', body, headers } = {}) => dispatch(method, route, body, headers),
+    async callAnonymous(method, route) {
+      const url = new URL(route, 'http://fixture.invalid')
+      assert.equal(url.searchParams.get('fileToken'), fileToken)
+      anonymousChecks.push([method, url.pathname])
+      throw new HttpError(401, JSON.stringify({ code: 'unauthorized', reason: 'NOT_AUTHENTICATED' }), route)
+    },
+    createSpace: async () => spaceId,
+    writeArtifact() {},
+  }
+  await getCase('session.tool_read_image_sign_and_stream').run(ctx)
 
   assert.ok(writtenBytes && writtenBytes.equals(TINY_PNG), 'must write TINY_PNG to DAEMON_ENV_ROOT')
   assert.equal(mockToolCallArgs?.name, 'read')
@@ -511,10 +551,12 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
   assert.equal(approvedBody?.controlId, controlId)
   assert.equal(approvedBody?.decision, 'ALLOW')
   assert.equal(readdirSync(directory).length, 0, 'temp PNG must be removed in finally')
-  const nonMemberHits = notFoundChecks.filter((item) => !item.isMember)
-  const unrelatedHits = notFoundChecks.filter((item) => item.isMember && item.session === unrelatedSessionId)
-  assert.deepEqual(nonMemberHits.map((item) => item.endpoint).sort(), ['download-url', 'preview-url', 'resources'])
-  assert.deepEqual(unrelatedHits.map((item) => item.endpoint).sort(), ['download-url', 'preview-url', 'resources'])
+  assert.deepEqual(notFoundChecks.sort(), ['download-url', 'preview-url', 'stream'])
+  assert.deepEqual(anonymousChecks, [
+    ['POST', '/api/harness/files/download-url'],
+    ['POST', '/api/harness/files/preview-url'],
+    ['GET', '/api/harness/files'],
+  ])
 })
 
 test('distributed lease projection compares capability name/enabled state and requires enabled fs.read', async () => {

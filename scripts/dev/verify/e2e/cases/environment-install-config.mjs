@@ -21,8 +21,7 @@ registerCase({
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
     const { json: created } = await ctx.call('POST', '/api/platform/environments', environmentCreateBody(name, { note }))
-    const environmentId = created.id
-    assert(environmentId, `created environment must have id: ${JSON.stringify(created)}`)
+    const environmentId = requireEnvironmentId(created.id)
     assert(created.name === name, `created environment name mismatch: ${JSON.stringify(created)}`)
     assert(created.note === note, `created environment note mismatch: ${JSON.stringify(created)}`)
     assert(typeof created.relayOnly === 'boolean', 'created environment must expose relayOnly')
@@ -116,7 +115,8 @@ registerCase({
       }),
       mcpSecretPatch: { remote: { headers: { Authorization: { operation: 'SET', value: secret } } } },
     })
-    const path = `${base}/${encodeURIComponent(created.id)}`
+    const environmentId = requireEnvironmentId(created.id)
+    const path = `${base}/${environmentId}`
     try {
       const { json: detail } = await ctx.call('GET', path)
       const server = detail.daemonConfig?.mcpServers?.remote
@@ -126,7 +126,7 @@ registerCase({
       assert(server?.secretConfigured?.['headers.Authorization'] === true, 'saved header must be configured')
       assert(server?.headers == null && !JSON.stringify(detail).includes(secret), 'MCP secret values must not be returned')
     } finally {
-      await deleteEnvironmentFixture(ctx, created.id)
+      await deleteEnvironmentFixture(ctx, environmentId)
     }
   },
 })
@@ -174,6 +174,7 @@ export function assertUninstallScript(script, { selector, secrets, operatingSyst
   assertWrapperSelector(script, selector, operatingSystem)
   const action = operatingSystem === 'windows' ? '-Command uninstall -Env $selector' : 'uninstall --env "$selector"'
   assert(script.includes(action), 'uninstall must pass the pinned selector to the installer')
+  assert(!/--delete-card-data|-DeleteCardData/.test(script), 'default uninstall must preserve card data')
   for (const secret of secrets) {
     assert(!script.includes(secret), 'uninstall script must omit environment secrets and config')
   }
@@ -202,7 +203,7 @@ registerCase({
   id: 'environment.bind_code_install_scripts',
   level: 'L1',
   title: 'Environment 绑定码签发与按 OS 安装指引',
-  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，校验调用方传入的部署 UUID 与环境十进制号组合选择器，不一致时先于下载拒绝；把选择器、版本及 Studio origin 交给官方安装器，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {deploymentId,environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
+  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version）；重签使旧绑定码失效；GET /{id}/install-script?os=... 以无 Cookie 的 GET 访问，仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，校验调用方传入的部署 UUID 与环境十进制号组合选择器，不一致时先于下载拒绝；把选择器、版本及 Studio origin 交给官方安装器，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {deploymentId,environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；无 Cookie 的 GET /{id}/uninstall-script?os=... 不含秘密且默认保留卡片数据；OS 缺失或非法返回统一项目错误 JSON',
   async run(ctx) {
     const name = `e2e-bind-code-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -224,7 +225,8 @@ registerCase({
       assert(Array.isArray(created.daemonConfig.builtinAgentsMdPaths) && created.daemonConfig.builtinAgentsMdPaths.length === 0, 'created environment must retain the explicit empty AGENTS.md paths')
       assert(created.daemonConfig.localAgent?.maxConcurrentSessions === 4, 'created environment must retain the LocalAgent session limit')
       const { json: identity } = await ctx.call('GET', '/api/auth/deployment')
-      const selector = environmentSelector(identity?.deploymentId, environmentId)
+      assertExactFields(identity, ['deploymentId'], 'Studio deployment identity')
+      const selector = environmentSelector(identity.deploymentId, environmentId)
       const issuedAt = Date.now()
       const { json: issued, headers: bindHeaders } = await ctx.call(
         'POST',
@@ -240,10 +242,10 @@ registerCase({
       assert(String(staleDetail.version) === version, 'issuing a bind code must not advance environment version')
       assertExactFields(staleDetail, OFFLINE_ENVIRONMENT_FIELDS, 'environment detail')
 
-      await expectProblem(() => ctx.call('GET', `${environmentPath}/install-script`), { status: 400, code: 'validation' })
-      await expectProblem(() => ctx.call('GET', `${environmentPath}/install-script?os=solaris`), { status: 400, code: 'validation' })
+      await expectProblem(() => ctx.callAnonymous('GET', `${environmentPath}/install-script`), { status: 400, code: 'validation' })
+      await expectProblem(() => ctx.callAnonymous('GET', `${environmentPath}/install-script?os=solaris`), { status: 400, code: 'validation' })
       for (const operatingSystem of ['linux', 'macos', 'windows']) {
-        const { json: script, headers } = await ctx.call(
+        const { json: script, headers } = await ctx.callAnonymous(
           'GET',
           `${environmentPath}/install-script?os=${operatingSystem}`,
         )
@@ -301,7 +303,7 @@ registerCase({
       assert(bindStatus === 200, `bind endpoint must return HTTP 200, got ${bindStatus}`)
       assertNoStore(bindResponseHeaders, 'bind response')
       assertExactFields(bound, ['deploymentId', 'environmentId', 'environmentName', 'daemonToken', 'studioPublicKey'], 'bind response')
-      assert(bound.deploymentId === identity.deploymentId, 'bind response must identify the authenticated deployment')
+      assert(bound.deploymentId === identity.deploymentId, 'bind response must identify the same deployment as the installation selector')
       assert(bound.environmentId === environmentId, 'bind response must identify the requested Environment')
       assert(bound.environmentName === created.name, 'bind response must return the Environment name')
       assert(typeof bound.daemonToken === 'string' && bound.daemonToken.length > 0, 'bind response must include a daemon token')
@@ -318,7 +320,7 @@ registerCase({
       assert(BigInt(afterBind.version) === BigInt(version) + 1n, 'only successful redemption advances the environment version')
 
       for (const operatingSystem of ['linux', 'macos', 'windows']) {
-        const { json: script, headers } = await ctx.call(
+        const { json: script, headers } = await ctx.callAnonymous(
           'GET',
           `${environmentPath}/uninstall-script?os=${operatingSystem}`,
         )
@@ -331,7 +333,8 @@ registerCase({
           operatingSystem,
         })
       }
-      await expectProblem(() => ctx.call('GET', `${environmentPath}/uninstall-script?os=solaris`), { status: 400, code: 'validation' })
+      await expectProblem(() => ctx.callAnonymous('GET', `${environmentPath}/uninstall-script`), { status: 400, code: 'validation' })
+      await expectProblem(() => ctx.callAnonymous('GET', `${environmentPath}/uninstall-script?os=solaris`), { status: 400, code: 'validation' })
     } finally {
       await deleteEnvironmentFixture(ctx, environmentId)
     }

@@ -1,9 +1,9 @@
-import { assertDecimalVersion, httpJson } from './http.mjs'
+import { assertDecimalVersion, httpJson, isCanonicalId } from './http.mjs'
 
 const DEPLOYMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function requireEnvironmentId(value) {
-  if (typeof value !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value) || BigInt(value) > 9223372036854775807n) {
+  if (!isCanonicalId(value)) {
     throw new Error('a canonical positive int64 Environment ID is required')
   }
   return value

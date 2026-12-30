@@ -1,6 +1,6 @@
 /** 可复用的合法请求体与配置矩阵行定义。 */
 
-import { assert, assertExactFields, HttpError } from './http.mjs'
+import { assert, assertExactFields, canonicalId, HttpError } from './http.mjs'
 
 /** 单实例 E2E 默认目标 Environment 卡片名（与 e2e seed 的 tool-e2e 卡片对应）。 */
 export const DEFAULT_DAEMON_ENV_NAME = 'tool-e2e'
@@ -574,8 +574,8 @@ export function agentConfigMatrix() {
       title: 'skillIds 重复',
       build: () => ({
         skillIds: [
-          '00000000-0000-4000-8000-000000000003',
-          '00000000-0000-4000-8000-000000000003',
+          '9223372036854775803',
+          '9223372036854775803',
         ],
       }),
     },
@@ -585,9 +585,9 @@ export function agentConfigMatrix() {
       expectStatus: 400,
       expectCode: 'validation',
       messageIncludes: /skill reference is unavailable/,
-      title: '未知技能 UUID 引用',
+      title: '未知技能 ID 引用',
       build: () => ({
-        skillIds: ['00000000-0000-4000-8000-000000000004'],
+        skillIds: ['9223372036854775804'],
       }),
     },
     {
@@ -599,8 +599,8 @@ export function agentConfigMatrix() {
       title: 'subagentIds 重复',
       build: () => ({
         subagentIds: [
-          '00000000-0000-4000-8000-000000000001',
-          '00000000-0000-4000-8000-000000000001',
+          '9223372036854775801',
+          '9223372036854775801',
         ],
       }),
     },
@@ -610,9 +610,9 @@ export function agentConfigMatrix() {
       expectStatus: 400,
       expectCode: 'validation',
       messageIncludes: /model or active subagent reference is unavailable/,
-      title: '未知 subagent UUID 引用',
+      title: '未知 subagent ID 引用',
       build: () => ({
-        subagentIds: ['00000000-0000-4000-8000-000000000002'],
+        subagentIds: ['9223372036854775802'],
       }),
     },
     {
@@ -672,6 +672,7 @@ export async function createEnvironmentFixture(ctx, name, overrides = {}) {
     card && typeof card === 'object' && card.id && card.version != null && card.daemonConfig,
     'created environment must expose id, version and daemonConfig',
   )
+  canonicalId(card.id, 'environment.id')
   return card
 }
 
@@ -681,7 +682,7 @@ export async function createEnvironmentFixture(ctx, name, overrides = {}) {
  * <p>环境已经不存在（404）视为清理完成；其它 canonical 错误原样抛出，既不用陈旧版本盲删，也不静默吞掉失败。
  */
 export async function deleteEnvironmentFixture(ctx, environmentId) {
-  const path = `/api/platform/environments/${encodeURIComponent(environmentId)}`
+  const path = `/api/platform/environments/${canonicalId(environmentId, 'environmentId')}`
   let card
   try {
     const { json } = await ctx.call('GET', path)
@@ -717,6 +718,6 @@ export async function deleteAgentFixture(ctx, agentName) {
   if (!agent) return
   await ctx.call(
     'DELETE',
-    `${base}/${agent.id}?expectedVersion=${encodeURIComponent(String(agent.version))}`,
+    `${base}/${canonicalId(agent.id, 'agent.id')}?expectedVersion=${encodeURIComponent(String(agent.version))}`,
   )
 }

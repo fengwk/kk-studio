@@ -21,11 +21,12 @@ import {
   sseFrame,
 } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
+import { assertEntityId } from '../ui/wire-ids.mjs'
 
 export const cases = []
 const registerCase = createCaseAdder(cases)
 
-const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const UNALLOCATED_ID = '9223372036854775807'
 
 /** 人工等待条目的精确字段集合：Pane 跳转与回答所需的最小事实（判别联合的一个分支）。 */
 const INPUT_FIELDS = [
@@ -52,19 +53,26 @@ const ENVIRONMENT_WAIT_FIELDS = [
   'createdAt',
 ]
 
-const LOCAL_QUESTION_FIELDS = [
-  'type', 'interactionId', 'threadId', 'sessionId', 'rootThreadId',
-  'spaceId', 'controlId', 'questionId', 'argumentsJson', 'createdAt',
-]
-
-/** 按判别属性返回该条目必须精确出现的字段。 */
-function interactionFields(item) {
-  if (item.type === 'ENVIRONMENT_WAIT') return ENVIRONMENT_WAIT_FIELDS
-  if (item.type === 'LOCAL_QUESTION') return LOCAL_QUESTION_FIELDS
-  return INPUT_FIELDS
+function interactionIdentity(item) {
+  const root = assertEntityId(item.rootThreadId, 'rootThreadId')
+  assertEntityId(item.spaceId, 'spaceId')
+  switch (item.type) {
+    case 'ENVIRONMENT_WAIT':
+      assertExactFields(item, ENVIRONMENT_WAIT_FIELDS, 'environment wait')
+      return `environment:${root}:${assertEntityId(item.environmentId, 'environmentId')}`
+    case 'INPUT':
+    case 'APPROVAL':
+      if (item.type === 'INPUT') assertExactFields(item, INPUT_FIELDS, 'input')
+      return `invocation:${assertEntityId(item.toolInvocationId, 'toolInvocationId')}`
+    case 'LOCAL_QUESTION':
+    case 'LOCAL_APPROVAL':
+      return `local:${assertEntityId(item.interactionId, 'interactionId')}`
+    default:
+      throw new Error(`unknown interaction type: ${item.type}`)
+  }
 }
 
-/** InteractionPageDTO 精确字段集合；freshnessAt 是 required-nullable 的权威回读时刻。 */
+/** InteractionPageDTO 顶层字段；nextCursor 与 freshnessAt 为空时可省略。 */
 const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'freshnessAt']
 
 const RECEIPT_FIELDS = [
@@ -95,9 +103,9 @@ function assertInteraction(
   { threadId, rootThreadId, sessionId, spaceId, questionnaire, label },
 ) {
   assertExactFields(interaction, INPUT_FIELDS, `${label} interaction`)
+  assertEntityId(interaction.toolInvocationId, 'toolInvocationId')
   assert(
     interaction.type === 'INPUT'
-      && UUID_TEXT.test(interaction.toolInvocationId)
       && interaction.threadId === threadId
       && interaction.sessionId === sessionId
       // 来源 Thread 保持原始坐标；本 case 只有一条执行根，rootThreadId 必须指向它。
@@ -120,10 +128,11 @@ function assertInteraction(
  * 以 keyset 游标遍历待处理 Interaction 全集，同时校验分页不变量：页内按 createdAt 升序、跨页主键唯一、
  * 继续翻页必须给出非空游标（服务端只在源耗尽时返回 null）。
  */
-async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThreadId = null } = {}) {
+export async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThreadId = null } = {}) {
   const items = []
   const seen = new Set()
   let cursor = ''
+  let previousCreatedAt = null
   for (let page = 0; page < maxPages; page++) {
     const filter = rootThreadId ? `&rootThreadId=${encodeURIComponent(rootThreadId)}` : ''
     const query = `?limit=${pageSize}${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
@@ -140,31 +149,19 @@ async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThr
     }
     assert(Array.isArray(page$.items), JSON.stringify(page$))
     assert(page$.items.length <= pageSize, JSON.stringify(page$))
-    for (let index = 0; index < page$.items.length; index++) {
-      const interaction = page$.items[index]
-      assertExactFields(interaction, interactionFields(interaction), 'interaction')
-      const identity = interaction.type === 'ENVIRONMENT_WAIT'
-        ? `environment:${interaction.rootThreadId}:${interaction.environmentId}`
-        : interaction.type === 'LOCAL_QUESTION'
-          ? `local-question:${interaction.interactionId}`
-          : `invocation:${interaction.toolInvocationId}`
+    for (const interaction of page$.items) {
+      const identity = interactionIdentity(interaction)
       assert(!seen.has(identity), `duplicate interaction across pages: ${identity}`)
       seen.add(identity)
-      if (index > 0) {
-        // keyset 只保证 createdAt 不降序；同时刻的条目按代表调用 id 排序，但不是本 case 需要断言的事实。
-        const order =
-          assertInstant(page$.items[index - 1].createdAt) - assertInstant(interaction.createdAt)
-        assert(
-          order <= 0,
-          `interactions must be ordered by createdAt: ${JSON.stringify([page$.items[index - 1], interaction])}`,
-        )
-      }
+      const createdAt = assertInstant(interaction.createdAt)
+      assert(previousCreatedAt == null || previousCreatedAt <= createdAt,
+        `interactions must be ordered by createdAt: ${JSON.stringify(interaction)}`)
+      previousCreatedAt = createdAt
       items.push(interaction)
     }
-    if (page$.nextCursor == null) {
-      assert(page$.items.length < pageSize, `exhausted page must not be full: ${JSON.stringify(page$)}`)
-      return items
-    }
+    // The server looks ahead one visible item: a full page can still be the last page.
+    if (page$.nextCursor == null) return items
+    assert(page$.items.length === pageSize, 'interaction page with nextCursor must be full')
     assert(typeof page$.nextCursor === 'string' && page$.nextCursor.trim(), JSON.stringify(page$))
     cursor = page$.nextCursor
   }
@@ -205,7 +202,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
   requires: ['host-mock', 'tools'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按工具名冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页只含当前页 items、游标 nextCursor 与可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 返回 400；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），条目携带所属 ChatSpace 的 spaceId；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 controlId 和与路径 invocation 相等的 questionId，DECLINE 只携带 controlId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按工具名冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页只含当前页 items、游标 nextCursor 与可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 返回 400；INPUT 条目是判别联合分支，只携带冻结问卷原文、数字 ID 调用坐标与归属（没有审批或环境聚合字段）；满页也可以是末页，条目携带所属 ChatSpace 的 spaceId；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 controlId 和与路径 invocation 相等的 questionId，DECLINE 只携带 controlId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -256,10 +253,9 @@ registerCase({
         environmentId: environment.id,
         cwd: environment.homeDirectory,
         agentId: catalog.agent.id,
-        contents: null,
       })
       sessionId = created.sessionId
-      threadId = String(created.threadId)
+      threadId = created.threadId
       const emptyThread = await getThreadSnapshot(ctx, threadId)
       const startReceipt = await submitTurn(ctx, threadId, {
         idempotencyKey: cid(),
@@ -267,7 +263,7 @@ registerCase({
         agentId: catalog.agent.id,
         contents: [{ type: 'TEXT', text: marker }],
       })
-      activeControlId = startReceipt.controlId
+      activeControlId = assertEntityId(startReceipt.controlId, 'controlId')
       assert(
         startReceipt.threadId === threadId && startReceipt.sessionId === sessionId,
         `interaction Start receipt: ${JSON.stringify(startReceipt)}`,
@@ -278,7 +274,7 @@ registerCase({
         {
           threadId,
           rootThreadId: threadId,
-          sessionId: String(sessionId),
+          sessionId,
           spaceId: space.id,
           questionnaire,
           label: 'pending',
@@ -293,7 +289,7 @@ registerCase({
       const filtered = (
           await ctx.call(
             'GET',
-            `/api/harness/interactions?limit=100&rootThreadId=${encodeURIComponent(threadId)}`,
+            `/api/harness/interactions?limit=1&rootThreadId=${encodeURIComponent(threadId)}`,
           )
         ).json
       assertExactFields(
@@ -313,11 +309,11 @@ registerCase({
       )
       // 过滤器身份必须是已存在的执行根：不存在的 Thread 404，非法 canonical 与非根 400。
       await expectHttpError(
-        () => ctx.call('GET', `/api/harness/interactions?rootThreadId=${cid()}`),
+        () => ctx.call('GET', `/api/harness/interactions?rootThreadId=${UNALLOCATED_ID}`),
         { status: 404, code: 'not_found' },
       )
       await expectHttpError(
-        () => ctx.call('GET', '/api/harness/interactions?rootThreadId=not-a-uuid'),
+        () => ctx.call('GET', '/api/harness/interactions?rootThreadId=01'),
         { status: 400, code: 'validation' },
       )
       // 过滤器只缩小可见集，不改变未过滤视图：无过滤时仍能看到该待办。
@@ -336,7 +332,7 @@ registerCase({
       for (const body of [
         { submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
         { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actor: 'forged' },
-        { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actorId: cid() },
+        { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actorId: UNALLOCATED_ID },
         { type: 'DECLINE', submissionId, controlId, answers: [[chosenAnswer]] },
         { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId },
         { type: 'ANSWER', submissionId: 'not-a-uuid', controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
@@ -344,7 +340,7 @@ registerCase({
         await expectHttpError(() => ctx.call('POST', inputPath, body), { status: 400, code: 'validation' })
       }
       // 未知目标与不满足冻结问卷的答案由 Runtime 判定 409，且不写入任何事实。
-      const unknownToolInvocationId = cid()
+      const unknownToolInvocationId = UNALLOCATED_ID
       await expectHttpError(
         () =>
           ctx.call(
@@ -378,6 +374,8 @@ registerCase({
       )
 
       // 接受答案：回执只报告服务端事实，操作者身份来自部署边界。
+      const actor = (await ctx.call('GET', '/api/auth/me')).json
+      assertEntityId(actor?.id, 'authenticated actor id')
       const accepted = await ctx.call('POST', inputPath, {
         type: 'ANSWER',
         submissionId,
@@ -392,8 +390,7 @@ registerCase({
         receipt.threadId === threadId
           && receipt.toolInvocationId === pending.toolInvocationId
           && receipt.submissionId === submissionId
-          && typeof receipt.actorId === 'string'
-          && UUID_TEXT.test(receipt.actorId)
+          && receipt.actorId === actor.id
           && assertInstant(receipt.acceptedAt) >= 0
           && receipt.materialized === false,
         JSON.stringify(receipt),
@@ -419,6 +416,9 @@ registerCase({
       assertExactFields(replayed, RECEIPT_FIELDS, 'replayed receipt')
       assert(
         replayed.submissionId === submissionId
+          && replayed.threadId === threadId
+          && replayed.toolInvocationId === pending.toolInvocationId
+          && replayed.actorId === actor.id
           && replayed.acceptedAt === receipt.acceptedAt
           && replayed.materialized === true,
         JSON.stringify(replayed),
@@ -449,7 +449,10 @@ registerCase({
           return false
         }
         const payload = entry.payload ?? {}
-        return JSON.stringify(payload).includes(pending.toolInvocationId)
+        return payload.message?.role === 'TOOL'
+          && payload.toolResultMetadata?.invocationId === pending.toolInvocationId
+          && payload.message.contents.some((content) => content.type === 'tool_result'
+            && content.toolCallId === pending.toolCallId && content.error === false)
       })
       assert(
         resultEntry,

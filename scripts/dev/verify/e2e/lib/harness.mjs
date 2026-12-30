@@ -1,8 +1,11 @@
 import {
   assert,
+  assertDecimalVersion,
   assertExactFields,
+  canonicalId,
   cid,
   HttpError,
+  isCanonicalId,
   sleep,
 } from './http.mjs'
 
@@ -21,30 +24,26 @@ import {
  *
  */
 
-function positiveDecimal(value, field) {
-  const raw = String(value ?? '')
-  assert(/^[1-9]\d*$/.test(raw), `expected positive decimal ${field}: ${JSON.stringify(value)}`)
-  return raw
-}
-
-/** 实体标识统一为 canonical UUID 字符串（Chat/Thread/Entry/Session/Invocation/Command 均如此）。 */
+/** UUID 请求键、确认令牌与文件读取凭据不是业务实体 ID。 */
 export function canonicalUuid(value, field) {
-  const raw = String(value ?? '')
   assert(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(raw),
-    `expected canonical UUID ${field}: ${JSON.stringify(value)}`,
+    typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value),
+    `expected canonical UUID ${field}`,
   )
-  return raw
+  return value
 }
 
-function nonNegativeDecimal(value, field) {
-  const raw = String(value ?? '')
-  assert(/^(0|[1-9]\d*)$/.test(raw), `expected non-negative decimal ${field}: ${JSON.stringify(value)}`)
-  return raw
+function assertInputContents(contents) {
+  assert(Array.isArray(contents) && contents.length > 0, 'contents must be a non-empty array')
+  for (const content of contents) {
+    if (content?.type === 'TEMP_ATTACHMENT') canonicalId(content.receiptId, 'receiptId')
+    if (content?.type === 'ATTACHMENT') canonicalId(content.uploadId, 'uploadId')
+    if (content?.type === 'RESOURCE') canonicalUuid(content.fileToken, 'fileToken')
+  }
 }
 
 /**
- * 校验 Thread 投影的不可变执行父关系并返回它：根 Thread 为 null，非根必须是 canonical UUID。
+ * 校验 Thread 投影的不可变执行父关系并返回它：根 Thread 为 null，非根必须是规范正十进制字符串。
  *
  * <p>{@code parentThreadId} 只表达执行父子归属，不进入 Session 历史；委派产生的子 Thread 必须指回
  * 发起它的父 Thread。断言父关系才能证明「结果来自同一执行树」，同 Session 的另一条线程不会混淆。
@@ -52,20 +51,20 @@ function nonNegativeDecimal(value, field) {
 export function threadParentIdOf(thread) {
   const parentThreadId = thread?.parentThreadId
   if (parentThreadId !== null) {
-    canonicalUuid(parentThreadId, 'parentThreadId')
+    canonicalId(parentThreadId, 'parentThreadId')
   }
   return parentThreadId
 }
 
 /**
- * 严格校验 Thread 投影的执行根与 YOLO 开关：{@code rootThreadId} 必须是 canonical UUID，
+ * 严格校验 Thread 投影的执行根与 YOLO 开关：{@code rootThreadId} 必须是规范正十进制字符串，
  * {@code yoloEnabled} 必须是显式 boolean（缺失字段绝不兜底为 false）。执行根指向自身且可开启
  * YOLO；子代理指向执行根、自身开关恒为 false。返回校验后的 {@code yoloEnabled}。
  */
 export function threadYoloOf(thread, label = 'thread') {
-  const threadId = canonicalUuid(thread?.threadId, `${label}.threadId`)
+  const threadId = canonicalId(thread?.threadId, `${label}.threadId`)
   const parentThreadId = threadParentIdOf(thread)
-  const rootThreadId = canonicalUuid(thread?.rootThreadId, `${label}.rootThreadId`)
+  const rootThreadId = canonicalId(thread?.rootThreadId, `${label}.rootThreadId`)
   assert(
     typeof thread.yoloEnabled === 'boolean',
     `${label}.yoloEnabled must be an explicit boolean: ${JSON.stringify(thread)}`,
@@ -103,18 +102,18 @@ export function assertRootYoloEnabled(thread, enabled, label = 'thread') {
   return actual
 }
 
-/** 严格校验 Thread 投影 DTO 的 canonical UUID 标识字段、执行控制与父关系并返回 threadId。 */
+/** 严格校验 Thread 投影 DTO 的数字标识字段、执行控制与父关系并返回 threadId。 */
 export function threadIdOf(thread) {
-  const threadId = canonicalUuid(thread?.threadId, 'threadId')
-  canonicalUuid(thread.sessionId, 'sessionId')
-  canonicalUuid(thread.headEntryId, 'headEntryId')
+  const threadId = canonicalId(thread?.threadId, 'threadId')
+  canonicalId(thread.sessionId, 'sessionId')
+  canonicalId(thread.headEntryId, 'headEntryId')
   threadYoloOf(thread)
   // name 是 Thread 的必需非空展示名称（服务端派生/控制面重命名，绝不回退为 id）。
   assert(
     typeof thread.name === 'string' && thread.name.trim().length > 0,
     `Thread name must be non-blank: ${JSON.stringify(thread)}`,
   )
-  nonNegativeDecimal(thread.version, 'version')
+  assertDecimalVersion(thread.version)
   // 执行控制只有 RUNNABLE / STOPPED；status 只描述本 Thread 自身，二者正交。
   assert(
     thread.executionControl === 'RUNNABLE' || thread.executionControl === 'STOPPED',
@@ -134,17 +133,18 @@ const THREAD_RUNTIME_STATUSES = new Set(['RUNNING', 'EXIT_PENDING', 'WAITING', '
 
 /** Submit a head-bound Start or a controlId-bound Append to /turns and validate its durable receipt. */
 export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
-  canonicalUuid(threadId, 'threadId')
+  canonicalId(threadId, 'threadId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
-  assert(Array.isArray(body.contents) && body.contents.length > 0, 'turn contents must be a non-empty array')
+  assertInputContents(body.contents)
   assert(!Object.hasOwn(body, 'turnId'), 'Legacy turnId append target is not accepted; use controlId')
   const append = body.controlId != null
   if (append) {
-    canonicalUuid(body.controlId, 'controlId')
+    canonicalId(body.controlId, 'controlId')
     assertExactFields(body, ['controlId', 'contents'], 'Append request')
   } else {
-    canonicalUuid(body.expectedHeadEntryId, 'expectedHeadEntryId')
-    canonicalUuid(body.agentId, 'agentId')
+    canonicalId(body.expectedHeadEntryId, 'expectedHeadEntryId')
+    canonicalId(body.agentId, 'agentId')
+    if (body.modelOverride?.type === 'BUILTIN') canonicalId(body.modelOverride.modelId, 'modelOverride.modelId')
     assertExactFields(
       body,
       body.modelOverride == null
@@ -161,10 +161,10 @@ export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
   })
   assert(status === 200, `submit Turn status ${status}: ${JSON.stringify(json)}`)
   assertExactFields(json, ['sessionId', 'threadId', 'controlId', 'commandSequence'], 'Turn receipt')
-  canonicalUuid(json.sessionId, 'receipt.sessionId')
+  canonicalId(json.sessionId, 'receipt.sessionId')
   assert(json.threadId === threadId, `receipt threadId ${json.threadId} != ${threadId}`)
-  canonicalUuid(json.controlId, 'receipt.controlId')
-  positiveDecimal(json.commandSequence, 'receipt.commandSequence')
+  canonicalId(json.controlId, 'receipt.controlId')
+  canonicalId(json.commandSequence, 'receipt.commandSequence')
   return json
 }
 
@@ -187,16 +187,16 @@ async function chatSpaceMutation(ctx, method, path, options) {
 export async function createChatSpace(ctx, { title }) {
   assert(typeof title === 'string' && title.trim(), 'ChatSpace title must be non-blank')
   const space = await chatSpaceMutation(ctx, 'POST', '/api/chat-spaces', { body: { title } })
-  canonicalUuid(space.id, 'chatSpace.id')
+  canonicalId(space.id, 'chatSpace.id')
   assert(space.title === title, `ChatSpace title mismatch: ${JSON.stringify(space)}`)
   return space
 }
 
 /** Share the explicit Agent and Environment needed by sessions in this ChatSpace. */
 export async function shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId }) {
-  canonicalUuid(spaceId, 'spaceId')
-  canonicalUuid(agentId, 'agentId')
-  canonicalUuid(environmentId, 'environmentId')
+  canonicalId(spaceId, 'spaceId')
+  canonicalId(agentId, 'agentId')
+  canonicalId(environmentId, 'environmentId')
   await chatSpaceMutation(ctx, 'PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`)
   await chatSpaceMutation(ctx, 'PUT', `/api/chat-spaces/${spaceId}/environments/${environmentId}`)
 }
@@ -211,50 +211,57 @@ export async function createChatSpaceSession(ctx, spaceId, {
   agentId,
   contents = null,
 }) {
-  canonicalUuid(spaceId, 'spaceId')
+  canonicalId(spaceId, 'spaceId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
-  if (groupId !== null) canonicalUuid(groupId, 'groupId')
-  canonicalUuid(environmentId, 'environmentId')
-  canonicalUuid(agentId, 'agentId')
+  if (groupId !== null) canonicalId(groupId, 'groupId')
+  canonicalId(environmentId, 'environmentId')
+  canonicalId(agentId, 'agentId')
   assert(typeof title === 'string' && title.trim(), 'session title must be non-blank')
   assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
-  assert(contents === null || (Array.isArray(contents) && contents.length > 0), 'contents must be null or a non-empty array')
+  if (contents !== null) assertInputContents(contents)
   await shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId })
   const created = await chatSpaceMutation(ctx, 'POST', `/api/chat-spaces/${spaceId}/sessions`, {
     headers: { 'Idempotency-Key': idempotencyKey },
     body: { title, groupId, environmentId, workspaceMode: 'EXISTING', cwd, agentId, contents },
   })
-  canonicalUuid(created.sessionId, 'created.sessionId')
-  canonicalUuid(created.threadId, 'created.threadId')
-  if (contents !== null) {
-    canonicalUuid(created.initialCommandId, 'created.initialCommandId')
-  } else {
-    assert(created.initialCommandId == null, `empty session must not have an initial command: ${JSON.stringify(created)}`)
-  }
-  nonNegativeDecimal(created.treeVersion, 'created.treeVersion')
+  assertExactFields(created, ['sessionId', 'threadId'], 'Session creation receipt')
+  canonicalId(created.sessionId, 'created.sessionId')
+  canonicalId(created.threadId, 'created.threadId')
   return created
 }
 
-/** Delete a ChatSpace Session with the current tree version. */
+/** Remove a case-owned Session from its current group, then confirm its permanent deletion as owner. */
 export async function deleteChatSpaceSession(ctx, spaceId, sessionId) {
-  canonicalUuid(spaceId, 'spaceId')
-  canonicalUuid(sessionId, 'sessionId')
-  const tree = await getChatSpaceTree(ctx, spaceId)
-  const response = await ctx.call(
-    'DELETE',
-    `/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
-  )
-  assert(response.status >= 200 && response.status < 300,
-    `delete session failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
+  canonicalId(spaceId, 'spaceId')
+  canonicalId(sessionId, 'sessionId')
+  const { sessions } = await getChatSpaceTree(ctx, spaceId)
+  const session = sessions.find(({ id }) => id === sessionId)
+  assert(session, `Session ${sessionId} missing from ChatSpace tree`)
+  // Root groupId may be omitted by the server's NON_NULL JSON policy.
+  const expectedGroupId = session.groupId == null ? 'root' : canonicalId(session.groupId, 'session.groupId')
+  const spacePath = `/api/chat-spaces/${spaceId}`
+  const removed = await ctx.call('DELETE', `${spacePath}/sessions/${sessionId}?expectedGroupId=${expectedGroupId}`)
+  assert(removed.status === 204, `remove session failed: HTTP ${removed.status}: ${JSON.stringify(removed.json)}`)
+
+  const trashPath = `${spacePath}/trash/${sessionId}`
+  const { status, json: preview } = await ctx.call('POST', `${trashPath}/delete-confirmation`)
+  assert(status === 200, `prepare trash delete failed: HTTP ${status}`)
+  const confirmation = canonicalUuid(preview?.confirmation, 'trash confirmation')
+  const deleted = await ctx.request(trashPath, {
+    method: 'DELETE',
+    headers: { 'Trash-Confirmation': confirmation },
+  })
+  assert(deleted.status === 204, `delete trash session failed: HTTP ${deleted.status}`)
 }
 
 /** Read the flat ChatSpace directory. */
 export async function getChatSpaceTree(ctx, spaceId) {
-  canonicalUuid(spaceId, 'spaceId')
+  canonicalId(spaceId, 'spaceId')
   const response = await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)
   assert(response.status === 200, `get ChatSpace tree failed: HTTP ${response.status}`)
-  const tree = response.json ?? response
-  assert(tree && Array.isArray(tree.groups) && Array.isArray(tree.sessions), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
+  const tree = response.json
+  assertExactFields(tree, ['groups', 'sessions'], 'ChatSpace tree')
+  assert(Array.isArray(tree.groups) && Array.isArray(tree.sessions), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
   return tree
 }
 
@@ -275,7 +282,7 @@ export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, {
 
 /** Archive a ChatSpace through its versioned member API. */
 export async function archiveChatSpace(ctx, spaceId) {
-  canonicalUuid(spaceId, 'spaceId')
+  canonicalId(spaceId, 'spaceId')
   const { status, json: spaces } = await ctx.call('GET', '/api/chat-spaces')
   assert(status === 200 && Array.isArray(spaces), `expected ChatSpace list: HTTP ${status} ${JSON.stringify(spaces)}`)
   const space = spaces.find((item) => item.id === spaceId)
@@ -298,15 +305,15 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
   contents,
   agentId,
 }) {
-  canonicalUuid(spaceId, 'spaceId')
-  canonicalUuid(sourceThreadId, 'sourceThreadId')
+  canonicalId(spaceId, 'spaceId')
+  canonicalId(sourceThreadId, 'sourceThreadId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
-  canonicalUuid(agentId, 'agentId')
+  canonicalId(agentId, 'agentId')
   assert((expectedHeadEntryId === null) !== (turnEndEntryId === null), 'exactly one branch cut must be provided')
-  if (expectedHeadEntryId !== null) canonicalUuid(expectedHeadEntryId, 'expectedHeadEntryId')
-  if (turnEndEntryId !== null) canonicalUuid(turnEndEntryId, 'turnEndEntryId')
+  if (expectedHeadEntryId !== null) canonicalId(expectedHeadEntryId, 'expectedHeadEntryId')
+  if (turnEndEntryId !== null) canonicalId(turnEndEntryId, 'turnEndEntryId')
   assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
-  assert(Array.isArray(contents) && contents.length > 0, 'branch contents must be non-empty')
+  assertInputContents(contents)
   const cut = expectedHeadEntryId !== null ? { expectedHeadEntryId } : { turnEndEntryId }
   const receipt = await chatSpaceMutation(
     ctx,
@@ -318,10 +325,10 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
     },
   )
   assertExactFields(receipt, ['sessionId', 'threadId', 'commandSequence', 'controlId'], 'Branch receipt')
-  canonicalUuid(receipt.sessionId, 'receipt.sessionId')
-  canonicalUuid(receipt.threadId, 'receipt.threadId')
-  canonicalUuid(receipt.controlId, 'receipt.controlId')
-  positiveDecimal(receipt.commandSequence, 'receipt.commandSequence')
+  canonicalId(receipt.sessionId, 'receipt.sessionId')
+  canonicalId(receipt.threadId, 'receipt.threadId')
+  canonicalId(receipt.controlId, 'receipt.controlId')
+  canonicalId(receipt.commandSequence, 'receipt.commandSequence')
   return receipt
 }
 
@@ -353,15 +360,15 @@ export function assertEntryUsageCost(entry) {
 
 /** 校验一条 Session Entry 的核心只读形状（同一 DTO 同时用于 entries 列表与 Thread snapshot.entries）。 */
 export function assertSessionEntry(entry, { sessionId } = {}) {
-  canonicalUuid(entry?.entryId, 'entry.entryId')
-  canonicalUuid(entry.sessionId, 'entry.sessionId')
+  canonicalId(entry?.entryId, 'entry.entryId')
+  canonicalId(entry.sessionId, 'entry.sessionId')
   if (sessionId != null) {
     assert(
-      String(entry.sessionId) === String(sessionId),
+      entry.sessionId === canonicalId(sessionId, 'requested sessionId'),
       `entry.sessionId ${entry.sessionId} != requested sessionId ${sessionId}: ${JSON.stringify(entry)}`,
     )
   }
-  if (entry.parentEntryId != null) canonicalUuid(entry.parentEntryId, 'entry.parentEntryId')
+  if (entry.parentEntryId != null) canonicalId(entry.parentEntryId, 'entry.parentEntryId')
   assert(typeof entry.entryType === 'string' && entry.entryType, JSON.stringify(entry))
   assert(
     entry.payload != null && typeof entry.payload === 'object' && !Array.isArray(entry.payload),
@@ -372,18 +379,34 @@ export function assertSessionEntry(entry, { sessionId } = {}) {
 }
 
 export async function getThreadSnapshot(ctx, threadId) {
+  canonicalId(threadId, 'threadId')
   const { json } = await ctx.call(
     'GET',
     `/api/harness/threads/${encodeURIComponent(threadId)}`,
   )
   const snapshot = json
   assert(snapshot?.thread, `expected Thread snapshot: ${JSON.stringify(json)}`)
-  threadIdOf(snapshot.thread)
+  assert(threadIdOf(snapshot.thread) === threadId, 'snapshot must match the requested Thread')
   assert(!Object.hasOwn(snapshot, 'activeTurnId'), `legacy activeTurnId is not accepted: ${JSON.stringify(snapshot)}`)
   if (snapshot.activeControlId != null) {
-    canonicalUuid(snapshot.activeControlId, 'snapshot.activeControlId')
+    canonicalId(snapshot.activeControlId, 'snapshot.activeControlId')
+  }
+  if (Object.hasOwn(snapshot, 'jobs')) {
+    assert(Array.isArray(snapshot.jobs), 'snapshot.jobs must be an array')
+    for (const job of snapshot.jobs) assertJobIdentity(job)
   }
   return snapshot
+}
+
+/** KK identifies the originating invocation; NATIVE keeps the runtime's opaque ID. */
+function assertJobIdentity({ source, jobId, childThreadId }) {
+  assert(source === 'KK' || source === 'NATIVE', 'job.source must be KK|NATIVE')
+  if (source === 'KK') {
+    canonicalId(jobId, 'job.jobId')
+  } else {
+    assert(typeof jobId === 'string' && jobId.trim(), 'native job.jobId must be a non-blank string')
+  }
+  if (childThreadId != null) canonicalId(childThreadId, 'job.childThreadId')
 }
 
 export async function getThread(ctx, threadId) {
@@ -400,7 +423,7 @@ export async function snapshotEntries(ctx, threadId) {
 }
 
 /**
- * 只读 Environment 注册表；Environment UUID id 是 canonical 路由身份，name 是 display name。
+ * 只读 Environment 注册表；Environment 数字 id 是 canonical 路由身份，name 是 display name。
  *
  * {@code statusExpiresAt} 是当前状态的只读时间投影（有效连接取 leaseUntil）：
  * 无连接或失效时显式为 null，只提示浏览器按权威数据回读一次，不是固定轮询。
@@ -410,7 +433,7 @@ export async function listEnvironments(ctx) {
   const environments = json
   assert(Array.isArray(environments), `expected Environment array: ${JSON.stringify(json)}`)
   for (const environment of environments) {
-    canonicalUuid(environment.id, 'environment.id')
+    canonicalId(environment.id, 'environment.id')
     assert(
       typeof environment.name === 'string' && environment.name.trim().length > 0,
       `Environment name must be non-empty string: ${JSON.stringify(environment)}`,
@@ -442,8 +465,8 @@ export async function listEnvironments(ctx) {
  * 更新活动控制目标的 YOLO 开关，不携带 Thread version。返回权威 Thread DTO。
  */
 export async function setThreadYolo(ctx, threadId, { controlId, yoloEnabled }) {
-  canonicalUuid(threadId, 'threadId')
-  canonicalUuid(controlId, 'controlId')
+  canonicalId(threadId, 'threadId')
+  canonicalId(controlId, 'controlId')
   assert(typeof yoloEnabled === 'boolean', 'yoloEnabled must be boolean')
   const { status, json } = await ctx.call(
     'PUT',
@@ -463,10 +486,10 @@ function assertStoppedThreadReceipt(receipt) {
     ['threadId', 'stopRequestId', 'stopBoundaryEntryId', 'cancelledCommandCount', 'cancelledInputs'],
     'StoppedThreadReceipt',
   )
-  canonicalUuid(receipt.threadId, 'receipt.threadId')
+  canonicalId(receipt.threadId, 'receipt.threadId')
   canonicalUuid(receipt.stopRequestId, 'receipt.stopRequestId')
   if (receipt.stopBoundaryEntryId != null) {
-    canonicalUuid(receipt.stopBoundaryEntryId, 'receipt.stopBoundaryEntryId')
+    canonicalId(receipt.stopBoundaryEntryId, 'receipt.stopBoundaryEntryId')
   }
   assert(
     Number.isSafeInteger(receipt.cancelledCommandCount) && receipt.cancelledCommandCount >= 0,
@@ -479,8 +502,7 @@ function assertStoppedThreadReceipt(receipt) {
   )
   let previous = 0n
   for (const input of receipt.cancelledInputs) {
-    assert(/^[1-9]\d*$/.test(String(input?.sequence)), JSON.stringify(input))
-    const sequence = BigInt(input.sequence)
+    const sequence = BigInt(canonicalId(input?.sequence, 'cancelledInput.sequence'))
     assert(sequence > previous, `cancelledInputs must be ascending: ${JSON.stringify(receipt)}`)
     previous = sequence
     canonicalUuid(input.idempotencyKey, 'cancelledInput.idempotencyKey')
@@ -498,9 +520,10 @@ function assertStoppedThreadReceipt(receipt) {
 
 /** 原子 stop（stopRequestId 幂等 replay；version CAS）。返回 {status, thread, stoppedThreads[]}。 */
 export async function stopThread(ctx, threadId, { controlId, stopRequestId, expectedVersion }) {
-  const targetThreadId = canonicalUuid(threadId, 'threadId')
-  canonicalUuid(controlId, 'controlId')
+  const targetThreadId = canonicalId(threadId, 'threadId')
+  canonicalId(controlId, 'controlId')
   canonicalUuid(stopRequestId, 'stopRequestId')
+  assertDecimalVersion(expectedVersion, 'expectedVersion')
   const path = `/api/harness/threads/${targetThreadId}/stop`
   const { status, json } = await ctx.call(
     'POST',
@@ -508,7 +531,7 @@ export async function stopThread(ctx, threadId, { controlId, stopRequestId, expe
     {
       controlId,
       stopRequestId,
-      expectedVersion: nonNegativeDecimal(expectedVersion, 'expectedVersion'),
+      expectedVersion,
     },
   )
   if (status !== 202) throw new HttpError(status, JSON.stringify(json), path)
@@ -545,7 +568,7 @@ export async function stopThreadForCleanup(
   threadId,
   { maxAttempts = 8 } = {},
 ) {
-  assert(threadId && typeof threadId === 'string', 'threadId required')
+  canonicalId(threadId, 'threadId')
   const stopRequestId = cid()
   let lastError = null
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -593,9 +616,11 @@ export async function approveToolInvocation(
   toolInvocationId,
   { controlId, decision, decisionId, reason = null },
 ) {
-  const targetControlId = canonicalUuid(controlId, 'controlId')
+  canonicalId(threadId, 'threadId')
+  canonicalId(toolInvocationId, 'toolInvocationId')
+  const targetControlId = canonicalId(controlId, 'controlId')
   assert(decision === 'ALLOW' || decision === 'DENY', `decision must be ALLOW|DENY: ${decision}`)
-  assert(decisionId && typeof decisionId === 'string', 'decisionId required')
+  canonicalUuid(decisionId, 'decisionId')
   assert(reason == null || typeof reason === 'string', 'reason must be string|null')
   const { status, json } = await ctx.call(
     'PUT',
@@ -605,7 +630,7 @@ export async function approveToolInvocation(
   assert(status === 200, `approval status ${status}: ${JSON.stringify(json)}`)
   const invocation = json
   assert(invocation?.id && invocation.status, `invalid ToolInvocationDTO: ${JSON.stringify(json)}`)
-  canonicalUuid(invocation.id, 'invocation.id')
+  canonicalId(invocation.id, 'invocation.id')
   return invocation
 }
 
@@ -707,7 +732,7 @@ export function requireReadImageResource(entries) {
         && content.totalBytes == null,
     )
   assert(image, `expected read tool_result to contain an image resource: ${JSON.stringify(succeeded)}`)
-  canonicalUuid(image.blobId, 'read image blobId')
+  canonicalUuid(image.fileToken, 'read image fileToken')
   return image
 }
 
@@ -747,13 +772,13 @@ export async function waitForModelTextDeltaAfterEventSubscribed(
   ctx,
   threadId,
   startWork,
-  { timeoutMs = 90_000 } = {},
+  { timeoutMs = 90_000, signal } = {},
 ) {
   return waitForModelDeltaAfterEventSubscribed(
     ctx,
     threadId,
     startWork,
-    timeoutMs,
+    { timeoutMs, signal },
     parseModelTextDelta,
     'MODEL_DELTA/TEXT_DELTA',
   )
@@ -767,13 +792,13 @@ export async function waitForModelContentDeltaAfterEventSubscribed(
   ctx,
   threadId,
   startWork,
-  { timeoutMs = 90_000 } = {},
+  { timeoutMs = 90_000, signal } = {},
 ) {
   return waitForModelDeltaAfterEventSubscribed(
     ctx,
     threadId,
     startWork,
-    timeoutMs,
+    { timeoutMs, signal },
     parseModelContentDelta,
     'MODEL_DELTA/TEXT_DELTA or THINKING_DELTA',
   )
@@ -783,11 +808,11 @@ async function waitForModelDeltaAfterEventSubscribed(
   ctx,
   threadId,
   startWork,
-  timeoutMs,
+  { timeoutMs, signal: callerSignal },
   parseDelta,
   description,
 ) {
-  const expectedThreadId = canonicalUuid(threadId, 'threadId')
+  const expectedThreadId = canonicalId(threadId, 'threadId')
   assert(typeof startWork === 'function', 'startWork must be a function')
   assert(typeof parseDelta === 'function', 'parseDelta must be a function')
   assert(typeof description === 'string' && description, 'description must be non-blank')
@@ -796,9 +821,23 @@ async function waitForModelDeltaAfterEventSubscribed(
 
   const deadline = Date.now() + timeoutMs
   const controller = new AbortController()
+  const waitSignal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal
+  waitSignal.throwIfAborted()
   const socket = ctx.openWebSocket('/ws/client')
+  let closed = false
+  const closeSocket = () => {
+    if (closed) return
+    closed = true
+    try {
+      socket.close()
+    } catch {
+      // Connection may already be closed by the remote endpoint.
+    }
+  }
+  let startWait
   try {
-    await waitForSocketOpen(socket, deadline, controller.signal)
+    await waitForSocketOpen(socket, deadline, waitSignal)
+    waitSignal.throwIfAborted()
     socket.send(JSON.stringify({
       type: 'subscribe',
       resource: { kind: 'thread', id: expectedThreadId },
@@ -806,12 +845,12 @@ async function waitForModelDeltaAfterEventSubscribed(
     await waitForApplicationEvent(
       socket,
       deadline,
-      controller.signal,
+      waitSignal,
       (frame) => {
         if (
           frame?.type === 'subscribed'
           && sameThreadResource(frame.resource, expectedThreadId)
-          && /^(0|[1-9]\d*)$/.test(String(frame.cursor ?? ''))
+          && frame.cursor === '0'
         ) {
           return { matched: true, value: frame }
         }
@@ -823,7 +862,7 @@ async function waitForModelDeltaAfterEventSubscribed(
     const deltaWait = waitForApplicationEvent(
       socket,
       deadline,
-      controller.signal,
+      waitSignal,
       (frame) => {
         if (
           frame?.type === 'event'
@@ -838,30 +877,26 @@ async function waitForModelDeltaAfterEventSubscribed(
         return { matched: false }
       },
       `${description} on thread ${expectedThreadId}`,
-    )
-    let startResult
-    try {
-      startResult = await startWork()
-    } catch (error) {
-      controller.abort()
-      await deltaWait.catch(() => undefined)
-      throw error
-    }
-    const signal = await deltaWait
+    ).finally(closeSocket)
+    // Observe both failures immediately, including a socket error before the Start HTTP reply.
+    startWait = Promise.resolve().then(() => {
+      waitSignal.throwIfAborted()
+      return startWork()
+    })
+    const [signal, startResult] = await Promise.all([deltaWait, startWait])
     return { signal, startResult }
   } finally {
     controller.abort()
-    try {
-      socket.close()
-    } catch {
-      // Connection may already be closed by the remote endpoint.
-    }
+    closeSocket()
+    // Do not let case cleanup race an already submitted Start whose result is not known yet.
+    if (startWait) await Promise.allSettled([startWait])
   }
 }
 
 // ---------- 应用事件 WebSocket 辅助 ----------
 
 function waitForSocketOpen(socket, deadline, signal) {
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       socket.removeEventListener('open', onOpen)
@@ -880,7 +915,7 @@ function waitForSocketOpen(socket, deadline, signal) {
       reject,
       new Error(`application event WebSocket closed before open: ${event.code}`),
     )
-    const onAbort = () => finish(reject, new Error('application event WebSocket open aborted'))
+    const onAbort = () => finish(reject, signal.reason)
     const timer = setTimeout(
       () => finish(reject, new Error('timed out opening application event WebSocket')),
       remainingMillis(deadline),
@@ -893,6 +928,7 @@ function waitForSocketOpen(socket, deadline, signal) {
 }
 
 function waitForApplicationEvent(socket, deadline, signal, matcher, description) {
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       socket.removeEventListener('message', onMessage)
@@ -930,7 +966,7 @@ function waitForApplicationEvent(socket, deadline, signal, matcher, description)
       reject,
       new Error(`application event WebSocket closed before ${description}: ${event.code}`),
     )
-    const onAbort = () => finish(reject, new Error(`application event wait aborted: ${description}`))
+    const onAbort = () => finish(reject, signal.reason)
     const timer = setTimeout(
       () => finish(reject, new Error(`timed out waiting for ${description}`)),
       remainingMillis(deadline),
@@ -968,9 +1004,7 @@ function parseModelContentDelta(envelope, expectedThreadId) {
     envelope.type !== 'MODEL_DELTA'
     || envelope.subjectKind !== 'MODEL_INVOCATION'
     || envelope.threadId !== expectedThreadId
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
-      String(envelope.subjectId || ''),
-    )
+    || !isCanonicalId(envelope.subjectId)
     || !Number.isSafeInteger(envelope.attempt)
     || envelope.attempt <= 0
     || typeof envelope.createdAt !== 'string'

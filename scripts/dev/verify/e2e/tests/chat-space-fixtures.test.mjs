@@ -9,9 +9,9 @@ const cwdProblem = { reason: 'CWD_PROBE_FAILED', detail: 'Could not check the wo
 
 test('fixture reports the failed ChatSpace mutation before reading IDs or sending the next request', async () => {
   // UI wraps a problem response as status/json; the API client may throw that same response.
-  const spaceId = cid()
-  const agentId = cid()
-  const environmentId = cid()
+  const spaceId = '1'
+  const agentId = '2'
+  const environmentId = '3'
   const mutations = [
     ['POST', '/api/chat-spaces'],
     ['PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`],
@@ -40,9 +40,9 @@ test('local browser fixtures use the runner-owned workspace on its named READY D
   const original = process.env
   t.after(() => { process.env = original })
   process.env = { ...original, DAEMON_ENV_ROOT: '/workspace/e2e', DAEMON_ENV_NAME: 'runner-daemon' }
-  const ready = { id: cid(), status: 'READY', statusExpiresAt: 1, homeDirectory: '/login-home' }
+  const ready = { id: '11', status: 'READY', statusExpiresAt: 1, homeDirectory: '/login-home' }
   const unrelated = { ...ready, name: 'another-daemon' }
-  const environment = { ...ready, id: cid(), name: 'runner-daemon' }
+  const environment = { ...ready, id: '12', name: 'runner-daemon' }
   const ctx = { call: async () => ({ status: 200, json: [unrelated, environment] }) }
   assert.deepEqual(await resolveSessionPlacement(ctx), { environmentId: environment.id, cwd: '/workspace/e2e', environment })
   await assert.rejects(resolveSessionPlacement({ call: async () => ({ status: 200, json: [unrelated] }) }), /runner-daemon must be READY/)

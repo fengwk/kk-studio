@@ -1,9 +1,9 @@
 import { baseModelConfig } from '../lib/fixtures.mjs'
-import { assert, cid } from '../lib/http.mjs'
+import { assert, assertExactFields, cid } from '../lib/http.mjs'
+import { assertEntityId } from './wire-ids.mjs'
 import {
   archiveChatSpace,
   assertChatSpaceSessionPlacement,
-  canonicalUuid,
   createChatSpace,
   deleteChatSpaceSession,
   stopThreadForCleanup,
@@ -34,6 +34,9 @@ export function assertG2aSessionCreateBody(body, placementCwd) {
   assert(body && typeof body === 'object' && !Array.isArray(body), 'UI session create body must be an object')
   assert(!Object.hasOwn(body, 'contents'), 'session creation must not send a message')
   assert(!Object.hasOwn(body, 'turnId'), 'session creation must not carry legacy turnId')
+  assertExactFields(body, ['title', 'environmentId', 'workspaceMode', 'cwd', 'agentId'], 'root session create request')
+  assertEntityId(body.environmentId, 'environmentId')
+  assertEntityId(body.agentId, 'agentId')
   assert(body.workspaceMode === 'EXISTING', `UI session create must send EXISTING workspaceMode: ${JSON.stringify(body)}`)
   const trimSlash = (value) => value.replace(/\/+$/, '') || '/'
   assert(
@@ -123,7 +126,7 @@ async function signIn(page, baseURL, credentials, label, browserEvents) {
     const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
     return response.ok ? response.json() : null
   })
-  assert(typeof me?.id === 'string' && me.id, `${label} browser session is not authenticated`)
+  assertEntityId(me?.id, `${label} authenticated user id`)
   return me
 }
 
@@ -334,8 +337,9 @@ export async function runG2a({
     const created = await createResponse.json()
     assert(createResponse.ok(), `UI session create failed: HTTP ${createResponse.status()} ${JSON.stringify(created)}`)
     assertG2aSessionCreateBody(createResponse.request().postDataJSON(), placement.cwd)
-    state.sessionId = canonicalUuid(created.sessionId, 'created.sessionId')
-    state.threadId = canonicalUuid(created.threadId, 'created.threadId')
+    assertExactFields(created, ['sessionId', 'threadId'], 'session create receipt')
+    state.sessionId = assertEntityId(created.sessionId, 'created.sessionId')
+    state.threadId = assertEntityId(created.threadId, 'created.threadId')
     await assertChatSpaceSessionPlacement(apiCtx, state.space.id, state.sessionId, {
       environmentId: environment.id,
       cwd: placement.cwd,
@@ -355,7 +359,7 @@ export async function runG2a({
     const turn = (await sending).postDataJSON()
     const attachments = turn.contents.filter(item => item.type === 'TEMP_ATTACHMENT')
     assert(attachments.length === 1, 'the first Composer send must include one uploaded Temp receipt')
-    const receiptId = canonicalUuid(attachments[0].receiptId, 'uploaded Temp receiptId')
+    const receiptId = assertEntityId(attachments[0].receiptId, 'uploaded Temp receiptId')
     const assistant = await waitForSettledAssistantText(memberPage, 60_000)
     assert(assistant.includes(reply), `assistant did not render host-mock reply: ${assistant}`)
     assert(mockCompletionsServer.requests.length === requestCount + 1, 'composer send did not make exactly one host-mock completion request')

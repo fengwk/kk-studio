@@ -16,17 +16,23 @@ const usage = JSON.parse(readFileSync(new URL('./resources/text-cache/usage.json
 const apiCase = 'real.text_cache.openai_responses'
 const uiCase = 'ui.environments.page_loads'
 const sentinel = '普通回显 <sample> "quoted" | unmarked\nsecond line'
+const workspace = '/fixture/workspace'
 
 async function fixture(t, { failLogin = false } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-results-only-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const [spaceId, sessionId, threadId, commandId, environmentId, agentId, modelId, userId] = Array.from({ length: 8 }, () => randomUUID())
+  const [spaceId, sessionId, threadId, environmentId, agentId, modelId, userId] = Array.from({ length: 7 }, (_, i) => String(101 + i))
   const threadPath = `/api/harness/threads/${threadId}`
   const requests = []
   const errors = []
   let baseUrl
   let entries
   let agentRecord = null
+  let entryId = 200
+  let trashed = false
+  const confirmation = randomUUID()
+  const sessionPath = `/api/chat-spaces/${spaceId}/sessions/${sessionId}`
+  const trashPath = `/api/chat-spaces/${spaceId}/trash/${sessionId}`
   const server = createServer(async (request, response) => {
     try {
       const { url, method } = request
@@ -71,7 +77,7 @@ async function fixture(t, { failLogin = false } = {}) {
       if (url === '/api/platform/agents' && method === 'GET') return json(agentRecord ? [agentRecord] : [])
       if (url === '/api/chat-spaces' && method === 'POST') {
         const chatSpace = await body()
-        return json({ id: spaceId, title: chatSpace.title, version: '0', treeVersion: '0', archivedAt: null })
+        return json({ id: spaceId, title: chatSpace.title, version: '0', archivedAt: null })
       }
       if (url === `/api/chat-spaces/${spaceId}/agents/${agentId}` && method === 'PUT') return json(null)
       if (url === `/api/chat-spaces/${spaceId}/environments/${environmentId}` && method === 'PUT') return json(null)
@@ -79,11 +85,12 @@ async function fixture(t, { failLogin = false } = {}) {
         const { contents, agentId: requestAgentId, environmentId: requestEnvironmentId, cwd, title } = await body()
         assert.equal(requestAgentId, agentId)
         assert.equal(requestEnvironmentId, environmentId)
-        assert.equal(cwd, '/')
+        assert.equal(cwd, workspace)
         assert.match(title, new RegExp(`^e2e-space-${model.idSuffix}-[a-f0-9]{8}$`))
         assert.deepEqual(contents.length, 1)
+        trashed = false
         const text = contents[0].text
-        const entry = (entryType, payload) => ({ entryId: randomUUID(), entryType, payload })
+        const entry = (entryType, payload) => ({ entryId: String(++entryId), sessionId, entryType, payload, usageCost: null })
         entries = [
           entry('TURN_START', {}),
           entry('MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text }] } }),
@@ -93,7 +100,7 @@ async function fixture(t, { failLogin = false } = {}) {
           }),
           entry('TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ]
-        return json({ sessionId, threadId, initialCommandId: commandId, treeVersion: '1' })
+        return json({ sessionId, threadId })
       }
       if (url === threadPath) return json({
         thread: { threadId, sessionId, headEntryId: entries.at(-1).entryId, name: 'fixture', status: 'IDLE',
@@ -107,12 +114,26 @@ async function fixture(t, { failLogin = false } = {}) {
         response.writeHead(upstream.status, { 'Content-Type': 'text/plain' })
         return response.end(await upstream.text())
       }
-      if (url === `/api/chat-spaces/${spaceId}/tree`) return json({ treeVersion: '1', groups: [], sessions: [] })
+      if (url === `/api/chat-spaces/${spaceId}/tree`) {
+        return json({ groups: [], sessions: entries && !trashed ? [{ id: sessionId }] : [] })
+      }
+      if (url === `${sessionPath}?expectedGroupId=root` && method === 'DELETE') {
+        trashed = true
+        return response.writeHead(204).end()
+      }
+      if (url === `${trashPath}/delete-confirmation` && method === 'POST') {
+        assert.ok(trashed)
+        return json({ confirmation })
+      }
+      if (url === trashPath && method === 'DELETE') {
+        assert.equal(request.headers['trash-confirmation'], confirmation)
+        return response.writeHead(204).end()
+      }
       if (url === '/api/chat-spaces' && method === 'GET') {
         return json([{ id: spaceId, version: '1', archivedAt: null }])
       }
       if (url === `/api/chat-spaces/${spaceId}/archive` && method === 'PUT') return json({ id: spaceId, version: '2', archivedAt: 1 })
-      if (method === 'DELETE') {
+      if (method === 'DELETE' && url === `/api/platform/agents/${agentId}?expectedVersion=0`) {
         response.writeHead(204).end()
         return
       }
@@ -130,7 +151,7 @@ async function fixture(t, { failLogin = false } = {}) {
 
 function run(script, argv, nodeArgs = []) {
   return execute(process.execPath, [...nodeArgs, fileURLToPath(new URL(`../${script}`, import.meta.url)),
-    '--real-model', model.idSuffix, ...argv], { env: {}, timeout: 15000 }).then(
+    '--real-model', model.idSuffix, ...argv], { env: { DAEMON_ENV_ROOT: workspace }, timeout: 15000 }).then(
     (result) => ({ ...result, code: 0 }), (error) => error,
   )
 }

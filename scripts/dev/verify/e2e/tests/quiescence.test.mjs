@@ -46,7 +46,7 @@ test('active work and cursor changes reset the quiescent candidate', () => {
   assert.equal(observeQuiescentSnapshot(stoppedCandidate.key, stoppedIdle).stable, true)
 
   for (const threadChange of [
-    { headEntryId: '00000000-0000-0000-0000-000000000003' },
+    { headEntryId: '3' },
     { version: '8' },
   ]) {
     const changed = {
@@ -62,8 +62,8 @@ test('active work and cursor changes reset the quiescent candidate', () => {
 function quiescentSnapshot() {
   return {
     thread: {
-      threadId: '00000000-0000-0000-0000-000000000001',
-      headEntryId: '00000000-0000-0000-0000-000000000002',
+      threadId: '1',
+      headEntryId: '2',
       version: '7',
       status: 'IDLE',
       executionControl: 'RUNNABLE',
