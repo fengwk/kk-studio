@@ -23,9 +23,7 @@ export interface AgentCreateDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  skillIds: string[]
-  useProjectSkills: boolean
-  allowDelegation: boolean
+  cliPermissions: string[]
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -48,16 +46,13 @@ export interface AgentDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  skillIds: string[]
-  useProjectSkills: boolean
-  allowDelegation: boolean
+  cliPermissions: string[]
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
   effort?: string | null
   nativeAgent?: string | null
   launchArgs: string[]
-  sharedSpaceCount: number
   version: string
   createdAt: number
   updatedAt: number
@@ -75,6 +70,11 @@ export const AGENT_MESSAGE_ROLE_VALUES: readonly AgentMessageRole[] = [
   'TOOL',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentShareCliDTO */
+export interface AgentShareCliDTO {
+  cliPermissions: string[]
+}
+
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO */
 export interface AgentUpdateDTO {
   description?: string | null
@@ -84,9 +84,7 @@ export interface AgentUpdateDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  skillIds: string[]
-  useProjectSkills: boolean
-  allowDelegation: boolean
+  cliPermissions: string[]
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -96,11 +94,18 @@ export interface AgentUpdateDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.BranchDeleteDTO */
+export interface BranchDeleteDTO {
+  confirmation: string
+  lastBranch: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceAgentDTO */
 export interface ChatSpaceAgentDTO {
   id: string
   ownerId: string
-  sharedInSpace: boolean
+  cliAvailable: boolean
+  cliPermissions: string[]
   name: string
   description?: string | null
   driver: string
@@ -110,13 +115,7 @@ export interface ChatSpaceAgentDTO {
   environmentReady?: boolean | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO */
-export interface ChatSpaceArchiveDTO {
-  archived: boolean
-  expectedVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO */
 export interface ChatSpaceBranchCreateDTO {
   title: string
   expectedHeadEntryId?: string | null
@@ -126,23 +125,23 @@ export interface ChatSpaceBranchCreateDTO {
   useCurrentFiles: boolean
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.http.ChatSpaceController.TrashRestoreDTO */
-export interface ChatSpaceControllerTrashRestoreDTO {
-  parentId?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceCreateDTO */
 export interface ChatSpaceCreateDTO {
   title: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceDTO */
 export interface ChatSpaceDTO {
   id: string
   title: string
-  defaultForUserId?: string | null
-  archivedAt?: number | null
+  ownerUserId: string
   version: string
+}
+
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceDeleteDTO */
+export interface ChatSpaceDeleteDTO {
+  name: string
+  expectedVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs.User */
@@ -151,24 +150,23 @@ export interface ChatSpaceDirectoryInputsUser {
   username: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceEnvironmentDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceEnvironmentDTO */
 export interface ChatSpaceEnvironmentDTO {
   id: string
   name: string
   ownerId: string
-  sharedInSpace: boolean
   status: EnvironmentStatus
   statusExpiresAt?: number | null
   capabilities: EnvironmentCapabilityDTO[]
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Created */
+/** Java：fun.fengwk.kkstudio.studio.ChatSpaceForks.Created */
 export interface ChatSpaceForksCreated {
   sessionId: string
   threadId: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Request */
+/** Java：fun.fengwk.kkstudio.studio.ChatSpaceForks.Request */
 export interface ChatSpaceForksRequest {
   sourceSessionId: string
   sourceThreadId: string
@@ -180,24 +178,24 @@ export interface ChatSpaceForksRequest {
   groupId?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceGroupCreateDTO */
 export interface ChatSpaceGroupCreateDTO {
   parentId?: string | null
   name: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreatedDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceGroupCreatedDTO */
 export interface ChatSpaceGroupCreatedDTO {
   id: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPatchDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceGroupPatchDTO */
 export interface ChatSpaceGroupPatchDTO {
   name: string
   expectedName: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceGroupPositionDTO */
 export interface ChatSpaceGroupPositionDTO {
   parentId?: string | null
   expectedParentId?: string | null
@@ -205,80 +203,22 @@ export interface ChatSpaceGroupPositionDTO {
   afterId?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceMemberDTO */
 export interface ChatSpaceMemberDTO {
   userId: string
-  role: ChatSpaceRelationsRole
   username?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberRequestDTO */
-export interface ChatSpaceMemberRequestDTO {
-  role: ChatSpaceRelationsRole
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO */
-export interface ChatSpaceMergeCreateDTO {
-  sourceThreadId: string
-  sourceHeadEntryId: string
-  targetHeadEntryId: string
-  instructions: string
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO */
-export interface ChatSpaceMergeDTO {
-  id: string
-  sourceThreadId: string
-  targetThreadId: string
-  status: ChatSpaceMergeStatus
-  sourceCommit?: string | null
-  targetBefore?: string | null
-  targetAfter?: string | null
-  reason?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStateDTO */
-export interface ChatSpaceMergeStateDTO {
-  active?: ChatSpaceMergeDTO | null
-  last?: ChatSpaceMergeDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus */
-export type ChatSpaceMergeStatus =
-  | 'PREPARING'
-  | 'EXECUTING'
-  | 'COMPLETED'
-  | 'STOPPED'
-  | 'FAILED'
-
-export const CHAT_SPACE_MERGE_STATUS_VALUES: readonly ChatSpaceMergeStatus[] = [
-  'PREPARING',
-  'EXECUTING',
-  'COMPLETED',
-  'STOPPED',
-  'FAILED',
-]
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpacePatchDTO */
 export interface ChatSpacePatchDTO {
   title: string
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.harness.access.ChatSpaceRelations.Role */
-export type ChatSpaceRelationsRole =
-  | 'OWNER'
-  | 'MEMBER'
-
-export const CHAT_SPACE_RELATIONS_ROLE_VALUES: readonly ChatSpaceRelationsRole[] = [
-  'OWNER',
-  'MEMBER',
-]
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO */
 export interface ChatSpaceScheduleDTO {
   id: string
-  chatSpaceId: string
+  chatSpaceId?: string | null
   title: string
   message: string
   enabled: boolean
@@ -291,7 +231,7 @@ export interface ChatSpaceScheduleDTO {
   version: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO */
 export interface ChatSpaceScheduleDraftDTO {
   title: string
   message: string
@@ -302,7 +242,7 @@ export interface ChatSpaceScheduleDraftDTO {
   target: ChatSpaceScheduleTargetDTO
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO */
 export interface ChatSpaceSchedulePatchDTO {
   expectedVersion: string
   title?: string | null
@@ -314,7 +254,7 @@ export interface ChatSpaceSchedulePatchDTO {
   target?: ChatSpaceScheduleTargetDTO | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO */
 export interface ChatSpaceScheduleRunDTO {
   id: string
   scheduledAt: number
@@ -325,13 +265,13 @@ export interface ChatSpaceScheduleRunDTO {
   outputThreadId?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunPageDTO */
 export interface ChatSpaceScheduleRunPageDTO {
   items: ChatSpaceScheduleRunDTO[]
   olderCursor?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome */
+/** Java：fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome */
 export type ChatSpaceScheduleRunResult =
   | 'SUBMITTED'
   | 'SKIPPED'
@@ -343,9 +283,10 @@ export const CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES: readonly ChatSpaceScheduleRu
   'NOT_SUBMITTED',
 ]
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO */
 export interface ChatSpaceScheduleTargetDTO {
   type: ChatSpaceScheduleTargetType
+  spaceId?: string | null
   threadId?: string | null
   groupId?: string | null
   environmentId?: string | null
@@ -353,7 +294,7 @@ export interface ChatSpaceScheduleTargetDTO {
   workspaceMode?: WorkspaceMode | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType */
+/** Java：fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType */
 export type ChatSpaceScheduleTargetType =
   | 'NEW_SESSION'
   | 'CONTINUE'
@@ -365,7 +306,7 @@ export const CHAT_SPACE_SCHEDULE_TARGET_TYPE_VALUES: readonly ChatSpaceScheduleT
   'BRANCH',
 ]
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO */
 export interface ChatSpaceSessionCreateDTO {
   title: string
   groupId?: string | null
@@ -376,19 +317,19 @@ export interface ChatSpaceSessionCreateDTO {
   contents?: HarnessUserMessageContentDTO[] | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO */
 export interface ChatSpaceSessionCreatedDTO {
   sessionId: string
   threadId: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionPatchDTO */
 export interface ChatSpaceSessionPatchDTO {
   title: string
   expectedTitle: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionPositionDTO */
 export interface ChatSpaceSessionPositionDTO {
   groupId?: string | null
   expectedGroupId?: string | null
@@ -396,21 +337,13 @@ export interface ChatSpaceSessionPositionDTO {
   afterId?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceSessions.DeletePreview */
-export interface ChatSpaceSessionsDeletePreview {
-  confirmation: string
-  sessions: HarnessPlacementQuerySessionTitle[]
-  threads: HarnessRuntimeDeletionThread[]
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadPatchDTO */
+export interface ChatSpaceThreadPatchDTO {
+  name: string
+  expectedName: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceSessions.TrashItem */
-export interface ChatSpaceSessionsTrashItem {
-  sessionId: string
-  title: string
-  position: number
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO */
 export interface ChatSpaceThreadWorkspaceDTO {
   mode: WorkspaceMode
   cwd: string
@@ -419,13 +352,19 @@ export interface ChatSpaceThreadWorkspaceDTO {
   rebuildable: boolean
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceTransferDTO */
+export interface ChatSpaceTransferDTO {
+  userId: string
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO */
 export interface ChatSpaceTreeDTO {
   groups: ChatSpaceTreeGroup[]
   sessions: ChatSpaceTreeSession[]
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Group */
 export interface ChatSpaceTreeGroup {
   id: string
   parentId?: string | null
@@ -433,7 +372,7 @@ export interface ChatSpaceTreeGroup {
   position: number
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Session */
 export interface ChatSpaceTreeSession {
   id: string
   groupId?: string | null
@@ -446,30 +385,32 @@ export interface ChatSpaceTreeSession {
   createdByUserId: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Thread */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Thread */
 export interface ChatSpaceTreeThread {
   id: string
   title: string
   cwd: string
+  headEntryId: string
+  canCompare: boolean
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCapabilityDTO */
 export interface ChatSpaceWorkspaceCapabilityDTO {
   available: boolean
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO */
 export interface ChatSpaceWorkspaceCheckpointDTO {
   commit?: string | null
   unavailableReason?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildDTO */
 export interface ChatSpaceWorkspaceRebuildDTO {
   confirmation?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildPreviewDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO */
 export interface ChatSpaceWorkspaceRebuildPreviewDTO {
   confirmation: string
   threadId: string
@@ -478,6 +419,26 @@ export interface ChatSpaceWorkspaceRebuildPreviewDTO {
   cwd: string
   reason: string
   threads: string[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.account.dto.CliConfirmationDTO.Approved */
+export interface CliConfirmationApproved {
+  confirmation: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.account.dto.CliConfirmationDTO */
+export interface CliConfirmationDTO {
+  operation: string
+  targetId: string
+  name: string
+  recipientId?: string | null
+  lastBranch?: boolean | null
+  expiresAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.account.dto.CliConfirmationDTO.Request */
+export interface CliConfirmationRequest {
+  name: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO */
@@ -535,6 +496,8 @@ export type ConfigSyncKind =
   | 'providers'
   | 'models'
   | 'agents'
+  | 'mcpServers'
+  | 'skillPackages'
   | 'environments'
   | 'plugins'
 
@@ -542,6 +505,8 @@ export const CONFIG_SYNC_KIND_VALUES: readonly ConfigSyncKind[] = [
   'providers',
   'models',
   'agents',
+  'mcpServers',
+  'skillPackages',
   'environments',
   'plugins',
 ]
@@ -576,33 +541,9 @@ export interface CreateStudioUserRequestDTO {
   role: StudioRole
 }
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO */
-export interface DaemonConfigDTO {
-  bashExecutable?: string | null
-  proxyUrl?: string | null
-  mcpServers?: Record<string, DaemonMcpServerConfiguration> | null
-  builtinAgentsMdPaths: string[]
-  localAgent?: DaemonLocalAgentConfiguration | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration */
 export interface DaemonLocalAgentConfiguration {
   maxConcurrentSessions: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration */
-export interface DaemonMcpServerConfiguration {
-  enabled: boolean
-  description?: string | null
-  timeoutSeconds?: number | null
-  cwd?: string | null
-  includeTools: string[]
-  excludeTools: string[]
-  type: string
-  command?: string | null
-  args?: string[] | null
-  url?: string | null
-  secretConfigured?: Record<string, boolean> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem */
@@ -699,8 +640,10 @@ export interface EnvironmentConfigurationProblemDTO {
 export interface EnvironmentCreateDTO {
   name: string
   note?: string | null
-  daemonConfig: DaemonConfigDTO
-  mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
+  daemonConfig: EnvironmentDefinitionDTO
+  mcpServerIds: string[]
+  skillPackageIds: string[]
+  variables?: Record<string, SecretUpdate> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO */
@@ -709,8 +652,11 @@ export interface EnvironmentDTO {
   name: string
   note?: string | null
   relayOnly: boolean
-  daemonConfig: DaemonConfigDTO
+  daemonConfig: EnvironmentDefinitionDTO
+  mcpServerIds: string[]
+  skillPackageIds: string[]
   status: EnvironmentStatus
+  variables: Record<string, boolean>
   statusExpiresAt: number | null
   lastSeenAt?: number | null
   operatingSystem?: DaemonOperatingSystem | null
@@ -723,6 +669,14 @@ export interface EnvironmentDTO {
   version: string
   createdAt: number
   updatedAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDefinitionDTO */
+export interface EnvironmentDefinitionDTO {
+  bashExecutable?: string | null
+  proxyUrl?: string | null
+  builtinAgentsMdPaths: string[]
+  localAgent?: DaemonLocalAgentConfiguration | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO */
@@ -782,7 +736,6 @@ export interface EnvironmentIdeOpenViewCreate {
   claimId: string
   intentRevision: string
   directory?: string | null
-  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Resume */
@@ -795,7 +748,6 @@ export interface EnvironmentIdeOpenViewResume {
   intentRevision: string
   expectedDaemonInstanceId: string
   expectedBindingEpoch: string
-  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Recover */
@@ -811,7 +763,6 @@ export interface EnvironmentIdeOpenViewRecover {
   originalConnectionId: string
   expectedDaemonInstanceId?: string | null
   expectedBindingEpoch?: string | null
-  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO */
@@ -928,8 +879,10 @@ export interface EnvironmentUpdateDTO {
   expectedVersion: string
   note?: string | null
   relayOnly: boolean
-  daemonConfig: DaemonConfigDTO
-  mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
+  daemonConfig: EnvironmentDefinitionDTO
+  mcpServerIds: string[]
+  skillPackageIds: string[]
+  variables?: Record<string, SecretUpdate> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO */
@@ -1214,12 +1167,6 @@ export type HarnessModelOverrideDTO =
   | HarnessModelOverrideBuiltinDTO
   | HarnessModelOverrideLocalDTO
 
-/** Java：fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle */
-export interface HarnessPlacementQuerySessionTitle {
-  id: string
-  title: string
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO */
 export interface HarnessProviderRequestPreviewDTO {
   recordedAt: number
@@ -1237,14 +1184,6 @@ export interface HarnessRequestSummaryDTO {
 export interface HarnessRequestSummaryMessageDTO {
   role: AgentMessageRole
   contentCount: number
-}
-
-/** Java：fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionThread */
-export interface HarnessRuntimeDeletionThread {
-  id: string
-  sessionId: string
-  rootId: string
-  headId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO */
@@ -1511,6 +1450,34 @@ export interface HostDirectoryPage {
 export interface HostDirectoryQuery {
   path?: string | null
   after?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.ide.dto.IdeRecoveryEntryDTO */
+export interface IdeRecoveryEntryDTO {
+  key: string
+  version: string
+  createdAt: string
+  complete: boolean
+  documents: number
+}
+
+/** Java：fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO */
+export interface IdeRecoveryRequestDTO {
+  cursor: string
+  key: string
+  version: string
+  document: number
+  offset: number
+  delete: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO */
+export interface IdeRecoveryResponseDTO {
+  entries: IdeRecoveryEntryDTO[]
+  cursor: string
+  path: string
+  content: string
+  more: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.ImageInputSettingsDTO */
@@ -1850,6 +1817,44 @@ export interface LocalSubagentToolOutput {
 export interface McpSecretUpdateDTO {
   env?: Record<string, SecretUpdate> | null
   headers?: Record<string, SecretUpdate> | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.McpServerConfigDTO */
+export interface McpServerConfigDTO {
+  enabled: boolean
+  description?: string | null
+  timeoutSeconds?: number | null
+  cwd?: string | null
+  includeTools: string[]
+  excludeTools: string[]
+  type: string
+  command?: string | null
+  args?: string[] | null
+  url?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO */
+export interface McpServerCreateDTO {
+  name: string
+  config: McpServerConfigDTO
+  secretPatch?: McpSecretUpdateDTO | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.McpServerDTO */
+export interface McpServerDTO {
+  id: string
+  name: string
+  config: McpServerConfigDTO
+  secretConfigured: Record<string, boolean>
+  version: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.McpServerUpdateDTO */
+export interface McpServerUpdateDTO {
+  expectedVersion: string
+  name: string
+  config: McpServerConfigDTO
+  secretPatch?: McpSecretUpdateDTO | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO */
@@ -2347,7 +2352,7 @@ export interface ProviderUpdateDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO */
+/** Java：fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO */
 export interface ScheduleTriggerDTO {
   type: ScheduleTriggerType
   frequency?: ScheduleTriggerFrequency | null
@@ -2359,7 +2364,7 @@ export interface ScheduleTriggerDTO {
   catchUpMinutes?: number | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency */
+/** Java：fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency */
 export type ScheduleTriggerFrequency =
   | 'DAILY'
   | 'WEEKDAYS'
@@ -2375,7 +2380,7 @@ export const SCHEDULE_TRIGGER_FREQUENCY_VALUES: readonly ScheduleTriggerFrequenc
   'CRON',
 ]
 
-/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType */
+/** Java：fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType */
 export type ScheduleTriggerType =
   | 'REPEAT'
   | 'ONCE'
@@ -2408,98 +2413,68 @@ export const SECRET_UPDATE_OPERATION_VALUES: readonly SecretUpdateOperation[] = 
   'CLEAR',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillAgentDTO */
-export interface SkillAgentDTO {
-  id: string
-  name: string
+/** Java：fun.fengwk.kkstudio.platform.account.dto.ShareRecipientDTO */
+export interface ShareRecipientDTO {
+  userId: string
+  username: string
+  disabled: boolean
 }
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillChange */
-export type SkillChange =
-  | 'AVAILABLE'
-  | 'UNCHANGED'
-  | 'CHANGED'
-  | 'REMOVED'
-
-export const SKILL_CHANGE_VALUES: readonly SkillChange[] = [
-  'AVAILABLE',
-  'UNCHANGED',
-  'CHANGED',
-  'REMOVED',
-]
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillDTO */
-export interface SkillDTO {
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageDTO */
+export interface SkillPackageDTO {
   id: string
-  path: string
   name: string
   description: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPreviewDTO */
-export interface SkillPreviewDTO {
-  skillId?: string | null
-  path: string
-  name: string
-  description: string
-  change: SkillChange
-  agents: SkillAgentDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalConfirmationDTO */
-export interface SkillRemovalConfirmationDTO {
-  skillId: string
-  agentIds: string[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO */
-export interface SkillRemovalDTO {
-  skillId: string
-  name: string
-  agents: SkillAgentDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryDTO */
-export interface SkillRepositoryDTO {
-  id: string
   repository: string
   branch: string
-  accessToken: SecretConfiguredDTO
   commitId: string
+  accessToken: SecretConfiguredDTO
+  includePatterns: string[]
+  envKeys: string[]
   version: string
-  skills: SkillDTO[]
   createdAt: number
   updatedAt: number
 }
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryPreviewDTO */
-export interface SkillRepositoryPreviewDTO {
-  repositoryId?: string | null
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewDTO */
+export interface SkillPackagePreviewDTO {
   repository: string
   branch: string
   commitId: string
   version?: string | null
+  includePatterns: string[]
   skills: SkillPreviewDTO[]
 }
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryPreviewRequestDTO */
-export interface SkillRepositoryPreviewRequestDTO {
-  repositoryId?: string | null
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewRequestDTO */
+export interface SkillPackagePreviewRequestDTO {
+  packageId?: string | null
   repository?: string | null
   branch?: string | null
   accessToken?: SecretUpdate | null
+  includePatterns?: string[] | null
 }
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositorySaveRequestDTO */
-export interface SkillRepositorySaveRequestDTO {
-  repositoryId?: string | null
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO */
+export interface SkillPackageSaveRequestDTO {
+  packageId?: string | null
   repository?: string | null
   branch?: string | null
   accessToken?: SecretUpdate | null
-  commitId?: string | null
+  includePatterns?: string[] | null
+  name: string
+  description?: string | null
+  commitId: string
   expectedVersion?: string | null
-  selectedPaths: string[]
-  confirmedRemovals?: SkillRemovalConfirmationDTO[] | null
+  env?: Record<string, SecretUpdate> | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPreviewDTO */
+export interface SkillPreviewDTO {
+  path: string
+  name: string
+  description: string
+  selected: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO */
@@ -2766,6 +2741,15 @@ export interface SystemSettingsUpdateDTO {
   expectedVersion: string
 }
 
+/** Java：fun.fengwk.kkstudio.studio.workbench.TabDTO */
+export interface TabDTO {
+  id: string
+  title: string | null
+  position: number
+  layout: unknown
+  version: string
+}
+
 /** Java：fun.fengwk.kkstudio.web.daemon.TempAttachmentArchiveController.ArchiveStatus */
 export interface TempAttachmentArchiveControllerArchiveStatus {
   archived: boolean
@@ -2921,6 +2905,12 @@ export interface UpdateStudioUserRequestDTO {
   enabled?: boolean | null
 }
 
+/** Java：fun.fengwk.kkstudio.studio.workbench.WorkbenchThreads.Location */
+export interface WorkbenchThreadsLocation {
+  spaceId: string
+  sessionId: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode */
 export type WorkspaceMode =
   | 'MANAGED'
@@ -2932,13 +2922,9 @@ export const WORKSPACE_MODE_VALUES: readonly WorkspaceMode[] = [
 ]
 
 export interface ApiRoutes {
-  'DELETE /api/chat-spaces/{spaceId}/agents/{id}': {
-    path: { id: string; spaceId: string }
-    response: void
-    responseType: 'void'
-  }
-  'DELETE /api/chat-spaces/{spaceId}/environments/{id}': {
-    path: { id: string; spaceId: string }
+  'DELETE /api/chat-spaces/{spaceId}': {
+    path: { spaceId: string }
+    body: ChatSpaceDeleteDTO
     response: void
     responseType: 'void'
   }
@@ -2957,20 +2943,9 @@ export interface ApiRoutes {
     response: void
     responseType: 'void'
   }
-  'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': {
-    path: { id: string; spaceId: string }
-    query: { expectedVersion: string }
-    response: void
-    responseType: 'void'
-  }
-  'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': {
-    path: { id: string; spaceId: string }
-    query: { expectedGroupId: string }
-    response: void
-    responseType: 'void'
-  }
-  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': {
-    path: { id: string; spaceId: string }
+  'DELETE /api/chat-spaces/{spaceId}/threads/{threadId}': {
+    path: { spaceId: string; threadId: string }
+    body: BranchDeleteDTO
     response: void
     responseType: 'void'
   }
@@ -2985,8 +2960,34 @@ export interface ApiRoutes {
     response: void
     responseType: 'void'
   }
+  'DELETE /api/platform/agents/{id}/shares/me': {
+    path: { id: string }
+    response: void
+    responseType: 'void'
+  }
+  'DELETE /api/platform/agents/{id}/shares/{userId}': {
+    path: { id: string; userId: string }
+    response: void
+    responseType: 'void'
+  }
   'DELETE /api/platform/environments/{environmentId}': {
     path: { environmentId: string }
+    query: { expectedVersion: string }
+    response: void
+    responseType: 'void'
+  }
+  'DELETE /api/platform/environments/{id}/shares/me': {
+    path: { id: string }
+    response: void
+    responseType: 'void'
+  }
+  'DELETE /api/platform/environments/{id}/shares/{userId}': {
+    path: { id: string; userId: string }
+    response: void
+    responseType: 'void'
+  }
+  'DELETE /api/platform/mcp-servers/{mcpServerId}': {
+    path: { mcpServerId: string }
     query: { expectedVersion: string }
     response: void
     responseType: 'void'
@@ -3003,8 +3004,26 @@ export interface ApiRoutes {
     response: void
     responseType: 'void'
   }
+  'DELETE /api/platform/skill-packages/{id}': {
+    path: { id: string }
+    query: { expectedVersion: string }
+    response: void
+    responseType: 'void'
+  }
   'DELETE /api/platform/storage/uploads/{uploadId}': {
     path: { uploadId: string }
+    response: void
+    responseType: 'void'
+  }
+  'DELETE /api/schedules/{id}': {
+    path: { id: string }
+    query: { expectedVersion: string }
+    response: void
+    responseType: 'void'
+  }
+  'DELETE /api/workbench/tabs/{id}': {
+    path: { id: string }
+    query: { expectedVersion: string }
     response: void
     responseType: 'void'
   }
@@ -3033,15 +3052,6 @@ export interface ApiRoutes {
     path: { spaceId: string }
     response: ChatSpaceMemberDTO[]
   }
-  'GET /api/chat-spaces/{spaceId}/schedules': {
-    path: { spaceId: string }
-    response: ChatSpaceScheduleDTO[]
-  }
-  'GET /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
-    path: { id: string; spaceId: string }
-    query: { before?: string }
-    response: ChatSpaceScheduleRunPageDTO
-  }
   'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
     path: { receiptId: string; sessionId: string; spaceId: string }
     response: TempAttachmentArchiveControllerArchiveStatus
@@ -3058,15 +3068,6 @@ export interface ApiRoutes {
   'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/checkpoints/{turnEndEntryId}': {
     path: { spaceId: string; threadId: string; turnEndEntryId: string }
     response: ChatSpaceWorkspaceCheckpointDTO
-  }
-  'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
-    path: { spaceId: string; threadId: string }
-    response: ChatSpaceMergeStateDTO
-  }
-  'GET /api/chat-spaces/{spaceId}/trash': {
-    path: { spaceId: string }
-    query: { from?: string; limit?: number }
-    response: ChatSpaceSessionsTrashItem[]
   }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
@@ -3127,6 +3128,10 @@ export interface ApiRoutes {
     path: { threadId: string }
     response: HarnessThreadTreeNodeDTO[]
   }
+  'GET /api/me/cli-confirmations/{requestId}': {
+    path: { requestId: string }
+    response: CliConfirmationDTO
+  }
   'GET /api/me/config-sync': {
     response: ConfigSyncInventoryDTO
   }
@@ -3139,6 +3144,14 @@ export interface ApiRoutes {
   }
   'GET /api/platform/agents': {
     response: AgentDTO[]
+  }
+  'GET /api/platform/agents/{id}/shares': {
+    path: { id: string }
+    response: ShareRecipientDTO[]
+  }
+  'GET /api/platform/agents/{id}/shares/me/cli-permissions': {
+    path: { id: string }
+    response: AgentShareCliDTO
   }
   'GET /api/platform/environments': {
     response: EnvironmentDTO[]
@@ -3175,6 +3188,17 @@ export interface ApiRoutes {
     response: string
     responseType: 'text'
   }
+  'GET /api/platform/environments/{id}/shares': {
+    path: { id: string }
+    response: ShareRecipientDTO[]
+  }
+  'GET /api/platform/mcp-servers': {
+    response: McpServerDTO[]
+  }
+  'GET /api/platform/mcp-servers/{mcpServerId}': {
+    path: { mcpServerId: string }
+    response: McpServerDTO
+  }
   'GET /api/platform/model-catalog': {
     query: { cursor?: string; limit?: number; query?: string }
     response: ModelCatalogPageDTO
@@ -3202,14 +3226,39 @@ export interface ApiRoutes {
   'GET /api/platform/settings/schema': {
     response: SystemSettingsSchemaDTO
   }
-  'GET /api/platform/skill-repositories': {
-    response: SkillRepositoryDTO[]
+  'GET /api/platform/skill-packages': {
+    response: SkillPackageDTO[]
+  }
+  'GET /api/platform/skill-packages/{id}': {
+    path: { id: string }
+    response: SkillPackageDTO
   }
   'GET /api/platform/tools': {
     response: ToolCatalogEntryDTO[]
   }
+  'GET /api/schedules': {
+    response: ChatSpaceScheduleDTO[]
+  }
+  'GET /api/schedules/{id}/runs': {
+    path: { id: string }
+    query: { before?: string }
+    response: ChatSpaceScheduleRunPageDTO
+  }
   'GET /api/users': {
     response: StudioUserDTO[]
+  }
+  'GET /api/workbench/agents': {
+    response: ChatSpaceAgentDTO[]
+  }
+  'GET /api/workbench/environments': {
+    response: ChatSpaceEnvironmentDTO[]
+  }
+  'GET /api/workbench/tabs': {
+    response: TabDTO[]
+  }
+  'GET /api/workbench/threads/{threadId}': {
+    path: { threadId: string }
+    response: WorkbenchThreadsLocation
   }
   'PATCH /api/chat-spaces/{spaceId}': {
     path: { spaceId: string }
@@ -3222,21 +3271,32 @@ export interface ApiRoutes {
     response: void
     responseType: 'void'
   }
-  'PATCH /api/chat-spaces/{spaceId}/schedules/{id}': {
-    path: { id: string; spaceId: string }
-    body: ChatSpaceSchedulePatchDTO
-    response: ChatSpaceScheduleDTO
-  }
   'PATCH /api/chat-spaces/{spaceId}/sessions/{id}': {
     path: { id: string; spaceId: string }
     body: ChatSpaceSessionPatchDTO
     response: void
     responseType: 'void'
   }
+  'PATCH /api/chat-spaces/{spaceId}/threads/{threadId}': {
+    path: { spaceId: string; threadId: string }
+    body: ChatSpaceThreadPatchDTO
+    response: void
+    responseType: 'void'
+  }
+  'PATCH /api/schedules/{id}': {
+    path: { id: string }
+    body: ChatSpaceSchedulePatchDTO
+    response: ChatSpaceScheduleDTO
+  }
   'PATCH /api/users/{id}': {
     path: { id: string }
     body: UpdateStudioUserRequestDTO
     response: StudioUserDTO
+  }
+  'PATCH /api/workbench/tabs/{id}': {
+    path: { id: string }
+    body: unknown
+    response: TabDTO
   }
   'POST /api/auth/login': {
     body?: StudioLoginRequestDTO
@@ -3265,15 +3325,6 @@ export interface ApiRoutes {
     body: ChatSpaceGroupCreateDTO
     response: ChatSpaceGroupCreatedDTO
   }
-  'POST /api/chat-spaces/{spaceId}/schedules': {
-    path: { spaceId: string }
-    body: ChatSpaceScheduleDraftDTO
-    response: ChatSpaceScheduleDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
-    path: { id: string; spaceId: string }
-    response: ChatSpaceScheduleRunDTO
-  }
   'POST /api/chat-spaces/{spaceId}/sessions': {
     path: { spaceId: string }
     body: ChatSpaceSessionCreateDTO
@@ -3288,11 +3339,6 @@ export interface ApiRoutes {
     body: ChatSpaceBranchCreateDTO
     response: HarnessTurnReceiptDTO
   }
-  'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
-    path: { spaceId: string; threadId: string }
-    body: ChatSpaceMergeCreateDTO
-    response: ChatSpaceMergeDTO
-  }
   'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild': {
     path: { spaceId: string; threadId: string }
     body?: ChatSpaceWorkspaceRebuildDTO
@@ -3301,16 +3347,6 @@ export interface ApiRoutes {
   'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild-confirmation': {
     path: { spaceId: string; threadId: string }
     response: ChatSpaceWorkspaceRebuildPreviewDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation': {
-    path: { id: string; spaceId: string }
-    response: ChatSpaceSessionsDeletePreview
-  }
-  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': {
-    path: { id: string; spaceId: string }
-    body: ChatSpaceControllerTrashRestoreDTO
-    response: void
-    responseType: 'void'
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
@@ -3365,6 +3401,11 @@ export interface ApiRoutes {
     body: HarnessTurnSubmissionDTO
     response: HarnessTurnReceiptDTO
   }
+  'POST /api/ide/environments/{environmentId}/recovery': {
+    path: { environmentId: string }
+    body: IdeRecoveryRequestDTO
+    response: IdeRecoveryResponseDTO
+  }
   'POST /api/ide/environments/{environmentId}/views/{viewId}/apply-mobile-layout': {
     path: { environmentId: string; viewId: string }
     body: EnvironmentIdeViewBindingDTO
@@ -3376,6 +3417,11 @@ export interface ApiRoutes {
     body: EnvironmentIdeCloseViewDTO
     response: void
     responseType: 'void'
+  }
+  'POST /api/me/cli-confirmations/{requestId}': {
+    path: { requestId: string }
+    body: CliConfirmationRequest
+    response: CliConfirmationApproved
   }
   'POST /api/me/config-sync/check-import': {
     body: ConfigSyncImportCheckRequestDTO
@@ -3442,6 +3488,10 @@ export interface ApiRoutes {
     path: { environmentId: string }
     response: EnvironmentUpdateStartDTO
   }
+  'POST /api/platform/mcp-servers': {
+    body: McpServerCreateDTO
+    response: McpServerDTO
+  }
   'POST /api/platform/model-catalog/refresh': {
     response: ModelCatalogPageDTO
   }
@@ -3457,13 +3507,13 @@ export interface ApiRoutes {
     body: ProviderCreateDTO
     response: ProviderDTO
   }
-  'POST /api/platform/skill-repositories': {
-    body: SkillRepositorySaveRequestDTO
-    response: SkillRepositoryDTO
+  'POST /api/platform/skill-packages': {
+    body: SkillPackageSaveRequestDTO
+    response: SkillPackageDTO
   }
-  'POST /api/platform/skill-repositories/preview': {
-    body: SkillRepositoryPreviewRequestDTO
-    response: SkillRepositoryPreviewDTO
+  'POST /api/platform/skill-packages/preview': {
+    body: SkillPackagePreviewRequestDTO
+    response: SkillPackagePreviewDTO
   }
   'POST /api/platform/storage/uploads': {
     body: StorageUploadReserveRequestDTO
@@ -3473,27 +3523,24 @@ export interface ApiRoutes {
     path: { uploadId: string }
     response: StorageUploadDTO
   }
+  'POST /api/schedules': {
+    body: ChatSpaceScheduleDraftDTO
+    response: ChatSpaceScheduleDTO
+  }
+  'POST /api/schedules/{id}/runs': {
+    path: { id: string }
+    response: ChatSpaceScheduleRunDTO
+  }
   'POST /api/users': {
     body: CreateStudioUserRequestDTO
     response: StudioUserDTO
   }
+  'POST /api/workbench/tabs': {
+    body: unknown
+    response: TabDTO
+  }
   'PUT /api/auth/password': {
     body: StudioPasswordRequestDTO
-    response: void
-    responseType: 'void'
-  }
-  'PUT /api/chat-spaces/{spaceId}/agents/{id}': {
-    path: { id: string; spaceId: string }
-    response: void
-    responseType: 'void'
-  }
-  'PUT /api/chat-spaces/{spaceId}/archive': {
-    path: { spaceId: string }
-    body: ChatSpaceArchiveDTO
-    response: ChatSpaceDTO
-  }
-  'PUT /api/chat-spaces/{spaceId}/environments/{id}': {
-    path: { id: string; spaceId: string }
     response: void
     responseType: 'void'
   }
@@ -3505,9 +3552,13 @@ export interface ApiRoutes {
   }
   'PUT /api/chat-spaces/{spaceId}/members/{userId}': {
     path: { spaceId: string; userId: string }
-    body: ChatSpaceMemberRequestDTO
     response: void
     responseType: 'void'
+  }
+  'PUT /api/chat-spaces/{spaceId}/owner': {
+    path: { spaceId: string }
+    body: ChatSpaceTransferDTO
+    response: ChatSpaceDTO
   }
   'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': {
     path: { id: string; spaceId: string }
@@ -3551,10 +3602,31 @@ export interface ApiRoutes {
     body: AgentUpdateDTO
     response: AgentDTO
   }
+  'PUT /api/platform/agents/{id}/shares/me/cli-permissions': {
+    path: { id: string }
+    body: AgentShareCliDTO
+    response: void
+    responseType: 'void'
+  }
+  'PUT /api/platform/agents/{id}/shares/{userId}': {
+    path: { id: string; userId: string }
+    response: void
+    responseType: 'void'
+  }
   'PUT /api/platform/environments/{environmentId}': {
     path: { environmentId: string }
     body: EnvironmentUpdateDTO
     response: EnvironmentDTO
+  }
+  'PUT /api/platform/environments/{id}/shares/{userId}': {
+    path: { id: string; userId: string }
+    response: void
+    responseType: 'void'
+  }
+  'PUT /api/platform/mcp-servers/{mcpServerId}': {
+    path: { mcpServerId: string }
+    body: McpServerUpdateDTO
+    response: McpServerDTO
   }
   'PUT /api/platform/models/{*name}': {
     path: { name: string }
@@ -3573,37 +3645,43 @@ export interface ApiRoutes {
 }
 
 export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob' | 'void'>> = {
-  'DELETE /api/chat-spaces/{spaceId}/agents/{id}': 'void',
-  'DELETE /api/chat-spaces/{spaceId}/environments/{id}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}': 'void',
   'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': 'void',
   'DELETE /api/chat-spaces/{spaceId}/members/{userId}': 'void',
   'DELETE /api/chat-spaces/{spaceId}/membership': 'void',
-  'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': 'void',
-  'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': 'void',
-  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/threads/{threadId}': 'void',
   'DELETE /api/me/plugins/{pluginId}/auth': 'void',
   'DELETE /api/platform/agents/{id}': 'void',
+  'DELETE /api/platform/agents/{id}/shares/me': 'void',
+  'DELETE /api/platform/agents/{id}/shares/{userId}': 'void',
   'DELETE /api/platform/environments/{environmentId}': 'void',
+  'DELETE /api/platform/environments/{id}/shares/me': 'void',
+  'DELETE /api/platform/environments/{id}/shares/{userId}': 'void',
+  'DELETE /api/platform/mcp-servers/{mcpServerId}': 'void',
   'DELETE /api/platform/models/{*name}': 'void',
   'DELETE /api/platform/providers/{name}': 'void',
+  'DELETE /api/platform/skill-packages/{id}': 'void',
   'DELETE /api/platform/storage/uploads/{uploadId}': 'void',
+  'DELETE /api/schedules/{id}': 'void',
+  'DELETE /api/workbench/tabs/{id}': 'void',
   'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download': 'blob',
   'GET /api/harness/files': 'blob',
   'GET /api/platform/environments/{environmentId}/install-script': 'text',
   'GET /api/platform/environments/{environmentId}/uninstall-script': 'text',
   'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': 'void',
   'PATCH /api/chat-spaces/{spaceId}/sessions/{id}': 'void',
+  'PATCH /api/chat-spaces/{spaceId}/threads/{threadId}': 'void',
   'POST /api/auth/logout': 'void',
-  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': 'void',
   'POST /api/harness/builtin/threads/{threadId}/stream-catchup': 'void',
   'POST /api/harness/threads/{threadId}/jobs/cancel': 'void',
   'POST /api/ide/environments/{environmentId}/views/{viewId}/apply-mobile-layout': 'void',
   'POST /api/ide/environments/{environmentId}/views/{viewId}/close': 'void',
   'PUT /api/auth/password': 'void',
-  'PUT /api/chat-spaces/{spaceId}/agents/{id}': 'void',
-  'PUT /api/chat-spaces/{spaceId}/environments/{id}': 'void',
   'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': 'void',
   'PUT /api/chat-spaces/{spaceId}/members/{userId}': 'void',
   'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': 'void',
   'PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}': 'void',
+  'PUT /api/platform/agents/{id}/shares/me/cli-permissions': 'void',
+  'PUT /api/platform/agents/{id}/shares/{userId}': 'void',
+  'PUT /api/platform/environments/{id}/shares/{userId}': 'void',
 }
