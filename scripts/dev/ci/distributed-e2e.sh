@@ -10,12 +10,8 @@ cd "$(dirname "$0")/../../.."
 unset KK_STUDIO_REPO_ROOT
 revision=$(git rev-parse --verify HEAD)
 [[ ${GITHUB_SHA-$revision} == "$revision" ]] || die 'GITHUB_SHA does not match HEAD'
-require_clean_head() {
-  local changes
-  changes=$(git status --porcelain --untracked-files=normal)
-  [[ -z $changes && $(git rev-parse HEAD) == "$revision" ]] || die 'expected unchanged clean HEAD'
-}
-require_clean_head
+changes=$(git status --porcelain --untracked-files=normal)
+[[ -z $changes ]] || die 'preflight requires a clean HEAD'
 
 version=$(node -e '
   const pom = require("node:fs").readFileSync("server/pom.xml", "utf8")
@@ -46,7 +42,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/distributed-e2e.XXXXXXXXXX")
 cleanup() {
   local status=$? image
   for image in "${owned[@]}"; do
-    command docker image rm --no-prune "$image" >/dev/null 2>&1 || {
+    docker image rm --no-prune "$image" >/dev/null 2>&1 || {
       echo 'distributed-e2e: image cleanup failed' >&2
       status=1
     }
@@ -66,13 +62,13 @@ project="kk-distributed-$(node -p 'crypto.randomUUID()')"
 export DISTRIBUTED_PROJECT_NAME="$project" COMPOSE_DISABLE_ENV_FILE=1
 export DISTRIBUTED_APP_IMAGE="$project-app:ci" DISTRIBUTED_DAEMON_IMAGE="$project-daemon:ci"
 for image in "$DISTRIBUTED_APP_IMAGE" "$DISTRIBUTED_DAEMON_IMAGE"; do
-  existing=$(command docker image ls -q --filter "reference=$image" 2>/dev/null) || die 'image lookup failed'
+  existing=$(docker image ls -q --filter "reference=$image" 2>/dev/null) || die 'image lookup failed'
   [[ -z $existing ]] || die 'image tag already exists'
 done
 build_image() {
   local image=$1
   shift
-  command docker buildx build --load --platform linux/amd64 --label "org.opencontainers.image.revision=$revision" \
+  docker buildx build --load --platform linux/amd64 --label "org.opencontainers.image.revision=$revision" \
     --tag "$image" "$@" >/dev/null 2>&1 || die "build failed: $image"
   owned+=("$image")
 }
@@ -81,38 +77,35 @@ build_image "$DISTRIBUTED_APP_IMAGE" --file deploy/local/Dockerfile --target ver
 build_image "$DISTRIBUTED_DAEMON_IMAGE" --file deploy/reliability/daemon.Dockerfile \
   --build-context "builder=$work/builder" .
 
-require_clean_head
-for image in "${owned[@]}"; do
-  label=$(command docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
-    "$image" 2>/dev/null) || die 'image inspection failed'
-  [[ $label == "$revision" ]] || die 'image revision mismatch'
-done
-# run.sh rechecks the labels. Even a late inspection failure must not trigger its source build.
-docker() {
-  [[ $1 != build && $1 != buildx ]] || return 1
-  command docker "$@"
-}
-export -f docker
+export DISTRIBUTED_REQUIRE_PREBUILT=1
 export TMPDIR="$work" E2E_WORK_DIR="$work/e2e" E2E_REPORT_ROOT="$work/reports"
 status=0
 scripts/dev/verify/e2e/run.sh --distributed >/dev/null 2>&1 || status=$?
-node --input-type=module - 2>/dev/null <<'NODE' || die 'failed or incomplete distributed matrix'
+[[ $status != 3 ]] || die 'distributed image preflight failed'
+if [[ $status != 0 && ! -f $E2E_REPORT_ROOT/latest/summary.json ]]; then
+  die 'distributed startup or execution failed before reporting'
+fi
+node --input-type=module - 2>/dev/null <<'NODE' || die 'distributed report failed validation'
 import { readFileSync } from 'node:fs'
-import { ALL_CASES } from './scripts/dev/verify/e2e/run-matrix.mjs'
+import { ALL_CASES, caseEnabled, parseArgs } from './scripts/dev/verify/e2e/run-matrix.mjs'
+const args = parseArgs(['--distributed', '--base-url-b', 'http://127.0.0.1:18083'])
+const selected = ALL_CASES.filter(c => caseEnabled(c, args))
+const distributed = selected.filter(c => c.requires.has('distributed'))
+const missing = new Set(selected.map(c => c.id))
 const { results } = JSON.parse(readFileSync(`${process.env.E2E_REPORT_ROOT}/latest/summary.json`, 'utf8'))
-const known = new Set(ALL_CASES.map(c => c.id))
-const required = new Set(ALL_CASES.filter(c => c.requires.has('distributed')).map(c => c.id))
-const passed = new Set(), failed = []
+const passed = new Set(), failed = [], skipped = []
 for (const { id, status } of results) {
-  if (!known.delete(id)) process.exit(1)
+  if (!missing.delete(id)) process.exit(1)
   if (status === 'pass') passed.add(id)
   else if (status === 'fail') failed.push(id)
-  else if (status !== 'skip') process.exit(1)
+  else if (status === 'skip') skipped.push(id)
+  else process.exit(1)
 }
-const missing = [...required].filter(id => !passed.has(id))
-console.log(`total=${results.length} pass=${passed.size} fail=${failed.length} skip=${results.length - passed.size - failed.length} distributed=${required.size - missing.length}/${required.size}`)
+const distributedPass = distributed.filter(c => passed.has(c.id)).length
+console.log(`total=${results.length} pass=${passed.size} fail=${failed.length} skip=${skipped.length} distributed=${distributedPass}/${distributed.length}`)
 if (failed.length) console.log(`failed: ${failed.join(', ')}`)
-if (missing.length) console.log(`distributed not passed: ${missing.join(', ')}`)
-if (failed.length || missing.length || required.size < 10) process.exitCode = 1
+if (skipped.length) console.log(`skipped: ${skipped.join(', ')}`)
+if (missing.size) console.log(`missing: ${[...missing].join(', ')}`)
+if (passed.size !== selected.length || distributed.length < 10) process.exitCode = 1
 NODE
-[[ $status == 0 ]] || die 'distributed runner failed'
+[[ $status == 0 ]] || die 'distributed runner or cleanup failed'

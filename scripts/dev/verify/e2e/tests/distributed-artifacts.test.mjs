@@ -8,11 +8,14 @@ import test from 'node:test'
 
 import { stage } from '../../../ci/app-artifact.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
-import { ALL_CASES } from '../run-matrix.mjs'
+import { ALL_CASES, caseEnabled, parseArgs } from '../run-matrix.mjs'
 
 const version = '2.4.1'
 const artifact = `kk-cli-v${version}-linux-amd64.tar.gz`
-const distributed = ALL_CASES.filter(c => c.requires.has('distributed')).map(c => c.id)
+const args = parseArgs(['--distributed', '--base-url-b', 'http://127.0.0.1:18083'])
+const selected = ALL_CASES.filter(c => caseEnabled(c, args))
+const distributed = selected.filter(c => c.requires.has('distributed')).map(c => c.id)
+const regular = selected.find(c => !c.requires.has('distributed')).id
 
 // Only Docker and the live stack are replaced. Exercise real Git, JAR/manifest, tar and digest checks.
 function fixture(t) {
@@ -35,16 +38,30 @@ function fixture(t) {
     copyFileSync(path.join(REPO_ROOT, 'scripts/dev/ci', file), path.join(ci, file))
   }
   writeFileSync(path.join(repo, 'server/pom.xml'), `<project><artifactId>kk-studio-parent</artifactId>\n<version>${version}</version></project>`)
-  writeFileSync(path.join(e2e, 'run-matrix.mjs'), 'export const { ALL_CASES } = await import(process.env.MATRIX)')
-  writeFileSync(path.join(e2e, 'run.sh'), `#!/usr/bin/env bash
+  copyFileSync(path.join(REPO_ROOT, 'scripts/dev/verify/e2e/run.sh'), path.join(e2e, 'run.sh'))
+  writeFileSync(path.join(e2e, 'lib.sh'), `
+REPO_ROOT=$PWD
+DAEMON_ENV_NAME=fixture
+step() { echo "$*"; }
+die() { exit 1; }
+`)
+  writeFileSync(path.join(e2e, 'distributed.sh'), `#!/usr/bin/env bash
 set -eu
-echo "run $* $DISTRIBUTED_PROJECT_NAME $DISTRIBUTED_APP_IMAGE $DISTRIBUTED_DAEMON_IMAGE" >> "$CALLS"
+echo "stack $* $DISTRIBUTED_PROJECT_NAME $DISTRIBUTED_APP_IMAGE $DISTRIBUTED_DAEMON_IMAGE" >> "$CALLS"
 echo private-runner-output >&2
-if [[ $MODE == fallback ]]; then docker build .; fi
-mkdir -p "$E2E_REPORT_ROOT/latest"
-cp "$SUMMARY" "$E2E_REPORT_ROOT/latest/summary.json"
-if [[ $MODE == fail ]]; then exit 1; fi
+if [[ $MODE == startup ]]; then exit 1; fi
 `, { mode: 0o755 })
+  writeFileSync(path.join(e2e, 'run-matrix.mjs'), `
+import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs'
+export const { ALL_CASES, parseArgs, caseEnabled } = await import(process.env.MATRIX)
+if (process.argv[1].endsWith('run-matrix.mjs')) {
+  appendFileSync(process.env.CALLS, 'matrix ' + process.argv.slice(2).join(' ') + '\\n')
+  const latest = process.env.E2E_REPORT_ROOT + '/latest'
+  mkdirSync(latest, { recursive: true })
+  copyFileSync(process.env.SUMMARY, latest + '/summary.json')
+  if (process.env.MODE === 'fail') process.exitCode = 1
+}
+`)
   writeFileSync(path.join(root, 'docker'), `#!/usr/bin/env bash
 set -eu
 echo "$*" >> "$CALLS"
@@ -86,9 +103,12 @@ esac
   function run(mode = '', sha = commit) {
     writeFileSync(calls, '')
     const summary = path.join(root, 'summary.json')
-    const results = distributed.map(id => ({ id, status: 'pass' }))
-    if (mode === 'skip' || mode === 'fail') results[0].status = mode
-    if (mode === 'missing') results.pop()
+    const results = selected.map(({ id }) => ({ id, status: 'pass' }))
+    const target = mode.startsWith('regular-') ? regular : distributed[0]
+    const index = results.findIndex(r => r.id === target)
+    if (mode.endsWith('skip')) results[index].status = 'skip'
+    if (mode === 'fail') results[index].status = 'fail'
+    if (mode.endsWith('missing')) results.splice(index, 1)
     writeFileSync(summary, JSON.stringify({ results, error: 'private-summary-output' }))
     const result = spawnSync('bash', [path.join(ci, 'distributed-e2e.sh'), app, daemon], {
       cwd: root, encoding: 'utf8', env: {
@@ -147,11 +167,17 @@ test('builds from matching artifacts, runs the unfiltered matrix and removes onl
   const { run, commit, app } = fixture(t)
   const result = run()
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /total=10 pass=10 fail=0 skip=0 distributed=10\/10/)
+  assert.equal(args.frontendUrl, '')
+  assert.ok(selected.length > distributed.length && distributed.length >= 10)
+  assert.equal(result.stdout.trim(), `total=${selected.length} pass=${selected.length} fail=0 skip=0 distributed=${distributed.length}/${distributed.length}`)
   const builds = result.commands.filter(line => line.startsWith('buildx build '))
   assert.equal(builds.length, 2)
-  const [, flag, project, appImage, daemonImage] = result.commands.find(line => line.startsWith('run ')).split(' ')
-  assert.equal(flag, '--distributed')
+  const [, , flag, project, appImage, daemonImage] = result.commands.find(line => line.startsWith('stack up ')).split(' ')
+  assert.equal(flag, '--skip-build')
+  assert.equal(result.commands.find(line => line.startsWith('matrix ')),
+    'matrix --base-url http://127.0.0.1:18082 --daemon-env fixture --distributed --base-url-b http://127.0.0.1:18083')
+  assert.deepEqual(result.commands.filter(line => line.startsWith('image inspect ')).map(line => line.split(' ').at(-1)),
+    [appImage, daemonImage])
   assert.match(project, /^kk-distributed-[a-f0-9-]+$/)
   assert.notEqual(appImage, daemonImage)
   assert.ok(builds[0].endsWith(`--file deploy/local/Dockerfile --target verified-artifact --build-context heif-probe-src=deploy/local/media ${app}`))
@@ -166,23 +192,30 @@ test('builds from matching artifacts, runs the unfiltered matrix and removes onl
 
 test('never replaces an existing image or falls back to source, and cleans up partial builds', t => {
   const { run } = fixture(t)
-  for (const [mode, count] of [['collision', 0], ['partial', 1], ['stale', 2], ['fallback', 2]]) {
-    const { status, commands } = run(mode)
+  for (const [mode, count, diagnostic] of [
+    ['collision', 0, /already exists/], ['partial', 1, /build failed/],
+    ['stale', 2, /preflight failed/], ['startup', 2, /startup/],
+  ]) {
+    const { status, commands, stderr } = run(mode)
+    assert.match(stderr, diagnostic)
     assert.equal(status, 1, mode)
     assert.equal(commands.filter(line => line.startsWith('image rm ')).length, count, mode)
-    assert.equal(commands.some(line => line.startsWith('run ')), mode === 'fallback')
+    assert.equal(commands.some(line => line.startsWith('stack ')), mode === 'startup')
     assert.ok(!commands.some(line => line.startsWith('build ')))
     if (mode === 'collision') assert.ok(!commands.some(line => line.startsWith('buildx ')))
   }
 })
 
-test('missing, skipped and failed distributed cases fail the job without printing raw results', t => {
+test('requires every selected case to pass without printing raw results', t => {
   const { run } = fixture(t)
-  for (const mode of ['missing', 'skip', 'fail']) {
+  for (const mode of ['missing', 'skip', 'fail', 'regular-missing', 'regular-skip']) {
     const result = run(mode)
     assert.equal(result.status, 1)
-    assert.match(result.stdout, /distributed=9\/10/)
-    assert.ok(result.stdout.includes(mode === 'missing' ? distributed.at(-1) : distributed[0]))
+    assert.match(result.stderr, /report failed validation/)
+    const isRegular = mode.startsWith('regular-')
+    const passed = isRegular ? distributed.length : distributed.length - 1
+    assert.ok(result.stdout.includes(`distributed=${passed}/${distributed.length}`))
+    assert.ok(result.stdout.includes(isRegular ? regular : distributed[0]))
     if (mode === 'fail') assert.ok(result.stdout.includes(`failed: ${distributed[0]}`))
     assert.equal(result.commands.filter(line => line.startsWith('image rm ')).length, 2)
   }
