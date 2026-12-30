@@ -102,6 +102,7 @@ describe('ChatSpace routes', () => {
   let role: 'ADMIN' | 'USER'
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
     setLocale('en-US')
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     scopedClient = undefined
@@ -304,7 +305,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane,
       bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
@@ -367,7 +368,7 @@ describe('ChatSpace routes', () => {
     const env = id(6), pane = clientId(8)
     const ideOrigin = `${window.location.protocol}//ide.example.test`
     let view = ''
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: {},
     }))
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
@@ -491,7 +492,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
     renderApp(`/spaces/${first}`, sockets)
@@ -545,7 +546,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
     const router = renderApp(`/spaces/${first}`, sockets)
@@ -613,7 +614,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
 

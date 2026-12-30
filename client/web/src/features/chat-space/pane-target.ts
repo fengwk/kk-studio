@@ -17,11 +17,9 @@ export type PaneTarget =
   | { kind: 'vscode'; environmentId: string; viewId: string }
 
 export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'empty' }>
+export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null, placement?: 'beside') => void
 
 type PaneTargetKind = PaneTarget['kind']
-
-/** Where an IDE view is shown: the focused pane, another pane, or no pane of this page. */
-export type IdePaneLocation = (environmentId: string, viewId: string) => 'current' | 'other' | undefined
 
 export function isPaneTarget(value: unknown): value is PaneTarget {
   if (!isRecord(value)) return false

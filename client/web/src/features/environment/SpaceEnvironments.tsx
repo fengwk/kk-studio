@@ -15,19 +15,18 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
 import { EnvironmentList, SpaceAssetOwnership } from './ide/EnvironmentList'
-import type { IdePaneLocation, PaneOpenTarget } from '@/features/chat-space/pane-target'
+import type { OpenTarget } from '@/features/chat-space/pane-target'
 import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { SidebarSection } from '@/features/chat-space/SidebarSection'
 import { useSpaceWrite } from '@/features/chat-space/useSpaceWrite'
 import { useAgentSharingSkills } from '@/features/chat-space/useAgentSharingSkills'
 import { shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from '@/features/chat-space/chat-space-api'
 
-export function SpaceEnvironments({ writable, spaceId, userId, open, paneLocation }: {
+export function SpaceEnvironments({ writable, spaceId, userId, open }: {
   writable: boolean
   spaceId: string
   userId: string
-  paneLocation?: IdePaneLocation
-  open?: (target: PaneOpenTarget, anchor: HTMLButtonElement) => void
+  open?: OpenTarget
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
@@ -53,7 +52,7 @@ export function SpaceEnvironments({ writable, spaceId, userId, open, paneLocatio
         <p className="chat-space-section-note">{t('chatSpace.noEnvironments')}</p>
         <Link className="chat-space-section-link" to="/settings/environments" state={back}>{t('chatSpace.openEnvironmentSettings')}</Link>
       </> :
-        <EnvironmentList paneLocation={paneLocation} environments={environments.data} userId={userId} open={open}
+        <EnvironmentList spaceId={spaceId} environments={environments.data} userId={userId} open={open}
           actions={environment => writable && environment.ownerId === userId && <AssetActions name={environment.name} shared={environment.sharedInSpace}
             disabled={change.pending || environments.isFetching}
             share={() => { setReceipt(undefined); change.reset(); setTarget({ ...environment, kind: 'environment' }) }}

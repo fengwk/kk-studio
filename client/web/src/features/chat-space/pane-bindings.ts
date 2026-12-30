@@ -14,10 +14,15 @@ export function reconcileBindings(
   createEmpty: EmptyFactory = newEmpty,
 ): BindingState {
   let bindings = state.bindings
-  for (const id of paneIds(state.layout)) {
+  const views = new Set<string>()
+  const ids = paneIds(state.layout)
+  // Prefer the focused copy when restoring an invalid layout with duplicate view IDs.
+  for (const id of [state.focusedPaneId, ...ids.filter(id => id !== state.focusedPaneId)]) {
     const target = bindings[id]
-    if (!target) {
+    if (!target || (target.kind === 'vscode' && views.has(target.viewId))) {
       bindings = { ...bindings, [id]: createEmpty() }
+    } else if (target.kind === 'vscode') {
+      views.add(target.viewId)
     }
   }
   return bindings === state.bindings ? state : { ...state, bindings }

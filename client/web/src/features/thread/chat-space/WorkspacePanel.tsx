@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { IdeOpenButton } from '@/features/environment/ide/IdeOpenButton'
+import type { PaneRendererProps, PaneTarget } from '@/features/chat-space/pane-target'
 import { chatSpaceKeys, threadWorkspaceQuery } from '@/features/chat-space/queries'
 import { apiErrorDetail, request } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
@@ -11,11 +13,12 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 import './workspace-panel.css'
 
 /** Branch workspace entry: actual cwd, mode, file-version availability, and explicit managed baseline rebuild. */
-export function WorkspacePanel({ spaceId, threadId, fallbackCwd, canRebuild }: {
+export function WorkspacePanel({ spaceId, threadId, fallbackCwd, canRebuild, ide }: {
   spaceId: string
   threadId: string
   fallbackCwd?: string
   canRebuild: boolean
+  ide?: { environmentId: string } & Pick<PaneRendererProps<PaneTarget>, 'open' | 'openBeside'>
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
@@ -82,6 +85,7 @@ export function WorkspacePanel({ spaceId, threadId, fallbackCwd, canRebuild }: {
       <span className="thread-workspace-cwd" title={cwd}>{cwd}</span>
       <span>{t(status.mode === 'MANAGED' ? 'chatSpace.workspaceManagedShort' : 'chatSpace.workspaceExistingShort')}</span>
       <span>{versionText}</span>
+      {ide && statusFresh && status.cwd && <IdeOpenButton spaceId={spaceId} directory={status.cwd} {...ide} />}
       {canShowRebuild && <Button size="compact" variant="secondary" disabled={rebuild.isPending}
         onClick={requestRebuildConfirm}>{t('chatSpace.workspaceRebuild')}</Button>}
     </div>}

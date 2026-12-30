@@ -17,7 +17,7 @@ import { SessionCreationDialog } from './SessionCreationDialog'
 import { TreeCreationDialog } from './TreeCreationDialog'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import { isVersionConflict } from './chat-space-action-retry'
-import type { IdePaneLocation, PaneRenderers, PaneOpenTarget } from './pane-target'
+import type { OpenTarget, PaneRenderers } from './pane-target'
 import { PaneLayout } from './panes'
 import { chatSpaceKeys, cachedActiveMergeThreadIds, isThreadMergeQueryKey } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
@@ -27,7 +27,7 @@ import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SchedulesPanel } from './SchedulesPanel'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
-import { useChatSpacePanes, type OpenTarget } from './useChatSpacePanes'
+import { useChatSpacePanes } from './useChatSpacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './ChatSpaceSidebar'
 import { ChatSpaceTree } from './ChatSpaceTree'
 import { createChatSpaceSession, createGroup, deleteTreeRow, getChatSpaceTree, moveTreeRow, renameTreeRow, type TreeDeletion } from './chat-space-api'
@@ -52,10 +52,11 @@ export type ChatSpaceShellProps = {
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
   status: ComponentType<{ spaces: ChatSpaceDTO[]; onOpenThread: (spaceId: string, threadId: string) => void }>
-  environments: ComponentType<{ writable: boolean; spaceId: string; userId: string; open: OpenTarget; paneLocation: IdePaneLocation }>
+  environments: ComponentType<{ writable: boolean; spaceId: string; userId: string; open: OpenTarget }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
   link: { search: string; consume: () => void }
+  initialIdePane?: Parameters<typeof useChatSpacePanes>[0]['initialIdePane']
 }
 
 export function ChatSpaceShell(props: ChatSpaceShellProps) {
@@ -111,7 +112,7 @@ function isNarrowViewport() {
 }
 
 function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, status: Status, environments: Environments,
-  closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
+  closeView, wrapPanes, link, initialIdePane, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
   const query = useQueryClient()
   const navigate = useNavigate()
@@ -200,6 +201,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     rows: index,
     renderers,
     closeView,
+    initialIdePane,
     report,
     focusTree,
   })
@@ -314,10 +316,10 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   }, [index, link, openPane, report, t, threadId])
 
   function closeDrawer() { restoreDrawerFocus.current = true; setDrawer(false) }
-  function open(target: PaneOpenTarget, anchor?: HTMLElement | null) {
+  const open: OpenTarget = (target, anchor, placement) => {
     // The picker or opened pane owns focus; the trigger is only the picker's return target.
     if (drawer) setDrawer(false)
-    panes.open(target, drawer ? narrowTrigger.current : anchor)
+    panes.open(target, drawer ? narrowTrigger.current : anchor, placement)
   }
   function openStatusThread(spaceId: string, threadId: string) {
     if (spaceId !== space.id) {
@@ -433,7 +435,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
           rename={row => setRenaming(row)} remove={remove} removeDisabled={row => row.kind === 'session' && isSessionMergeLocked(row.id)} move={move} reportDrag={report} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
-        environments: <Environments writable={writable} paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
+        environments: <Environments writable={writable} spaceId={space.id} userId={userId} open={open} />,
         schedules: <SchedulesPanel writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
           onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}
