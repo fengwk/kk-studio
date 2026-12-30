@@ -183,6 +183,17 @@ final class LocalTurnWork {
         || fact != null && (fact.abandonedAt() != null || fact.accessRevokedAt() != null);
   }
 
+  boolean needsAbort() {
+    return stopped() || data.path("abortNative").asBoolean();
+  }
+
+  boolean canDeliverControl() {
+    return fact != null
+        && !fact.state().confirmed()
+        && !needsAbort()
+        && turn.terminalEntryId() == null;
+  }
+
   /** 本轮已结束或停止，且执行已确认退出（或从未启动过进程）。 */
   boolean terminal() {
     return (turn.terminalEntryId() != null || stopped())
