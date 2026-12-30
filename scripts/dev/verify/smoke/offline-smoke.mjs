@@ -13,10 +13,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { buildOfflineSessionRequest } from './offline-workspace-payload.mjs'
-import { createHttpClient } from '../e2e/lib/http.mjs'
+import { assertExactFields, canonicalId, createHttpClient } from '../e2e/lib/http.mjs'
 import { canonicalUuid } from '../e2e/lib/harness.mjs'
-
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 const sleep = (millis) => new Promise((resolve) => setTimeout(resolve, millis))
 
@@ -57,7 +55,7 @@ export async function initializeOpencliPlugin(client) {
   const { jsonCall, sleep: wait } = client
   const descriptor = await jsonCall('GET', '/api/me/plugins/opencli')
   await jsonCall('PUT', '/api/me/plugins/opencli/configuration', {
-    expectedVersion: descriptor.configuration.version,
+    expectedVersion: canonicalId(descriptor.configuration.version, 'OpenCLI configuration.version'),
     valuesJson: JSON.stringify({
       enabled: true,
       baseUrl: 'http://opencli-hub:8080',
@@ -67,6 +65,8 @@ export async function initializeOpencliPlugin(client) {
   let current
   for (let attempt = 0; attempt < 80; attempt += 1) {
     current = await jsonCall('GET', '/api/me/plugins/opencli')
+    canonicalId(current.configuration.version, 'OpenCLI configuration.version')
+    if (current.appliedVersion !== undefined) canonicalId(current.appliedVersion, 'OpenCLI appliedVersion')
     if (
       current.status === 'CONNECTED' &&
       current.appliedVersion === current.configuration.version &&
@@ -105,7 +105,7 @@ export async function uploadBlob(client, image, fetchImpl = rawFetch) {
   assert.equal(reservation.type, 'PENDING')
   assert.ok(!('blobId' in reservation))
   assert.equal(typeof reservation.expiresAt, 'number')
-  assert.match(reservation.id, UUID_V4)
+  const uploadId = canonicalId(reservation.id, 'uploadId')
   const put = reservation.presignedPut
   assert.equal(header(put.headers, 'if-none-match'), '*')
   assert.equal(header(put.headers, 'x-amz-checksum-sha256'), Buffer.from(sha256, 'hex').toString('base64'))
@@ -122,12 +122,12 @@ export async function uploadBlob(client, image, fetchImpl = rawFetch) {
     `create-only presigned PUT unexpectedly overwrote original: ${overwrite.status}`,
   )
 
-  const completed = await client.jsonCall('POST', `/api/platform/storage/uploads/${reservation.id}/complete`)
-  assert.equal(completed.id, reservation.id)
+  const completed = await client.jsonCall('POST', `/api/platform/storage/uploads/${uploadId}/complete`)
+  assert.equal(completed.id, uploadId)
   assert.equal(completed.type, 'READY')
   assert.ok(!('presignedPut' in completed))
   assert.equal(typeof completed.expiresAt, 'number')
-  assert.match(completed.blobId, UUID_V4)
+  canonicalId(completed.blobId, 'blobId')
   return completed
 }
 
@@ -143,6 +143,7 @@ export async function createStubCatalog({ jsonCall }) {
     modelCallIdleTimeoutMillis: '120000',
   })
   assert.equal(stub.credential?.configured, true, JSON.stringify(stub))
+  canonicalId(stub.id, 'providerId')
   // 显式 null 表示尚未配置价格；不同于完整定义中的真实零费率。
   const model = await jsonCall('POST', '/api/platform/models', {
     type: 'MODEL',
@@ -163,7 +164,7 @@ export async function createStubCatalog({ jsonCall }) {
     description: 'offline smoke stub agent',
     systemPrompt: 'You are the offline smoke assistant.',
     driver: 'builtin',
-    defaultModelId: canonicalUuid(model?.id, 'modelId'),
+    defaultModelId: canonicalId(model?.id, 'modelId'),
     variant: 'default',
     tools: [],
     skillIds: [],
@@ -172,7 +173,7 @@ export async function createStubCatalog({ jsonCall }) {
     subagentIds: [],
     launchArgs: [],
   })
-  canonicalUuid(agent?.id, 'agentId')
+  canonicalId(agent?.id, 'agentId')
   return agent
 }
 
@@ -183,15 +184,21 @@ const isMessage = (entry, role) =>
 export async function createOfflineChatSpaceSession(client, { spaceId, environmentId, cwd, agentId, marker }) {
   const accepted = await client.jsonCall(
     'POST',
-    `/api/chat-spaces/${spaceId}/sessions`,
+    `/api/chat-spaces/${canonicalId(spaceId, 'spaceId')}/sessions`,
     buildOfflineSessionRequest({ title: 'offline-smoke-session', environmentId, cwd, agentId, marker }),
-    { 'Idempotency-Key': client.newId() },
+    { 'Idempotency-Key': canonicalUuid(client.newId(), 'Idempotency-Key') },
   )
-  canonicalUuid(accepted?.sessionId, 'sessionId')
-  canonicalUuid(accepted?.threadId, 'threadId')
-  canonicalUuid(accepted?.initialCommandId, 'initialCommandId')
-  assert.match(accepted?.treeVersion, /^(0|[1-9][0-9]*)$/)
+  assertExactFields(accepted, ['sessionId', 'threadId'], 'Session creation receipt')
+  canonicalId(accepted.sessionId, 'sessionId')
+  canonicalId(accepted.threadId, 'threadId')
   return accepted
+}
+
+async function readChatSpaceTree({ jsonCall }, spaceId) {
+  const tree = await jsonCall('GET', `/api/chat-spaces/${canonicalId(spaceId, 'spaceId')}/tree`)
+  assertExactFields(tree, ['groups', 'sessions'], 'Chat Space tree')
+  assert.ok(Array.isArray(tree.groups) && Array.isArray(tree.sessions), JSON.stringify(tree))
+  return tree
 }
 
 /** Offline Chat Space smoke: create a session with its first user message, then wait for quiescence. */
@@ -199,7 +206,7 @@ async function offlineChatSpaceSession(client, { spaceId, environmentId, cwd, ag
   const { jsonCall, sleep: wait } = client
   const marker = `offline-chat-space-smoke-${randomUUID().replaceAll('-', '').slice(0, 8)}`
   const accepted = await createOfflineChatSpaceSession(client, { spaceId, environmentId, cwd, agentId, marker })
-  const tree = await jsonCall('GET', `/api/chat-spaces/${spaceId}/tree`)
+  const tree = await readChatSpaceTree(client, spaceId)
   const session = tree.sessions.find(({ id }) => id === accepted.sessionId)
   assert.equal(session?.environmentId, environmentId)
   assert.equal(session.workspaceMode, 'EXISTING')
@@ -212,6 +219,9 @@ async function offlineChatSpaceSession(client, { spaceId, environmentId, cwd, ag
   for (let attempt = 0; attempt < 240 && !quiescent; attempt += 1) {
     current = await jsonCall('GET', `/api/harness/threads/${threadId}`)
     const candidate = current.thread
+    assert.equal(candidate.threadId, threadId)
+    assert.equal(candidate.sessionId, accepted.sessionId)
+    canonicalId(candidate.headEntryId, 'headEntryId')
     quiescent =
       candidate.status === 'IDLE' &&
       current.queuedCommands.length === 0 &&
@@ -252,7 +262,6 @@ export async function runChatSpaceSessionSmoke(client, { spaceId, agentId, withS
   assert.ok(Array.isArray(environments), JSON.stringify(environments))
   const environment = environments.find((candidate) => candidate.status === 'READY')
   assert.ok(environment, 'no READY Environment is available for the explicitly requested Session smoke')
-  canonicalUuid(environment.id, 'environmentId')
   await offlineChatSpaceSession(client, {
     spaceId,
     environmentId: environment.id,
@@ -262,34 +271,43 @@ export async function runChatSpaceSessionSmoke(client, { spaceId, agentId, withS
   process.stdout.write('PASS: daemon-backed Chat Space Session smoke completed.\n')
 }
 
-export async function listChatSpaces({ jsonCall }) {
+async function listChatSpaces({ jsonCall }) {
   const spaces = await jsonCall('GET', '/api/chat-spaces')
   assert.ok(Array.isArray(spaces), JSON.stringify(spaces))
+  for (const space of spaces) {
+    canonicalId(space.id, 'spaceId')
+    if (space.defaultForUserId != null) canonicalId(space.defaultForUserId, 'defaultForUserId')
+  }
   return spaces
 }
 
 export async function createChatSpace({ jsonCall }) {
   const space = await jsonCall('POST', '/api/chat-spaces', { title: 'offline-smoke' })
-  canonicalUuid(space?.id, 'spaceId')
+  canonicalId(space?.id, 'spaceId')
   assert.equal(space.title, 'offline-smoke')
   return space
 }
 
-export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
-  const client = createClient(baseUrl)
+export async function verifyOfflineIdentity(client) {
   const { jsonCall } = client
-  await client.login('kkstudio', 'kkstudio')
-  const image = readFileSync(imageFixture)
   const identity = await jsonCall('GET', '/api/auth/me')
   assert.equal(identity?.username, 'kkstudio')
   assert.equal(identity.role, 'ADMIN')
-  canonicalUuid(identity.id, 'userId')
+  canonicalId(identity.id, 'userId')
+  const deployment = await jsonCall('GET', '/api/auth/deployment')
+  canonicalUuid(deployment?.deploymentId, 'deploymentId')
   const defaults = await listChatSpaces(client)
   assert.ok(defaults.some((space) => space.defaultForUserId === identity.id), JSON.stringify(defaults))
+}
+
+export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
+  const client = createClient(baseUrl)
+  await client.login('kkstudio', 'kkstudio')
+  const image = readFileSync(imageFixture)
+  await verifyOfflineIdentity(client)
   const agent = await createStubCatalog(client)
   const space = await createChatSpace(client)
-  const tree = await jsonCall('GET', `/api/chat-spaces/${space.id}/tree`)
-  assert.ok(Array.isArray(tree.groups) && Array.isArray(tree.sessions), JSON.stringify(tree))
+  assert.deepEqual(await readChatSpaceTree(client, space.id), { groups: [], sessions: [] })
   await uploadBlob(client, image)
   await initializeOpencliPlugin(client)
 
