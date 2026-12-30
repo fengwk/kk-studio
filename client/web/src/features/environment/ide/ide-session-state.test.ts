@@ -3,7 +3,7 @@ import {
   ideSessionStorageKey,
   initializeIdeSession,
   saveIdeSession,
-  saveIdeSpaceRecovery,
+  saveIdeRecovery,
   type IdeRecovery,
   type IdeSessionStorage,
 } from '@/features/environment/ide/ide-session-state'
@@ -23,8 +23,6 @@ const NODE = 'f1000000-0000-4000-8000-000000000001'
 const CONN = 'f2000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
 const BROWSER_OTHER = 'b2000000-0000-4000-8000-000000000002'
-const SPACE_A = '2717908992000000002'
-const SPACE_B = '2734686208000000003'
 const USER_A = '101'
 const USER_B = '102'
 
@@ -34,7 +32,6 @@ describe('IDE session recovery', () => {
     const recovery: IdeRecovery = {
       environmentId: ENV,
       viewId: VIEW,
-      chatSpaceId: SPACE_A,
       daemonInstanceId: DAEMON,
       bindingEpoch: '1',
       pending: {
@@ -75,7 +72,6 @@ describe('IDE session recovery', () => {
     const createPending: IdeRecovery = {
       environmentId: ENV,
       viewId: VIEW,
-      chatSpaceId: SPACE_A,
       directory: '/srv/project',
       pending: {
         action: 'create',
@@ -107,7 +103,6 @@ describe('IDE session recovery', () => {
     const recoverPending: IdeRecovery = {
       environmentId: ENV,
       viewId: VIEW,
-      chatSpaceId: SPACE_A,
       pending: recoverIntent,
     }
     expect(saveIdeSession(USER_A, BROWSER, { [VIEW]: recoverPending }, storage)).toBe(true)
@@ -149,23 +144,23 @@ describe('IDE session recovery', () => {
     })
   })
 
-  it('merges only the current ChatSpace partition and refuses malformed or replaced sessions', () => {
+  it('replaces the whole user snapshot and refuses malformed or replaced sessions', () => {
     const storage = new MemoryStorage()
     const viewB = 'c2000000-0000-4000-8000-000000000002'
-    const recoveryA: IdeRecovery = { environmentId: ENV, viewId: VIEW, chatSpaceId: SPACE_A, daemonInstanceId: DAEMON }
-    const recoveryB: IdeRecovery = { environmentId: ENV, viewId: viewB, chatSpaceId: SPACE_B, daemonInstanceId: DAEMON }
+    const recoveryA: IdeRecovery = { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON }
+    const recoveryB: IdeRecovery = { environmentId: ENV, viewId: viewB, daemonInstanceId: DAEMON }
     expect(saveIdeSession(USER_A, BROWSER, { [VIEW]: recoveryA, [viewB]: recoveryB }, storage)).toBe(true)
 
     const updatedA: IdeRecovery = { ...recoveryA, directory: '/srv/new' }
-    expect(saveIdeSpaceRecovery(USER_A, BROWSER, SPACE_A, { [VIEW]: updatedA }, storage)).toBe(true)
-    expect(initializeIdeSession(USER_A, storage).recoveryByView).toEqual({ [VIEW]: updatedA, [viewB]: recoveryB })
-    expect(saveIdeSpaceRecovery(USER_A, BROWSER_OTHER, SPACE_A, { [VIEW]: recoveryA }, storage)).toBe(false)
-    expect(saveIdeSpaceRecovery(USER_A, BROWSER, SPACE_A, { [viewB]: recoveryB }, storage)).toBe(false)
-    expect(initializeIdeSession(USER_A, storage).recoveryByView).toEqual({ [VIEW]: updatedA, [viewB]: recoveryB })
+    expect(saveIdeRecovery(USER_A, BROWSER, { [VIEW]: updatedA }, storage)).toBe(true)
+    expect(initializeIdeSession(USER_A, storage).recoveryByView).toEqual({ [VIEW]: updatedA })
+    expect(saveIdeRecovery(USER_A, BROWSER_OTHER, { [VIEW]: recoveryA }, storage)).toBe(false)
+    expect(saveIdeRecovery(USER_A, BROWSER, { [VIEW]: recoveryB }, storage)).toBe(false)
+    expect(initializeIdeSession(USER_A, storage).recoveryByView).toEqual({ [VIEW]: updatedA })
 
     const key = ideSessionStorageKey(USER_A)
     storage.setItem(key, '{malformed')
-    expect(saveIdeSpaceRecovery(USER_A, BROWSER, SPACE_A, {}, storage)).toBe(false)
+    expect(saveIdeRecovery(USER_A, BROWSER, {}, storage)).toBe(false)
     expect(storage.getItem(key)).toBe('{malformed')
   })
 })

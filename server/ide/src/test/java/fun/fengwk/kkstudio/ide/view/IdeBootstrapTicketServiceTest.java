@@ -101,7 +101,6 @@ class IdeBootstrapTicketServiceTest {
         epoch,
         workspace,
         USER_ID,
-        null,
         SESSION_DIGEST,
         "https://studio.example.com",
         "https://ide.example.com");

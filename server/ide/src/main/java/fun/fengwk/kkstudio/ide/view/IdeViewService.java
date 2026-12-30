@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.ide.view;
 
+import org.springframework.transaction.support.TransactionOperations;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -60,7 +62,8 @@ public class IdeViewService {
   private final List<ReentrantLock> bindingOffers =
       IntStream.range(0, 64).mapToObj(i -> new ReentrantLock()).toList();
   private final IdeBindings bindings;
-  private final SpaceAccess chatSpaceAccess;
+  private final TransactionOperations transactions;
+  private final SpaceAccess spaceAccess;
   private final IdeDataGrantService ideDataGrants;
 
   public IdeViewService(
@@ -69,7 +72,8 @@ public class IdeViewService {
       IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
       Duration commandTimeout,
-      SpaceAccess chatSpaceAccess,
+      SpaceAccess spaceAccess,
+      TransactionOperations transactions,
       IdeDataGrantService ideDataGrants) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
@@ -79,7 +83,8 @@ public class IdeViewService {
     this.snapshotBoundary =
         new IdeSnapshots(caller, transport, requiredSnapshots, bootstrapTickets);
     this.bindings = new IdeBindings(transport, browserUse, snapshotBoundary);
-    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.transactions = Objects.requireNonNull(transactions, "transactions");
+    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
     this.ideDataGrants = Objects.requireNonNull(ideDataGrants, "ideDataGrants");
   }
 
@@ -103,16 +108,14 @@ public class IdeViewService {
             IdeUuids.requireInput(request.connectionId(), "connectionId"));
     UUID claimId = IdeUuids.requireInput(request.claimId(), "claimId");
     IdeOpenIntent intent;
-    Long chatSpaceId;
     long intentRevision;
     try {
       intentRevision = DecimalLongs.parsePositive(request.intentRevision(), "intentRevision");
       intent = request.toIntent();
-      chatSpaceId = request.parsedChatSpaceId();
     } catch (IllegalArgumentException error) {
       throw DomainException.validation("environment", error.getMessage());
     }
-    requireEnvironmentUse(userId, environmentId, chatSpaceId);
+    requireEnvironmentUse(userId, environmentId);
 
     DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
     UUID candidate = IdeProtocol.protocolUuid(identity.daemonInstanceId(), "daemonInstanceId");
@@ -146,10 +149,10 @@ public class IdeViewService {
         subjectPublicKey = permit.publicKey();
         if (!(intent instanceof IdeOpenIntent.Recover)
             && permit.decision() == IdeOpenAdmission.Decision.FIRST) {
-          command = prepareOpenCommand(admission, identity, chatSpaceId);
+          command = prepareOpenCommand(admission, identity);
           snapshotBoundary.requireCurrentGeneration(identity);
-          requireEnvironmentUse(userId, environmentId, chatSpaceId);
-          offered = caller.offer(environmentId, command);
+          requireEnvironmentUse(userId, environmentId);
+          offered = offerAuthorized(userId, environmentId, command);
         }
       } finally {
         lock.unlock();
@@ -159,7 +162,6 @@ public class IdeViewService {
             admission,
             identity,
             null,
-            chatSpaceId,
             studioSessionDigest,
             studioOrigin,
             ideOrigin,
@@ -171,7 +173,6 @@ public class IdeViewService {
           admission,
           identity,
           error,
-          chatSpaceId,
           studioSessionDigest,
           studioOrigin,
           ideOrigin,
@@ -197,7 +198,6 @@ public class IdeViewService {
         identity,
         view,
         OwnerEvidence.VERIFIED,
-        chatSpaceId,
         studioSessionDigest,
         studioOrigin,
         ideOrigin,
@@ -205,11 +205,10 @@ public class IdeViewService {
   }
 
   private IdeCommand prepareOpenCommand(
-      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity, Long chatSpaceId) {
+      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity) {
     if (admission.intent() instanceof IdeOpenIntent.Resume resume) {
-      requireResumableView(admission, identity, resume.expectedBindingEpoch(), chatSpaceId);
-      return openCommand(
-          admission, IdeOpenMode.RESUME, resume.expectedBindingEpoch(), null, chatSpaceId);
+      requireResumableView(admission, identity, resume.expectedBindingEpoch());
+      return openCommand(admission, IdeOpenMode.RESUME, resume.expectedBindingEpoch(), null);
     }
     // 缓存只能拒绝同名创建，不能以缓存未命中为由预读或接管原视图。
     bindings.requireKnownUserIfPresent(admission.userId(), identity, admission.viewId());
@@ -217,18 +216,11 @@ public class IdeViewService {
       throw IdeProtocol.staleBinding("IDE view already exists");
     }
     return openCommand(
-        admission,
-        IdeOpenMode.CREATE,
-        0,
-        ((IdeOpenIntent.Create) admission.intent()).directory(),
-        chatSpaceId);
+        admission, IdeOpenMode.CREATE, 0, ((IdeOpenIntent.Create) admission.intent()).directory());
   }
 
   private void requireResumableView(
-      IdeOpenAdmission.Request admission,
-      DaemonConnectionIdentity identity,
-      long expectedEpoch,
-      Long chatSpaceId) {
+      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity, long expectedEpoch) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, admission.viewId());
     IdeViewSnapshotStore.View existing =
         snapshotBoundary
@@ -248,7 +240,6 @@ public class IdeViewService {
     if (existing.bindingEpoch() != expectedEpoch) {
       throw IdeProtocol.staleBinding("IDE view binding has been replaced");
     }
-    IdeBindings.requireSameScope(existing, chatSpaceId);
     bindings.confirmUser(identity, existing, admission.userId(), OwnerEvidence.EXISTING);
   }
 
@@ -256,8 +247,7 @@ public class IdeViewService {
       IdeOpenAdmission.Request admission,
       IdeOpenMode mode,
       long expectedBindingEpoch,
-      String directory,
-      Long chatSpaceId) {
+      String directory) {
     IdeCommand.Builder commandBuilder =
         IdeCommand.newBuilder()
             .setAction(IdeAction.OPEN_VIEW)
@@ -273,9 +263,6 @@ public class IdeViewService {
     if (directory != null) {
       commandBuilder.setDirectory(directory);
     }
-    if (chatSpaceId != null) {
-      commandBuilder.setChatSpaceId(chatSpaceId);
-    }
     return commandBuilder.build();
   }
 
@@ -284,7 +271,6 @@ public class IdeViewService {
       IdeOpenAdmission.Request admission,
       DaemonConnectionIdentity identity,
       IdeCommandCaller.IdeOutcomeUnknownException unknown,
-      Long chatSpaceId,
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin,
@@ -328,7 +314,6 @@ public class IdeViewService {
         admission.intent() instanceof IdeOpenIntent.Recover
             ? OwnerEvidence.EXISTING
             : OwnerEvidence.VERIFIED,
-        chatSpaceId,
         studioSessionDigest,
         studioOrigin,
         ideOrigin,
@@ -369,20 +354,18 @@ public class IdeViewService {
       DaemonConnectionIdentity identity,
       IdeViewSnapshotStore.View view,
       OwnerEvidence evidence,
-      Long chatSpaceId,
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin,
       String subjectPublicKey) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, view.viewId());
     requireOpenResult(admission, view);
-    IdeBindings.requireSameScope(view, chatSpaceId);
     Long userId = admission.userId();
     view = bindings.confirmUser(identity, view, userId, evidence);
     boolean requiresResume =
         !admission.identity().eventNodeId().equals(view.eventNodeId())
             || !admission.identity().connectionId().equals(view.connectionId());
-    if (!chatSpaceAccess.canUseEnv(userId, identity.environmentId().value(), view.chatSpaceId())) {
+    if (!spaceAccess.canUseEnvironment(userId, identity.environmentId().value())) {
       revokeAccess(identity, view);
       throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
     }
@@ -416,7 +399,6 @@ public class IdeViewService {
             view.bindingEpoch(),
             view.workspacePath(),
             userId,
-            chatSpaceId,
             studioSessionDigest,
             studioOrigin,
             ideOrigin);
@@ -465,7 +447,7 @@ public class IdeViewService {
             .setExpectedDaemonInstanceId(binding.identity().daemonInstanceId())
             .setDirectory(directory)
             .build();
-    IdeCall result = caller.callConfirmed(environmentId, command);
+    IdeCall result = callAuthorized(userId, environmentId, command);
     if (!result.reply().getOk()) {
       snapshotBoundary.acceptFailureSnapshot(result);
       throw IdeProtocol.rejection(result.reply());
@@ -507,7 +489,8 @@ public class IdeViewService {
             request.getExpectedDaemonInstanceId(),
             userId);
     IdeCall result =
-        caller.callConfirmed(
+        callAuthorized(
+            userId,
             environmentId,
             bindingCommand(action, parsedViewId, browserSessionId, bindingEpoch, binding));
     if (!result.reply().getOk()) {
@@ -547,7 +530,7 @@ public class IdeViewService {
             .setExpectedDaemonInstanceId(binding.identity().daemonInstanceId())
             .setDiscard(discard)
             .build();
-    IdeCall result = caller.callConfirmed(environmentId, command);
+    IdeCall result = callAuthorized(userId, environmentId, command);
     if (!result.reply().getOk()) {
       snapshotBoundary.acceptFailureSnapshot(result);
       if (IdeProtocol.isViewGone(result.reply())) {
@@ -596,13 +579,7 @@ public class IdeViewService {
   public IdeRecoveryResponseDTO recovery(
       EnvironmentId id, IdeRecoveryRequestDTO request, StudioPrincipal principal) {
     long actor = principal.userId();
-    long space;
-    try {
-      space = DecimalLongs.parsePositive(request.chatSpaceId(), "chatSpaceId");
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation("chatSpaceId", error.getMessage());
-    }
-    requireEnvironmentUse(actor, id, space);
+    requireEnvironmentUse(actor, id);
     if (!validRecoveryKey(request.cursor())
         || !validRecoveryKey(request.key())
         || request.version() == null
@@ -634,14 +611,14 @@ public class IdeViewService {
             .setActorId(actor)
             .setRecovery(query)
             .build();
-    var reply = caller.callConfirmed(id, command).reply();
+    var reply = callAuthorized(actor, id, command).reply();
     if (!reply.getOk()) {
       throw IdeProtocol.rejection(reply);
     }
     if (!reply.hasRecovery()) {
       throw DomainException.unavailable("IDE_UNAVAILABLE", "Missing recovery result");
     }
-    requireEnvironmentUse(actor, id, space);
+    requireEnvironmentUse(actor, id);
     var data = reply.getRecovery();
     if (!validRecoveryKey(data.getCursor())
         || data.getMore() && data.getContent().isEmpty()
@@ -674,8 +651,26 @@ public class IdeViewService {
         data.getMore());
   }
 
-  private void requireEnvironmentUse(Long userId, EnvironmentId environmentId, Long chatSpaceId) {
-    if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), chatSpaceId)) {
+  // Serialize dispatch with revocation, never hold database locks while awaiting the daemon.
+  private IdeRequest offerAuthorized(Long actor, EnvironmentId id, IdeCommand command) {
+    return Objects.requireNonNull(
+        transactions.execute(
+            status -> {
+              spaceAccess.lockEnvironmentUse(actor, id.value());
+              return caller.offer(id, command);
+            }));
+  }
+
+  private IdeCall callAuthorized(Long actor, EnvironmentId id, IdeCommand command) {
+    try {
+      return caller.await(offerAuthorized(actor, id, command), command);
+    } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
+      throw DomainException.unavailable("IDE_OUTCOME_UNKNOWN", error.getMessage(), error);
+    }
+  }
+
+  private void requireEnvironmentUse(Long userId, EnvironmentId environmentId) {
+    if (!spaceAccess.canUseEnvironment(userId, environmentId.value())) {
       throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
     }
   }
@@ -695,7 +690,7 @@ public class IdeViewService {
             bindingEpoch,
             expectedDaemonInstanceId,
             userId);
-    requireEnvironmentUse(userId, environmentId, binding.view().chatSpaceId());
+    requireEnvironmentUse(userId, environmentId);
     return binding;
   }
 

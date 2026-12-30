@@ -16,13 +16,11 @@ const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const DAEMON_ID_B = 'd2000000-0000-4000-8000-000000000002'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
 const CLAIM_ID_B = 'e2000000-0000-4000-8000-000000000002'
-const CHAT_SPACE = '2852126720000000001'
 
 function readyView(viewId = VIEW_ID, daemonInstanceId = DAEMON_ID, claimId = CLAIM_ID): IdeViewState {
   return {
     environmentId: ENVIRONMENT_ID,
     viewId,
-    chatSpaceId: CHAT_SPACE,
     mode: 'resume',
     status: 'ready',
     claimId,

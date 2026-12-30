@@ -12,7 +12,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -28,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -90,7 +90,6 @@ class IdeViewServiceTest {
   private static final UUID CONNECTION = UUID.fromString("12345678-1234-1234-1234-123456789abc");
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
   private static final Long USER_ID = 9007199254740993L;
-  private static final Long CHAT_SPACE_ID = 9007199254740995L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final String DAEMON_INSTANCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String REPLACEMENT_INSTANCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -101,7 +100,7 @@ class IdeViewServiceTest {
   private FakeBrowserUse browserUse;
   private IdeBootstrapTicketService tickets;
   private IdeViewSnapshotStore snapshots;
-  private SpaceAccess chatSpaceAccess;
+  private SpaceAccess spaceAccess;
   private IdeDataGrantService ideDataGrants;
   private IdeViewService service;
 
@@ -111,8 +110,8 @@ class IdeViewServiceTest {
     browserUse = new FakeBrowserUse();
     tickets = spy(new IdeBootstrapTicketService());
     snapshots = new IdeViewSnapshotStore(transport);
-    chatSpaceAccess = mock(SpaceAccess.class);
-    when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
+    spaceAccess = mock(SpaceAccess.class);
+    when(spaceAccess.canUseEnvironment(any(), any())).thenReturn(true);
     ideDataGrants = mock(IdeDataGrantService.class);
     when(ideDataGrants.issue(any(), any(), any(), any(), anyLong(), anyString()))
         .thenReturn(new IdeDataGrantService.Target("daemon-public-key", null));
@@ -123,16 +122,18 @@ class IdeViewServiceTest {
             browserUse,
             snapshots,
             Duration.ofMillis(150),
-            chatSpaceAccess,
+            spaceAccess,
+            TransactionOperations.withoutTransaction(),
             ideDataGrants);
   }
 
   @Test
   void recoveryUsesPrincipalAndRechecksAccessWithoutView() {
-    var request = new IdeRecoveryRequestDTO(CHAT_SPACE_ID.toString(), "", "", "", 0, 0, false);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(false);
+    var request = new IdeRecoveryRequestDTO("", "", "", 0, 0, false);
     assertThrows(DomainException.class, () -> service.recovery(ENV, request, PRINCIPAL));
     assertTrue(transport.commands.isEmpty());
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true, false);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true, false);
     transport.replies.add(
         IdeResult.newBuilder()
             .setOk(true)
@@ -146,11 +147,20 @@ class IdeViewServiceTest {
   }
 
   @Test
+  void revokedBeforeDispatchCannotDeleteBackup() {
+    var request = new IdeRecoveryRequestDTO("", VIEW + ".json", CLAIM.toString(), 0, 0, true);
+    var denied = DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
+    doThrow(denied).when(spaceAccess).lockEnvironmentUse(USER_ID, ENV.value());
+    assertEquals(
+        denied,
+        assertThrows(DomainException.class, () -> service.recovery(ENV, request, PRINCIPAL)));
+    assertTrue(transport.commands.isEmpty());
+  }
+
+  @Test
   void recoveryReadsExactVersionAndOffset() {
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
-    var request =
-        new IdeRecoveryRequestDTO(
-            CHAT_SPACE_ID.toString(), "", VIEW + ".json", CLAIM.toString(), 1, 42, false);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true);
+    var request = new IdeRecoveryRequestDTO("", VIEW + ".json", CLAIM.toString(), 1, 42, false);
     transport.replies.add(
         IdeResult.newBuilder()
             .setOk(true)
@@ -161,6 +171,7 @@ class IdeViewServiceTest {
             .build());
     var response = service.recovery(ENV, request, PRINCIPAL);
     assertEquals("5Lit", response.content());
+    verify(spaceAccess).lockEnvironmentUse(USER_ID, ENV.value());
     var query = transport.commands.getFirst().getRecovery();
     assertEquals(42, query.getOffset());
     assertEquals(CLAIM.toString(), query.getVersion());
@@ -178,7 +189,8 @@ class IdeViewServiceTest {
                 browserUse,
                 snapshots,
                 Duration.ofSeconds(1),
-                chatSpaceAccess,
+                spaceAccess,
+                TransactionOperations.withoutTransaction(),
                 null));
   }
 
@@ -210,7 +222,7 @@ class IdeViewServiceTest {
 
   @Test
   void openViewRejectsEnvironmentWithoutPersonalUseAuthorizationBeforeNetworkAccess() {
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(false);
 
     DomainException error =
         assertThrows(
@@ -222,8 +234,8 @@ class IdeViewServiceTest {
   }
 
   @Test
-  void scopedOpenCarriesSpaceIntoBootstrapAndActions() {
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
+  void openChecksCurrentAccessForBootstrapAndActions() {
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true);
     transport.replies.add(openSnapshot(5L, 7L));
     EnvironmentIdeOpenViewDTO request =
         new EnvironmentIdeOpenViewDTO.Create(
@@ -232,8 +244,7 @@ class IdeViewServiceTest {
             CONNECTION.toString(),
             CLAIM.toString(),
             "4",
-            null,
-            CHAT_SPACE_ID.toString());
+            null);
 
     EnvironmentIdeViewDTO opened = openView(VIEW.toString(), request, PRINCIPAL);
     assertEquals("daemon-public-key", opened.getDaemonPublicKey());
@@ -247,13 +258,10 @@ class IdeViewServiceTest {
             eq(7L),
             eq("A".repeat(43)));
     String ticketValue = opened.getEntryUrl().substring(opened.getEntryUrl().indexOf("token=") + 6);
-    assertEquals(CHAT_SPACE_ID, tickets.consume(ticketValue).orElseThrow().chatSpaceId());
+    assertEquals(USER_ID, tickets.consume(ticketValue).orElseThrow().userId());
     IdeCommand openCommand = transport.commands.getFirst();
     assertEquals(IdeAction.OPEN_VIEW, openCommand.getAction());
     assertEquals(USER_ID.longValue(), openCommand.getActorId());
-    assertTrue(openCommand.hasChatSpaceId());
-    assertEquals(CHAT_SPACE_ID.longValue(), openCommand.getChatSpaceId());
-    assertEquals(CHAT_SPACE_ID, snapshot().find(VIEW).orElseThrow().chatSpaceId());
 
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
@@ -264,42 +272,8 @@ class IdeViewServiceTest {
 
     service.changeDirectory(ENV, VIEW.toString(), change, PRINCIPAL);
 
-    verify(chatSpaceAccess, times(4)).canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID);
+    verify(spaceAccess, times(4)).canUseEnvironment(USER_ID, ENV.value());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.CHANGE_DIRECTORY), actions());
-  }
-
-  @Test
-  void resumeRejectsChangingTheChatSpaceContext() {
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
-    transport.replies.add(openSnapshot(5L, 7L));
-    EnvironmentIdeOpenViewDTO request =
-        new EnvironmentIdeOpenViewDTO.Create(
-            BROWSER_SESSION.toString(),
-            EVENT_NODE.toString(),
-            CONNECTION.toString(),
-            CLAIM.toString(),
-            "4",
-            null,
-            CHAT_SPACE_ID.toString());
-    openView(VIEW.toString(), request, PRINCIPAL);
-
-    EnvironmentIdeOpenViewDTO changedScopeResume =
-        new EnvironmentIdeOpenViewDTO.Resume(
-            BROWSER_SESSION.toString(),
-            EVENT_NODE.toString(),
-            CONNECTION.toString(),
-            CLAIM.toString(),
-            "5",
-            DAEMON_INSTANCE,
-            "7",
-            null);
-
-    DomainException error =
-        assertThrows(
-            DomainException.class, () -> openView(VIEW.toString(), changedScopeResume, PRINCIPAL));
-
-    assertEquals("STALE_BINDING", error.reason());
-    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
   }
 
   @Test
@@ -568,8 +542,7 @@ class IdeViewServiceTest {
             EVENT_NODE.toString(),
             CONNECTION.toString(),
             DAEMON_INSTANCE,
-            "7",
-            null);
+            "7");
 
     EnvironmentIdeViewDTO dto = openView(VIEW.toString(), request, PRINCIPAL);
 
@@ -1252,7 +1225,8 @@ class IdeViewServiceTest {
             browserUse,
             snapshots,
             Duration.ofMillis(150),
-            chatSpaceAccess,
+            spaceAccess,
+            TransactionOperations.withoutTransaction(),
             ideDataGrants);
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
 
@@ -1280,7 +1254,6 @@ class IdeViewServiceTest {
               3L,
               "/daemon/ws",
               USER_ID,
-              null,
               new StudioSessionDigest("a".repeat(64)),
               "https://studio.example.com",
               "https://ide.example.com");
@@ -1314,7 +1287,7 @@ class IdeViewServiceTest {
     var bus = mock(NotificationBus.class);
     var coordinator =
         new IdeLeaseCoordinator(
-            service, transport, browserUse, chatSpaceAccess, bus, Runnable::run, ideDataGrants);
+            service, transport, browserUse, spaceAccess, bus, Runnable::run, ideDataGrants);
     try {
       coordinator.start();
       ArgumentCaptor<Consumer<String>> deleted = ArgumentCaptor.captor();
@@ -1344,15 +1317,9 @@ class IdeViewServiceTest {
     UUID unknownViewId = UUID.fromString("88888888-8888-4888-8888-888888888888");
     IdeViewSummary opened = summary(7L, CLAIM);
     IdeViewSummary unknown =
-        opened.toBuilder()
-            .setViewId(unknownViewId.toString())
-            .setBindingEpoch(8L)
-            .setChatSpaceId(CHAT_SPACE_ID)
-            .build();
+        opened.toBuilder().setViewId(unknownViewId.toString()).setBindingEpoch(8L).build();
     transport.replies.add(snapshot(9L, opened, unknown));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    assertNull(snapshot().find(VIEW).orElseThrow().chatSpaceId());
-    assertEquals(CHAT_SPACE_ID, snapshot().find(unknownViewId).orElseThrow().chatSpaceId());
     IdeViewSummary deferred =
         opened.toBuilder().setDirectory("C:\\private\\project\\").setReleaseDeferred(true).build();
     transport.replies.add(snapshot(10L, deferred, unknown));
@@ -1409,8 +1376,7 @@ class IdeViewServiceTest {
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     browserUse.admissionDecision = IdeOpenAdmission.Decision.FIRST;
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
-    assertNull(snapshot().find(VIEW).orElseThrow().chatSpaceId());
-    verify(chatSpaceAccess, times(4)).canUseEnv(USER_ID, ENV.value(), null);
+    verify(spaceAccess, times(4)).canUseEnvironment(USER_ID, ENV.value());
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
@@ -1495,13 +1461,11 @@ class IdeViewServiceTest {
   }
 
   private void assertNoTicketIssued() {
-    verify(tickets, never())
-        .issue(any(), any(), anyLong(), any(), any(), any(), any(), any(), any());
+    verify(tickets, never()).issue(any(), any(), anyLong(), any(), any(), any(), any(), any());
   }
 
   private void assertOneTicketIssued() {
-    verify(tickets, times(1))
-        .issue(any(), any(), anyLong(), any(), any(), any(), any(), any(), any());
+    verify(tickets, times(1)).issue(any(), any(), anyLong(), any(), any(), any(), any(), any());
   }
 
   private static String entryToken(EnvironmentIdeViewDTO dto) {
@@ -1519,8 +1483,7 @@ class IdeViewServiceTest {
         CONNECTION.toString(),
         CLAIM.toString(),
         "4",
-        directory,
-        null);
+        directory);
   }
 
   private EnvironmentIdeOpenViewDTO resumeRequest(
@@ -1547,8 +1510,7 @@ class IdeViewServiceTest {
         EVENT_NODE.toString(),
         CONNECTION.toString(),
         expectedDaemonInstanceId,
-        expectedEpoch,
-        null);
+        expectedEpoch);
   }
 
   private static EnvironmentIdeOpenViewDTO resumeRequest(
@@ -1566,8 +1528,7 @@ class IdeViewServiceTest {
         claimId.toString(),
         intentRevision,
         expectedDaemonInstanceId,
-        expectedEpoch,
-        null);
+        expectedEpoch);
   }
 
   private static EnvironmentIdeViewBindingDTO binding(long epoch) {
@@ -1687,44 +1648,12 @@ class IdeViewServiceTest {
           }
         } else {
           synchronized (replies) {
-            future.complete(replyWithCommandScope(replies.removeFirst(), command));
+            future.complete(replies.removeFirst());
           }
         }
       }
       DaemonConnectionIdentity bound = invocationIdentity == null ? identity : invocationIdentity;
       return new IdeRequest(bound, UUID.randomUUID(), future);
-    }
-
-    private IdeResult replyWithCommandScope(IdeResult reply, IdeCommand command) {
-      if (!reply.getOk() || reply.getViewsCount() == 0) {
-        return reply;
-      }
-      IdeViewSnapshotStore.Snapshot previous = snapshots.snapshot(identity).orElse(null);
-      IdeResult.Builder scoped = reply.toBuilder().clearViews();
-      for (IdeViewSummary summary : reply.getViewsList()) {
-        IdeViewSummary.Builder view = summary.toBuilder();
-        if (command.getAction() == IdeAction.OPEN_VIEW) {
-          if (!command.getViewId().equals(summary.getViewId())) {
-            scoped.addViews(summary);
-            continue;
-          }
-          if (command.hasChatSpaceId()) {
-            view.setChatSpaceId(command.getChatSpaceId());
-          } else {
-            view.clearChatSpaceId();
-          }
-        } else if (previous != null) {
-          UUID viewId = UUID.fromString(summary.getViewId());
-          IdeViewSnapshotStore.View old = previous.find(viewId).orElse(null);
-          if (old != null && old.chatSpaceId() != null) {
-            view.setChatSpaceId(old.chatSpaceId());
-          } else if (old != null) {
-            view.clearChatSpaceId();
-          }
-        }
-        scoped.addViews(view);
-      }
-      return scoped.build();
     }
 
     @Override

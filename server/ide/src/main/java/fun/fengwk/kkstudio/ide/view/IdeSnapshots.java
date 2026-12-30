@@ -120,7 +120,6 @@ final class IdeSnapshots {
         && actual.connectionId().equals(expected.connectionId())
         && actual.claimId().equals(expected.claimId())
         && actual.bindingEpoch() == expected.bindingEpoch()
-        && Objects.equals(actual.chatSpaceId(), expected.chatSpaceId())
         && actual.workspacePath().equals(expected.workspacePath());
   }
 

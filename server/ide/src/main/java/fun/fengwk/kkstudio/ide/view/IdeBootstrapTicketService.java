@@ -27,7 +27,6 @@ public class IdeBootstrapTicketService {
       long bindingEpoch,
       String workspacePath,
       Long userId,
-      Long chatSpaceId,
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
@@ -39,7 +38,6 @@ public class IdeBootstrapTicketService {
                 bindingEpoch,
                 workspacePath,
                 userId,
-                chatSpaceId,
                 studioSessionDigest,
                 studioOrigin,
                 ideOrigin));

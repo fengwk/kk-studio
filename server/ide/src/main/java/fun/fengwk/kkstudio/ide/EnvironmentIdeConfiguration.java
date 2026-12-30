@@ -5,6 +5,7 @@ import io.micrometer.context.ContextSnapshotFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
@@ -52,7 +53,8 @@ public class EnvironmentIdeConfiguration {
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
-      SpaceAccess chatSpaceAccess,
+      SpaceAccess spaceAccess,
+      TransactionOperations transactions,
       IdeDataGrantService ideDataGrants) {
     return new IdeViewService(
         ideCommandTransport,
@@ -60,7 +62,8 @@ public class EnvironmentIdeConfiguration {
         browserUse,
         snapshots,
         IdeViewService.DEFAULT_COMMAND_TIMEOUT,
-        chatSpaceAccess,
+        spaceAccess,
+        transactions,
         ideDataGrants);
   }
 
@@ -75,7 +78,7 @@ public class EnvironmentIdeConfiguration {
       IdeViewService ideViewService,
       IdeCommandTransport ideCommandTransport,
       IdeBrowserUseAccess browserUse,
-      SpaceAccess chatSpaceAccess,
+      SpaceAccess spaceAccess,
       NotificationBus notifications,
       IdeDataGrantService ideDataGrants,
       @Qualifier("ideLeaseExecutor") ExecutorService ideLeaseExecutor) {
@@ -83,7 +86,7 @@ public class EnvironmentIdeConfiguration {
         ideViewService,
         ideCommandTransport,
         browserUse,
-        chatSpaceAccess,
+        spaceAccess,
         notifications,
         ideLeaseExecutor,
         ideDataGrants);

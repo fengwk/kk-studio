@@ -45,14 +45,12 @@ const VIEW_A = 'c1000000-0000-4000-8000-000000000001'
 const VIEW_B = 'c2000000-0000-4000-8000-000000000002'
 const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = '2852126720000000001'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
     environmentId: ENV_ID,
     viewId: VIEW_A,
-    chatSpaceId: CHAT_SPACE,
     mode: 'create',
     status: 'ready',
     claimId: CLAIM_ID,
@@ -657,7 +655,7 @@ describe('VsCodePaneRenderer', () => {
         entryUrl: undefined,
         iframeLoaded: false,
         workbenchReady: false,
-        errorMessage: 'CHAT_SPACE_ACCESS_REVOKED',
+        errorMessage: 'ENVIRONMENT_ACCESS_REVOKED',
       }),
     })
     rerender(<VsCodePaneRenderer {...props} />)

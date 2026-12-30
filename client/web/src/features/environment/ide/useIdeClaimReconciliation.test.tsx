@@ -30,7 +30,6 @@ const openIdeViewMock = vi.mocked(ideService.openIdeView)
 const probeSessionMock = vi.mocked(ideService.probeIdeViewSession)
 
 const USER = '101'
-const CHAT_SPACE = '2852126720000000001'
 const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
@@ -139,7 +138,6 @@ function setupHook(
   const hook = renderHook(
     () => useIdeClaimReconciliation({
       userId: USER,
-      chatSpaceId: CHAT_SPACE,
       storage,
       initial,
       session,
@@ -175,7 +173,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     vi.useFakeTimers()
     const storage = new MemoryStorage()
     saveIdeSession(USER, BROWSER, {
-      [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '4' },
+      [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON, bindingEpoch: '4' },
     }, storage)
     const { result, harness } = setupHook(storage)
     autoAckSocket(harness)
@@ -193,7 +191,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     expect(result.current.views[VIEW]?.status).toBe('ready')
     expect(openIdeViewMock).toHaveBeenCalledTimes(2)
     const second = openIdeViewMock.mock.calls[1]?.[2]
-    expect(second).toMatchObject({ action: 'resume', chatSpaceId: CHAT_SPACE, expectedBindingEpoch: '4' })
+    expect(second).toMatchObject({ action: 'resume', expectedBindingEpoch: '4' })
     expect(second?.claimId).not.toBe(first?.claimId)
     expect(second?.intentRevision).not.toBe(first?.intentRevision)
   })
@@ -202,7 +200,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     vi.useFakeTimers()
     const storage = new MemoryStorage()
     saveIdeSession(USER, BROWSER, {
-      [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '4' },
+      [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON, bindingEpoch: '4' },
     }, storage)
     const { result, harness } = setupHook(storage)
     autoAckSocket(harness)
@@ -342,7 +340,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       initialRecovery: {
         environmentId: ENV,
         viewId: VIEW,
-        chatSpaceId: CHAT_SPACE,
         daemonInstanceId: DAEMON,
         bindingEpoch: '5',
       },
@@ -438,7 +435,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
-        chatSpaceId: CHAT_SPACE,
         directory: '/srv/work',
         pending: {
           action: 'create',
@@ -485,7 +481,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
-        chatSpaceId: CHAT_SPACE,
         daemonInstanceId: DAEMON,
         bindingEpoch: '3',
         pending: {
@@ -557,7 +552,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
-        chatSpaceId: CHAT_SPACE,
         pending: {
           action: 'create',
           viewId: VIEW,
@@ -637,7 +631,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     vi.useFakeTimers()
     const storage = new MemoryStorage()
     saveIdeSession(USER, BROWSER, {
-      [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '5' },
+      [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON, bindingEpoch: '5' },
     }, storage)
     const { result, harness } = setupHook(storage)
     const { socket } = autoAckSocket(harness, NODE_A, CONN_A)
@@ -817,7 +811,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
-        chatSpaceId: CHAT_SPACE,
         daemonInstanceId: DAEMON,
         bindingEpoch: '5',
       },
@@ -945,7 +938,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
           403,
           'unauthorized',
           undefined,
-          'CHAT_SPACE_ACCESS_REVOKED',
+          'ENVIRONMENT_ACCESS_REVOKED',
         ),
       )
 
@@ -964,7 +957,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     })
 
     act(() => result.current.reprobeSession(VIEW))
-    await waitFor(() => expect(result.current.views[VIEW]?.errorMessage).toBe('CHAT_SPACE_ACCESS_REVOKED'))
+    await waitFor(() => expect(result.current.views[VIEW]?.errorMessage).toBe('ENVIRONMENT_ACCESS_REVOKED'))
     expect(result.current.views[VIEW]).toMatchObject({
       status: 'error',
       iframeLoaded: false,
@@ -975,7 +968,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     expect(ideUseFrames.at(-1)?.views).toEqual([])
 
     await act(async () => result.current.reconcileAll())
-    expect(result.current.views[VIEW]?.errorMessage).toBe('CHAT_SPACE_ACCESS_REVOKED')
+    expect(result.current.views[VIEW]?.errorMessage).toBe('ENVIRONMENT_ACCESS_REVOKED')
     expect(openIdeViewMock).toHaveBeenCalledTimes(1)
 
     openIdeViewMock.mockRejectedValueOnce(new ApiError('temporarily unavailable', 503, 'unavailable'))

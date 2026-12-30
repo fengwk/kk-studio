@@ -50,7 +50,6 @@ import { useIdeMountedViews } from '@/features/environment/ide/useIdeMountedView
 
 export interface UseIdeClaimReconciliationOptions {
   userId: string
-  chatSpaceId: string
   storage?: IdeSessionStorage
   initial: IdeSessionLoadResult
   session: IdeBrowserSessionState
@@ -70,7 +69,6 @@ export interface UseIdeClaimReconciliationOptions {
  */
 export function useIdeClaimReconciliation({
   userId,
-  chatSpaceId,
   storage,
   initial,
   session,
@@ -104,7 +102,6 @@ export function useIdeClaimReconciliation({
   const { runExclusive, invalidateOperations } = useIdeOperationQueue(identityRef, mountedRef)
   const { writeSession } = useIdeSessionWriter({
     userId,
-    chatSpaceId,
     storage,
     sessionRef,
     viewsRef,
@@ -159,7 +156,7 @@ export function useIdeClaimReconciliation({
       startViewAttempt({
         ...current,
         status: 'error',
-        errorMessage: 'CHAT_SPACE_ACCESS_REVOKED',
+        errorMessage: 'ENVIRONMENT_ACCESS_REVOKED',
         ...IDE_ENTRY_STATE_CLEARED,
         pending: undefined,
         closeInFlight: false,
@@ -183,7 +180,6 @@ export function useIdeClaimReconciliation({
     clearWorkbenchTimeout, clearAllWorkbenchTimeouts, armWorkbenchTimeout,
     handleIframeLoaded, handleIframeError, handleWorkbenchReady } = readiness
   const { mountedViews, ensureView, discardViewResources, releaseFrame } = useIdeMountedViews({
-    chatSpaceId,
     recoveryError: initial.recoveryError,
     views: { viewsRef, startAttempt },
     readiness: { startTiming, clearTiming, clearWorkbenchTimeout },
@@ -313,7 +309,7 @@ export function useIdeClaimReconciliation({
     if (view == null || !mountedViews.current.has(viewId)) {
       return
     }
-    const revoked = view.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED'
+    const revoked = view.errorMessage === 'ENVIRONMENT_ACCESS_REVOKED'
     if (revoked && (reason !== 'retry' || !canRun(viewId))) {
       return
     }
@@ -429,7 +425,7 @@ export function useIdeClaimReconciliation({
       view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
       view.pending?.claimId ?? view.claimId,
     )
-    if (view.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED') {
+    if (view.errorMessage === 'ENVIRONMENT_ACCESS_REVOKED') {
       // Keep the revocation visible until this explicit request reaches the queue head.
       reconcile(viewId, 'retry', { allowRebind: false })
       return
@@ -517,7 +513,7 @@ export function useIdeClaimReconciliation({
         view != null
         && view.status !== 'detached'
         && view.status !== 'gone'
-        && view.errorMessage !== 'CHAT_SPACE_ACCESS_REVOKED'
+        && view.errorMessage !== 'ENVIRONMENT_ACCESS_REVOKED'
         && (view.status !== 'error' || view.pending != null || view.daemonInstanceId != null)
       ) {
         startTiming(

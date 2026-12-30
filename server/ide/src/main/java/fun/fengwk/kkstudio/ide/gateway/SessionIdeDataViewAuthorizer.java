@@ -23,17 +23,17 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
   private final IdeBrowserSessionRegistry sessions;
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
-  private final SpaceAccess chatSpaceAccess;
+  private final SpaceAccess spaceAccess;
 
   public SessionIdeDataViewAuthorizer(
       IdeBrowserSessionRegistry sessions,
       IdeViewSnapshotStore snapshots,
       IdeCommandTransport transport,
-      SpaceAccess chatSpaceAccess) {
+      SpaceAccess spaceAccess) {
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
     this.transport = Objects.requireNonNull(transport, "transport");
-    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
   }
 
   @Override
@@ -62,7 +62,7 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
       return Optional.empty();
     }
     IdeBrowserSessionBinding value = session.get();
-    if (!canUseEnvironment(value.userId(), environmentId, value.chatSpaceId())) {
+    if (!spaceAccess.canUseEnvironment(value.userId(), environmentId.value())) {
       return Optional.empty();
     }
     if (IdeGenerationState.of(transport, value.identity()) == IdeGenerationState.REPLACED) {
@@ -75,14 +75,9 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
         .filter(view -> !view.bindingReleased())
         .filter(view -> view.bindingEpoch() == value.bindingEpoch())
         .filter(view -> view.workspacePath().equals(value.workspacePath()))
-        .filter(view -> Objects.equals(view.chatSpaceId(), value.chatSpaceId()))
         .map(
             view ->
                 new IdeDataViewAccess(
                     value.identity(), viewId, value.bindingEpoch(), Set.of(view.workspacePath())));
-  }
-
-  private boolean canUseEnvironment(Long userId, EnvironmentId environmentId, Long chatSpaceId) {
-    return chatSpaceAccess.canUseEnv(userId, environmentId.value(), chatSpaceId);
   }
 }

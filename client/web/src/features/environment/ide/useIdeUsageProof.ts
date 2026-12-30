@@ -6,7 +6,7 @@ import type {
 import type { ApplicationEventConnectionIdentity } from '@/platform/app-events/protocol'
 import type { IdeBrowserSessionState } from '@/features/environment/ide/ide-browser-session'
 import {
-  saveIdeSpaceRecovery,
+  saveIdeRecovery,
   type IdeSessionStorage,
 } from '@/features/environment/ide/ide-session-state'
 import { buildUsageViews, recoveryFromViews, type IdeViewState } from '@/features/environment/ide/ide-view-state'
@@ -21,7 +21,6 @@ export interface IdeUsageOverride {
 
 export interface IdeSessionWriterOptions {
   userId: string
-  chatSpaceId: string
   storage?: IdeSessionStorage
   sessionRef: RefObject<IdeBrowserSessionState>
   viewsRef: RefObject<Record<string, IdeViewState>>
@@ -33,7 +32,6 @@ export interface IdeSessionWriterOptions {
 /** 把本 tab 的可恢复身份写回 sessionStorage，并把写失败如实报告给宿主。 */
 export function useIdeSessionWriter({
   userId,
-  chatSpaceId,
   storage,
   sessionRef,
   viewsRef,
@@ -43,10 +41,9 @@ export function useIdeSessionWriter({
 }: IdeSessionWriterOptions) {
   function writeSession(): boolean {
     if (preserveSession || !mountedRef.current) return false
-    const saved = saveIdeSpaceRecovery(
+    const saved = saveIdeRecovery(
       userId,
       sessionRef.current.browserSessionId,
-      chatSpaceId,
       recoveryFromViews(viewsRef.current),
       storage,
     )

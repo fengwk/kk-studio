@@ -589,7 +589,7 @@ export function useIdeClaimExecution({
     }
     let request: ReturnType<typeof buildOpenRequest>
     try {
-      request = buildOpenRequest(registered.pending, registered.browserSessionId, registered.view.chatSpaceId)
+      request = buildOpenRequest(registered.pending, registered.browserSessionId)
     } catch (error) {
       if (mountedRef.current) {
         await settleFailure(registered.viewId, registered.attempt, error, 'open', registered.pending, registered.currentIdentity, options)

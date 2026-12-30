@@ -6,16 +6,15 @@ import { useI18n } from '@/shared/i18n'
 import { ENVIRONMENT_STATUS_LABEL_KEY } from '@/features/environment/environment-utils'
 import { IdeRecovery } from './IdeRecovery'
 import { IdeOpenButton } from './IdeOpenButton'
-import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { IdeEnvironment } from './ide-workspace-context'
 import { ConnectionRouteLabel } from '@/platform/mux/ConnectionRouteLabel'
 import './environment-list.css'
 
 export interface EnvironmentListProps {
-  spaceId: string
-  environments: ChatSpaceEnvironmentDTO[]
+  environments: IdeEnvironment[]
   userId: string
   open?: OpenTarget
-  actions?: (environment: ChatSpaceEnvironmentDTO) => ReactNode
+  actions?: (environment: IdeEnvironment) => ReactNode
 }
 
 export function SpaceAssetOwnership({ owned }: { owned: boolean }) {
@@ -23,7 +22,7 @@ export function SpaceAssetOwnership({ owned }: { owned: boolean }) {
   return <span>{t(owned ? 'chatSpace.owned' : 'chatSpace.shared')}</span>
 }
 
-export function EnvironmentList({ environments, userId, spaceId, open, actions }: EnvironmentListProps) {
+export function EnvironmentList({ environments, userId, open, actions }: EnvironmentListProps) {
   const { t } = useI18n()
 
   return (
@@ -47,8 +46,8 @@ export function EnvironmentList({ environments, userId, spaceId, open, actions }
               {status === 'READY' && <ConnectionRouteLabel environmentId={environment.id} className="environment-list__route" testId="environment-connection-route" />}
             </div>
             <div className="environment-list__actions">
-              {open && status === 'READY' && <IdeOpenButton environmentId={environment.id} spaceId={spaceId} open={open} />}
-              <IdeRecovery key={`${userId}:${spaceId}`} environmentId={environment.id} spaceId={spaceId} ready={status === 'READY'} />
+              {open && status === 'READY' && <IdeOpenButton environmentId={environment.id} open={open} />}
+              <IdeRecovery key={`${userId}:${environment.id}`} environmentId={environment.id} ready={status === 'READY'} />
               {actions?.(environment)}
             </div>
           </li>

@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.ide.view;
 
-import org.jspecify.annotations.Nullable;
-
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
@@ -15,7 +13,6 @@ public record IdeBrowserSessionBinding(
     long bindingEpoch,
     String workspacePath,
     Long userId,
-    @Nullable Long chatSpaceId,
     StudioSessionDigest studioSessionDigest,
     String studioOrigin,
     String ideOrigin) {
@@ -45,8 +42,6 @@ public record IdeBrowserSessionBinding(
         + workspacePath
         + ", userId="
         + userId
-        + ", chatSpaceId="
-        + chatSpaceId
         + ", studioSessionDigest=<redacted>, studioOrigin="
         + studioOrigin
         + ", ideOrigin="

@@ -17,7 +17,6 @@ const CLAIM = 'e1000000-0000-4000-8000-000000000001'
 const EVENT_NODE = 'f1000000-0000-4000-8000-000000000001'
 const CONNECTION = 'f2000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = '2717908992000000002'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 const ORIG_CLAIM = 'e2000000-0000-4000-8000-000000000002'
@@ -124,7 +123,7 @@ describe('IDE contract validation', () => {
       ReturnType<typeof buildOpenRequest>,
       { action: 'resume' }
     >
-    expect(buildOpenRequest(pending(), BROWSER, CHAT_SPACE)).toHaveProperty('chatSpaceId', CHAT_SPACE)
+    expect(buildOpenRequest(pending(), BROWSER)).not.toHaveProperty('chatSpaceId')
     expect(resumeRequest).not.toHaveProperty('chatSpaceId')
     const response = openedView({ bindingEpoch: '13' })
     expect(validateOpenResponse(ENV, VIEW, resumeRequest, response)).toMatchObject({

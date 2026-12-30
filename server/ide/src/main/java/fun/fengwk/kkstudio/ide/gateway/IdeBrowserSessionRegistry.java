@@ -85,9 +85,7 @@ public final class IdeBrowserSessionRegistry {
       String existingToken = tokenBySessionKey.get(key);
       SessionState existing = existingToken == null ? null : sessions.get(existingToken);
       if (existing != null) {
-        if (!Objects.equals(existing.binding.chatSpaceId(), binding.chatSpaceId())
-            || !Objects.equals(
-                existing.binding.studioSessionDigest(), binding.studioSessionDigest())
+        if (!Objects.equals(existing.binding.studioSessionDigest(), binding.studioSessionDigest())
             || !Objects.equals(existing.binding.studioOrigin(), binding.studioOrigin())
             || !Objects.equals(existing.binding.ideOrigin(), binding.ideOrigin())) {
           throw new IllegalStateException("IDE binding authorization scope cannot change");

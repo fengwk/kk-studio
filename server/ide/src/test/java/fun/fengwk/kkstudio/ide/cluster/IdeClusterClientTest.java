@@ -47,7 +47,7 @@ class IdeClusterClientTest {
     String directory = "/" + "😀".repeat(length - 1);
     var create =
         new EnvironmentIdeOpenViewDTO.Create(
-            VIEW, OWNER.nodeInstanceId().toString(), VIEW, VIEW, "1", directory, "1");
+            VIEW, OWNER.nodeInstanceId().toString(), VIEW, VIEW, "1", directory);
     var command =
         new IdeOpenViewCommand(
             create,

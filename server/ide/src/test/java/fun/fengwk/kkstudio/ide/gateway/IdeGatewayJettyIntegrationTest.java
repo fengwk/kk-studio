@@ -103,7 +103,7 @@ class IdeGatewayJettyIntegrationTest {
   private static EnvironmentIdeStreams tunnels;
   private static MuxBridge muxBridge;
   private static EnvironmentOwnerRoutes ingressRoutes;
-  private static SpaceAccess chatSpaceAccess;
+  private static SpaceAccess spaceAccess;
   private static IdeBrowserUseClient browserUse;
 
   @BeforeAll
@@ -126,17 +126,16 @@ class IdeGatewayJettyIntegrationTest {
             "/managed/workspace",
             IdeViewState.OPEN,
             false,
-            false,
-            null);
+            false);
     IdeViewSnapshotStore snapshots =
         new IdeViewSnapshotStore(environmentId -> Optional.of(IDENTITY));
     snapshots.accept(IDENTITY, 1L, List.of(view));
-    chatSpaceAccess = mock(SpaceAccess.class);
-    when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
+    spaceAccess = mock(SpaceAccess.class);
+    when(spaceAccess.canUseEnvironment(USER, ENV.value())).thenReturn(true);
     IdeCommandTransport commandTransport = mock(IdeCommandTransport.class);
     when(commandTransport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
     IdeDataViewAuthorizer authorizer =
-        new SessionIdeDataViewAuthorizer(sessions, snapshots, commandTransport, chatSpaceAccess);
+        new SessionIdeDataViewAuthorizer(sessions, snapshots, commandTransport, spaceAccess);
     tickets = new IdeBootstrapTicketService();
     browserUse = mock(IdeBrowserUseClient.class);
     sessionHandler =
@@ -146,7 +145,7 @@ class IdeGatewayJettyIntegrationTest {
             snapshots,
             commandTransport,
             new IdeBrowserUseAccess(browserUse),
-            chatSpaceAccess);
+            spaceAccess);
 
     tunnels = mock(EnvironmentIdeStreams.class);
     muxBridge = new MuxBridge(OWNER_NODE);
@@ -257,7 +256,6 @@ class IdeGatewayJettyIntegrationTest {
                 1L,
                 "/managed/workspace",
                 USER,
-                null,
                 SESSION_DIGEST,
                 "http://127.0.0.1:" + ownerPort,
                 ingressOrigin));
@@ -362,7 +360,6 @@ class IdeGatewayJettyIntegrationTest {
             1L,
             "/managed/workspace",
             USER,
-            null,
             SESSION_DIGEST,
             "http://127.0.0.1:" + ownerPort,
             "http://127.0.0.1:" + ingressPort);

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 )
@@ -97,12 +99,65 @@ func TestRecoveryAfterLeaseExpiry(t *testing.T) {
 	f.clock.Advance(viewLeaseDuration)
 	f.requireReclaimed(opened.GetViewId())
 	list := &protocol.IdeCommand{Action: protocol.IdeAction_RECOVERY, ActorId: int64Ptr(7), Recovery: &protocol.IdeRecoveryRequest{}}
-	if result := f.service.HandleCommand(ctx, list); len(result.GetRecovery().GetEntries()) != 1 {
+	wire := func(frame *protocol.Envelope) *protocol.Envelope {
+		t.Helper()
+		data, err := protocol.MarshalEnvelope(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := protocol.UnmarshalEnvelope(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decoded
+	}
+	frame := &protocol.Envelope{EnvironmentId: int64Ptr(1), InvocationId: proto.String(expiryTestClaimID)}
+	call := func(command *protocol.IdeCommand) *protocol.IdeResult {
+		t.Helper()
+		frame.MessageType = protocol.MessageType_IDE_COMMAND
+		frame.Payload = &protocol.Envelope_IdeCommand{IdeCommand: command}
+		result := f.service.HandleCommand(ctx, wire(frame).GetIdeCommand())
+		frame.MessageType = protocol.MessageType_IDE_RESULT
+		frame.Payload = &protocol.Envelope_IdeResult{IdeResult: result}
+		return wire(frame).GetIdeResult()
+	}
+	result := call(list)
+	if !result.GetOk() || len(result.GetRecovery().GetEntries()) != 1 {
 		t.Fatal("missing expired view backup")
 	}
 	reuse := openCommandForTest(root, expiryTestViewID, expiryTestClaim2ID)
 	reuse.ActorId = int64Ptr(8)
 	if f.service.HandleCommand(ctx, reuse).GetOk() {
 		t.Fatal("allowed another actor to replace a backup through view reuse")
+	}
+	entry := result.GetRecovery().GetEntries()[0]
+	query := &protocol.IdeRecoveryRequest{Key: entry.Key, Version: entry.Version}
+	command := &protocol.IdeCommand{Action: protocol.IdeAction_RECOVERY, Recovery: query}
+	frame.MessageType = protocol.MessageType_IDE_COMMAND
+	frame.Payload = &protocol.Envelope_IdeCommand{IdeCommand: command}
+	if err := protocol.ValidateEnvelope(frame); err == nil {
+		t.Fatal("missing actor accepted")
+	}
+	command.ActorId = int64Ptr(8)
+	for _, remove := range []bool{false, true} {
+		query.Delete = remove
+		if denied := call(command); denied.GetOk() || denied.GetRecovery() != nil {
+			t.Fatal("foreign actor authorized")
+		}
+	}
+	command.ActorId = int64Ptr(7)
+	query.Delete = false
+	if read := call(command); !read.GetOk() || string(read.GetRecovery().GetContent()) != "unsaved" {
+		t.Fatal("draft not readable after expiry")
+	}
+	query.Delete = true
+	if removed := call(command); !removed.GetOk() || removed.GetRecovery() == nil {
+		t.Fatal("cleanup not acknowledged")
+	}
+	if call(command).GetOk() {
+		t.Fatal("deleted version still usable")
+	}
+	if page := call(list); !page.GetOk() || page.GetRecovery() == nil || len(page.GetRecovery().Entries) != 0 {
+		t.Fatal("expected empty recovery page after cleanup")
 	}
 }

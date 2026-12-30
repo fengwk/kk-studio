@@ -3,14 +3,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { createUuid } from '@/shared/lib/uuid'
-import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
-import { IdeBrowserContext, IdeWorkspaceContext, type VsCodeTarget } from './ide-workspace-context'
+import { IdeBrowserContext, IdeWorkspaceContext, type IdeEnvironment, type VsCodeTarget } from './ide-workspace-context'
 import { loadIdeSession } from './ide-session-state'
 import { useIdeClaimReconciliation } from './useIdeClaimReconciliation'
 
 type WorkspaceProps = PropsWithChildren<{
-  userId: string; chatSpaceId: string; verifyingAccess?: boolean
+  userId: string
+  listUsableEnvironments: (signal: AbortSignal) => Promise<IdeEnvironment[]>
+  verifyingAccess?: boolean
   initialTab?: { target: VsCodeTarget; directory?: string }
 }>
 
@@ -18,10 +20,10 @@ export function IdeWorkspaceProvider(props: WorkspaceProps) {
   const browser = useContext(IdeBrowserContext)
   if (browser == null) throw new Error('IdeBrowserSessionProvider is required')
   if (browser.session.status === 'initializing') return null
-  return <SpaceIdeWorkspace key={browser.session.browserSessionId} {...props} browser={browser} />
+  return <UserIdeWorkspace key={`${props.userId}:${browser.session.browserSessionId}`} {...props} browser={browser} />
 }
 
-function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = false, browser, initialTab }: WorkspaceProps & {
+function UserIdeWorkspace({ children, userId, listUsableEnvironments, verifyingAccess = false, browser, initialTab }: WorkspaceProps & {
   browser: NonNullable<React.ContextType<typeof IdeBrowserContext>>
 }) {
   const { session, storage, observeLifecycle } = browser
@@ -31,7 +33,7 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
       ...saved,
       recoveryError: browser.initial.recoveryError || saved.recoveryError,
       recoveryByView: saved.browserSessionId === session.browserSessionId
-        ? Object.fromEntries(Object.entries(saved.recoveryByView).filter(([, view]) => view.chatSpaceId === chatSpaceId))
+        ? saved.recoveryByView
         : {},
     }
   })
@@ -46,12 +48,12 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
     suspend: () => void
     restore: () => void
   } | null>(null)
-  const query = useQuery(chatSpaceEnvironmentsQuery(chatSpaceId))
+  const queryKey = useMemo(() => ['ide-environments', userId] as const, [userId])
+  const query = useQuery({ queryKey, queryFn: dropDataOnRejection(listUsableEnvironments) })
   const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: chatSpaceKeys.environments(chatSpaceId) })
-  }, [queryClient, chatSpaceId])
+    void queryClient.invalidateQueries({ queryKey })
+  }, [queryClient, queryKey])
   useResourceSync({ kind: 'environments' }, { sync: invalidate, syncOn: (name) => name === 'changed' })
-  useResourceSync({ kind: 'chat-space', id: chatSpaceId }, { sync: invalidate, syncOn: (name) => name === 'changed' })
   const environments = useMemo(() => [...(query.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [query.data])
   useEnvironmentStatusRecheck(environments, invalidate)
   const environmentMap = useMemo(() => new Map(environments.map((environment) => [environment.id, environment])), [environments])
@@ -59,7 +61,7 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
   useLayoutEffect(() => { currentEnvironments.current = verifyingAccess ? new Map() : environmentMap }, [environmentMap, verifyingAccess])
   const getEnvironmentMap = useCallback(() => currentEnvironments.current, [])
   const claim = useIdeClaimReconciliation({
-    userId, chatSpaceId, storage, initial, session, getEnvironmentMap, onStorageStatusChange: setStorageUnavailable,
+    userId, storage, initial, session, getEnvironmentMap, onStorageStatusChange: setStorageUnavailable,
   })
   useLayoutEffect(() => {
     callbacks.current = {

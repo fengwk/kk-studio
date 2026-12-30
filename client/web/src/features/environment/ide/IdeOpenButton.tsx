@@ -6,9 +6,8 @@ import { isIdeDirectory } from './ide-session-state'
 import { ideTabHref } from './ide-tab-link'
 import { useOptionalIdeWorkspace } from './ide-workspace-context'
 
-export function IdeOpenButton({ environmentId, spaceId, directory, open, openBeside }: {
+export function IdeOpenButton({ environmentId, directory, open, openBeside }: {
   environmentId: string
-  spaceId: string
   directory?: string
   open: OpenTarget
   openBeside?: (target: PaneOpenTarget) => void
@@ -32,7 +31,7 @@ export function IdeOpenButton({ environmentId, spaceId, directory, open, openBes
         }
       }}><PanelRightOpen size={16} aria-hidden="true" /></IconButton>
     <IconButton size="compact" label={t('ai.environment.ide.openTab')} title={t('ai.environment.ide.openTab')}
-      onClick={() => window.open(ideTabHref(spaceId, environmentId, directory), '_blank', 'noopener,noreferrer')}>
+      onClick={() => window.open(ideTabHref(environmentId, directory), '_blank', 'noopener,noreferrer')}>
       <AppWindow size={16} aria-hidden="true" />
     </IconButton>
   </>

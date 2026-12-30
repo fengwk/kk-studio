@@ -191,7 +191,7 @@ export function useIdeSessionRenewal({
         return
       }
       if (error instanceof ApiError) {
-        if (error.status === 403 && error.reason === 'CHAT_SPACE_ACCESS_REVOKED') {
+        if (error.status === 403 && error.reason === 'ENVIRONMENT_ACCESS_REVOKED') {
           pending503Ref.current.delete(viewId)
           latestRef.current.onAuthorizationRevoked?.(viewId)
           latestRef.current.onProbeFailureOrStopped?.(viewId)
