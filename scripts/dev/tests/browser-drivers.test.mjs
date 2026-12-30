@@ -7,7 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
-const web = fileURLToPath(new URL('./resources/fun/fengwk/kkstudio/web/', import.meta.url))
+const web = fileURLToPath(new URL('../../../server/web/src/test/resources/fun/fengwk/kkstudio/web/', import.meta.url))
 const ide = 'environment/ide/'
 function scratch(t) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), 'browser-'))
