@@ -105,6 +105,22 @@ final class ProductionDaemonFixture implements AutoCloseable {
   static ProductionDaemonFixture start(
       Path repoRoot, Path codeServerRelease, DaemonBinary.BoundCard card, Path recordsDir)
       throws IOException {
+    return start(repoRoot, codeServerRelease, card, recordsDir, null);
+  }
+
+  static ProductionDaemonFixture startWithRecovery(
+      Path repoRoot, DaemonBinary.BoundCard card, Path recordsDir, Path recovery)
+      throws IOException {
+    return start(repoRoot, null, card, recordsDir, recovery);
+  }
+
+  private static ProductionDaemonFixture start(
+      Path repoRoot,
+      Path codeServerRelease,
+      DaemonBinary.BoundCard card,
+      Path recordsDir,
+      Path recovery)
+      throws IOException {
     Path workspace = Files.createTempDirectory("kk-ide-acceptance-");
     String environmentId = card.environmentId();
     String fixtureId = UUID.randomUUID().toString();
@@ -126,7 +142,9 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Path runtimeDir = distributionDir.resolve("runtime");
       Files.createDirectories(runtimeDir);
       restrictDirectory(runtimeDir);
-      Files.createSymbolicLink(runtimeDir.resolve("code-server"), codeServerRelease);
+      if (recovery == null) {
+        Files.createSymbolicLink(runtimeDir.resolve("code-server"), codeServerRelease);
+      }
 
       Path homeDir = Files.createDirectory(workspace.resolve("home"));
       restrictDirectory(homeDir);
@@ -134,6 +152,10 @@ final class ProductionDaemonFixture implements AutoCloseable {
       restrictDirectory(installRoot);
       Path cardRoot = installRoot.resolve("environments");
       Path dataDir = DaemonBinary.provisionCard(cardRoot, card);
+      if (recovery != null) {
+        Path ide = ensureOwnerOnlyDirectory(dataDir.resolve("ide"));
+        Files.move(recovery, ide.resolve("recovery"));
+      }
 
       Files.createDirectories(recordsDir);
       restrictDirectory(recordsDir);
