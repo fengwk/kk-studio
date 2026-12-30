@@ -105,7 +105,8 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.THREAD, nextId(), Duration.ofSeconds(30), null))
+                        .claimNext(
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
     assertEquals(thread, claim.target().id());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
@@ -130,7 +131,7 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
         id,
         owner,
         name,
-        id.toString().replace("-", "").repeat(2));
+        "%064x".formatted(id));
     return id;
   }
 
