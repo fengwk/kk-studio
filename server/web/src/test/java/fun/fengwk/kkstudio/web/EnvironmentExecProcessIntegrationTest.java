@@ -28,6 +28,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.hash.Sha256;
@@ -1241,9 +1242,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void realCliManagedMergeAdmitsTwoIdleRootsAndRejectsStaleHeads(@TempDir Path temp)
-      throws Exception {
-    managedWorkspaceScenario().merge(temp);
+  void realCliManagedMergePreparesGitMaterialsAndRejectsStaleHeads(
+      @TempDir Path temp, @Autowired ChatSpaceMerges merges) throws Exception {
+    managedWorkspaceScenario().merge(temp, merges);
   }
 
   private RealManagedWorkspaceScenario managedWorkspaceScenario() {

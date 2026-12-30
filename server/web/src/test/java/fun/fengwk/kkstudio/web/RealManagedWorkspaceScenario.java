@@ -4,13 +4,15 @@ import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -226,7 +228,7 @@ final class RealManagedWorkspaceScenario {
     }
   }
 
-  void merge(Path temp) throws Exception {
+  void merge(Path temp, ChatSpaceMerges merges) throws Exception {
     try (var cli = open(temp)) {
       var target = createManaged(cli, space);
       Long cut = appendClosedTurn(target, "common history");
@@ -264,7 +266,33 @@ final class RealManagedWorkspaceScenario {
               "select count(*) from durable_work where target_kind = 'WORKSPACE_MERGE' and target_id = ?",
               Integer.class,
               id));
-      assertEquals(sourceCommit, git(source.cwd(), "rev-parse", "HEAD"));
+      // Drain the actual merge work once, without running the queued model turn.
+      Files.writeString(source.cwd().resolve("source-change.txt"), "live source delta\n");
+      var claim = merges.claim().orElseThrow();
+      assertEquals(id, claim.targetId());
+      merges.dispatch(claim);
+      var status = merges.status(login.user().id(), space, target.thread());
+      var prepared = status.active();
+      assertNotNull(prepared, status::toString);
+      assertEquals(id, prepared.id());
+      assertEquals(ChatSpaceMergeStatus.EXECUTING, prepared.status(), status::toString);
+      assertNotEquals(sourceCommit, prepared.sourceCommit());
+      assertEquals(
+          "live source delta",
+          git(source.cwd(), "show", prepared.sourceCommit() + ":source-change.txt"));
+      assertEquals(target.initialCommit(), prepared.targetBefore());
+      assertEquals(target.initialCommit(), git(target.cwd(), "rev-parse", "HEAD"));
+      assertMergeMaterials(
+          target.cwd().resolve(".kk-studio/temp"),
+          cli,
+          prepared.sourceCommit(),
+          prepared.targetBefore());
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from harness_thread_command where thread_id = ? and key_kind = 'MERGE' and applied_entry_id is null and cancelled_at is null",
+              Integer.class,
+              target.thread()));
       assertFalse(Files.exists(target.cwd().resolve("source-change.txt")));
       assertEquals(
           targetHead,
@@ -273,6 +301,36 @@ final class RealManagedWorkspaceScenario {
               Long.class,
               target.thread()));
     }
+  }
+
+  private static void assertMergeMaterials(
+      Path temp, RealExecutionCli cli, String sourceCommit, String base) throws Exception {
+    List<Path> manifests;
+    try (var files =
+        Files.find(
+            temp,
+            4,
+            (path, attributes) ->
+                attributes.isRegularFile()
+                    && "merge-manifest.json".equals(path.getFileName().toString()))) {
+      manifests = files.toList();
+    }
+    assertEquals(1, manifests.size());
+    var manifest = cli.json().readTree(Files.readString(manifests.getFirst()));
+    assertEquals(sourceCommit, manifest.path("sourceCommit").asText());
+    assertEquals(base, manifest.path("baseCommit").asText());
+    assertEquals(base, manifest.path("targetCommit").asText());
+    assertEquals(1, manifest.path("sourceChanges").size());
+    assertEquals("source-change.txt", manifest.path("sourceChanges").get(0).path("path").asText());
+    assertEquals("ADDED", manifest.path("sourceChanges").get(0).path("kind").asText());
+    assertEquals(0, manifest.path("targetChanges").size());
+    assertEquals(1, manifest.path("sourceSnapshots").size());
+    var snapshot = manifest.path("sourceSnapshots").get(0);
+    assertEquals("source-change.txt", snapshot.path("path").asText());
+    assertEquals("MATERIALIZED", snapshot.path("status").asText());
+    Path material = Path.of(snapshot.path("materialPath").asText()).toRealPath();
+    assertTrue(material.startsWith(temp.toRealPath()), material.toString());
+    assertEquals("live source delta\n", Files.readString(material));
   }
 
   private Managed branch(RealExecutionCli cli, Managed target, Long cut) throws Exception {
@@ -387,7 +445,7 @@ final class RealManagedWorkspaceScenario {
           Long message = nextId();
           Long answer = nextId();
           Long end = nextId();
-          var settings = new BranchSettings(agent, StoreTestSupport.branchSettings().execution());
+          var settings = tx.entries().loadBranchSettings(thread.headEntryId());
           tx.entries()
               .insert(
                   new Entry(
