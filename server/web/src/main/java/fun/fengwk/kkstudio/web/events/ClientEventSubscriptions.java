@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -39,7 +38,7 @@ final class ClientEventSubscriptions {
   private final ApplicationEventHub hub;
   private final EventFrameCodec codec;
   private final EventStreamSender sender;
-  private final UUID userId;
+  private final Long userId;
   private final AtomicLong accessRevision;
   private final SpaceAccess chatSpaces;
   private final HarnessVisibility harnessVisibility;
@@ -53,7 +52,7 @@ final class ClientEventSubscriptions {
       ApplicationEventHub hub,
       EventFrameCodec codec,
       EventStreamSender sender,
-      UUID userId,
+      Long userId,
       AtomicLong accessRevision,
       SpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
@@ -73,14 +72,14 @@ final class ClientEventSubscriptions {
   }
 
   void subscribe(
-      ResourceKey resource, UUID afterEntryId, String afterTreeVersion, String afterTreeCursor) {
+      ResourceKey resource, Long afterEntryId, String afterTreeVersion, String afterTreeCursor) {
     while (!connection.isClosed()) {
       long revision = accessRevision.get();
       StudioPrincipal actor = connection.recheckAuthentication();
       if (actor == null) {
         return;
       }
-      final UUID treeRootId;
+      final Long treeRootId;
       final boolean readable;
       try {
         boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
@@ -116,8 +115,8 @@ final class ClientEventSubscriptions {
   /** The Hub may read/write its upstream lease here; do not hold the connection lock. */
   private boolean installSubscription(
       ResourceKey resource,
-      UUID treeRootId,
-      UUID afterEntryId,
+      Long treeRootId,
+      Long afterEntryId,
       String afterTreeVersion,
       String afterTreeCursor,
       long revision) {
@@ -149,7 +148,7 @@ final class ClientEventSubscriptions {
         return true;
       }
       if (resource.kind() == ResourceKind.THREAD_TREE) {
-        UUID authorizedRoot;
+        Long authorizedRoot;
         try {
           authorizedRoot = visibleThreadRoot(treeActor, resource.id());
         } catch (RuntimeException error) {
@@ -592,9 +591,9 @@ final class ClientEventSubscriptions {
 
   private final class FrameAdmission implements BooleanSupplier {
     private final ActiveSubscription subscription;
-    private final UUID eventRoot;
+    private final Long eventRoot;
 
-    private FrameAdmission(ActiveSubscription subscription, UUID eventRoot) {
+    private FrameAdmission(ActiveSubscription subscription, Long eventRoot) {
       this.subscription = subscription;
       this.eventRoot = eventRoot;
     }
@@ -632,7 +631,7 @@ final class ClientEventSubscriptions {
     }
   }
 
-  private UUID visibleThreadRoot(StudioPrincipal actor, UUID threadId) {
+  private Long visibleThreadRoot(StudioPrincipal actor, Long threadId) {
     HarnessVisibility.VisibleThread visible =
         harnessVisibility.visibleThreads(actor, List.of(threadId)).get(threadId);
     return visible == null ? null : visible.root().rootId();

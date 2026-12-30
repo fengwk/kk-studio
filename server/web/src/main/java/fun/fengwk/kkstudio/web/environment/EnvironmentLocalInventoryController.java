@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /** Owner-scoped, on-demand read-only native runtime inventory query. */
 @RestController
@@ -41,7 +40,7 @@ public class EnvironmentLocalInventoryController {
 
   @PostMapping("/api/platform/environments/{environmentId}/local-runtimes/{runtime}/inventory")
   public LocalRuntimeInventoryDTO inventory(
-      @PathVariable UUID environmentId,
+      @PathVariable Long environmentId,
       @PathVariable String runtime,
       @RequestBody LocalRuntimeInventoryRequestDTO request,
       StudioPrincipal principal) {

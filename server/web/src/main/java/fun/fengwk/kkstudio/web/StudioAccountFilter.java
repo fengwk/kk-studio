@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class StudioAccountFilter extends OncePerRequestFilter {
   private static final Pattern HOST_SCRIPTS =
-      Pattern.compile("/api/platform/environments/[0-9a-fA-F-]{36}/(?:install|uninstall)-script");
+      Pattern.compile("/api/platform/environments/[1-9][0-9]{0,18}/(?:install|uninstall)-script");
   private final StudioAccountService accounts;
   private final HandlerExceptionResolver problems;
 
