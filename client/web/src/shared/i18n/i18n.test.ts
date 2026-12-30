@@ -165,6 +165,7 @@ const dynamicKeys = new Set([
   ...jobStatuses.map(value => `ai.runtime.job.status.${value}`),
   ...EXECUTION_EXIT_KIND_VALUES.map(value => `ai.runtime.unconfirmedExecutions.kind.${value}`),
   ...CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES.map(value => `chatSpace.scheduleResult.${value}`),
+  ...['sourceMissing', 'sourceMoved', 'targetMissing', 'targetMoved', 'orderChanged', 'invalidDrop'].map(value => `chatSpace.drag.${value}`),
   ...['command', 'workdir', 'background', 'timeout_seconds', 'title'].map(value => `ai.runtime.shell.${value}`),
   ...LOCALIZED_TOOL_VERBS.map(value => `ai.runtime.tool.verb.${value}`),
   ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),
