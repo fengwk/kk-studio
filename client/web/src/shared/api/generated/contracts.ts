@@ -23,7 +23,7 @@ export interface AgentCreateDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  cliPermissions: string[]
+  cliPermissions?: string[]
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -320,8 +320,8 @@ export interface EnvironmentCreateDTO {
   name: string
   note?: string | null
   daemonConfig: EnvironmentDefinitionDTO
-  mcpServerIds: string[]
-  skillPackageIds: string[]
+  mcpServerIds?: string[]
+  skillPackageIds?: string[]
   variables?: Record<string, SecretUpdate> | null
 }
 
@@ -2024,7 +2024,7 @@ export const PROVIDER_TYPE_VALUES: readonly ProviderType[] = [
 export interface ProviderUpdateDTO {
   description?: string | null
   baseUrl?: string | null
-  credential: SecretUpdate
+  credential?: SecretUpdate
   modelCallTimeoutMillis: string
   modelCallIdleTimeoutMillis: string
   modelHttpRetryStatusCodes?: number[] | null

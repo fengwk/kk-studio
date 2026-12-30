@@ -76,7 +76,7 @@ import java.util.regex.Pattern;
  * wire 值由 mapper 序列化每个常量得到，标量映射在构造时用探针核验。presence 规则：
  *
  * <ul>
- *   <li>未标 {@link Nullable} 的属性必填且非空；原始类型同理。
+ *   <li>未标 {@link Nullable} 的属性默认必填且非空。请求显式声明 isRequired=false 时可省略但不接受 null。
  *   <li>写出方向带 {@code @JsonInclude(ALWAYS)} 的可空属性必定出现：{@code T | null}。
  *   <li>其它可空属性可以缺省，消费方把缺省与 null 同等对待：{@code ?: T | null}。
  * </ul>
@@ -540,6 +540,8 @@ final class TsContractGenerator {
       boolean nullable = !javaType.isPrimitive() && isNullable(property);
       boolean optional =
           typeConditionalPresenceSerialized && !name.equals("type")
+              || direction == Direction.REQUEST
+                  && Boolean.FALSE.equals(property.getMetadata().getRequired())
               || nullable
                   && (direction == Direction.REQUEST
                       || inclusion(bean, property) != JsonInclude.Include.ALWAYS);

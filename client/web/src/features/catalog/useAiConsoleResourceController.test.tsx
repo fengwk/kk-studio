@@ -67,7 +67,7 @@ describe('useAiConsoleResourceController', () => {
         description: data.description !== undefined ? data.description : currentProvider.description,
         baseUrl: data.baseUrl !== undefined ? data.baseUrl : currentProvider.baseUrl,
         credential:
-          data.credential.operation === 'KEEP'
+          !data.credential || data.credential.operation === 'KEEP'
             ? currentProvider.credential
             : { configured: data.credential.operation === 'SET' },
         modelCallTimeoutMillis: String(data.modelCallTimeoutMillis),

@@ -235,6 +235,7 @@ class TsContractGeneratorTest {
         export interface FixtureCreate {
           limit: string
           note?: string | null
+          cliPermissions?: string[]
         }
         """);
     assertContains(

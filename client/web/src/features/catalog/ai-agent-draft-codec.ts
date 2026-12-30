@@ -78,7 +78,7 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
   }
 }
 
-function editableProperties(draft: AgentDraft): AgentCreateDTO {
+function editableProperties(draft: AgentDraft) {
   const name = draft.name.trim()
   if (!name) throw new DraftError('name', translate('ai.catalog.validation.name'))
   const defaultModelId = draft.defaultModelId || null

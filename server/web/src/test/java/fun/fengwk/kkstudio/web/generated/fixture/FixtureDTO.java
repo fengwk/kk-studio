@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.web.generated.fixture;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.ser.std.ToStringSerializer;
@@ -46,7 +48,10 @@ public final class FixtureDTO {
       Map<String, Integer> scores) {}
 
   /** 只出现在请求里：Long 写作 string，可空属性可以缺省。 */
-  public record Create(Long limit, @Nullable String note) {}
+  public record Create(
+      Long limit,
+      @Nullable String note,
+      @JsonProperty(isRequired = OptBoolean.FALSE) List<String> cliPermissions) {}
 
   /** 同时用于请求与响应：Long 保持写出形态。 */
   public record Shared(Long version) {}

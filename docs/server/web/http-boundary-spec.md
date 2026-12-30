@@ -113,7 +113,7 @@
 
 [严格 JSON 转换器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StrictJsonHttpMessageConverter.java)先检查声明的 `Content-Length`，再用有界输入流一次解析为 JSON 树。声明长度或实际读取超过 **32 MiB** 时返回 **413 `validation`**，`detail` 为 `request body is too large`。树解析成功后先查空字符，再查字段是否必填，最后绑定到目标类型。
 
-- **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳统一 epoch 毫秒，`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。
+- **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳统一 epoch 毫秒，`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。仅用于请求、显式标记 `isRequired = FALSE` 的非空字段允许省略，不接受 `null`，TypeScript 生成 `field?: T`。
 - **NUL 拒绝**：请求体 JSON 树中任意字符串值或对象键含 `U+0000` 时返回 **400 `validation`**，`detail` 为完整字段路径加 `must not contain NUL`（与必填校验同一路径格式，例如 `contents[0].text must not contain NUL`、`answer.response.note must not contain NUL`），不静默修改提交内容。`/api/**` 的查询参数值含 `U+0000` 时同样返回 400，`detail` 为参数名加 `must not contain NUL`；路径中的 `%00` 由 Jetty 直接返回 400。内部节点通道不经过这些检查。
 - **并发与前置条件**：有版本的平台与协作空间资源写接口使用 `expectedVersion`，版本冲突返回 **409 `version_conflict`**；空间目录按上述实体前置条件处理，不使用树版本。
 
