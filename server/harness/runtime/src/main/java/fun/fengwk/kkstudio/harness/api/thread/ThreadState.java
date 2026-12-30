@@ -161,6 +161,9 @@ public record ThreadState(
     if (!stored.createdAt().equals(next.createdAt())) {
       throw new IllegalArgumentException("thread createdAt must not change");
     }
+    if (next.updatedAt().isBefore(stored.updatedAt())) {
+      throw new IllegalArgumentException("updatedAt must not regress");
+    }
     if (next.inputThroughSequence() < stored.inputThroughSequence()) {
       throw new IllegalArgumentException("inputThroughSequence must not regress");
     }
@@ -261,26 +264,13 @@ public record ThreadState(
     if (parentThreadId != null) {
       throw new IllegalArgumentException("only an execution root owns a yolo switch");
     }
-    ThreadState next =
-        new ThreadState(
-            id,
-            sessionId,
-            parentThreadId,
-            headEntryId,
-            creationRequestHash,
-            name,
-            id,
-            yoloEnabledBy,
-            kind,
-            maxOutputTokens,
-            executionControl,
-            inputThroughSequence,
-            nextCommandSequence,
-            Math.addExact(version, 1L),
-            createdAt,
-            now);
-    validateTransition(this, next);
-    return next;
+    return copy(
+        headEntryId,
+        executionControl,
+        inputThroughSequence,
+        nextCommandSequence,
+        yoloEnabledBy,
+        now);
   }
 
   /** 显式把对外可见的 snapshot version +1，不修改其他 durable 字段。 */
@@ -327,7 +317,7 @@ public record ThreadState(
             nextCommandSequence,
             Math.addExact(version, 1L),
             createdAt,
-            now);
+            now.isBefore(updatedAt) ? updatedAt : now);
     validateTransition(this, next);
     return next;
   }

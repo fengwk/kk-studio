@@ -393,7 +393,7 @@ public record ModelInvocation(
             error,
             resultEntryId,
             failedAttempts,
-            now,
+            now.isBefore(updatedAt) ? updatedAt : now,
             groupProgress,
             requestedAt);
     validateTransition(this, next);

@@ -66,6 +66,17 @@ class HarnessRuntimeStopContinuationTest {
   }
 
   @Test
+  void stopWithEarlierClockPreservesThreadUpdateTime() {
+    var chain = seedContinuationChain(store, true);
+    ThreadState thread = store.transaction(tx -> tx.threads().find(chain.threadId()).orElseThrow());
+    ThreadState stopped =
+        StopTurnWrites.advanceStopped(thread, TestIds.id(700), thread.updatedAt().minusMillis(1));
+    assertEquals(thread.updatedAt(), stopped.updatedAt());
+    assertEquals(thread.version() + 1, stopped.version());
+    assertTrue(stopped.executionControl().isStopped());
+  }
+
+  @Test
   void continuationStopAppendsSingleControlBoundaryAndCancelsQueuedCommands() {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
     // chain.threadId 是 owner-aware 分类器下该 CONTINUATION obligation 的唯一 owner；直接在其上冻结 YOLO。

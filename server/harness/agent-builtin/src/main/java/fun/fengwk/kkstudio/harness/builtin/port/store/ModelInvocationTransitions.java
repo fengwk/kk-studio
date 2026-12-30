@@ -21,6 +21,9 @@ final class ModelInvocationTransitions {
       return;
     }
     requireStableIdentity(stored, next);
+    if (next.updatedAt().isBefore(stored.updatedAt())) {
+      throw new IllegalArgumentException("updatedAt must not regress");
+    }
     int attemptDelta = next.attempt() - stored.attempt();
     if (attemptDelta < 0) {
       throw new IllegalArgumentException("attempt must not regress");

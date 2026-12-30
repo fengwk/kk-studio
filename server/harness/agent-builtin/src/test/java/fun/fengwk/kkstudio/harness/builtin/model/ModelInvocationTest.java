@@ -301,35 +301,28 @@ class ModelInvocationTest {
         () -> invocation(ModelInvocationStatus.RUNNING, 1, null, null, null, id(5L)));
   }
 
-  /** failedAttempts 必须形成连续 1..N 前缀，并遵守 retry schedule 的时间顺序。 */
+  /** failedAttempts 必须形成连续 1..N 前缀。 */
   @Test
   void rejectsInvalidFailedAttemptSequence() {
     ModelAttemptFailure first = failure(1);
-    ModelAttemptFailure skipped =
-        new ModelAttemptFailure(
-            2,
-            2,
-            "partial-2",
-            "",
-            ModelSelection.model(id(102), "v1"),
-            null,
-            new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-2"),
-            first.retryAt(),
-            first.retryAt().plusSeconds(1));
+    var continuous = List.of(first, failure(2));
+    assertEquals(
+        continuous,
+        invocation(ModelInvocationStatus.READY, 2, null, null, null, null, continuous)
+            .failedAttempts());
     assertThrows(
         IllegalArgumentException.class,
-        () -> invocation(ModelInvocationStatus.READY, 2, null, null, null, null, List.of(skipped)));
+        () ->
+            invocation(
+                ModelInvocationStatus.READY, 2, null, null, null, null, List.of(first, first)));
+  }
 
-    new ModelAttemptFailure(
-        2,
-        2,
-        "partial-2",
-        "",
-        ModelSelection.model(id(102), "v1"),
-        null,
-        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-2"),
-        first.retryAt().minusMillis(1),
-        first.retryAt());
+  @Test
+  void retryCannotPrecedeItsFailure() {
+    assertEquals(UPDATED, failureWithTimes(null, UPDATED, UPDATED).retryAt());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> failureWithTimes(null, UPDATED, UPDATED.minusMillis(1)));
   }
 
   private static ModelInvocation invocation(

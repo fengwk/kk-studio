@@ -331,7 +331,7 @@ public record ToolInvocation(
             result,
             error,
             createdAt,
-            now,
+            now.isBefore(updatedAt) ? updatedAt : now,
             inputReceipt,
             taskChildThreadId);
     validateTransition(this, next);

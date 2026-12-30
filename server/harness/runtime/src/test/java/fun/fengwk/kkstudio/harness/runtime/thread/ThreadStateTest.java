@@ -575,6 +575,17 @@ class ThreadStateTest {
   }
 
   @Test
+  void staleClockPreservesTimeButAdvancesVersion() {
+    Instant later = CREATED.plusMillis(1);
+    ThreadState stored = state(id(7), id(42), false, 3L, 5L, later);
+    ThreadState regressed = state(id(7), id(42), false, 3L, 6L, CREATED);
+    assertThrows(
+        IllegalArgumentException.class, () -> ThreadState.validateTransition(stored, regressed));
+    assertEquals(stored.touchVersion(later), stored.touchVersion(CREATED));
+    assertEquals(later, stored.setRootYolo(id(9), CREATED).updatedAt());
+  }
+
+  @Test
   void validateTransitionRequiresExactVersionIncrementOnAnyChange() {
     ThreadState stored = state(id(7), id(42), false, 3L, 5L, CREATED);
     assertThrows(
