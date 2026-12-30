@@ -239,6 +239,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       assertNotEquals(
           ownerNodeId, nodeBNodeId, "B must have an independently registered node identity");
       assertTrue(daemon.alive(), "the existing Daemon process must survive its carrier reconnect");
+      // The route is published before B marks its local session READY. Observe B's real
+      // snapshot request before reading the identity of that READY session.
+      Observation readyPull = awaitObservation(IdeAction.LIST_VIEWS, null);
       DaemonConnectionIdentity bIdentity =
           nodeB
               .getBean(EnvironmentDaemonServer.class)
@@ -249,7 +252,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
           bIdentity.daemonInstanceId(),
           "the same Daemon process must own B's READY connection");
 
-      Observation readyPull = awaitObservation(IdeAction.LIST_VIEWS, null);
       assertEquals(bIdentity, readyPull.identity());
       assertEquals(
           null, readyPull.failure(), "B's READY snapshot request must complete successfully");
