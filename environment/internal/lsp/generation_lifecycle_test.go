@@ -12,16 +12,16 @@ import (
 )
 
 // Keeps an acquired generation alive until its calls release it.
-func TestFacade_GenerationSwap(t *testing.T) {
-	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	prepared, err := facade.Prepare([]ServerConfig{{ID: "go", Command: []string{"missing"}, Extensions: []string{".go"}}}, nil)
+func TestService_GenerationSwap(t *testing.T) {
+	owner := testService(&fakeSupervisor{}, PoolOptions{})
+	prepared, err := prepareTestServers(owner, []ServerConfig{{ID: "go", Command: []string{"missing"}, Extensions: []string{".go"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	prepared.Publish()
-	old := facade.current
+	old := owner.current
 	_, release := old.acquire()
-	disabled, err := facade.Prepare(nil, nil)
+	disabled, err := prepareTestServers(owner, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,12 +29,12 @@ func TestFacade_GenerationSwap(t *testing.T) {
 	if old.service.Pool.closing {
 		t.Fatal("old generation closed while a call was still acquired")
 	}
-	if got := facade.Support("/tmp/a.go"); got.Supported || got.Available || got.Language != nil {
+	if got := owner.Support("/tmp/a.go"); got.Supported || got.Available || got.Language != nil {
 		t.Fatalf("disabled support = %#v", got)
 	}
-	facade.FileChanged("/tmp/a.go")
-	if facade.current.service != nil {
-		t.Fatal("disabled facade retained a service generation")
+	owner.FileChanged("/tmp/a.go")
+	if owner.current.service != nil {
+		t.Fatal("disabled owner retained a service generation")
 	}
 	release()
 	select {
@@ -45,33 +45,33 @@ func TestFacade_GenerationSwap(t *testing.T) {
 	if old.service.Pool.Close() != nil {
 		t.Fatal("repeated close returned an error")
 	}
-	if err = facade.Close(); err != nil {
+	if err = owner.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // Verifies publish swaps subsequent generation acquisitions while an old lease stays alive.
-func TestFacade_PublishRoutesGenerations(t *testing.T) {
-	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	first, err := facade.Prepare([]ServerConfig{{ID: "go", Command: []string{"missing-go"}, Extensions: []string{".go"}}}, nil)
+func TestService_PublishRoutesGenerations(t *testing.T) {
+	owner := testService(&fakeSupervisor{}, PoolOptions{})
+	first, err := prepareTestServers(owner, []ServerConfig{{ID: "go", Command: []string{"missing-go"}, Extensions: []string{".go"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first.Publish()
-	old := facade.current
+	old := owner.current
 	oldLease, releaseOld := old.acquire()
 	if oldLease != old.service || oldLease == nil {
 		t.Fatal("old generation did not provide its service")
 	}
-	second, err := facade.Prepare([]ServerConfig{{ID: "java", Command: []string{"missing-java"}, Extensions: []string{".java"}}}, nil)
+	second, err := prepareTestServers(owner, []ServerConfig{{ID: "java", Command: []string{"missing-java"}, Extensions: []string{".java"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	second.Publish()
-	if facade.current == old || facade.current.service == old.service {
+	if owner.current == old || owner.current.service == old.service {
 		t.Fatal("publish did not install a new service generation")
 	}
-	if _, ok := facade.current.service.Discovery.Server("file.java"); !ok {
+	if _, ok := owner.current.service.Discovery.Server("file.java"); !ok {
 		t.Fatal("new service generation did not publish the java server")
 	}
 	if old.service.Pool.closing {
@@ -83,7 +83,7 @@ func TestFacade_PublishRoutesGenerations(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("old generation was not retired after releasing its lease")
 	}
-	if err := facade.Close(); err != nil {
+	if err := owner.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -102,23 +102,23 @@ func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
 	openGate := sync.OnceFunc(func() { close(gate) })
 	defer openGate()
 	supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", terminateGate: gate}
-	facade := NewFacade(supervisor, PoolOptions{ShutdownGrace: time.Millisecond})
-	if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+	owner := testService(supervisor, PoolOptions{ShutdownGrace: time.Millisecond})
+	if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
+	if _, err := owner.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
 		t.Fatal(err)
 	}
-	old := facade.current
+	old := owner.current
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := facade.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"})
+		_, err := owner.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"})
 		result <- err
 	}()
 	waitForFakeRequest(t, supervisor.process, "textDocument/definition")
-	if err := publishServers(t, facade, nil); err != nil {
+	if err := publishServers(t, owner, nil); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
@@ -147,12 +147,12 @@ func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
 }
 
 // Validates prepared-generation retirement and rejects duplicate configurations.
-func TestFacade_PreparedGenerationLifecycle(t *testing.T) {
-	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	if err := publishServers(t, facade, []ServerConfig{{ID: "same", Command: []string{"a"}}, {ID: "same", Command: []string{"b"}}}); err == nil || err.Error() != "duplicate lsp server id: same" {
+func TestService_PreparedGenerationLifecycle(t *testing.T) {
+	owner := testService(&fakeSupervisor{}, PoolOptions{})
+	if err := publishServers(t, owner, []ServerConfig{{ID: "same", Command: []string{"a"}}, {ID: "same", Command: []string{"b"}}}); err == nil || err.Error() != "duplicate lsp server id: same" {
 		t.Fatalf("duplicate configuration error = %v", err)
 	}
-	prepared, err := facade.Prepare(nil, nil)
+	prepared, err := prepareTestServers(owner, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestFacade_PreparedGenerationLifecycle(t *testing.T) {
 	if err = prepared.Retire(); err != nil {
 		t.Fatal(err)
 	}
-	if err = facade.Close(); err != nil {
+	if err = owner.Close(); err != nil {
 		t.Fatal(err)
 	}
 }

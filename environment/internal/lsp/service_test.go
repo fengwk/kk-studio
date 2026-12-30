@@ -25,7 +25,7 @@ func TestService_ActiveClientCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	supervisor := &fakeSupervisor{}
-	service := NewService(discovery, supervisor, PoolOptions{IdleTimeout: time.Hour})
+	service := newSession(discovery, supervisor, PoolOptions{IdleTimeout: time.Hour})
 	support := service.Support(file)
 	if !support.Supported || !support.Available || support.Language == nil || *support.Language != "go" {
 		t.Fatalf("support = %#v", support)

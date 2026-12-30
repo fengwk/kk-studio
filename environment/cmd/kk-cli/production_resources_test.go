@@ -16,10 +16,217 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
-	"google.golang.org/protobuf/proto"
 )
 
-// A broken login profile does not prevent startup; foundation and LSP capability updates remain independent.
+// A broken login profile does not prevent startup; a later foundation sample restores local services.
+func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
+	ctx := context.Background()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	dir := filepath.Join(t.TempDir(), "daemon")
+	if err := native.EnsurePrivateDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	initial := config.DaemonConfig{
+		EnvironmentID: e2eEnvironmentID, DeploymentID: e2eDeploymentID, ConfigPath: filepath.Join(dir, "daemon.json"), DataDir: dir,
+		BashExecutableSetting: &executable,
+	}
+	attempts := 0
+	load := func(context.Context, string) ([]string, error) {
+		attempts++
+		if attempts <= 2 {
+			return nil, errors.New("sample Bash login environment: missing output marker")
+		}
+		return []string{"PATH=" + filepath.Dir(executable)}, nil
+	}
+	var runErr error
+	var loginPath localAgentPath
+	mcpManager := hostmcp.New(ctx, nil, loginTestSupervisor(t))
+	mcpManager.SetAuthority(func() hostmcp.AuthorityStatus {
+		return hostmcp.AuthorityStatus{Ready: true, Changed: make(chan struct{})}
+	})
+	defer mcpManager.Close()
+	networks, cleanupNetworks, err := startNetworks(initial, &runErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupNetworks()
+	servers, cleanupLSP, err := startLanguageServers(ctx, &initial, nil, load, &loginPath, &runErr, mcpManager, networks)
+	if err != nil {
+		t.Fatalf("startup did not tolerate a failed login sample: %v", err)
+	}
+	defer func() {
+		cleanupLSP()
+		if runErr != nil {
+			t.Error(runErr)
+		}
+	}()
+	if servers.Support("test.go").Supported {
+		t.Fatal("LSP capability must start unconfigured")
+	}
+	mcpExecutable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpManager.Publish([]*protocol.McpServer{{
+		Id: "fixture",
+		Transport: &protocol.McpServer_Stdio{Stdio: &protocol.McpStdio{
+			Command: []string{mcpExecutable, "-test.run=^TestCapabilityConfigMCPServer$"},
+			Env:     map[string]string{capabilityConfigMCPFixtureEnv: "1"},
+		}},
+	}})
+	if _, err := mcpManager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}); !errors.Is(err, executionipc.ErrUnavailable) {
+		t.Fatalf("MCP before login environment sample = %v, want unavailable", err)
+	}
+	manager, err := startEnvironmentConfig(initial, servers, networks, load, &loginPath, mcpManager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	snapshot := &protocol.DaemonConfiguration{
+		BashExecutable: &executable,
+	}
+	result, err := manager.Submit(ctx, 1, snapshot)
+	if err != nil || result.Kind != daemonruntime.ConfigFailed || result.Code != "VALIDATION_FAILED" {
+		t.Fatalf("failed sample was not reported as a configuration failure: %v, %v", result.Kind, err)
+	}
+	if servers.Support("test.go").Supported || loginPath.load() != "" {
+		t.Fatal("failed application enabled LSP or published a LocalAgent PATH")
+	}
+	result, err = manager.Submit(ctx, 2, snapshot)
+	if err != nil || result.Kind != daemonruntime.ConfigApplied || !servers.Support("test.go").Supported {
+		t.Fatalf("foundation re-sample failed to restore LSP: %v, %v", result.Kind, err)
+	}
+	if _, err := mcpManager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}); err != nil {
+		t.Fatalf("MCP did not recover after login environment succeeded: %v", err)
+	}
+	if support := servers.Support("test.go"); support.Language == nil || *support.Language != "gopls" || support.Available {
+		t.Fatalf("unapproved server after recovery: %+v", support)
+	}
+	// LocalAgent consumes the published login PATH after the foundation sample.
+	if loginPath.load() != filepath.Dir(executable) {
+		t.Fatal("successful re-sample did not publish PATH for LocalAgent")
+	}
+}
+
+// Prepares resource candidates only when their applied configuration changes.
+func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyA, proxyB := "http://127.0.0.1:8081", "http://127.0.0.1:8082"
+	previous := config.DaemonConfig{BashExecutable: &executable, ProxyURL: &proxyA}
+	environment := []string{"KK_SAMPLE=initial"}
+	load := func(context.Context, string) ([]string, error) { return environment, nil }
+	if _, err := prepareLoginEnvironment(context.Background(), &previous, load); err != nil {
+		t.Fatal(err)
+	}
+	candidate := cloneProductionConfig(previous)
+	servers, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: t.TempDir()}, nil, lsp.PoolOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer servers.Close()
+	initialNetwork := networkForTest(t, proxyA)
+	networks := newNetworkRuntimeStore(initialNetwork)
+	defer func() {
+		if err := networks.close(); err != nil {
+			t.Errorf("close network store: %v", err)
+		}
+	}()
+	prepare := prepareProductionEnvironment(servers, networks, load, new(localAgentPath), nil)
+
+	prepared, err := prepare(context.Background(), candidate, &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noChange := prepared.(*preparedEnvironment)
+	if noChange.network != nil || noChange.lsp != nil {
+		t.Fatalf("unchanged resource candidates = network %t, LSP %t", noChange.network != nil, noChange.lsp != nil)
+	}
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
+	}
+
+	bash := filepath.Join(t.TempDir(), filepath.Base(executable))
+	if err := os.WriteFile(bash, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	bashOnly := cloneProductionConfig(previous)
+	bashOnly.BashExecutable = &bash
+	prepared, err = prepare(context.Background(), bashOnly, &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bashChange := prepared.(*preparedEnvironment)
+	if bashChange.network != nil || bashChange.lsp == nil {
+		t.Fatalf("bash-only candidates = network %t, LSP %t", bashChange.network != nil, bashChange.lsp != nil)
+	}
+
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
+	}
+	environment = []string{"KK_SAMPLE=changed"}
+	prepared, err = prepare(context.Background(), candidate, &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envChange := prepared.(*preparedEnvironment)
+	if envChange.network != nil || envChange.lsp == nil {
+		t.Fatal("login environment change did not rebuild only LSP")
+	}
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
+	}
+	environment = []string{"KK_SAMPLE=initial"}
+
+	candidate.ProxyURL = &proxyB
+	prepared, err = prepare(context.Background(), candidate, &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyChange := prepared.(*preparedEnvironment)
+	if proxyChange.network == nil || proxyChange.lsp != nil {
+		t.Fatalf("proxy-only candidates = network %t, LSP %t", proxyChange.network != nil, proxyChange.lsp != nil)
+	}
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
+	}
+	if err := proxyChange.network.WithResponse(context.Background(), networkTestRequest(t), func(*http.Response) error { return nil }); err == nil || err.Error() != "outbound network is closed" {
+		t.Fatalf("retired proxy candidate exchange error = %v", err)
+	}
+
+	// Capability changes are independent from foundation resource preparation.
+	candidate = cloneProductionConfig(previous)
+	if _, changed, err := servers.Uninstall(t.Context(), "gopls"); err != nil || changed {
+		t.Fatalf("local uninstall: %v %v", changed, err)
+	}
+	prepared, err = prepare(context.Background(), candidate, &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lspOnly := prepared.(*preparedEnvironment)
+	if lspOnly.network != nil || lspOnly.lsp != nil {
+		t.Fatalf("foundation preparation responded to capability-only settings: network %t, LSP %t", lspOnly.network != nil, lspOnly.lsp != nil)
+	}
+
+	current, release, err := networks.acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if current != initialNetwork {
+		t.Fatal("capability-only configuration changed the foundation network")
+	}
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestProductionEnvironmentPublishesAndRetiresNetworkCandidate(t *testing.T) {
 	proxyA, proxyB := "http://127.0.0.1:8081", "http://127.0.0.1:8082"
 	initial := networkForTest(t, proxyA)

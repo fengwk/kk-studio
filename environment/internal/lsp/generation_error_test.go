@@ -42,11 +42,11 @@ func TestQuery_ErrorMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 			supervisor := &fakeSupervisor{}
-			facade := NewFacade(supervisor, PoolOptions{})
-			if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+			owner := testService(supervisor, PoolOptions{})
+			if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 				t.Fatal(err)
 			}
-			output, err := facade.Query(ctx, executionipc.LSPGotoDefinition, args)
+			output, err := owner.Query(ctx, executionipc.LSPGotoDefinition, args)
 			if output != "" || err == nil || err.Error() != tc.want || supervisor.starts != 0 {
 				t.Fatalf("output=%q error=%v starts=%d, want %q without starting a server", output, err, supervisor.starts, tc.want)
 			}
@@ -60,11 +60,11 @@ func TestQuery_ErrorMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		supervisor := &fakeSupervisor{startErr: errors.New("secret spawn details")}
-		facade := NewFacade(supervisor, PoolOptions{})
-		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		owner := testService(supervisor, PoolOptions{})
+		if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
-		output, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, args)
+		output, err := owner.Query(t.Context(), executionipc.LSPGotoDefinition, args)
 		resolvedExecutable, resolveErr := filepath.EvalSymlinks(executable)
 		if resolveErr != nil {
 			t.Fatal(resolveErr)
@@ -73,26 +73,26 @@ func TestQuery_ErrorMapping(t *testing.T) {
 		if output != "" || err == nil || err.Error() != want || errors.Unwrap(err) != nil {
 			t.Fatalf("output=%q error=%v, want %q without a cause", output, err, want)
 		}
-		if err := facade.Close(); err != nil {
+		if err := owner.Close(); err != nil {
 			t.Fatal(err)
 		}
 	})
 
 	t.Run("in-flight cancel", func(t *testing.T) {
 		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", startEntered: make(chan struct{}, 1)}
-		facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
+		owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
 		executable := filepath.Join(t.TempDir(), "fake-lsp")
 		if err := os.WriteFile(executable, []byte("fake"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		queryErr := make(chan error, 1)
 		go func() {
-			_, err := facade.Query(ctx, executionipc.LSPGotoDefinition, args)
+			_, err := owner.Query(ctx, executionipc.LSPGotoDefinition, args)
 			queryErr <- err
 		}()
 		select {
@@ -115,7 +115,7 @@ func TestQuery_ErrorMapping(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("language server did not receive cancellation")
 		}
-		if err := facade.Close(); err != nil {
+		if err := owner.Close(); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -131,16 +131,16 @@ func TestQuery_ErrorMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
-		facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
-		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
+		if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
-		if output, err := facade.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"}); output != "" || err == nil || err.Error() != "Operation timed out" {
+		if output, err := owner.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"}); output != "" || err == nil || err.Error() != "Operation timed out" {
 			t.Fatalf("output=%q error=%v", output, err)
 		}
-		if err := facade.Close(); err != nil {
+		if err := owner.Close(); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -60,7 +60,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		forwarded.Add(1)
 		return json.RawMessage(`{"forwarded":true}`), nil
-	}, nil, nil, manager, nil, nil, storage)
+	}, nil, nil, manager, nil, storage)
 
 	registry := &executionipc.Registry{}
 	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: workspace}

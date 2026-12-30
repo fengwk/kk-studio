@@ -303,12 +303,12 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
 	var loginPath localAgentPath
-	facade, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &loginPath, &cleanupErr, nil)
+	servers, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &loginPath, &cleanupErr, nil, networks)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(closeLSP)
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{}, nil)
+	environmentConfig, err := startEnvironmentConfig(initial, servers, networks, load, &loginPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capabilities := productionCapabilities(facade, temporaryResources, skills, workspaces)
+	capabilities := productionCapabilities(servers, temporaryResources, skills, workspaces)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

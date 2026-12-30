@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"os"
 	"testing"
@@ -24,7 +23,7 @@ import (
 const capabilityConfigMCPFixtureEnv = "KK_CAPABILITY_CONFIG_MCP_SERVER"
 
 // Java owns the control-session fixture; config frames are routed through a real Mux capability
-// host whose LSP and MCP registrations call the production configuration hooks.
+// host with local LSP and the production MCP configuration hook.
 func TestCapabilityConfigInteropPeer(t *testing.T) {
 	address := os.Getenv("KK_CAPABILITY_CONFIG_CONTROL")
 	if address == "" {
@@ -74,9 +73,12 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 		return []string{"PATH=" + os.Getenv("PATH")}, nil
 	}
 	var loginPath localAgentPath
-	facade := lsp.NewFacade(processes, lsp.PoolOptions{})
+	servers, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: t.TempDir()}, processes, lsp.PoolOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() {
-		if err := facade.Close(); err != nil {
+		if err := servers.Close(); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -87,21 +89,9 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 	})
 	defer manager.Close()
 	applier := &capabilityConfigurationApplier{}
-	lspState := &lspConfigurationState{}
-	appliedFoundation := initial
-	awaitFoundation := func(_ context.Context, version int64) (config.DaemonConfig, error) {
-		if appliedFoundation.ConfigVersion < version {
-			return config.DaemonConfig{}, errors.New("fixture foundation revision has not been applied")
-		}
-		return appliedFoundation, nil
-	}
 	registrations := []capability.Registration{
 		{
 			Name: "lsp", Version: capability.Version("lsp"),
-			Configure: func(ctx context.Context, version int64, payload []byte) (string, string) {
-				return configureLSP(ctx, version, payload, applier, lspState, facade,
-					awaitFoundation, load, &loginPath)
-			},
 		},
 		{
 			Name: "mcp", Version: capability.Version("mcp"),
@@ -117,8 +107,8 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 	studioStream, closeMux := startInteropCapabilityHost(t, ctx, host, environmentID)
 	defer closeMux()
 
-	var gotLSPResult, gotMCPResult, proxyApplied bool
-	for !gotLSPResult || !gotMCPResult || !proxyApplied {
+	var gotMCPResult, proxyApplied bool
+	for !gotMCPResult || !proxyApplied {
 		frame, err := protocol.ReadFrame(conn)
 		if err != nil {
 			t.Fatal(err)
@@ -152,11 +142,6 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 			}
 			result := response.GetCapabilityConfigResult()
 			switch result.GetCapability() {
-			case "lsp":
-				if result.GetCode() != "VALIDATION_FAILED" || result.GetField() != "lsp.servers.go.extensions" {
-					t.Fatalf("invalid LSP result = %v", result)
-				}
-				gotLSPResult = true
 			case "mcp":
 				if result.GetCode() != "" || result.GetField() != "" {
 					t.Fatalf("valid MCP config result = %v", result)
@@ -173,7 +158,7 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 				t.Fatalf("build proxy environment config: %v", err)
 			}
 			before := networks.current
-			prepared, err := prepareProductionEnvironment(facade, networks, load, &loginPath, lspState, nil)(ctx, candidate, &initial)
+			prepared, err := prepareProductionEnvironment(servers, networks, load, &loginPath, nil)(ctx, candidate, &initial)
 			if err != nil {
 				t.Fatalf("prepare proxy environment config: %v", err)
 			}
@@ -187,7 +172,6 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			appliedFoundation = candidate
 			if networks.current == before || candidate.ProxyURL == nil || *candidate.ProxyURL != "http://127.0.0.1:18080" {
 				t.Fatal("production proxy configuration was not published")
 			}
