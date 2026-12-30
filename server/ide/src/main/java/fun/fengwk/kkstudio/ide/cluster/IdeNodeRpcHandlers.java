@@ -47,6 +47,15 @@ public class IdeNodeRpcHandlers {
     this.localNodeId = localNodeId;
     this.ideViewService = ideViewService;
     this.browserUseRegistry = browserUseRegistry;
+    rpc.register(
+        IdeNodeRpc.RECOVERY,
+        (peer, request) ->
+            execute(
+                () ->
+                    ideViewService.recovery(
+                        requireLocalOwner(request.environmentId()),
+                        request.command(),
+                        request.principal())));
     rpc.register(IdeNodeRpc.OPEN_VIEW, this::openView);
     rpc.register(IdeNodeRpc.CHANGE_DIRECTORY, this::changeDirectory);
     rpc.register(IdeNodeRpc.COLLAPSE_MOBILE, this::collapseMobile);

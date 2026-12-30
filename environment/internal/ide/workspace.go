@@ -127,6 +127,9 @@ type RecoveryDocument struct {
 // RecoveryBackup is the bounded persistent recovery payload for one managed view. A view created
 // without a directory has no directory, while every captured document still has an absolute path.
 type RecoveryBackup struct {
+	Environment  string             `json:"environment,omitempty"`
+	ActorID      int64              `json:"actorId,omitempty,string"`
+	Version      string             `json:"version,omitempty"`
 	ViewID       string             `json:"viewId"`
 	BindingEpoch string             `json:"bindingEpoch"`
 	Directory    string             `json:"directory,omitempty"`
@@ -200,6 +203,10 @@ func writeRecoveryBackup(config config.DaemonConfig, backup RecoveryBackup, quot
 	path, err := recoveryPath(config, backup.ViewID)
 	if err != nil {
 		return 0, err
+	}
+	if backup.ActorID > 0 {
+		backup.Environment = config.Selector()
+		backup.Version = uuid.New()
 	}
 	data, err := json.Marshal(backup)
 	if err != nil {

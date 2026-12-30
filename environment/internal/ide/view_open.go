@@ -72,6 +72,14 @@ func (s *Service) openCommand(ctx context.Context, command *protocol.IdeCommand)
 	if err := s.convergeAfterCrash(ctx); err != nil {
 		return nil, err
 	}
+	// A caller-selected CREATE id must not turn a later snapshot into a replacement
+	// for a retired view's backup. The per-view lock fences any publication here.
+	for _, prior := range []bool{false, true} {
+		record, err := readRecoveryBackup(s.cfg, parsed.viewID, s.recoveryQuota, prior)
+		if err != nil || record != nil && (record.ActorID != 0 || parsed.actorID != 0) {
+			return nil, NewError("a new view id is required", "STALE_BINDING")
+		}
+	}
 	return s.createView(ctx, parsed, shape, crashAtStart)
 }
 
@@ -92,7 +100,7 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 	}
 	view := &viewRecord{
 		viewID: parsed.viewID, browserSession: parsed.browserSession, eventNode: parsed.eventNode,
-		connectionID: parsed.connectionID, claimID: parsed.claimID, chatSpaceID: parsed.chatSpaceID, bindingEpoch: epoch,
+		connectionID: parsed.connectionID, claimID: parsed.claimID, actorID: parsed.actorID, chatSpaceID: parsed.chatSpaceID, bindingEpoch: epoch,
 		directory: directory, workspacePath: workspacePath, state: viewOpen,
 		createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation,
 	}
@@ -181,7 +189,7 @@ func (s *Service) failOpenRegistration(ctx context.Context, parsed parsedOpen, e
 		cleanupFailed = s.crashRecovery != nil || s.crashUnconverged
 	}
 	if cleanupFailed {
-		view := &viewRecord{viewID: parsed.viewID, browserSession: parsed.browserSession, chatSpaceID: parsed.chatSpaceID, eventNode: parsed.eventNode, connectionID: parsed.connectionID, claimID: parsed.claimID, bindingEpoch: epoch, directory: directory, workspacePath: workspacePath, state: viewClosing, cleanupFailed: true, createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation}
+		view := &viewRecord{viewID: parsed.viewID, browserSession: parsed.browserSession, actorID: parsed.actorID, chatSpaceID: parsed.chatSpaceID, eventNode: parsed.eventNode, connectionID: parsed.connectionID, claimID: parsed.claimID, bindingEpoch: epoch, directory: directory, workspacePath: workspacePath, state: viewClosing, cleanupFailed: true, createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation}
 		_, _ = s.commitRevisionLocked()
 		s.views[view.viewID] = view
 		s.mu.Unlock()
@@ -273,7 +281,7 @@ func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, er
 	if view.bindingEpoch != command.expectedEpoch {
 		return "", NewError("view binding changed", "STALE_BINDING")
 	}
-	if view.chatSpaceID != command.chatSpaceID {
+	if view.actorID != command.actorID || view.chatSpaceID != command.chatSpaceID {
 		return "", NewError("view scope changed", "VIEW_OWNED_BY_OTHER_SESSION")
 	}
 	if s.bindingBlocksResume(command, view) {

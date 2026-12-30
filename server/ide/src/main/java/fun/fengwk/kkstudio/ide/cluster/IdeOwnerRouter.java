@@ -7,6 +7,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO;
 import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -36,6 +38,14 @@ public final class IdeOwnerRouter {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.client = Objects.requireNonNull(client, "client");
     this.local = Objects.requireNonNull(local, "local");
+  }
+
+  public IdeRecoveryResponseDTO recovery(
+      EnvironmentId id, IdeRecoveryRequestDTO request, StudioPrincipal principal) {
+    return route(
+        id,
+        () -> local.recovery(id, request, principal),
+        owner -> client.recovery(id, owner, request, principal));
   }
 
   public EnvironmentIdeViewDTO openView(

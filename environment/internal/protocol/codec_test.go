@@ -143,6 +143,27 @@ func TestCodec_Error(t *testing.T) {
 	}
 }
 
+func TestCodec_IDERecovery(t *testing.T) {
+	command := &IdeCommand{Action: IdeAction_RECOVERY, Recovery: &IdeRecoveryRequest{}}
+	envelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, &Envelope_IdeCommand{IdeCommand: command})
+	if _, err := MarshalEnvelope(envelope); err == nil {
+		t.Fatal("accepted anonymous recovery")
+	}
+	command.ActorId = proto.Int64(7)
+	if _, err := MarshalEnvelope(envelope); err != nil {
+		t.Fatal(err)
+	}
+	result := &IdeResult{Ok: proto.Bool(true), Recovery: &IdeRecoveryResponse{Content: []byte("draft")}}
+	reply := testEnvelope(MessageType_IDE_RESULT, testInvocationID, &Envelope_IdeResult{IdeResult: result})
+	if _, err := MarshalEnvelope(reply); err != nil {
+		t.Fatal(err)
+	}
+	result.Revision = proto.Int64(1)
+	if _, err := MarshalEnvelope(reply); err == nil {
+		t.Fatal("accepted recovery content in snapshot")
+	}
+}
+
 func TestCodec_IDEActions(t *testing.T) {
 	valid := testEnvelope(MessageType_IDE_COMMAND, "invocation-1", &Envelope_IdeCommand{IdeCommand: &IdeCommand{Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testUUID), Mode: IdeOpenMode_CREATE}})
 	if _, err := MarshalEnvelope(valid); err != nil {

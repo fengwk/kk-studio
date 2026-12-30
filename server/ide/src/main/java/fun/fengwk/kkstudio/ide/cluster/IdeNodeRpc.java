@@ -4,6 +4,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 
@@ -43,6 +45,17 @@ public final class IdeNodeRpc {
           Empty.class,
           METADATA_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
+
+  public record Recovery(
+      Long environmentId, IdeRecoveryRequestDTO command, StudioPrincipal principal) {}
+
+  public static final NodeRpc.Procedure<Recovery, IdeRecoveryResponseDTO> RECOVERY =
+      new NodeRpc.Procedure<>(
+          "ide.recovery",
+          Recovery.class,
+          IdeRecoveryResponseDTO.class,
+          METADATA_REQUEST_BYTES,
+          512 * 1024);
 
   private IdeNodeRpc() {}
 

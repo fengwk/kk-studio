@@ -22,6 +22,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,12 +44,14 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeRecoveryResponse;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
@@ -122,6 +125,46 @@ class IdeViewServiceTest {
             Duration.ofMillis(150),
             chatSpaceAccess,
             ideDataGrants);
+  }
+
+  @Test
+  void recoveryUsesPrincipalAndRechecksAccessWithoutView() {
+    var request = new IdeRecoveryRequestDTO(CHAT_SPACE_ID.toString(), "", "", "", 0, 0, false);
+    assertThrows(DomainException.class, () -> service.recovery(ENV, request, PRINCIPAL));
+    assertTrue(transport.commands.isEmpty());
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true, false);
+    transport.replies.add(
+        IdeResult.newBuilder()
+            .setOk(true)
+            .setRecovery(IdeRecoveryResponse.getDefaultInstance())
+            .build());
+    assertThrows(DomainException.class, () -> service.recovery(ENV, request, PRINCIPAL));
+    IdeCommand command = transport.commands.getFirst();
+    assertEquals(IdeAction.RECOVERY, command.getAction());
+    assertEquals(USER_ID.longValue(), command.getActorId());
+    assertFalse(command.hasViewId());
+  }
+
+  @Test
+  void recoveryReadsExactVersionAndOffset() {
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
+    var request =
+        new IdeRecoveryRequestDTO(
+            CHAT_SPACE_ID.toString(), "", VIEW + ".json", CLAIM.toString(), 1, 42, false);
+    transport.replies.add(
+        IdeResult.newBuilder()
+            .setOk(true)
+            .setRecovery(
+                IdeRecoveryResponse.newBuilder()
+                    .setPath("/file")
+                    .setContent(ByteString.copyFromUtf8("中")))
+            .build());
+    var response = service.recovery(ENV, request, PRINCIPAL);
+    assertEquals("5Lit", response.content());
+    var query = transport.commands.getFirst().getRecovery();
+    assertEquals(42, query.getOffset());
+    assertEquals(CLAIM.toString(), query.getVersion());
+    assertFalse(query.getDelete());
   }
 
   @Test
@@ -207,6 +250,7 @@ class IdeViewServiceTest {
     assertEquals(CHAT_SPACE_ID, tickets.consume(ticketValue).orElseThrow().chatSpaceId());
     IdeCommand openCommand = transport.commands.getFirst();
     assertEquals(IdeAction.OPEN_VIEW, openCommand.getAction());
+    assertEquals(USER_ID.longValue(), openCommand.getActorId());
     assertTrue(openCommand.hasChatSpaceId());
     assertEquals(CHAT_SPACE_ID.longValue(), openCommand.getChatSpaceId());
     assertEquals(CHAT_SPACE_ID, snapshot().find(VIEW).orElseThrow().chatSpaceId());

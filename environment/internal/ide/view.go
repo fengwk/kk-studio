@@ -11,6 +11,7 @@ import (
 type viewRecord struct {
 	viewID                string
 	browserSession        string
+	actorID               int64
 	chatSpaceID           int64
 	bindingReleased       bool
 	bindingReleasePending bool
@@ -65,6 +66,7 @@ type claimRecord struct {
 
 type parsedOpen struct {
 	viewID, browserSession, eventNode, connectionID, claimID string
+	actorID                                                  int64
 	chatSpaceID                                              int64
 	mode                                                     protocol.IdeOpenMode
 	directory                                                string

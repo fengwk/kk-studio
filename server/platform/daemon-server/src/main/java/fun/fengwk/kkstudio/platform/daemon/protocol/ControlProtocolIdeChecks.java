@@ -52,6 +52,24 @@ final class ControlProtocolIdeChecks {
       }
       requirePositiveId(true, command.getChatSpaceId(), "ideCommand.chatSpaceId");
     }
+    boolean recovery = command.getAction() == IdeAction.RECOVERY;
+    if (recovery != command.hasRecovery()
+        || command.hasActorId()
+            && (command.getActorId() <= 0
+                || !recovery && command.getAction() != IdeAction.OPEN_VIEW)) {
+      throw new ControlProtocolException("unexpected IDE recovery fields");
+    }
+    if (recovery) {
+      var query = command.getRecovery();
+      if (command.getActorId() <= 0
+          || query.getDocument() < 0
+          || query.getOffset() < 0
+          || query.getKeyBytes().size() > 64
+          || query.getCursorBytes().size() > 64
+          || query.getVersionBytes().size() > 36) {
+        throw new ControlProtocolException("invalid recovery request");
+      }
+    }
     switch (command.getAction()) {
       case RELEASE_CONNECTION -> {
         requireUuid(command.hasEventNodeId(), command.getEventNodeId(), "ideCommand.eventNodeId");
@@ -128,7 +146,7 @@ final class ControlProtocolIdeChecks {
         }
         rejectOpenFields(command);
       }
-      case LIST_VIEWS -> {
+      case LIST_VIEWS, RECOVERY -> {
         if (command.hasViewId()
             || command.hasBrowserSessionId()
             || command.hasEventNodeId()
@@ -184,6 +202,19 @@ final class ControlProtocolIdeChecks {
   static void validateIdeResult(IdeResult result) {
     if (!result.hasOk()) {
       throw new ControlProtocolException("ideResult.ok is required");
+    }
+    if (result.hasRecovery()) {
+      if (!result.getOk()
+          || result.hasCode()
+          || result.hasMessage()
+          || result.hasRevision()
+          || result.getViewsCount() != 0
+          || declaresViewState(result)
+          || result.getRecovery().getEntriesCount() > 64
+          || result.getRecovery().getContent().size() > 256 * 1024) {
+        throw new ControlProtocolException("invalid recovery result");
+      }
+      return;
     }
     if (!result.getOk()) {
       validateFailedIdeResult(result);
