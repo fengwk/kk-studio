@@ -34,15 +34,36 @@ const sharedOuterLayers = ['app', 'features', 'platform'].flatMap((layer) => [
   `../../${layer}`, `../../${layer}/*`, `../../../${layer}`, `../../../${layer}/*`,
 ])
 
-/** Restrict imports from sibling slices of the thread runtime. */
-function runtimeSlices(...slices) {
-  return slices.flatMap((slice) => [
-    `@/features/thread/runtime/${slice}`, `@/features/thread/runtime/${slice}/*`, `../${slice}/*`,
-  ])
+function resolveImport(filename, specifier) {
+  if (typeof specifier !== 'string') return null
+  if (specifier.startsWith('@/')) return path.resolve(srcRoot, specifier.slice(2))
+  return specifier.startsWith('.') ? path.resolve(path.dirname(filename), specifier) : null
+}
+
+function runtimeSlices(slices, message) {
+  return {
+    meta: { type: 'problem', schema: [] },
+    create(context) {
+      function check(node) {
+        const source = node.source ?? node.moduleReference?.expression
+        const target = resolveImport(context.filename, source?.value?.trim())
+        if (!target) return
+        const [slice] = path.relative(runtimeRoot.toLowerCase(), target.toLowerCase()).split(path.sep)
+        if (slices.includes(slice)) context.report({ node: source, message })
+      }
+      return {
+        ImportDeclaration: check,
+        TSImportEqualsDeclaration: check,
+        ExportNamedDeclaration: check,
+        ExportAllDeclaration: check,
+      }
+    },
+  }
 }
 
 const srcRoot = path.resolve(import.meta.dirname, 'src')
 const featureRoot = path.join(srcRoot, 'features')
+const runtimeRoot = path.join(featureRoot, 'thread/runtime')
 
 const featureBoundary = {
   meta: { type: 'problem', schema: [], messages: {
@@ -53,11 +74,7 @@ const featureBoundary = {
     const owner = path.relative(featureRoot, context.filename).split(path.sep)[0]
     function check(node) {
       const source = node.source ?? node.parameter
-      if (typeof source?.value !== 'string') return
-      const specifier = source.value
-      const target = specifier.startsWith('@/')
-        ? path.resolve(srcRoot, specifier.slice('@/'.length))
-        : specifier.startsWith('.') ? path.resolve(path.dirname(context.filename), specifier) : null
+      const target = resolveImport(context.filename, source?.value)
       if (!target) return
       const [layer, ...segments] = path.relative(srcRoot, target).split(path.sep)
       if (layer === 'app') {
@@ -166,43 +183,32 @@ export default tseslint.config(
       'src/features/thread/runtime/thread-timeline/thread-timeline-types.ts',
       'src/features/thread/runtime/thread-timeline/**/*.test.{ts,tsx}',
     ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: runtimeSlices('thread-panel', 'panes', 'queries', 'controllers'),
-              message: 'Timeline projection must not depend on presentation, query, or controller code.',
-            },
-          ],
-        },
-      ],
-    },
+    plugins: { runtime: { rules: { timeline: runtimeSlices(
+      ['thread-panel', 'panes', 'queries', 'controllers'],
+      'Timeline projection must not depend on presentation, query, or controller code.',
+    ) } } },
+    rules: { 'runtime/timeline': 'error' },
   },
   {
     files: ['src/features/thread/runtime/queries/**/*.{ts,tsx}'],
     ignores: ['src/features/thread/runtime/queries/**/*.test.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: runtimeSlices('controllers', 'panes', 'thread-draft'),
-              message: 'Queries only read; hooks that drive operations belong in controllers.',
-            },
-          ],
-        },
-      ],
-    },
+    plugins: { runtime: { rules: { queries: runtimeSlices(
+      ['controllers', 'panes', 'thread-draft'],
+      'Queries only read; hooks that drive operations belong in controllers.',
+    ) } } },
+    rules: { 'runtime/queries': 'error' },
   },
   {
     files: [
       'src/features/thread/runtime/thread-panel/**/*.{ts,tsx}',
       'src/features/thread/runtime/thread-timeline/thread-timeline-types.ts',
     ],
+    plugins: { runtime: { rules: { panel: runtimeSlices(
+      ['queries', 'controllers'],
+      'Portable thread panel receives query results and controller actions from the layer above.',
+    ) } } },
     rules: {
+      'runtime/panel': 'error',
       'no-restricted-imports': [
         'error',
         {
@@ -223,10 +229,6 @@ export default tseslint.config(
               ],
               message:
                 'Portable thread presentation must not depend on query infrastructure or another feature presentation layer.',
-            },
-            {
-              group: runtimeSlices('queries', 'controllers'),
-              message: 'Portable thread panel receives query results and controller actions from the layer above.',
             },
             {
               group: [
