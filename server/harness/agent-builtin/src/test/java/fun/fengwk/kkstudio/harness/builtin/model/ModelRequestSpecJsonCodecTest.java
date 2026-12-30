@@ -65,8 +65,6 @@ class ModelRequestSpecJsonCodecTest {
         () -> codec.decode(expected).toolBindings().add(requestSpec.toolBindings().getFirst()));
   }
 
-  // 测试意图: 组版本与每个成员的 Provider/descriptor/variant 必须完整冻结并严格 round-trip，
-  // 成员切换只派生顶层执行身份，组快照本身不变。
   @Test
   void rejectsEmptyGroupAndNullMember() {
     List<ModelGroupMemberExecution> members = Collections.singletonList(null);
@@ -78,6 +76,8 @@ class ModelRequestSpecJsonCodecTest {
         () -> new ModelGroupExecution(id(201), 9L, List.of(), Set.of(429), 45));
   }
 
+  // 测试意图: 组版本与每个成员的 Provider/descriptor/variant 必须完整冻结并严格 round-trip，
+  // 成员切换只派生顶层执行身份，组快照本身不变。
   @Test
   void roundTripsFrozenGroupExecutionAndSelectsMemberWithoutMutatingGroup() {
     ModelRequestSpec single = hostModelRequest();

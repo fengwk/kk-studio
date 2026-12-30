@@ -354,23 +354,25 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                       }
                       return null;
                     }));
-    holdStore.start();
-    assertTrue(holding.await(5, TimeUnit.SECONDS));
-
     AtomicReference<ProcessResult> result = new AtomicReference<>();
     Thread processThread = new Thread(() -> result.set(fixture.processor.process(claimed)));
-    processThread.start();
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (processThread.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
-      Thread.sleep(10);
-    }
-    assertTrue(
-        System.nanoTime() < deadline, "process must block on the store monitor (claimOwned)");
+    holdStore.start();
+    try {
+      assertTrue(holding.await(5, TimeUnit.SECONDS));
+      processThread.start();
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (processThread.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      assertTrue(
+          System.nanoTime() < deadline, "process must block on the store monitor (claimOwned)");
 
-    fixture.processor.close(); // 所有权前置校验尚未完成，guard 尚未准入。
-    release.countDown();
-    holdStore.join(5000);
-    processThread.join(5000);
+      fixture.processor.close(); // 所有权前置校验尚未完成，guard 尚未准入。
+    } finally {
+      release.countDown();
+      holdStore.join(5000);
+      processThread.join(5000);
+    }
 
     assertEquals(ProcessResult.RESCHEDULED, result.get());
     assertEquals(0, fixture.gateway.admitCalls);
@@ -451,21 +453,24 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
         claim(fixture.store, fixture.invocationId, token(fixture.invocationId, "A"));
     AtomicReference<ProcessResult> resultA = new AtomicReference<>();
     Thread threadA = new Thread(() -> resultA.set(fixture.processor.process(claimedA)));
-    threadA.start();
-    assertTrue(inAdmit.await(5, TimeUnit.SECONDS));
-
-    // 旧 lease 被 dispatcher 重新 claim：删旧行、重建 wake 并以新 token 重新领取。
-    replaceModelWork(fixture);
-    ClaimedWork claimedB =
-        claim(fixture.store, fixture.invocationId, token(fixture.invocationId, "B"));
-    fixture.gateway.queueControlled();
-    assertEquals(ProcessResult.STARTED, fixture.processor.process(claimedB));
-    ControlledRun fresh = fixture.gateway.controlled(fixture.invocationId);
-
+    ControlledRun fresh;
     ControlledRun stale = new ControlledRun();
-    fixture.gateway.queue(stale);
-    release.countDown();
-    threadA.join(5000);
+    threadA.start();
+    try {
+      assertTrue(inAdmit.await(5, TimeUnit.SECONDS));
+
+      // 旧 lease 被 dispatcher 重新 claim：删旧行、重建 wake 并以新 token 重新领取。
+      replaceModelWork(fixture);
+      ClaimedWork claimedB =
+          claim(fixture.store, fixture.invocationId, token(fixture.invocationId, "B"));
+      fixture.gateway.queueControlled();
+      assertEquals(ProcessResult.STARTED, fixture.processor.process(claimedB));
+      fresh = fixture.gateway.controlled(fixture.invocationId);
+      fixture.gateway.queue(stale);
+    } finally {
+      release.countDown();
+      threadA.join(5000);
+    }
 
     assertEquals(ProcessResult.LOST_OWNERSHIP, resultA.get());
     assertTrue(stale.closedWithoutRun.get());
@@ -785,28 +790,31 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             newExecutionExecutor(),
             lifecycle);
     try {
-      assertEquals(
-          ProcessResult.STARTED,
-          processor.process(
-              claim(fixture.store, fixture.invocationId, token(fixture.invocationId, "A"))));
-      assertTrue(entered.await(5, TimeUnit.SECONDS));
-      ExecutionExitFact registered =
-          fixture.store.transaction(
-              tx -> tx.exits().loadUnconfirmed(fixture.baseline.threadId()).getFirst());
-      assertEquals(1, journal.loadAll().records().size(), "PREPARED must cover the live body");
+      ExecutionExitFact registered;
+      try {
+        assertEquals(
+            ProcessResult.STARTED,
+            processor.process(
+                claim(fixture.store, fixture.invocationId, token(fixture.invocationId, "A"))));
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        registered =
+            fixture.store.transaction(
+                tx -> tx.exits().loadUnconfirmed(fixture.baseline.threadId()).getFirst());
+        assertEquals(1, journal.loadAll().records().size(), "PREPARED must cover the live body");
 
-      assertTrue(processor.cancel(fixture.invocationId));
-      awaitTrue(interrupted::get);
-      assertFalse(processor.hasActiveExecution(), "admission entry is removed on cancel");
-      assertEquals(
-          ExecutionExitState.UNCONFIRMED,
-          fixture.store.transaction(
-              tx -> tx.exits().find(registered.executionId()).orElseThrow().state()),
-          "cancelling admission is not physical exit");
-      assertFalse(
-          journal.loadAll().records().isEmpty(), "PREPARED stays until body and resources end");
-
-      release.countDown();
+        assertTrue(processor.cancel(fixture.invocationId));
+        awaitTrue(interrupted::get);
+        assertFalse(processor.hasActiveExecution(), "admission entry is removed on cancel");
+        assertEquals(
+            ExecutionExitState.UNCONFIRMED,
+            fixture.store.transaction(
+                tx -> tx.exits().find(registered.executionId()).orElseThrow().state()),
+            "cancelling admission is not physical exit");
+        assertFalse(
+            journal.loadAll().records().isEmpty(), "PREPARED stays until body and resources end");
+      } finally {
+        release.countDown();
+      }
       var drain = lifecycle.awaitDrain(Duration.ofSeconds(5));
       assertEquals(new LocalExecutionDrain(List.of(), false), drain);
       assertEquals(
@@ -906,41 +914,44 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
 
     AtomicReference<ProcessResult> resultA = new AtomicReference<>();
     Thread threadA = new Thread(() -> resultA.set(fixtureA.processor.process(claimedA)));
-    threadA.start();
-    assertTrue(inHeartbeat.await(5, TimeUnit.SECONDS)); // A 已 prepare 并 attach，暂停在 startHeartbeat。
-
-    // lease 过期，dispatcher 以 token-2 重新 claim；另一实例接管并完成运行（跨实例，A 的 abandoned 检查不可见）。
-    fixtureA.clock.advance(Duration.ofSeconds(61));
-    replaceModelWork(fixtureA);
-    ClaimedWork claimedB =
-        claim(fixtureA.store, fixtureA.invocationId, token(fixtureA.invocationId, "2"));
     FakeGateway gatewayB = new FakeGateway();
-    gatewayB.queueScript(
-        new ModelGateway.Succeeded(
-            new ProviderCompletion(response("done", GenerationStopReason.COMPLETE))));
-    ModelProcessor processorB =
-        new ModelProcessor(
-            fixtureA.store,
-            gatewayB,
-            fixtureA.sink,
-            new ModelProcessorConfig(
-                ignoredTurn -> false,
-                () -> LEASE_CONFIG,
-                () -> NO_RETRY,
-                () -> FALLBACK_DELAY,
-                ModelStreamConfig.DEFAULT,
-                null,
-                providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
-            fixtureA.clock,
-            newScheduler(),
-            Runnable::run,
-            newExecutionExecutor(),
-            TestExecutionLifecycle.create(fixtureA.store, fixtureA.clock));
-    assertEquals(ProcessResult.STARTED, processorB.process(claimedB));
-    awaitTrue(() -> !processorB.hasActiveExecution());
+    threadA.start();
+    try {
+      assertTrue(
+          inHeartbeat.await(5, TimeUnit.SECONDS)); // A 已 prepare 并 attach，暂停在 startHeartbeat。
 
-    release.countDown();
-    threadA.join(5000);
+      // lease 过期，dispatcher 以 token-2 重新 claim；另一实例接管并完成运行（跨实例，A 的 abandoned 检查不可见）。
+      fixtureA.clock.advance(Duration.ofSeconds(61));
+      replaceModelWork(fixtureA);
+      ClaimedWork claimedB =
+          claim(fixtureA.store, fixtureA.invocationId, token(fixtureA.invocationId, "2"));
+      gatewayB.queueScript(
+          new ModelGateway.Succeeded(
+              new ProviderCompletion(response("done", GenerationStopReason.COMPLETE))));
+      ModelProcessor processorB =
+          new ModelProcessor(
+              fixtureA.store,
+              gatewayB,
+              fixtureA.sink,
+              new ModelProcessorConfig(
+                  ignoredTurn -> false,
+                  () -> LEASE_CONFIG,
+                  () -> NO_RETRY,
+                  () -> FALLBACK_DELAY,
+                  ModelStreamConfig.DEFAULT,
+                  null,
+                  providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
+              fixtureA.clock,
+              newScheduler(),
+              Runnable::run,
+              newExecutionExecutor(),
+              TestExecutionLifecycle.create(fixtureA.store, fixtureA.clock));
+      assertEquals(ProcessResult.STARTED, processorB.process(claimedB));
+      awaitTrue(() -> !processorB.hasActiveExecution());
+    } finally {
+      release.countDown();
+      threadA.join(5000);
+    }
 
     assertEquals(ProcessResult.LOST_OWNERSHIP, resultA.get());
     assertEquals(0, fixtureA.gateway.admitCalls, "stale start must never call the gateway");
@@ -1278,14 +1289,15 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
   @Test
   void closeHandsRunningCallsOverToTheNextOwner() {
     Fixture fixture = fixture();
-    Baseline secondBaseline = seedBaseline(fixture.store, NOW);
-    Long secondInvocationId = seedInvocation(fixture.store, secondBaseline, requestSpec(), NOW);
-    fixture.gateway.queueControlled();
     fixture.gateway.queueControlled();
     assertEquals(
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
     ControlledRun first = fixture.gateway.controlled(fixture.invocationId);
+
+    Baseline secondBaseline = seedBaseline(fixture.store, NOW);
+    Long secondInvocationId = seedInvocation(fixture.store, secondBaseline, requestSpec(), NOW);
+    fixture.gateway.queueControlled();
     assertEquals(
         ProcessResult.STARTED, fixture.processor.process(claim(fixture.store, secondInvocationId)));
     ControlledRun second = fixture.gateway.controlled(secondInvocationId);

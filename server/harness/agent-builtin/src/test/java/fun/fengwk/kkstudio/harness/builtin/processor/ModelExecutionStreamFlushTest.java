@@ -840,14 +840,16 @@ class ModelExecutionStreamFlushTest {
     AtomicBoolean firstResult = new AtomicBoolean();
     Thread firstRequest = new Thread(() -> firstResult.set(fixture.execution.requestCheckpoint(1)));
     firstRequest.start();
-    assertTrue(gate.entered.await(1, TimeUnit.SECONDS));
+    try {
+      assertTrue(gate.entered.await(1, TimeUnit.SECONDS));
 
-    // 已有请求在途：重复请求返回 true，但绝不再向 executor 提交第二项任务。
-    assertTrue(fixture.execution.requestCheckpoint(1));
-    assertEquals(1, gate.submissions.get());
-
-    gate.release.countDown();
-    firstRequest.join(TimeUnit.SECONDS.toMillis(5));
+      // 已有请求在途：重复请求返回 true，但绝不再向 executor 提交第二项任务。
+      assertTrue(fixture.execution.requestCheckpoint(1));
+      assertEquals(1, gate.submissions.get());
+    } finally {
+      gate.release.countDown();
+      firstRequest.join(TimeUnit.SECONDS.toMillis(5));
+    }
     assertTrue(firstResult.get());
     assertEquals(List.of(1L), fixture.sink.checkpoints());
 
