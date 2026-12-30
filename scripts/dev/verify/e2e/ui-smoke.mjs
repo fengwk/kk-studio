@@ -38,6 +38,7 @@ import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
 import { openSessionThread, resolveSessionPlacement, UI_LABELS } from './ui/chat-space-helpers.mjs'
 import { waitForFooterEnvironment, waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
+import { assertEntityId } from './ui/wire-ids.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
 
 // Playwright 安装在 client/web/node_modules，直接 import 会找不到包。
@@ -447,7 +448,7 @@ async function main(argv) {
   }
 
   async function landInChatSpace(spaceId) {
-    assert(spaceId && /^[0-9a-f-]{36}$/i.test(spaceId), `invalid space id: ${spaceId}`)
+    assertEntityId(spaceId, 'spaceId')
     await goto(`/spaces/${encodeURIComponent(spaceId)}`)
     await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 20_000 })
     await page.waitForURL(new RegExp(`/spaces/${spaceId}$`), { timeout: 20_000 })

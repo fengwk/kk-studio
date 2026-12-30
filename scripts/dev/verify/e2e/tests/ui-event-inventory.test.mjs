@@ -7,11 +7,18 @@ import { clearChatSpaceBrowserState } from '../ui/chat-space-helpers.mjs'
 import { missingUiCapabilities } from '../lib/ui-capabilities.mjs'
 import { waitForThreadSubscription } from '../ui/chat-space-contracts.mjs'
 
+const deployment = 'abc00000-0000-4000-8000-000000000001'
+const otherDeployment = 'abc00000-0000-4000-8000-000000000002'
+const draftDbName = (userId, deploymentId = deployment) => `kk-studio:${deploymentId}:thread-drafts:${userId}`
+
 function stubAuthFetch(getUserId) {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url, init) => {
-    assert.equal(url, '/api/auth/me')
     assert.equal(init?.credentials, 'same-origin')
+    if (url === '/api/auth/deployment') {
+      return { ok: true, status: 200, json: async () => ({ deploymentId: deployment }) }
+    }
+    assert.equal(url, '/api/auth/me')
     const id = getUserId()
     return id
       ? { ok: true, status: 200, json: async () => ({ id }) }
@@ -78,15 +85,16 @@ test('the Thread reload regression is registered once and needs only the free UI
   assert.deepEqual(missingUiCapabilities(registrations[0]), [])
 })
 
-test('IndexedDB draft observer isolates accounts and rejects invalid schemas', async () => {
+test('IndexedDB draft observer isolates deployments and accounts and rejects invalid schemas', async () => {
   const original = globalThis.indexedDB
   let currentUser = '101'
   const restoreFetch = stubAuthFetch(() => currentUser)
   const threadId = '111'
-  const records = new Map([
-    ['102', { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft' }], appliedStopRequestIds: [] }],
-  ])
-  let activeUser = '101'
+  const aliceDb = draftDbName('101')
+  const bobDb = draftDbName('102')
+  const otherDraft = { threadId, parts: [{ type: 'text', partId: 'other-part', text: 'bob draft' }], appliedStopRequestIds: [] }
+  const records = new Map([[bobDb, otherDraft], [draftDbName('101', otherDeployment), otherDraft]])
+  let activeDb = aliceDb
   let reads = 0
   let closed = 0
   let aliceDbPresent = true
@@ -98,7 +106,7 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
         get: (id) => {
           assert.equal(id, threadId)
           reads += 1
-          const request = { result: records.get(activeUser) }
+          const request = { result: records.get(activeDb) }
           queueMicrotask(() => request.onsuccess())
           return request
         },
@@ -110,10 +118,10 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
     open: (dbName, version) => {
       openedDbNames.push([dbName, version])
       assert.equal(version, 2)
-      activeUser = dbName.slice('kk-studio.thread-drafts:'.length)
+      activeDb = dbName
       const request = { result: database, transaction: { abort: () => { upgradeAborted = true } } }
       queueMicrotask(() => {
-        if (activeUser === '101' && !aliceDbPresent) {
+        if (activeDb === aliceDb && !aliceDbPresent) {
           request.onupgradeneeded?.()
           request.error = new Error('aborted')
           request.onerror()
@@ -134,38 +142,38 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
     async evaluate(predicate, input) { return predicate(input) },
   }
   try {
-    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
-    assert.deepEqual(openedDbNames[0], ['kk-studio.thread-drafts:101', 2])
+    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /thread-drafts:101/)
+    assert.deepEqual(openedDbNames[0], [aliceDb, 2])
 
-    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'older' }], appliedStopRequestIds: [] })
+    records.set(aliceDb, { threadId, parts: [{ type: 'text', partId: 'part', text: 'older' }], appliedStopRequestIds: [] })
     let settled = false
     const pending = expectStorage(page, { threadId }, 'latest').then(() => { settled = true })
     await new Promise(setImmediate)
     assert.equal(settled, false, 'an older committed draft must not release the reload barrier')
-    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
+    records.set(aliceDb, { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
     await pending
     assert.ok(reads >= 2)
     assert.equal(closed, reads)
-    assert.ok(openedDbNames.every(([name, version]) => name === 'kk-studio.thread-drafts:101' && version === 2))
+    assert.ok(openedDbNames.every(([name, version]) => name === aliceDb && version === 2))
 
     // Extra part fields, other-account databases, and missing rows cannot release the observer.
-    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest', extra: true }], appliedStopRequestIds: [] })
-    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
-    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }] })
-    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
-    records.set('101', { threadId, parts: [], appliedStopRequestIds: [] })
+    records.set(aliceDb, { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest', extra: true }], appliedStopRequestIds: [] })
+    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /thread-drafts:101/)
+    records.set(aliceDb, { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }] })
+    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /thread-drafts:101/)
+    records.set(aliceDb, { threadId, parts: [], appliedStopRequestIds: [] })
     await expectStorage(page, { threadId }, null, { timeoutMs: 20 })
-    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
-    records.set('102', { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft', extra: true }], appliedStopRequestIds: [] })
+    records.set(aliceDb, { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
+    records.set(bobDb, { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft', extra: true }], appliedStopRequestIds: [] })
     currentUser = '102'
-    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:102/)
+    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /thread-drafts:102/)
     currentUser = '101'
 
     // 无记录（以及缺库时中止升级）均不得误报通过。
-    records.delete('101')
-    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
+    records.delete(aliceDb)
+    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /thread-drafts:101/)
     aliceDbPresent = false
-    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
+    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /thread-drafts:101/)
     assert.equal(upgradeAborted, true)
   } finally {
     restoreFetch()
@@ -174,42 +182,33 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
   }
 })
 
-test('clearChatSpaceBrowserState scopes to the authenticated user without scanning', async () => {
-  const original = globalThis.localStorage
+test('clearChatSpaceBrowserState removes only current deployment and account keys from their respective stores', async () => {
+  const { localStorage, sessionStorage } = globalThis
   const restoreFetch = stubAuthFetch(() => '101')
   const spaceId = '103'
-  const bobPanes = `chat-space-panes:${JSON.stringify(['102', spaceId])}`
-  const bobSidebar = `chat-space-sidebar:${JSON.stringify(['102', spaceId])}`
-  const alicePanes = `chat-space-panes:${JSON.stringify(['101', spaceId])}`
-  const aliceSidebar = `chat-space-sidebar:${JSON.stringify(['101', spaceId])}`
-  const entries = new Map([
-    [bobPanes, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'draft-b' } } })],
-    [bobSidebar, '{"width":260}'],
+  const key = (deploymentId, kind, userId) => `kk-studio:${deploymentId}:chat-space-${kind}:${JSON.stringify([userId, spaceId])}`
+  const panes = new Set([
+    key(deployment, 'panes', '101'), key(deployment, 'panes', '102'), key(otherDeployment, 'panes', '101'),
   ])
-  let keyScanCount = 0
-  globalThis.localStorage = {
-    getItem: (k) => entries.get(k) ?? null,
-    setItem: (k, v) => entries.set(k, String(v)),
-    removeItem: (k) => entries.delete(k),
-    key: () => { keyScanCount += 1; return null },
-  }
+  const sidebars = new Set([
+    key(deployment, 'sidebar', '101'), key(deployment, 'sidebar', '102'), key(otherDeployment, 'sidebar', '101'),
+  ])
+  // The stores implement only targeted removal, so a scan or clear is an error.
+  globalThis.sessionStorage = { removeItem: k => panes.delete(k) }
+  globalThis.localStorage = { removeItem: k => sidebars.delete(k) }
   const page = {
     url: () => 'http://127.0.0.1:5173/',
     evaluate: (fn, arg) => fn(arg),
   }
   try {
-    const fixture = { space: { id: spaceId } }
-    entries.set(alicePanes, '{"focusedPaneId":"p1","bindings":{}}')
-    entries.set(aliceSidebar, '{"width":280}')
-    await clearChatSpaceBrowserState(page, fixture)
-    assert.equal(keyScanCount, 0)
-    assert.equal(entries.has(alicePanes), false)
-    assert.equal(entries.has(aliceSidebar), false)
-    assert.equal(entries.has(bobPanes), true)
-    assert.equal(entries.has(bobSidebar), true)
+    await clearChatSpaceBrowserState(page, { space: { id: spaceId } })
+    assert.deepEqual([...panes], [key(deployment, 'panes', '102'), key(otherDeployment, 'panes', '101')])
+    assert.deepEqual([...sidebars], [key(deployment, 'sidebar', '102'), key(otherDeployment, 'sidebar', '101')])
   } finally {
     restoreFetch()
-    if (original === undefined) delete globalThis.localStorage
-    else globalThis.localStorage = original
+    if (localStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = localStorage
+    if (sessionStorage === undefined) delete globalThis.sessionStorage
+    else globalThis.sessionStorage = sessionStorage
   }
 })

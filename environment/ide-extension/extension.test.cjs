@@ -593,6 +593,127 @@ test('snapshots ordinary dirty text and reports opaque editor state as incomplet
   } finally { context.host.dispose() }
 })
 
+test('snapshots confirmed text and modified diff tabs as canonical references without reading shared text', async (t) => {
+  const alias = contextUri('/home/user/alias.txt')
+  const original = contextUri('/home/user/original.txt')
+  const draft = { path: '/home/user/canonical.txt', revision: '9007199254740993' }
+  const modified = { path: '/home/user/modified.txt', revision: '17' }
+  const fake = fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [
+    { tabs: [
+      { input: new FakeTabInputText(alias), isDirty: true, kkStudioDraft: draft },
+      { input: new FakeTabInputTextDiff(original, contextUri(modified.path)), isDirty: true, kkStudioDraft: modified },
+    ] },
+    { tabs: [{ input: new FakeTabInputText(contextUri(draft.path)), isDirty: true, kkStudioDraft: { ...draft } }] },
+  ] })
+  let sharedReads = 0
+  fake.vscode.workspace.textDocuments.push(
+    { uri: alias, isDirty: true, getText: () => { sharedReads += 1; throw new Error('shared body is not observable') } },
+    { uri: original, isDirty: true, getText: () => 'native\ntext' },
+  )
+  const context = setup(fake)
+  t.after(() => context.host.dispose())
+  assert.deepEqual(await command(context, 'snapshot', { maxBytes: 1024 }), expectedReply(context, 'cmd-1', {
+    ok: true, documents: [draft, modified, { path: original.fsPath, text: 'native\ntext' }], omitted: 0, complete: true,
+  }))
+  assert.equal(sharedReads, 0)
+})
+
+test('does not treat one confirmed tab as proof for another dirty tab of the same draft', async (t) => {
+  const draft = { path: '/home/user/canonical.txt', revision: '9' }
+  const alias = contextUri('/home/user/alias.txt')
+  const other = { input: new FakeTabInputText(alias), isDirty: true }
+  const tabs = [{ input: new FakeTabInputText(alias), isDirty: true, kkStudioDraft: draft }, other]
+  const fake = fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs }] })
+  let sharedReads = 0
+  fake.vscode.workspace.textDocuments.push({
+    uri: alias, isDirty: true, getText: () => { sharedReads += 1; return 'not native text' },
+  })
+  const context = setup(fake)
+  t.after(() => context.host.dispose())
+  const unconfirmed = await command(context, 'snapshot')
+  assert.deepEqual(unconfirmed.documents, [draft])
+  assert.equal(unconfirmed.complete, false)
+  assert.ok(unconfirmed.omitted > 0)
+
+  const canonical = contextUri(draft.path)
+  other.input = new FakeTabInputText(canonical)
+  fake.vscode.workspace.textDocuments.push({ ...fake.vscode.workspace.textDocuments[0], uri: canonical })
+  const atCanonicalPath = await command(context, 'snapshot')
+  assert.deepEqual(atCanonicalPath.documents, [draft])
+  assert.equal(atCanonicalPath.complete, false)
+  assert.ok(atCanonicalPath.omitted > 0)
+
+  other.kkStudioDraft = { ...draft, revision: '10' }
+  const conflicting = await command(context, 'snapshot')
+  assert.deepEqual(conflicting.documents, [])
+  assert.equal(conflicting.complete, false)
+  assert.ok(conflicting.omitted > 0)
+  assert.equal(sharedReads, 0)
+})
+
+test('omits invalid draft metadata and never uses it on a clean or unknown tab', async (t) => {
+  const uri = contextUri('/home/user/alias.txt')
+  const draft = { path: '/home/user/canonical.txt', revision: '1' }
+  const tab = { input: new FakeTabInputText(uri), isDirty: true, kkStudioDraft: draft }
+  const fake = fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs: [tab] }] })
+  let sharedReads = 0
+  fake.vscode.workspace.textDocuments.push({
+    uri, isDirty: true, getText: () => { sharedReads += 1; return 'not native text' },
+  })
+  const context = setup(fake)
+  t.after(() => context.host.dispose())
+  const assertOmitted = async () => {
+    const snapshot = await command(context, 'snapshot')
+    assert.deepEqual(snapshot.documents, [])
+    assert.equal(snapshot.complete, false)
+    assert.ok(snapshot.omitted > 0)
+  }
+  for (const invalid of [
+    { ...draft, revision: '0' },
+    { ...draft, revision: 2 },
+    { ...draft, path: 'relative.txt' },
+    { ...draft, path: '/home/user/../canonical.txt' },
+    { ...draft, path: `/home/user/${'𐐀'.repeat(2048)}` },
+  ]) {
+    tab.kkStudioDraft = invalid
+    await assertOmitted()
+  }
+  tab.isDirty = false
+  tab.kkStudioDraft = draft
+  await assertOmitted()
+  assert.equal(sharedReads, 0)
+
+  fake.vscode.workspace.textDocuments = []
+  tab.isDirty = true
+  tab.input = { uri }
+  await assertOmitted()
+})
+
+test('counts native text and shared references against the same encoded byte budget', async (t) => {
+  const draft = { path: '/home/user/共享.txt', revision: '25' }
+  const native = { path: '/home/user/native.txt', text: 'native\ntext' }
+  const tab = { input: new FakeTabInputText(contextUri(draft.path)), isDirty: true, kkStudioDraft: draft }
+  const fake = fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs: [tab] }] })
+  fake.vscode.workspace.textDocuments.push({ uri: contextUri(native.path), isDirty: true, getText: () => native.text })
+  const context = setup(fake)
+  t.after(() => context.host.dispose())
+  const bytes = (entry) => Buffer.byteLength(JSON.stringify(entry), 'utf8')
+  const total = bytes(draft) + bytes(native)
+  const exact = await command(context, 'snapshot', { maxBytes: total })
+  assert.deepEqual(exact.documents, [draft, native])
+  assert.equal(exact.complete, true)
+  const limited = await command(context, 'snapshot', { maxBytes: total - 1 })
+  assert.deepEqual(limited.documents, [draft])
+  assert.equal(limited.complete, false)
+  assert.equal(limited.omitted, 1)
+
+  fake.vscode.workspace.textDocuments = []
+  const tooSmall = await command(context, 'snapshot', { maxBytes: bytes(draft) - 1 })
+  assert.deepEqual(tooSmall.documents, [])
+  assert.equal(tooSmall.complete, false)
+  assert.equal(tooSmall.omitted, 1)
+})
+
 test('omits snapshot documents that exceed the requested byte budget', async () => {
   const context = setup()
   context.fake.vscode.workspace.textDocuments.push({
@@ -657,6 +778,16 @@ test('reports dirty documents beyond the per-snapshot limit as omissions', async
     assert.equal(snapshot.documents.length, 256)
     assert.equal(snapshot.omitted, 1)
     assert.equal(snapshot.complete, false)
+
+    const draft = { path: '/home/user/shared.txt', revision: '7' }
+    context.fake.vscode.window.tabGroups.all = [{ tabs: [
+      { input: new FakeTabInputText(contextUri(draft.path)), isDirty: true, kkStudioDraft: draft },
+    ] }]
+    const mixed = await command(context, 'snapshot', { maxBytes: 4 * 1024 * 1024 })
+    assert.equal(mixed.documents.length, 256)
+    assert.deepEqual(mixed.documents[0], draft)
+    assert.equal(mixed.omitted, 2)
+    assert.equal(mixed.complete, false)
   } finally { context.host.dispose() }
 })
 

@@ -7,11 +7,6 @@ import {
   assertExpiresNearThirtyMinutes,
   assertUninstallScript,
 } from '../cases/environment-install-config.mjs'
-import {
-  assertDaemonConfig,
-  daemonConfigFixture,
-  environmentCreateBody,
-} from '../lib/fixtures.mjs'
 import { ALL_CASES, getCase } from '../run-matrix.mjs'
 import { httpJsonAnonymous, setStudioCookie } from '../lib/http.mjs'
 
@@ -71,17 +66,8 @@ test('environment card-config case is a free L1 matrix case', () => {
   assert.deepEqual(Array.from(caseDef.requires), [])
 })
 
-test('canonical daemon config has exactly the expected fields', () => {
-  // Test intent: reject unknown daemon config fields in the shared round-trip assertion.
-  const config = daemonConfigFixture()
-  assert.deepEqual(config.builtinAgentsMdPaths, ['~/.agents/AGENTS.md'])
-  assert.doesNotThrow(() => assertDaemonConfig(config))
-  assert.doesNotThrow(() => assertDaemonConfig(daemonConfigFixture({ builtinAgentsMdPaths: [] })))
-  assert.throws(() => assertDaemonConfig({ ...config, unknownField: null }), /daemonConfig/)
-})
-
-test('environment card-config case exercises CAS persistence, version advance and hard rejection', async () => {
-  // Test intent: recorder proves the matrix case executes version conflict, writes, rejects invalid data and cleans up.
+function recordCardConfig({ unexpectedReadField = false } = {}) {
+  const configFields = ['bashExecutable', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent']
   const environmentId = '9007199254740992'
   let version = '0'
   let note = null
@@ -93,6 +79,7 @@ test('environment card-config case exercises CAS persistence, version advance an
       requests.push({ method, path, body })
       if (method === 'POST' && path === '/api/platform/environments') {
         assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'name', 'note'])
+        assert.deepEqual(Object.keys(body.daemonConfig).sort(), [...configFields].sort())
         note = body.note
         saved = body.daemonConfig
         return { json: { id: environmentId, name: body.name, note, relayOnly: false, daemonConfig: saved, version } }
@@ -109,9 +96,9 @@ test('environment card-config case exercises CAS persistence, version advance an
           || config == null
           || typeof config !== 'object'
           || Array.isArray(config)
-          || Object.keys(config).some((key) => !['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent'].includes(key))
+          || Object.keys(config).some((key) => !configFields.includes(key))
           || !Array.isArray(config.builtinAgentsMdPaths)
-          || (config.lsp != null && Object.values(config.lsp.servers).some((server) => !Array.isArray(server.extensions) || server.extensions.length === 0))
+          || !/^https?:\/\//.test(config.proxyUrl)
         ) {
           throw problemError(400, 'validation', 'environment daemonConfig is invalid', path)
         }
@@ -122,7 +109,8 @@ test('environment card-config case exercises CAS persistence, version advance an
         return { json: { id: environmentId, note, relayOnly: false, daemonConfig: saved, version } }
       }
       if (method === 'GET' && path === `/api/platform/environments/${environmentId}`) {
-        return { json: { id: environmentId, note, relayOnly: false, daemonConfig: saved, version } }
+        const daemonConfig = unexpectedReadField ? { ...saved, lsp: null } : saved
+        return { json: { id: environmentId, note, relayOnly: false, daemonConfig, version } }
       }
       if (method === 'DELETE' && path.startsWith(`/api/platform/environments/${environmentId}?`)) {
         assert.ok(path.includes(`expectedVersion=${version}`))
@@ -133,12 +121,30 @@ test('environment card-config case exercises CAS persistence, version advance an
     },
   }
 
+  return { ctx, requests, state: () => ({ version, note, saved, deleted }) }
+}
+
+test('environment card-config case exercises CAS persistence, version advance and hard rejection', async () => {
+  const { ctx, requests, state } = recordCardConfig()
   await getCase(CASE_ID).run(ctx)
+  const { version, note, saved, deleted } = state()
   assert.equal(version, '2')
   assert.equal(note, 'e2e environment note')
-  assert.equal(saved.lsp.servers.jdtls.command[0], '/usr/bin/jdtls')
+  assert.deepEqual(saved, {
+    bashExecutable: '/bin/bash',
+    proxyUrl: 'http://127.0.0.1:7890',
+    builtinAgentsMdPaths: [],
+    localAgent: { maxConcurrentSessions: 3 },
+  })
+  assert.ok(requests.some(({ method, body }) => method === 'PUT' && body.daemonConfig?.lsp))
   assert.equal(deleted, true)
   assert.equal(requests.filter((request) => request.method === 'POST' && request.path === '/api/platform/environments').length, 1)
+})
+
+test('environment card-config case rejects a stale LSP response field and still cleans up', async () => {
+  const { ctx, state } = recordCardConfig({ unexpectedReadField: true })
+  await assert.rejects(() => getCase(CASE_ID).run(ctx), { code: 'ERR_ASSERTION', message: /lsp/ })
+  assert.equal(state().deleted, true)
 })
 
 test('environment install-script case is a free L1 case using bind-codes and OS-only script queries', () => {
@@ -168,7 +174,7 @@ test('environment install case verifies binding codes and official OS installer 
   const anonymousCalls = []
   const secrets = []
   const card = {
-    id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: daemonConfigFixture(),
+    id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: {},
     status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   }
