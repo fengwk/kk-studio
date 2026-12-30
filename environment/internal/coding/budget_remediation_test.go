@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -407,7 +408,14 @@ func TestP0T2ReadNonImageMediaAndOriginalImageBoundReadWhenFileGrowsAfterStat(t 
 			MaxOutputBytes: 1 << 20,
 		}
 		args := arguments{Path: path, Offset: 1, Limit: DefaultReadLimit, ColumnOffset: 1}
-		got, err := readFile(context.Background(), call, args, 100, nil)
+		file, err := os.OpenFile(path, os.O_RDONLY|readOpenFlags, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := readFile(context.Background(), call, args, file, 100, nil)
+		if closeErr := file.Close(); !errors.Is(closeErr, os.ErrClosed) {
+			t.Fatalf("budget rejection did not close the file: %v", closeErr)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -433,7 +441,14 @@ func TestP0T2ReadNonImageMediaAndOriginalImageBoundReadWhenFileGrowsAfterStat(t 
 			ImageInputTier: runtime.ImageInputTierOriginal,
 		}
 		args := arguments{Path: path, Offset: 1, Limit: DefaultReadLimit, ColumnOffset: 1}
-		got, err := readFile(context.Background(), call, args, 100, nil)
+		file, err := os.OpenFile(path, os.O_RDONLY|readOpenFlags, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := readFile(context.Background(), call, args, file, 100, nil)
+		if closeErr := file.Close(); !errors.Is(closeErr, os.ErrClosed) {
+			t.Fatalf("budget rejection did not close the file: %v", closeErr)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

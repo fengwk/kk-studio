@@ -50,17 +50,45 @@ func (p Provider) readCapability(ctx context.Context, call runtime.CapabilityCal
 		return errorResult(call.InvocationID, err), nil
 	}
 
-	info, err := os.Stat(args.Path)
+	checked, err := statReadPath(args.Path)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
-	if info.IsDir() {
-		return readDirectory(ctx, call, args)
-	}
-	if !info.Mode().IsRegular() {
+	if !checked.IsDir() && !checked.Mode().IsRegular() {
 		return errorResult(call.InvocationID, rejectInput("path is not a regular file")), nil
 	}
-	return readFile(ctx, call, args, info.Size(), p.LSPStatus)
+	file, err := os.OpenFile(args.Path, os.O_RDONLY|readOpenFlags, 0)
+	if err != nil {
+		return errorResult(call.InvocationID, err), nil
+	}
+	opened, err := verifyReadHandle(file, checked)
+	if err != nil {
+		return errorResult(call.InvocationID, err), nil
+	}
+	if opened.IsDir() {
+		return readDirectory(ctx, call, args, file)
+	}
+	return readFile(ctx, call, args, file, opened.Size(), p.LSPStatus)
+}
+
+// verifyReadHandle checks the opened object's type and identity before any content is read.
+// On failure it closes the handle; on success the reader takes ownership.
+func verifyReadHandle(file *os.File, checked os.FileInfo) (os.FileInfo, error) {
+	opened, err := file.Stat()
+	if err == nil {
+		switch {
+		case checked.IsDir() && !opened.IsDir():
+			err = rejectInput("path is not a directory")
+		case !checked.IsDir() && !opened.Mode().IsRegular():
+			err = rejectInput("path is not a regular file")
+		case !os.SameFile(checked, opened):
+			err = rejectInput("path changed before it could be read")
+		}
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return opened, nil
 }
 
 // acquireReadPath checks both the original path (so a replaced managed file
@@ -117,11 +145,7 @@ func decodeReadArguments(call runtime.CapabilityCall) (arguments, error) {
 
 // readDirectory renders one page of a directory listing in deterministic lexicographic order,
 // streaming ReadDir batches and capping both total entries and buffered entry-name memory.
-func readDirectory(ctx context.Context, call runtime.CapabilityCall, args arguments) (runtime.CapabilityResult, error) {
-	dir, err := os.Open(args.Path)
-	if err != nil {
-		return errorResult(call.InvocationID, err), nil
-	}
+func readDirectory(ctx context.Context, call runtime.CapabilityCall, args arguments, dir *os.File) (runtime.CapabilityResult, error) {
 	defer dir.Close()
 
 	windowCap := 0
@@ -244,11 +268,7 @@ func directoryContinuation(offset, shownEnd, total int) string {
 }
 
 // readFile dispatches a regular file to its image, other-media or text reader.
-func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, size int64, lspStatus lspStatusFunc) (runtime.CapabilityResult, error) {
-	file, err := os.Open(args.Path)
-	if err != nil {
-		return errorResult(call.InvocationID, err), nil
-	}
+func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, file *os.File, size int64, lspStatus lspStatusFunc) (runtime.CapabilityResult, error) {
 	probe, err := probeMedia(file)
 	if err != nil {
 		file.Close()
@@ -275,7 +295,7 @@ func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, 
 		if tier == imagescaler.Original && call.MaxOutputBytes > 0 && call.MaxOutputBytes < imagescaler.MaxInputBytes {
 			readLimit = call.MaxOutputBytes + 1
 		}
-		data, err := readAllAndClose(file, readLimit)
+		data, err := readAllAndClose(file, size, readLimit)
 		if err != nil {
 			return errorResult(call.InvocationID, err), nil
 		}
@@ -292,7 +312,7 @@ func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, 
 	}
 	if mediaType != "" {
 		// The file can grow after Stat, so bound the read by the tool output budget + 1 byte.
-		data, err := readAllAndClose(file, mediaReadLimit(call))
+		data, err := readAllAndClose(file, size, mediaReadLimit(call))
 		if err != nil {
 			return errorResult(call.InvocationID, err), nil
 		}
@@ -341,14 +361,10 @@ func imageInputLimitError(call runtime.CapabilityCall, size int64) runtime.Capab
 }
 
 // readAllAndClose rewinds the file and reads up to limit bytes (zero means no limit).
-func readAllAndClose(file *os.File, limit int64) ([]byte, error) {
+func readAllAndClose(file *os.File, sizeHint, limit int64) ([]byte, error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		file.Close()
 		return nil, err
-	}
-	var sizeHint int64
-	if info, err := file.Stat(); err == nil && info.Size() > 0 {
-		sizeHint = info.Size()
 	}
 	data, readErr := readBoundedStream(file, sizeHint, limit)
 	closeErr := file.Close()
