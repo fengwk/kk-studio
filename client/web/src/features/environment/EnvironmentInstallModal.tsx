@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { CopyTextButton } from '@/shared/ui/controls/CopyTextButton'
@@ -52,7 +52,7 @@ export function EnvironmentInstallModal({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const [installCommand, setInstallCommand] = useState<string | null>(null)
+  const [installCommand, setInstallCommand] = useState<{ text: string; expiresAt: number } | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
   const active = useRef(true)
   const busy = useRef(false)
@@ -73,6 +73,18 @@ export function EnvironmentInstallModal({
     }
   }, [])
 
+  const expireCommand = useCallback(() => {
+    setInstallCommand(null)
+    setFeedback(null)
+    setError(t('ai.environment.install.expired'))
+  }, [t])
+
+  useEffect(() => {
+    if (!installCommand) return
+    const timer = window.setTimeout(expireCommand, installCommand.expiresAt - Date.now())
+    return () => window.clearTimeout(timer)
+  }, [installCommand, expireCommand])
+
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (busy.current) return
@@ -82,17 +94,22 @@ export function EnvironmentInstallModal({
     setFeedback(null)
     try {
       let command: string
+      let expiresAt = Infinity
       if (uninstall) {
         command = generateUninstallCommand(commandOrigin, getDeploymentId(), environment.id, os, deleteCardData)
       } else {
         const issued = await environmentService.createBindCode(environment.id, expectedVersion)
         if (!active.current) return
+        expiresAt = issued.expiresAt
+        if (Date.now() >= expiresAt) return expireCommand()
         setInstallCommand(null)
+        setError(null)
         command = generateInstallCommand(commandOrigin, getDeploymentId(), environment.id, os, issued.code)
-        setInstallCommand(command)
+        setInstallCommand({ text: command, expiresAt })
       }
-      const copied = await copyTextToClipboard(command, { shouldFallback: () => active.current })
-      if (!active.current) return
+      const valid = () => active.current && Date.now() < expiresAt
+      const copied = await copyTextToClipboard(command, { shouldFallback: valid })
+      if (!valid()) return
       if (copied) {
         setFeedback(t(uninstall ? 'ai.environment.install.uninstallCopied' : 'ai.environment.install.installCopied'))
       } else {
@@ -185,10 +202,17 @@ export function EnvironmentInstallModal({
             </div>
           )}
           {installCommand && (
-            <div className="install-command" role="group" aria-label={commandLabel}>
-              <textarea aria-label={commandLabel} readOnly rows={5} value={installCommand} />
+            <div className="install-command" role="group" aria-label={commandLabel}
+              onClickCapture={event => {
+                // 后台标签页的到期定时器可能被延迟。
+                if (Date.now() >= installCommand.expiresAt) {
+                  event.stopPropagation()
+                  expireCommand()
+                }
+              }}>
+              <textarea aria-label={commandLabel} readOnly rows={5} value={installCommand.text} />
               <CopyTextButton
-                source={installCommand}
+                source={installCommand.text}
                 label={t('ai.environment.install.copyCommand')}
                 copiedLabel={t('shared.copied')}
                 failedLabel={t('ai.environment.install.clipboardFailed')}

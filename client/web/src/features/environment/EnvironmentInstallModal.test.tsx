@@ -119,6 +119,53 @@ describe('EnvironmentInstallModal', () => {
     expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('30', '7')
   })
 
+  it('blocks expired copies even before the timer runs and rejects already expired issuance', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 })
+    try {
+      const expiresAt = Date.now() + 1000
+      vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'first-code', expiresAt })
+      open()
+      await act(async () => { copyInstall().click() })
+      vi.setSystemTime(expiresAt)
+      await act(async () => { screen.getByRole('button', { name: '复制命令' }).click() })
+      expect(screen.getByRole('alert')).toHaveTextContent('已过期')
+      await act(async () => { copyInstall().click() })
+      expect(environmentService.createBindCode).toHaveBeenCalledTimes(2)
+      expect(copyTextToClipboard).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('textbox', { name: commandLabel })).toBeNull()
+      expect(screen.getByRole('alert')).toHaveTextContent('已过期')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('retires the command at the issued deadline until explicit reissue', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 })
+    try {
+      vi.mocked(environmentService.createBindCode)
+        .mockResolvedValueOnce({ code: 'first-code', expiresAt: Date.now() + 5000 })
+        .mockResolvedValueOnce({ code: 'second-code', expiresAt: Date.now() + 10000 })
+      open()
+      await act(async () => { copyInstall().click() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(4999) })
+      const inline = () => screen.getByRole('button', { name: '复制命令' })
+      await act(async () => { inline().click() })
+      expect(vi.mocked(copyTextToClipboard).mock.calls[1]?.[0]).toBe(expectedInstallCommand('linux', 'first-code'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(screen.queryByRole('button', { name: '复制命令' })).toBeNull()
+      expect(screen.queryByRole('textbox', { name: commandLabel })).toBeNull()
+      expect(screen.getByRole('alert')).toHaveTextContent('已过期')
+      expect(environmentService.createBindCode).toHaveBeenCalledTimes(1)
+      await act(async () => { copyInstall().click() })
+      await act(async () => { inline().click() })
+      expect(environmentService.createBindCode).toHaveBeenCalledTimes(2)
+      const next = expectedInstallCommand('linux', 'second-code')
+      expect(vi.mocked(copyTextToClipboard).mock.calls.slice(2).map(([text]) => text)).toEqual([next, next])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('replaces the command with a newly issued code on another main click', async () => {
     vi.mocked(environmentService.createBindCode)
       .mockResolvedValueOnce({ code: 'first-code', expiresAt: Date.now() + 1_800_000 })

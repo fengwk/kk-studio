@@ -163,6 +163,34 @@ describe('useIdeSessionRenewal', () => {
     expect(onProbeFailureOrStopped).not.toHaveBeenCalled()
   })
 
+  it.each(['view', 'all'])('ignores a late probe after %s cleanup and same-binding restart', async scope => {
+    const serverTime = 1_700_000_000_000
+    const expiresAt = serverTime + 3_600_000
+    let finishOld!: () => void
+    probeMock.mockReturnValueOnce(new Promise(resolve => {
+      finishOld = () => resolve({ serverTime, expiresAt: expiresAt - 1000 })
+    })).mockResolvedValue({ serverTime, expiresAt })
+    const view = makeReadyView()
+    const { result } = renderHook(() => useIdeSessionRenewal({
+      viewsRef: useRef({ [VIEW]: view }),
+      mountedRef: useRef(true),
+      sessionReady: () => true,
+      updateView: (_, __, patch) => Object.assign(view, patch),
+      onBindingConflict: vi.fn(),
+    }))
+    result.current.probeViewSession(VIEW)
+    if (scope === 'view') result.current.clearViewSessionTimer(VIEW)
+    else result.current.clearAllSessionTimers()
+    result.current.probeViewSession(VIEW)
+    await flushMicrotasks()
+    expect(view.sessionExpiresAt).toBe(expiresAt)
+    finishOld()
+    await flushMicrotasks()
+    expect(view.sessionExpiresAt).toBe(expiresAt)
+    await vi.advanceTimersByTimeAsync(SESSION_PROBE_INTERVAL_MS)
+    expect(probeMock).toHaveBeenCalledTimes(3)
+  })
+
   it('periodically probes a bound view without extending its TTL and stops on explicit revocation', async () => {
     const onAuthorizationRevoked = vi.fn()
     const { result } = renderHook(() => {

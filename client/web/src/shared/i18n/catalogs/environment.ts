@@ -325,6 +325,10 @@ export const environmentCatalog = {
     'en-US': 'Copy command',
     'zh-CN': '复制命令',
   },
+  'ai.environment.install.expired': {
+    'en-US': 'The install command has expired. Select “Copy install command” to generate a new one.',
+    'zh-CN': '安装命令已过期，请点击“复制安装命令”重新生成。',
+  },
   'ai.environment.install.useInlineCopy': {
     'en-US': 'Use the copy button next to the command.',
     'zh-CN': '请使用命令旁的复制按钮。',

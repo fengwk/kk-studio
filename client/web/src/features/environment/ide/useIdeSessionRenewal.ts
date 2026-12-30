@@ -64,7 +64,7 @@ export function useIdeSessionRenewal({
   onAuthorizationRevoked,
 }: UseIdeSessionRenewalOptions) {
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  const tokensRef = useRef(new Map<string, number>())
+  const tokensRef = useRef(new Map<string, symbol>())
   const pending503Ref = useRef(new Map<string, 'probe' | 'renew'>())
   const wasHiddenRef = useRef(false)
   const latestRef = useRef({
@@ -84,12 +84,6 @@ export function useIdeSessionRenewal({
     }
   })
 
-  function nextToken(viewId: string): number {
-    const token = (tokensRef.current.get(viewId) ?? 0) + 1
-    tokensRef.current.set(viewId, token)
-    return token
-  }
-
   function clearViewSessionTimer(viewId: string): void {
     const existing = timersRef.current.get(viewId)
     if (existing !== undefined) {
@@ -97,7 +91,7 @@ export function useIdeSessionRenewal({
       timersRef.current.delete(viewId)
     }
     pending503Ref.current.delete(viewId)
-    nextToken(viewId)
+    tokensRef.current.delete(viewId)
   }
 
   function clearAllSessionTimers(): void {
@@ -106,9 +100,7 @@ export function useIdeSessionRenewal({
     }
     timersRef.current.clear()
     pending503Ref.current.clear()
-    for (const viewId of [...tokensRef.current.keys()]) {
-      nextToken(viewId)
-    }
+    tokensRef.current.clear()
   }
 
   async function runSessionRequest(
@@ -130,7 +122,8 @@ export function useIdeSessionRenewal({
       clearTimeout(existingTimer)
       timersRef.current.delete(viewId)
     }
-    const token = nextToken(viewId)
+    const token = Symbol()
+    tokensRef.current.set(viewId, token)
     const { attempt, bindingEpoch, entryUrl, environmentId } = view
 
     try {

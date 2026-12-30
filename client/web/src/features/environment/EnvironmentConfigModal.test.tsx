@@ -446,7 +446,8 @@ describe('EnvironmentConfigModal', () => {
     function config(secretConfigured: Record<string, boolean>) {
       return { ...card.daemonConfig, mcpServers: { local: { ...local, secretConfigured } } }
     }
-    vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    let rejectSave!: (error: ApiError) => void
+    vi.mocked(environmentService.updateEnvironment).mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject }))
     vi.mocked(environmentService.getEnvironment).mockResolvedValue({
       ...card, version: '9', daemonConfig: config({ 'env.NEW': true, 'env.CHANGED': false, 'env.REMOVE': true }),
     })
@@ -455,12 +456,19 @@ describe('EnvironmentConfigModal', () => {
     await user.click(screen.getByRole('button', { name: '删除 REMOVE' }))
     await user.click(saveButton())
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '保存配置' }))
+    const add = screen.getByRole('button', { name: '添加 MCP 服务器' })
+    expect(add).toBeDisabled()
+    expect(screen.getByDisplayValue('edited')).toBeDisabled()
+    await user.dblClick(add)
+    rejectSave(new ApiError('conflict', 409, 'version_conflict'))
     await user.click(await screen.findByRole('button', { name: '刷新' }))
 
-    expect(screen.queryByDisplayValue('NEW')).toHaveAttribute('readonly')
-    expect(screen.getByPlaceholderText('已保存，留空保持不变')).toHaveValue('')
-    expect(screen.getByDisplayValue('CHANGED')).toHaveAttribute('readonly')
-    expect(screen.getByPlaceholderText('未设置')).toHaveValue('')
+    expect(add).toBeEnabled()
+    for (const [key, placeholder] of [['NEW', '已保存，留空保持不变'], ['CHANGED', '未设置']] as const) {
+      const input = screen.getByDisplayValue(key)
+      expect(input).toHaveAttribute('readonly')
+      expect(within(input.parentElement!).getByPlaceholderText(placeholder)).toHaveValue('')
+    }
     expect(screen.queryByDisplayValue('GONE')).toBeNull()
     expect(screen.queryByDisplayValue('REMOVE')).toBeNull()
     if (removeIncoming) await user.click(screen.getByRole('button', { name: '删除 NEW' }))
