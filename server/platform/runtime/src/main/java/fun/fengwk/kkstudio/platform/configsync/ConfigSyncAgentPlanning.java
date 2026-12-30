@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Agent 可用池的不动点判定：依赖模型、Subagent 与运行时工具目录；缺失技能不影响 Agent 可用。 */
+/** Agent 可用池的不动点判定：依赖模型、Subagent 与运行时工具目录。 */
 final class ConfigSyncAgentPlanning {
 
   private static final String RESOURCE = "config_sync";
@@ -58,7 +58,7 @@ final class ConfigSyncAgentPlanning {
     List<AgentSpec> agents = new ArrayList<>();
     for (AgentSpec spec : candidates) {
       if (agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()))) {
-        agents.add(keepAvailableSkills(spec, snapshot.skillNames(), skipped));
+        agents.add(spec);
         imported.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, spec.key()));
       } else {
         skipped.add(
@@ -69,21 +69,6 @@ final class ConfigSyncAgentPlanning {
       }
     }
     return agents;
-  }
-
-  /** 技能库缺少的技能逐个列入 skip，Agent 仍带着其余技能导入。 */
-  private static AgentSpec keepAvailableSkills(
-      AgentSpec spec, Set<String> library, List<ConfigSyncSkipped> skipped) {
-    List<String> available = new ArrayList<>();
-    for (String skill : spec.skillNames()) {
-      if (library.contains(skill)) {
-        available.add(skill);
-      } else {
-        skipped.add(
-            new ConfigSyncSkipped(ConfigSyncKind.AGENTS, spec.key(), "missing skill: " + skill));
-      }
-    }
-    return spec.withSkillNames(available);
   }
 
   static void rejectUnknownModelVariants(

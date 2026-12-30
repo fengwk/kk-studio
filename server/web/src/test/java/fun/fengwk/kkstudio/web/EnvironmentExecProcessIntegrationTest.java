@@ -28,10 +28,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -130,6 +126,10 @@ import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -1403,8 +1403,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               where a.id = ?
               returning id, owner_user_id
             )
-            insert into agent (id, owner_user_id, name, driver, default_model_id, variant, allow_delegation)
-            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', true from owned_model
+            insert into agent (id, owner_user_id, name, driver, default_model_id, variant, cli_permissions)
+            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', '{READ,COLLABORATE}' from owned_model
             """,
             nextId(),
             actor,

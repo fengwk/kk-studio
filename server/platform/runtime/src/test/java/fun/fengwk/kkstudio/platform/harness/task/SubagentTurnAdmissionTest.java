@@ -57,7 +57,7 @@ class SubagentTurnAdmissionTest {
     var selection =
         new TurnPreparation.Selection(
             TurnPreparation.Purpose.MESSAGE, owner, target, space, null, child, null, null);
-    var prepared = new TurnPreparation.Prepared(selection, null, null, null, null, null);
+    var prepared = new TurnPreparation.Prepared(selection, null, null, null, null);
     var authorization = mock(HarnessTurnAuthorization.class);
     var revoked = DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked");
     doThrow(revoked).when(authorization).lockDelegation(root, parent, childId);

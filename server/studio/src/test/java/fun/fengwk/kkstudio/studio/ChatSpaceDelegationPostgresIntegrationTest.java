@@ -37,9 +37,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -112,6 +109,9 @@ import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -263,11 +263,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
   private record RootFixture(Long session, Long threadId, Long head, @Nullable Long control) {}
 
-  private Source source(boolean allowDelegation) {
+  private Source source(boolean collaborate) {
     Long actor = user();
     Long space = space(actor);
     Long env = environment(actor);
-    Long agent = agent(actor, env, allowDelegation);
+    Long agent = agent(actor, env, collaborate);
     RootFixture root = seedRootFixture(space, actor, env, agent, actor, true, List.of());
     return new Source(
         actor,
@@ -291,7 +291,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   }
 
   @Test
-  void agentAllowDelegationSqlRequiresExplicitOwnerOptIn() {
+  void agentCollaborationSqlRequiresExplicitOwnerOptIn() {
     Long owner = user();
     Long member = user();
     Long space = space(owner);
@@ -301,7 +301,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     shareAgent(space, owner, agent);
 
     assertFalse(agents.allowsDelegation(owner, agent));
-    jdbc.sql("update agent set allow_delegation = true where id = :id").param("id", agent).update();
+    jdbc.sql("update agent set cli_permissions = '{READ,COLLABORATE}' where id = :id")
+        .param("id", agent)
+        .update();
     assertTrue(agents.allowsDelegation(owner, agent));
     assertFalse(agents.allowsDelegation(member, agent));
 
@@ -660,7 +662,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                                   + "'");
                         } else {
                           stmt.executeUpdate(
-                              "update agent set allow_delegation = false where id = '"
+                              "update agent set cli_permissions = '{READ}' where id = '"
                                   + s.agent()
                                   + "'");
                         }
@@ -1763,7 +1765,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
               inv -> {
                 assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
                 if (revoke) {
-                  jdbc.sql("update agent set allow_delegation = false where id = :agent")
+                  jdbc.sql("update agent set cli_permissions = '{READ}' where id = :agent")
                       .param("agent", s.agent())
                       .update();
                 }
@@ -2255,7 +2257,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
   private List<String> sendArgsFor(Execution execution, Long targetThread) {
     Long agent =
-        jdbc.sql("select id from agent where owner_user_id = :o and allow_delegation limit 1")
+        jdbc.sql(
+                "select id from agent where owner_user_id = :o and 'COLLABORATE'=any(cli_permissions) limit 1")
             .param("o", execution.actor())
             .query(Long.class)
             .optional()
@@ -2303,8 +2306,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("user", owner)
         .update();
     for (String kind : List.of("ROOT", "TRASH")) {
-      jdbc.sql(
-              "insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
+      jdbc.sql("insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
           .param("id", nextId())
           .param("space", id)
           .param("kind", kind)
@@ -2340,16 +2342,16 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     return id;
   }
 
-  private Long agent(Long owner, Long env, boolean allowDelegation) {
+  private Long agent(Long owner, Long env, boolean collaborate) {
     Long id = nextId();
     jdbc.sql(
-            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime,allow_delegation)"
-                + " values (:id,:owner,:name,'local',:env,'claude',:allow)")
+            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime,cli_permissions)"
+                + " values (:id,:owner,:name,'local',:env,'claude', case when :allow then array['COLLABORATE'] else array['READ'] end)")
         .param("id", id)
         .param("owner", owner)
         .param("name", "ag-" + id)
         .param("env", env)
-        .param("allow", allowDelegation)
+        .param("allow", collaborate)
         .update();
     return id;
   }

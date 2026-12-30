@@ -151,7 +151,6 @@ class ConfigSyncExporterTest {
             .config(
                 new AgentConfig.Builtin(
                     model.id(), null, "default", new ArrayList<>(List.of("tool"))))
-            .skillNames(List.of("skill"))
             .build();
     var environment = environment("dev-env");
     Agent local =
@@ -165,9 +164,7 @@ class ConfigSyncExporterTest {
                     "high",
                     "general-purpose",
                     List.of("--verbose")))
-            .skillNames(List.of("Git Helper"))
-            .useProjectSkills(true)
-            .allowDelegation(true)
+            .cliPermissions(List.of("COLLABORATE"))
             .build();
     var snapshot =
         snapshot(List.of(), List.of(model), List.of(builtin, local), List.of(environment));
@@ -186,9 +183,7 @@ class ConfigSyncExporterTest {
     assertEquals("m", builtinEntry.get("defaultModelName"));
     assertEquals("default", builtinEntry.get("variant"));
     assertEquals(List.of("tool"), builtinEntry.get("tools"));
-    assertEquals(List.of("skill"), builtinEntry.get("skills"));
-    assertFalse(builtinEntry.containsKey("useProjectSkills"));
-    assertFalse(builtinEntry.containsKey("allowDelegation"));
+    assertEquals(List.of("READ"), builtinEntry.get("cliPermissions"));
 
     Map<String, Object> localEntry = agents.get(1);
     assertEquals("local", localEntry.get("driver"));
@@ -198,9 +193,7 @@ class ConfigSyncExporterTest {
     assertEquals("high", localEntry.get("effort"));
     assertEquals("general-purpose", localEntry.get("nativeAgent"));
     assertEquals(List.of("--verbose"), localEntry.get("launchArgs"));
-    assertEquals(List.of("Git Helper"), localEntry.get("skills"));
-    assertEquals(true, localEntry.get("useProjectSkills"));
-    assertEquals(true, localEntry.get("allowDelegation"));
+    assertEquals(List.of("COLLABORATE"), localEntry.get("cliPermissions"));
     assertFalse(localEntry.containsKey("environmentId"));
     assertFalse(localEntry.containsKey("defaultModelName"));
   }

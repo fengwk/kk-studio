@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.time.Instant;
 import java.util.List;
@@ -51,7 +50,6 @@ class BuiltinHostPreparationTest {
   private static final Long SPACE_ID = 2236962L;
   private static final UUID DAEMON_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
   private static final String CWD = "/work/project";
-  private static final List<Long> SKILLS = List.of(nextTestId(), nextTestId());
   private static final String BUILTIN_AGENTS_MD_PATH = "/work/shared/AGENTS.md";
 
   @AfterEach
@@ -69,9 +67,9 @@ class BuiltinHostPreparationTest {
     String frozen = fixture.freeze(prepared, selection);
 
     verify(fixture.queries(), never()).ready(ENVIRONMENT_ID);
-    verify(fixture.skills()).sync(fixture.stamp(), SKILLS, false);
     verify(fixture.queries())
-        .agentContext(fixture.stamp(), CWD, SKILLS, List.of(BUILTIN_AGENTS_MD_PATH), false, false);
+        .agentContext(
+            fixture.stamp(), CWD, List.of(), List.of(BUILTIN_AGENTS_MD_PATH), false, true);
     var frozenNode = HarnessJson.STRICT.readTree(frozen);
     var builtin = frozenNode.required("builtin");
     var host = builtin.required("host");
@@ -102,10 +100,10 @@ class BuiltinHostPreparationTest {
         .agentContext(
             fixture.stamp(),
             CWD,
-            SKILLS,
+            List.of(),
             DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS,
             false,
-            false);
+            true);
   }
 
   @Test
@@ -115,7 +113,7 @@ class BuiltinHostPreparationTest {
 
     fixture.preparation().prepare(selection);
 
-    verify(fixture.queries()).agentContext(fixture.stamp(), CWD, SKILLS, List.of(), false, false);
+    verify(fixture.queries()).agentContext(fixture.stamp(), CWD, List.of(), List.of(), false, true);
   }
 
   @Test
@@ -136,7 +134,7 @@ class BuiltinHostPreparationTest {
     when(fixture
             .queries()
             .agentContext(
-                fixture.stamp(), CWD, SKILLS, List.of(BUILTIN_AGENTS_MD_PATH), false, false))
+                fixture.stamp(), CWD, List.of(), List.of(BUILTIN_AGENTS_MD_PATH), false, true))
         .thenThrow(EnvironmentHostQueries.unavailable("private host diagnostic"));
     var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
@@ -170,7 +168,7 @@ class BuiltinHostPreparationTest {
     String frozen = fixture.freeze(prepared, selection);
 
     assertEquals("{}", frozen);
-    verifyNoInteractions(fixture.queries(), fixture.skills());
+    verifyNoInteractions(fixture.queries());
   }
 
   @Test
@@ -230,7 +228,7 @@ class BuiltinHostPreparationTest {
         builtinAgentsMdPaths == null
             ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
             : builtinAgentsMdPaths;
-    when(queries.agentContext(stamp, CWD, SKILLS, expectedPaths, false, false))
+    when(queries.agentContext(stamp, CWD, List.of(), expectedPaths, false, true))
         .thenReturn(
             new HostAgentContext(
                 List.of(
@@ -239,11 +237,9 @@ class BuiltinHostPreparationTest {
                 List.of(
                     new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs"))));
 
-    var skills = mock(SkillRelay.class);
     return new Fixture(
-        skills,
         new TurnPreparation(
-            spaces, environments, connections, queries, skills, mock(LocalTurnPreparation.class)),
+            spaces, environments, connections, queries, mock(LocalTurnPreparation.class)),
         environments,
         connections,
         queries,
@@ -261,7 +257,6 @@ class BuiltinHostPreparationTest {
             .config(
                 new AgentConfig.Builtin(
                     null, null, null, tools.contains("shell") ? List.of("shell") : List.of()))
-            .skillIds(SKILLS)
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);
@@ -272,7 +267,6 @@ class BuiltinHostPreparationTest {
   }
 
   private record Fixture(
-      SkillRelay skills,
       TurnPreparation preparation,
       EnvironmentRepository environmentRepository,
       EnvironmentRegistry environmentRegistry,

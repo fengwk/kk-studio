@@ -24,9 +24,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -54,6 +51,9 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -111,7 +111,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     var current = settings.get();
     var update = new SystemSettingsUpdateDTO();

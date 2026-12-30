@@ -277,17 +277,7 @@ final class ConfigSyncFixtures {
       List<Agent> agents,
       List<Environment> environments,
       List<PluginConfigurationRow> plugins) {
-    return new ConfigSyncSnapshot(providers, models, agents, Set.of(), environments, plugins);
-  }
-
-  static ConfigSyncSnapshot withSkillLibrary(ConfigSyncSnapshot snapshot, String... names) {
-    return new ConfigSyncSnapshot(
-        snapshot.providers(),
-        snapshot.models(),
-        snapshot.agents(),
-        Set.of(names),
-        snapshot.environments(),
-        snapshot.plugins());
+    return new ConfigSyncSnapshot(providers, models, agents, environments, plugins);
   }
 
   static final Long OWNER_USER_ID = TestIds.id(1);

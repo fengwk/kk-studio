@@ -19,9 +19,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -58,6 +55,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.sql.Connection;
@@ -133,7 +133,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000001"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     enableVerbosePostgresErrors();
 

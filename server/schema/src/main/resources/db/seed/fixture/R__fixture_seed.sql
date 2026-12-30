@@ -63,14 +63,14 @@ on conflict (id) do update set
 
 insert into agent (
     id, owner_user_id, name, description, driver, default_model_id, system_prompt, variant,
-    tools, use_project_skills, created_at, updated_at, version
+    tools, cli_permissions, created_at, updated_at, version
 ) values (
     2,
     1,
     'default-assistant', 'Acceptance stub agent for local studio pages.',
     'builtin', 11,
     'You are the local acceptance stub assistant for kk-studio.',
-    'default', '{}', false,
+    'default', '{}', '{READ}',
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set
@@ -82,7 +82,7 @@ on conflict (id) do update set
     system_prompt = excluded.system_prompt,
     variant = excluded.variant,
     tools = excluded.tools,
-    use_project_skills = excluded.use_project_skills,
+    cli_permissions = excluded.cli_permissions,
     updated_at = current_timestamp;
 
 -- Harness execution state uses application-generated UUIDs and needs no sequence alignment.

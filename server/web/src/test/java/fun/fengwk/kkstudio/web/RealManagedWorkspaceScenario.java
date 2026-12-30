@@ -15,10 +15,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -35,6 +31,10 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -200,7 +200,9 @@ final class RealManagedWorkspaceScenario {
   }
 
   void fork(Path temp) throws Exception {
-    assertEquals(1, jdbc.update("update agent set allow_delegation = true where id = ?", agent));
+    assertEquals(
+        1,
+        jdbc.update("update agent set cli_permissions = '{READ,COLLABORATE}' where id = ?", agent));
     try (var cli = open(temp)) {
       var source = createManaged(cli, space);
       Long cut = appendClosedTurn(source, "visible before the fork cut");

@@ -3,11 +3,15 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
-/** User-owned Agent row with common facts, driver configuration and delegation/skill edges. */
+/** User-owned Agent row with common facts, driver configuration and subagent edges. */
 @Builder(toBuilder = true)
 public record Agent(
     Long id,
@@ -15,10 +19,7 @@ public record Agent(
     String name,
     String description,
     AgentConfig config,
-    List<Long> skillIds,
-    List<String> skillNames,
-    boolean useProjectSkills,
-    boolean allowDelegation,
+    List<String> cliPermissions,
     List<Long> subagentIds,
     @Nullable Instant deletedAt,
     Long version,
@@ -27,9 +28,30 @@ public record Agent(
 
   public Agent {
     Objects.requireNonNull(config, "config");
-    skillIds = skillIds == null ? List.of() : List.copyOf(skillIds);
-    skillNames = skillNames == null ? List.of() : List.copyOf(skillNames);
+    cliPermissions = permissions(cliPermissions == null ? List.of("READ") : cliPermissions);
     subagentIds = subagentIds == null ? List.of() : List.copyOf(subagentIds);
+  }
+
+  private static final Set<String> ALLOWED =
+      Set.of(
+          "READ",
+          "COLLABORATE",
+          "ORGANIZE",
+          "MANAGE_AGENT",
+          "MANAGE_SCHEDULE",
+          "MANAGE_RESOURCE",
+          "SHARE",
+          "DELETE");
+
+  static List<String> permissions(List<String> values) {
+    if (values == null
+        || values.size() > ALLOWED.size()
+        || values.stream().anyMatch(value -> value == null || !ALLOWED.contains(value))
+        || new HashSet<>(values).size() != values.size()) {
+      throw DomainException.validation(
+          "agent", "cliPermissions must contain distinct supported permissions");
+    }
+    return List.copyOf(values);
   }
 
   public String driver() {

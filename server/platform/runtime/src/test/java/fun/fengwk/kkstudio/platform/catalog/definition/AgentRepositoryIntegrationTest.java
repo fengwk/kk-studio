@@ -187,7 +187,7 @@ class AgentRepositoryIntegrationTest {
             .ownerUserId(owner)
             .name("configured-builtin")
             .config(new AgentConfig.Builtin(modelId, "prompt", "default", List.of("read", "shell")))
-            .useProjectSkills(true)
+            .cliPermissions(List.of())
             .version(0L)
             .build();
     repository.create(builtin);
@@ -195,7 +195,7 @@ class AgentRepositoryIntegrationTest {
     AgentConfig.Builtin builtinConfig = (AgentConfig.Builtin) builtinRead.config();
     assertThat(builtinConfig.variant()).isEqualTo("default");
     assertThat(builtinConfig.tools()).containsExactly("read", "shell");
-    assertThat(builtinRead.useProjectSkills()).isTrue();
+    assertThat(builtinRead.cliPermissions()).isEmpty();
 
     Agent local =
         local(TestIds.next(), owner, "configured-local").toBuilder()
@@ -207,12 +207,12 @@ class AgentRepositoryIntegrationTest {
                     "high",
                     "general-purpose",
                     List.of("--verbose", "--verbose")))
-            .useProjectSkills(true)
+            .cliPermissions(List.of("READ", "COLLABORATE"))
             .build();
     repository.create(local);
     Agent localRead = repository.getById(owner, local.id());
     AgentConfig.Local localConfig = (AgentConfig.Local) localRead.config();
-    assertThat(localRead.useProjectSkills()).isTrue();
+    assertThat(localRead.cliPermissions()).containsExactly("READ", "COLLABORATE");
     assertThat(localConfig.runtime()).isEqualTo("pi");
     assertThat(localConfig.model()).isEqualTo("sonnet");
     assertThat(localConfig.effort()).isEqualTo("high");

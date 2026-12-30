@@ -28,14 +28,12 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.TestIds;
-import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelTestData;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -50,13 +48,8 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
 class AgentServicePostgresIntegrationTest {
@@ -71,7 +64,6 @@ class AgentServicePostgresIntegrationTest {
   private AgentRepository repository;
   private AgentService service;
   private List<Long> revokedDelegations;
-  private List<SkillLibraryChanged> skillChanges;
 
   @BeforeAll
   static void beforeAll() {
@@ -100,7 +92,6 @@ class AgentServicePostgresIntegrationTest {
     ownerEnvironment = insertEnvironment(owner, "owner-env");
     otherOwnerEnvironment = insertEnvironment(otherOwner, "other-env");
     revokedDelegations = List.of();
-    skillChanges = new ArrayList<>();
     repository = new AgentRepository(jdbcClient);
     ObjectMapper mapper = JsonMapper.builder().build();
     service =
@@ -130,8 +121,6 @@ class AgentServicePostgresIntegrationTest {
                       instanceof PlatformAccessRevokedEvent.AgentDelegationRemoved delegation) {
                     assertThat(delegation.ownerId()).isEqualTo(owner);
                     revokedDelegations = List.copyOf(delegation.removedSubagentIds());
-                  } else if (event instanceof SkillLibraryChanged changed) {
-                    skillChanges.add(changed);
                   }
                 },
             TestIds.generator());
@@ -310,26 +299,20 @@ class AgentServicePostgresIntegrationTest {
     var empty = service.createAgent(owner, local("empty", "pi", null, List.of())).getId();
     jdbcTemplate.queries.set(0);
     assertThat(repository.listAll(owner)).hasSize(1);
-    assertThat(jdbcTemplate.queries.get()).isEqualTo(3);
-    Long a = insertSkill(owner, "a");
-    Long b = insertSkill(owner, "b");
-    var skilled = service.createAgent(owner, localWithSkills("claude", List.of(b, a))).getId();
-    var parent = createBuiltinParent("parent", insertBuiltinModel(), List.of(skilled, empty));
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(2);
+    var child = service.createAgent(owner, local("child", "claude", null, List.of())).getId();
+    var parent = createBuiltinParent("parent", insertBuiltinModel(), List.of(child, empty));
     jdbcTemplate.queries.set(0);
     var rows = repository.listAll(owner);
-    assertThat(jdbcTemplate.queries.get()).isEqualTo(3);
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(2);
     assertThat(rows)
         .hasSize(3)
         .allSatisfy(
             row -> {
-              assertThat(row.skillIds())
-                  .isEqualTo(row.id().equals(skilled) ? List.of(b, a) : List.of());
-              assertThat(row.skillNames())
-                  .isEqualTo(row.id().equals(skilled) ? List.of("b", "a") : List.of());
               assertThat(row.subagentIds())
                   .isEqualTo(
                       row.id().equals(parent.getId())
-                          ? List.of(skilled, empty).stream().sorted().toList()
+                          ? List.of(child, empty).stream().sorted().toList()
                           : List.of());
             });
   }
@@ -404,7 +387,6 @@ class AgentServicePostgresIntegrationTest {
     parent.setDefaultModelId(modelId);
     parent.setVariant("default");
     parent.setTools(List.of());
-    parent.setSkillIds(List.of());
     parent.setSubagentIds(children);
     return service.createAgent(owner, parent);
   }
@@ -466,7 +448,6 @@ class AgentServicePostgresIntegrationTest {
     input.setVariant("default");
     input.setSystemPrompt("system");
     input.setTools(List.of());
-    input.setSkillIds(List.of());
     input.setSubagentIds(List.of());
     var created = service.createAgent(owner, input);
 
@@ -506,7 +487,6 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setDefaultModelId(modelId);
     parentInput.setVariant("default");
     parentInput.setTools(List.of());
-    parentInput.setSkillIds(List.of());
     parentInput.setSubagentIds(List.of(child.getId()));
     var parent = service.createAgent(owner, parentInput);
     Long spaceId = TestIds.next();
@@ -580,7 +560,6 @@ class AgentServicePostgresIntegrationTest {
     parent.setDefaultModelId(insertBuiltinModel());
     parent.setVariant("default");
     parent.setTools(List.of());
-    parent.setSkillIds(List.of());
     parent.setSubagentIds(List.of(first.getId(), second.getId()));
     assertThatThrownBy(() -> service.createAgent(owner, parent))
         .isInstanceOf(DomainException.class)
@@ -617,7 +596,6 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setDefaultModelId(insertBuiltinModel());
     parentInput.setVariant("default");
     parentInput.setTools(List.of());
-    parentInput.setSkillIds(List.of());
     parentInput.setSubagentIds(List.of(colonChild.getId(), atChild.getId()));
     var parent = service.createAgent(owner, parentInput);
 
@@ -642,7 +620,6 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setDefaultModelId(modelId);
     parentInput.setVariant("default");
     parentInput.setTools(List.of());
-    parentInput.setSkillIds(List.of());
     parentInput.setSubagentIds(List.of(child.getId(), retained.getId()));
     var parent = service.createAgent(owner, parentInput);
     String originalChildRow = delegationRow(parent.getId(), child.getId());
@@ -653,7 +630,6 @@ class AgentServicePostgresIntegrationTest {
     update.setDefaultModelId(modelId);
     update.setVariant("default");
     update.setTools(List.of());
-    update.setSkillIds(List.of());
     update.setDescription("updated description");
     update.setSubagentIds(List.of(retained.getId(), child.getId()));
     var edited =
@@ -776,14 +752,6 @@ class AgentServicePostgresIntegrationTest {
     assertImportAndApplicationReject(local("dsh-args", "dsh", null, List.of("--flag")));
     assertImportAndApplicationReject(local("bottega-args", "bottega", null, List.of("--flag")));
     assertImportAndApplicationReject(local("codex-native", "codex", "worker", List.of()));
-    Long review = insertSkill(owner, "review");
-    for (String runtime : List.of("codebuddy", "devin")) {
-      assertImportAndApplicationReject(
-          localWithSkills(runtime, List.of(review)), List.of("review"));
-      AgentCreateDTO projectSkills = local(runtime + "-project", runtime, null, List.of());
-      projectSkills.setUseProjectSkills(true);
-      assertImportAndApplicationReject(projectSkills);
-    }
   }
 
   @Test
@@ -805,13 +773,8 @@ class AgentServicePostgresIntegrationTest {
             "muse",
             "qwen",
             "qoder");
-    Long review = insertSkill(owner, "review");
     for (String runtime : runtimes) {
-      AgentCreateDTO dto = localWithSkills(runtime, List.of(review));
-      if ("codebuddy".equals(runtime) || "devin".equals(runtime)) {
-        assertThrows(DomainException.class, () -> service.createAgent(owner, dto));
-        dto.setSkillIds(List.of());
-      }
+      AgentCreateDTO dto = local(runtime, runtime, null, List.of());
       if (!List.of("pi", "dsh", "bottega").contains(runtime)) {
         dto.setLaunchArgs(List.of("--flag"));
       }
@@ -917,245 +880,11 @@ class AgentServicePostgresIntegrationTest {
     assertThat(rebound.getEnvironmentId()).isEqualTo(reboundEnvironment);
   }
 
-  @Test
-  void skillSelectionIsOrderedRelationalAndReplacedOnUpdate() {
-    Long review = insertSkill(owner, "review");
-    Long git = insertSkill(owner, "Git Helper");
-    Long draw = insertSkill(owner, "制图");
-    AgentCreateDTO input = localWithSkills("claude", List.of(draw, review, git));
-    input.setUseProjectSkills(true);
-    var created = service.createAgent(owner, input);
-
-    assertThat(created.getSkillIds()).containsExactly(draw, review, git);
-    assertThat(created.isUseProjectSkills()).isTrue();
-    assertThat(repository.getById(owner, created.getId()).skillNames())
-        .containsExactly("制图", "review", "Git Helper");
-    assertThat(skillPositions(created.getId())).containsExactly(0, 1, 2);
-    assertThat(
-            jdbcClient
-                .sql("select cardinality(tools) from agent where id=:id")
-                .param("id", created.getId())
-                .query(Integer.class)
-                .single())
-        .isZero();
-    assertThat(
-            jdbcClient
-                .sql("select use_project_skills from agent where id=:id")
-                .param("id", created.getId())
-                .query(Boolean.class)
-                .single())
-        .isTrue();
-
-    AgentUpdateDTO update = localUpdate(created, List.of(git, draw));
-    var edited = tx.execute(status -> service.updateAgent(owner, created.getId(), update));
-    assertThat(edited.getSkillIds()).containsExactly(git, draw);
-    assertThat(skillChanges).containsExactly(new SkillLibraryChanged(owner, false));
-    assertThat(edited.isUseProjectSkills()).isFalse();
-    assertThat(skillPositions(created.getId())).containsExactly(0, 1);
-
-    // Reordering or saving the same selection leaves the set of selected skills unchanged.
-    var reordered =
-        tx.execute(
-            status ->
-                service.updateAgent(
-                    owner, created.getId(), localUpdate(edited, List.of(draw, git))));
-    assertThat(reordered.getSkillIds()).containsExactly(draw, git);
-    assertThat(skillChanges).hasSize(1);
-
-    var cleared =
-        tx.execute(
-            status ->
-                service.updateAgent(owner, created.getId(), localUpdate(reordered, List.of())));
-    assertThat(cleared.getSkillIds()).isEmpty();
-    assertThat(skillChanges).hasSize(2);
-    assertThat(skillPositions(created.getId())).isEmpty();
-  }
-
-  @Test
-  void addingASkillDoesNotPublishSkillLibraryChange() {
-    Long first = insertSkill(owner, "first");
-    Long added = insertSkill(owner, "added");
-    var created = service.createAgent(owner, localWithSkills("claude", List.of(first)));
-    assertThat(skillChanges).isEmpty();
-
-    tx.executeWithoutResult(
-        status ->
-            service.updateAgent(
-                owner, created.getId(), localUpdate(created, List.of(first, added))));
-    assertThat(skillChanges).isEmpty();
-  }
-
-  @Test
-  void skillsMustExistBelongToTheOwnerAndBeDistinctAndBounded() {
-    Long mine = insertSkill(owner, "review");
-    Long foreign = insertSkill(otherOwner, "review");
-    for (List<Long> invalid :
-        List.of(
-            List.of(mine, foreign),
-            List.of(TestIds.next()),
-            List.of(mine, mine),
-            Arrays.asList(mine, null),
-            Stream.generate(TestIds::next).limit(129).toList())) {
-      assertThat(
-              assertThrows(
-                      DomainException.class,
-                      () -> service.createAgent(owner, localWithSkills("claude", invalid)))
-                  .code())
-          .hasToString("VALIDATION");
-    }
-    assertThat(service.listAgents(owner)).isEmpty();
-
-    var created = service.createAgent(owner, localWithSkills("claude", List.of(mine)));
-    assertThrows(
-        DomainException.class,
-        () ->
-            tx.execute(
-                status ->
-                    service.updateAgent(
-                        owner, created.getId(), localUpdate(created, List.of(foreign)))));
-    var unchanged = listedAgent(created.getId());
-    assertThat(unchanged.getSkillIds()).containsExactly(mine);
-    assertThat(unchanged.getVersion()).isEqualTo(created.getVersion());
-
-    List<Long> boundary = new ArrayList<>();
-    for (int index = 0; index < 128; index++) {
-      boundary.add(insertSkill(owner, "skill-" + index));
-    }
-    var full =
-        tx.execute(
-            status -> service.updateAgent(owner, created.getId(), localUpdate(created, boundary)));
-    assertThat(full.getSkillIds()).containsExactlyElementsOf(boundary);
-  }
-
-  @Test
-  void physicalAndSoftDeletionReleaseSkillSelections() {
-    Long skill = insertSkill(owner, "review");
-    var physical = service.createAgent(owner, localWithSkills("claude", List.of(skill)));
-    tx.executeWithoutResult(
-        status -> service.deleteAgent(owner, physical.getId(), physical.getVersion()));
-    assertThat(repository.getById(owner, physical.getId())).isNull();
-    assertThat(skillPositions(physical.getId())).isEmpty();
-
-    var soft = service.createAgent(owner, localWithSkills("claude", List.of(skill)));
-    // Any restricting reference makes the physical delete fall back to soft deletion.
-    jdbcClient
-        .sql(
-            "create table agent_history_reference(agent_id bigint references agent(id) on delete"
-                + " restrict)")
-        .update();
-    jdbcClient
-        .sql("insert into agent_history_reference values (:id)")
-        .param("id", soft.getId())
-        .update();
-    tx.executeWithoutResult(status -> service.deleteAgent(owner, soft.getId(), soft.getVersion()));
-    assertThat(repository.getById(owner, soft.getId()).deleted()).isTrue();
-    assertThat(skillPositions(soft.getId())).isEmpty();
-  }
-
-  @Test
-  void agentUpdateSerializesWithSkillRemovalWithoutDeadlock() throws Exception {
-    Long removed = insertSkill(owner, "removed");
-    Long kept = insertSkill(owner, "kept");
-    var agent = service.createAgent(owner, localWithSkills("claude", List.of(removed, kept)));
-    CountDownLatch agentLocked = new CountDownLatch(1);
-    AtomicInteger updaterPid = new AtomicInteger();
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      Future<?> update =
-          executor.submit(
-              () -> {
-                assertThat(agentLocked.await(10, TimeUnit.SECONDS)).isTrue();
-                tx.executeWithoutResult(
-                    status -> {
-                      updaterPid.set(backendPid());
-                      service.updateAgent(
-                          owner, agent.getId(), localUpdate(agent, List.of(kept, removed)));
-                    });
-                return null;
-              });
-      // The library locks referencing Agents before the skill, matching Agent updates.
-      tx.executeWithoutResult(
-          status -> {
-            repository.getByIdForUpdate(owner, agent.getId());
-            agentLocked.countDown();
-            awaitBlocked(updaterPid, backendPid());
-            jdbcClient
-                .sql("select id from skill where id=:id for update")
-                .param("id", removed)
-                .query(Long.class)
-                .single();
-            jdbcClient
-                .sql("delete from agent_skill where skill_id=:id")
-                .param("id", removed)
-                .update();
-            jdbcClient
-                .sql("update agent set version=version+1 where id=:id")
-                .param("id", agent.getId())
-                .update();
-            jdbcClient.sql("delete from skill where id=:id").param("id", removed).update();
-          });
-      assertThatThrownBy(() -> update.get(10, TimeUnit.SECONDS))
-          .cause()
-          .isInstanceOfSatisfying(
-              DomainException.class,
-              error -> assertThat(error.code()).hasToString("VERSION_CONFLICT"));
-    }
-    var current = listedAgent(agent.getId());
-    assertThat(current.getSkillIds()).containsExactly(kept);
-    assertThat(current.getVersion()).isEqualTo(agent.getVersion() + 1);
-  }
-
   private AgentDTO listedAgent(Long id) {
     return service.listAgents(owner).stream()
         .filter(agent -> agent.getId().equals(id))
         .findFirst()
         .orElseThrow();
-  }
-
-  private int backendPid() {
-    return jdbcClient.sql("select pg_backend_pid()").query(Integer.class).single();
-  }
-
-  private static void awaitBlocked(AtomicInteger blockedPid, int blockerPid) {
-    // Lock state is read on another connection: the blocker's own transaction stays open.
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    try (Connection conn = PostgresSchemaSupport.newConnection();
-        var query = conn.prepareStatement("select ? = any(pg_blocking_pids(?))")) {
-      while (System.nanoTime() < deadline) {
-        query.setInt(1, blockerPid);
-        query.setInt(2, blockedPid.get());
-        try (var result = query.executeQuery()) {
-          if (result.next() && result.getBoolean(1)) {
-            return;
-          }
-        }
-        Thread.onSpinWait();
-      }
-    } catch (SQLException error) {
-      throw new IllegalStateException(error);
-    }
-    throw new AssertionError("Agent update must wait on the Agent row before locking skills");
-  }
-
-  private List<Integer> skillPositions(Long agentId) {
-    return jdbcClient
-        .sql("select position from agent_skill where agent_id=:id order by position")
-        .param("id", agentId)
-        .query(Integer.class)
-        .list();
-  }
-
-  private static Long insertSkill(Long ownerId, String name) {
-    return SkillTestData.insertSkill(jdbcClient, ownerId, name);
-  }
-
-  private AgentUpdateDTO localUpdate(AgentDTO current, List<Long> skillIds) {
-    AgentUpdateDTO update = new AgentUpdateDTO();
-    update.setExpectedVersion(current.getVersion());
-    update.setDriver("local");
-    update.setEnvironmentId(ownerEnvironment);
-    update.setRuntime(current.getRuntime());
-    update.setSkillIds(skillIds);
-    return update;
   }
 
   @Test
@@ -1185,13 +914,8 @@ class AgentServicePostgresIntegrationTest {
   }
 
   private void assertImportAndApplicationReject(AgentCreateDTO dto) {
-    assertImportAndApplicationReject(dto, List.of());
-  }
-
-  private void assertImportAndApplicationReject(AgentCreateDTO dto, List<String> skillNames) {
     DomainException importError =
-        assertThrows(
-            DomainException.class, () -> service.validateImport(dto.getName(), dto, skillNames));
+        assertThrows(DomainException.class, () -> service.validateImport(dto.getName(), dto));
     DomainException applicationError =
         assertThrows(DomainException.class, () -> service.createAgent(owner, dto));
     assertThat(importError.getMessage()).isEqualTo(applicationError.getMessage());
@@ -1252,8 +976,7 @@ class AgentServicePostgresIntegrationTest {
 
   private void assertSharedConfigRejection(AgentCreateDTO dto, Long updateTarget) {
     DomainException importError =
-        assertThrows(
-            DomainException.class, () -> service.validateImport(dto.getName(), dto, List.of()));
+        assertThrows(DomainException.class, () -> service.validateImport(dto.getName(), dto));
     DomainException createError =
         assertThrows(DomainException.class, () -> service.createAgent(owner, dto));
     var update = new AgentUpdateDTO();
@@ -1275,7 +998,7 @@ class AgentServicePostgresIntegrationTest {
     var access = new AgentAccessQuery(jdbcClient);
     AgentCreateDTO input = local("cross-session", "claude", null, List.of());
     var created = service.createAgent(owner, input);
-    assertThat(created.isAllowDelegation()).isFalse();
+    assertThat(created.getCliPermissions()).containsExactly("READ");
     assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
 
     // A database insert omitting the column receives the default-off value.
@@ -1289,11 +1012,11 @@ class AgentServicePostgresIntegrationTest {
         .update();
     assertThat(
             jdbcClient
-                .sql("select allow_delegation from agent where id=:id")
+                .sql("select cli_permissions = array['READ'] from agent where id=:id")
                 .param("id", rawId)
                 .query(Boolean.class)
                 .single())
-        .isFalse();
+        .isTrue();
     assertThat(access.allowsDelegation(owner, rawId)).isFalse();
 
     AgentUpdateDTO enable = new AgentUpdateDTO();
@@ -1301,10 +1024,11 @@ class AgentServicePostgresIntegrationTest {
     enable.setDriver("local");
     enable.setEnvironmentId(ownerEnvironment);
     enable.setRuntime("claude");
-    enable.setAllowDelegation(true);
+    enable.setCliPermissions(List.of("COLLABORATE"));
     var enabled = service.updateAgent(owner, created.getId(), enable);
-    assertThat(enabled.isAllowDelegation()).isTrue();
-    assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
+    assertThat(enabled.getCliPermissions()).containsExactly("COLLABORATE");
+    assertThat(repository.getById(owner, created.getId()).cliPermissions())
+        .containsExactly("COLLABORATE");
     assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
     assertThat(access.allowsDelegation(otherOwner, created.getId())).isFalse();
 
@@ -1314,11 +1038,12 @@ class AgentServicePostgresIntegrationTest {
     foreignUpdate.setDriver("local");
     foreignUpdate.setEnvironmentId(ownerEnvironment);
     foreignUpdate.setRuntime("claude");
-    foreignUpdate.setAllowDelegation(false);
+    foreignUpdate.setCliPermissions(List.of());
     assertThrows(
         DomainException.class,
         () -> service.updateAgent(otherOwner, created.getId(), foreignUpdate));
-    assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
+    assertThat(repository.getById(owner, created.getId()).cliPermissions())
+        .containsExactly("COLLABORATE");
 
     // Internal subagent edges neither enable nor inherit the cross-session switch.
     Long modelId = insertBuiltinModel();
@@ -1328,7 +1053,7 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setDefaultModelId(modelId);
     parentInput.setSubagentIds(List.of(created.getId()));
     var parent = service.createAgent(owner, parentInput);
-    assertThat(parent.isAllowDelegation()).isFalse();
+    assertThat(parent.getCliPermissions()).containsExactly("READ");
     assertThat(access.allowsDelegation(owner, parent.getId())).isFalse();
     assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
 
@@ -1455,11 +1180,5 @@ class AgentServicePostgresIntegrationTest {
       queries.incrementAndGet();
       return super.query(psc, extractor);
     }
-  }
-
-  private AgentCreateDTO localWithSkills(String runtime, List<Long> skillIds) {
-    AgentCreateDTO dto = local(ownerEnvironment, runtime + "-skills", runtime, null, List.of());
-    dto.setSkillIds(skillIds);
-    return dto;
   }
 }

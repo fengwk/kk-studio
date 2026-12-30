@@ -67,7 +67,6 @@ public class ConfigSyncSnapshotReader {
         providerRepository.listAll(ownerUserId),
         models,
         agentRepository.listAll(ownerUserId),
-        agentRepository.skillNames(ownerUserId),
         environments,
         plugins);
   }

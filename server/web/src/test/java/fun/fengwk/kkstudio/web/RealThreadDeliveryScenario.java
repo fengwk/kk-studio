@@ -12,7 +12,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -43,6 +42,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -543,8 +543,8 @@ final class RealThreadDeliveryScenario {
     jdbc.update(
         """
         insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, variant,
-          tools, use_project_skills, allow_delegation)
-        values (?, ?, 'delivery-agent', 'builtin', ?, 'Fixture prompt.', 'default', '{}', false, true)
+          tools, cli_permissions)
+        values (?, ?, 'delivery-agent', 'builtin', ?, 'Fixture prompt.', 'default', '{}', '{READ,COLLABORATE}')
         """,
         catalog.agent(),
         actor,

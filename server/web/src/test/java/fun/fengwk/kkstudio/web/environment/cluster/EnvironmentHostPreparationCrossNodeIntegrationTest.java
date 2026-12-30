@@ -1,12 +1,9 @@
 package fun.fengwk.kkstudio.web.environment.cluster;
 
-import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,14 +44,10 @@ import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -65,17 +58,14 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
-import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
+import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.WebTestIds;
@@ -86,14 +76,12 @@ import fun.fengwk.kkstudio.work.WorkClaim;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -107,15 +95,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 /** Cross-node host preparation with a real READY Go Daemon and shared PostgreSQL. */
 @Import({
@@ -131,14 +114,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   // PostgresNotificationBus keeps its control and realtime LISTEN connections checked out.
   private static final int LISTEN_CONNECTIONS = 2;
   private static final InMemoryS3StorageService STORAGE = new InMemoryS3StorageService();
-  private static final UpstreamRepositories UPSTREAM = new UpstreamRepositories();
-  private static final String SKILL_REPOSITORIES = "/api/platform/skill-repositories";
   private static final String AGENTS = "/api/platform/agents";
-  private static final String SKILL_REPOSITORY = "https://git.example.com/team/skills.git";
-  private static final String GUEST_REPOSITORY = "https://git.example.com/guest/skills.git";
-  private static final String COMMIT_1 = "1".repeat(40);
-  private static final String COMMIT_2 = "2".repeat(40);
-  private static final String LEFTOVER = "leftover";
   private static final String MODEL_CONFIG =
       "{\"limit\":{\"context\":32768,\"output\":4096},\"abilities\":{\"tools\":true,"
           + "\"reasoning\":false,\"inputModalities\":[\"TEXT\"]},\"pricing\":{\"base\":"
@@ -438,7 +414,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-local\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     Long localAgentId = Long.valueOf(localAgent.required("id").asString());
     JsonNode unsupportedAgent =
@@ -450,7 +426,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-unsupported\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     Long unsupportedAgentId = Long.valueOf(unsupportedAgent.required("id").asString());
 
@@ -703,45 +679,15 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             Integer.class));
   }
 
-  /** The library, its upstream and Daemon files stay consistent while B serves every request. */
   @Test
-  void synchronizesLibrarySkillsThroughNonOwnerNode() throws Exception {
-    UPSTREAM.publish(
-        SKILL_REPOSITORY,
-        COMMIT_1,
-        skill(
-            "notes",
-            "Review Notes",
-            "first description",
-            Map.of("scripts/run.sh", "#!/bin/sh\necho first\n", "old.md", "first only")),
-        skill("deploy", "Deploy", "never selected", Map.of()));
+  void discoversProjectSkillsThroughNonOwnerNode() throws Exception {
     URI owner = startNodes();
     URI second = secondOrigin();
     DaemonHost host = provisionDaemon(owner, "skill-routing");
-    Path skills = Files.createDirectory(host.card().resolve("skills"));
-    // Nothing selects this leftover, so coming online is enough to delete it.
-    Files.createDirectory(skills.resolve(LEFTOVER));
     startDaemon(host);
-    awaitSkillDirectories(skills, Set.of());
-
-    Files.createDirectory(skills.resolve(LEFTOVER));
-    JsonNode available = post(second, SKILL_REPOSITORIES + "/preview", previewBody(null), 200);
-    assertEquals(
-        List.of("AVAILABLE", "AVAILABLE"),
-        available.required("skills").findValuesAsString("change"));
-    JsonNode saved =
-        post(second, SKILL_REPOSITORIES, saveBody(available, List.of("notes", "deploy")), 200);
-    String repositoryId = saved.required("id").asString();
-    String notes = skillId(saved, "notes");
-    String deploy = skillId(saved, "deploy");
-    // Adding only new skills triggers no cleanup; the next turn reconciles the directory.
-    assertEquals(Set.of(LEFTOVER), skillDirectories(skills));
-
-    JsonNode agent = post(second, AGENTS, skillAgent("cross-node-skills", List.of(notes)), 201);
+    JsonNode agent =
+        post(second, AGENTS, agentProperties().put("name", "cross-node-skills").toString(), 201);
     Long agentId = Long.valueOf(agent.required("id").asString());
-    assertEquals(
-        List.of(notes), agent.required("skillIds").valueStream().map(JsonNode::asString).toList());
-    assertTrue(agent.required("useProjectSkills").asBoolean());
     Path cwd = Files.createDirectory(fixture.resolve("work"));
     Path projectSkill = Files.createDirectories(cwd.resolve(".agents/skills/local"));
     Files.writeString(
@@ -764,87 +710,9 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     String thread = "/api/harness/threads/" + session.required("threadId").asString();
     workersStart();
 
-    // The turn installs exactly the selected skill and reads it back through agent.context.
     runTurn(second, thread, sessionId, agentId);
-    Path installed = skills.resolve(notes);
     String prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<skill name=\"Review Notes\""), prompt);
-    assertTrue(prompt.contains("first description"), prompt);
-    assertTrue(prompt.contains(installed.resolve("SKILL.md").toString()), prompt);
     assertTrue(prompt.contains("<skill name=\"Project Notes\""), prompt);
-    assertFalse(prompt.contains("Deploy"), prompt);
-    assertEquals(Set.of(notes), skillDirectories(skills));
-    String firstDigest = UPSTREAM.digest(SKILL_REPOSITORY, "notes");
-    Map<String, String> onlyFirst = Map.of(notes, firstDigest);
-    assertEquals(onlyFirst, installedSkills(second, host));
-    assertEquals(onlyFirst, installedSkills(owner, host));
-    Map<String, String> pristine = fileTree(skills);
-    Path script = installed.resolve("scripts/run.sh");
-    assertTrue(Files.isExecutable(script));
-
-    // Listing reports an outdated copy as it is and changes nothing, on either node.
-    Path record = installed.resolve(".kk-studio-skill.json");
-    String outdated = "0".repeat(64);
-    String original = Files.readString(record);
-    assertTrue(original.contains(firstDigest), original);
-    Files.writeString(record, original.replace(firstDigest, outdated));
-    Files.writeString(script, "changed on the host");
-    Files.writeString(installed.resolve("generated.txt"), "written by the skill");
-    Files.createDirectory(skills.resolve(LEFTOVER));
-    Map<String, String> stale = fileTree(skills);
-    assertEquals(Map.of(notes, outdated), installedSkills(second, host));
-    assertEquals(Map.of(notes, outdated), installedSkills(owner, host));
-    assertEquals(stale, fileTree(skills));
-
-    // A manual sync replaces the whole directory and still installs nothing new.
-    assertEquals(onlyFirst, digests(post(second, host.path("/sync-skills"), "", 200)));
-    assertEquals(pristine, fileTree(skills));
-    assertTrue(Files.isExecutable(script));
-
-    verifySkillAccess(owner, second, spaceId, host, skills, notes);
-
-    // Confirming an upstream update refreshes the installed copy without waiting for a turn.
-    UPSTREAM.publish(
-        SKILL_REPOSITORY,
-        COMMIT_2,
-        skill(
-            "notes",
-            "Review Notes",
-            "second description",
-            Map.of("scripts/run.sh", "#!/bin/sh\necho second\n")),
-        skill("deploy", "Deploy", "never selected", Map.of()));
-    JsonNode update = post(second, SKILL_REPOSITORIES + "/preview", previewBody(repositoryId), 200);
-    assertEquals(COMMIT_2, update.required("commitId").asString());
-    assertEquals(onlyFirst, installedSkills(second, host));
-    JsonNode updated =
-        post(second, SKILL_REPOSITORIES, saveBody(update, List.of("notes", "deploy")), 200);
-    assertEquals(notes, skillId(updated, "notes"));
-    Map<String, String> onlySecond = Map.of(notes, UPSTREAM.digest(SKILL_REPOSITORY, "notes"));
-    assertNotEquals(onlyFirst, onlySecond);
-    awaitInstalled(second, host, onlySecond);
-    assertEquals("#!/bin/sh\necho second\n", Files.readString(script));
-    assertFalse(Files.exists(installed.resolve("old.md")));
-    runTurn(second, thread, sessionId, agentId);
-    prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("second description"), prompt);
-    assertFalse(prompt.contains("first description"), prompt);
-
-    // Replacing the selection deletes the old skill at once; the next turn installs the new one.
-    agent = updateSelection(second, agent, List.of(deploy));
-    awaitSkillDirectories(skills, Set.of());
-    runTurn(second, thread, sessionId, agentId);
-    assertEquals(
-        Map.of(deploy, UPSTREAM.digest(SKILL_REPOSITORY, "deploy")), installedSkills(second, host));
-    updateSelection(second, agent, List.of());
-    awaitSkillDirectories(skills, Set.of());
-    assertEquals(Map.of(), installedSkills(second, host));
-    assertEquals(Map.of(), installedSkills(owner, host));
-    runTurn(second, thread, sessionId, agentId);
-    prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<skill name=\"Project Notes\""), prompt);
-    assertFalse(prompt.contains("Review Notes"), prompt);
-    assertFalse(prompt.contains("Deploy"), prompt);
-    assertEquals(Set.of(), skillDirectories(skills));
 
     assertTrue(
         STORAGE.networkCalls().stream()
@@ -855,266 +723,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             "select cluster_node_id from environment_connection where environment_id=?",
             UUID.class,
             Long.valueOf(host.environmentId())));
-  }
-
-  /** Only the owner manages the host; another user's skill may stay only while they share it. */
-  private void verifySkillAccess(
-      URI owner, URI second, String spaceId, DaemonHost host, Path skills, String ownSkill)
-      throws Exception {
-    Long guestId = accounts.create("skill-guest", "password-123", StudioRole.USER).id();
-    String guest = accounts.login("skill-guest", "password-123").token();
-    UPSTREAM.publish(
-        GUEST_REPOSITORY, COMMIT_1, skill("guest", "Guest Skill", "guest description", Map.of()));
-    JsonNode preview =
-        JSON.readTree(
-            exchange(
-                    second,
-                    guest,
-                    "POST",
-                    SKILL_REPOSITORIES + "/preview",
-                    JSON.createObjectNode().put("repository", GUEST_REPOSITORY).toString())
-                .body());
-    var guestSaved =
-        exchange(second, guest, "POST", SKILL_REPOSITORIES, saveBody(preview, List.of("guest")));
-    assertEquals(200, guestSaved.statusCode(), guestSaved.body());
-    String guestSkill = skillId(JSON.readTree(guestSaved.body()), "guest");
-    var guestEnvironment =
-        exchange(
-            second,
-            guest,
-            "POST",
-            "/api/platform/environments",
-            "{\"name\":\"guest-host\",\"daemonConfig\":{}}");
-    assertEquals(201, guestEnvironment.statusCode(), guestEnvironment.body());
-    var guestAgent =
-        exchange(
-            second,
-            guest,
-            "POST",
-            AGENTS,
-            guestAgent(
-                JSON.readTree(guestEnvironment.body()).required("id").asString(), guestSkill));
-    assertEquals(201, guestAgent.statusCode(), guestAgent.body());
-    // Catalog ownership is checked before a selection can reach any host.
-    post(second, AGENTS, skillAgent("foreign-skill", List.of(guestSkill)), 400);
-
-    Map<String, String> before = fileTree(skills);
-    assertSkillEndpoints(owner, second, host, null, 401);
-    assertSkillEndpoints(owner, second, host, guest, 404);
-    SkillRelay relay = secondContext.getBean(SkillRelay.class);
-    HostStamp stamp =
-        secondContext
-            .getBean(EnvironmentHostQueries.class)
-            .ready(EnvironmentId.parse(host.environmentId()))
-            .orElseThrow();
-    List<Long> required = List.of(Long.valueOf(guestSkill));
-    var denied = assertThrows(DomainException.class, () -> relay.sync(stamp, required, false));
-    assertEquals("SKILL_NOT_ALLOWED", denied.reason());
-    assertEquals(before, fileTree(skills));
-
-    String member = "/api/chat-spaces/" + spaceId + "/members/" + guestId;
-    var joined = exchange(second, adminToken(), "PUT", member, "{\"role\":\"MEMBER\"}");
-    assertEquals(200, joined.statusCode(), joined.body());
-    // Membership alone is not enough: the space must also share this Environment.
-    denied = assertThrows(DomainException.class, () -> relay.sync(stamp, required, false));
-    assertEquals("SKILL_NOT_ALLOWED", denied.reason());
-    var shared =
-        exchange(
-            second,
-            adminToken(),
-            "PUT",
-            "/api/chat-spaces/" + spaceId + "/environments/" + host.environmentId(),
-            "");
-    assertEquals(200, shared.statusCode(), shared.body());
-    relay.sync(stamp, required, false);
-    assertEquals(Set.of(ownSkill, guestSkill), skillDirectories(skills));
-    assertSkillEndpoints(owner, second, host, guest, 404);
-    var removed = exchange(second, adminToken(), "DELETE", member, "");
-    assertEquals(200, removed.statusCode(), removed.body());
-    awaitSkillDirectories(skills, Set.of(ownSkill));
-    assertEquals(before, fileTree(skills));
-  }
-
-  @Test
-  void unsharedEnvironmentUsesSharedAgentAndSubagentSkills() throws Exception {
-    URI owner = startNodes();
-    URI second = secondOrigin();
-    DaemonHost host = provisionDaemon(owner, "unshared-agent-skill");
-    Path skills = Files.createDirectory(host.card().resolve("skills"));
-    startDaemon(host);
-    awaitSkillDirectories(skills, Set.of());
-
-    Long bobId = accounts.create("shared-bob", "password-123", StudioRole.USER).id();
-    String bobToken = accounts.login("shared-bob", "password-123").token();
-    Long providerId = nextId();
-    Long modelId = nextId();
-    jdbc.update(
-        "insert into provider(id,owner_user_id,name,kind,base_url,credential)"
-            + " values (?,?,?,'openai',?,?)",
-        providerId,
-        bobId,
-        "bob-provider",
-        "http://stub.local:8080/v1",
-        "stub-key");
-    jdbc.update(
-        "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config)"
-            + " values (?,?,?,'MODEL',?,?,?::jsonb)",
-        modelId,
-        bobId,
-        "bob-model",
-        providerId,
-        "bob-wire",
-        MODEL_CONFIG);
-
-    UPSTREAM.publish(
-        GUEST_REPOSITORY,
-        COMMIT_1,
-        skill("agent-skill", "Agent Skill", "agent skill description", Map.of()),
-        skill("sub-skill", "Sub Skill", "subagent skill description", Map.of()));
-    JsonNode preview =
-        JSON.readTree(
-            exchange(
-                    second,
-                    bobToken,
-                    "POST",
-                    SKILL_REPOSITORIES + "/preview",
-                    JSON.createObjectNode().put("repository", GUEST_REPOSITORY).toString())
-                .body());
-    var savedResponse =
-        exchange(
-            second,
-            bobToken,
-            "POST",
-            SKILL_REPOSITORIES,
-            saveBody(preview, List.of("agent-skill", "sub-skill")));
-    assertEquals(200, savedResponse.statusCode(), savedResponse.body());
-    JsonNode saved = JSON.readTree(savedResponse.body());
-    String agentSkill = skillId(saved, "agent-skill");
-    String subSkill = skillId(saved, "sub-skill");
-
-    JsonNode subagent =
-        createBuiltinAgent(second, bobToken, "bob-subagent", modelId, List.of(subSkill), List.of());
-    JsonNode sharedAgent =
-        createBuiltinAgent(
-            second,
-            bobToken,
-            "bob-agent",
-            modelId,
-            List.of(agentSkill),
-            List.of(Long.valueOf(subagent.required("id").asString())));
-    Long sharedAgentId = Long.valueOf(sharedAgent.required("id").asString());
-
-    String spaceId =
-        send(secondClient, request(second, "/api/chat-spaces").GET(), 200)
-            .get(0)
-            .required("id")
-            .asString();
-    var member =
-        exchange(
-            second,
-            adminToken(),
-            "PUT",
-            "/api/chat-spaces/" + spaceId + "/members/" + bobId,
-            "{\"role\":\"MEMBER\"}");
-    assertEquals(200, member.statusCode(), member.body());
-    var shared =
-        exchange(
-            second,
-            bobToken,
-            "PUT",
-            "/api/chat-spaces/" + spaceId + "/agents/" + sharedAgentId,
-            "");
-    assertEquals(200, shared.statusCode(), shared.body());
-
-    SkillRelay relay = secondContext.getBean(SkillRelay.class);
-    HostStamp stamp =
-        secondContext
-            .getBean(EnvironmentHostQueries.class)
-            .ready(EnvironmentId.parse(host.environmentId()))
-            .orElseThrow();
-    relay.sync(stamp, List.of(Long.valueOf(agentSkill), Long.valueOf(subSkill)), false);
-    assertEquals(Set.of(agentSkill, subSkill), skillDirectories(skills));
-
-    Path cwd = Files.createDirectory(fixture.resolve("work"));
-    String sessionBody =
-        JSON.createObjectNode()
-            .put("title", "shared-agent-skills")
-            .put("environmentId", host.environmentId())
-            .put("cwd", cwd.toString())
-            .put("workspaceMode", "EXISTING")
-            .put("agentId", sharedAgentId.toString())
-            .toString();
-    JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
-    Long sessionId = Long.valueOf(session.required("sessionId").asString());
-    String thread = "/api/harness/threads/" + session.required("threadId").asString();
-    workersStart();
-    runTurn(second, thread, sessionId, sharedAgentId);
-    String prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<skill name=\"Agent Skill\""), prompt);
-
-    var environmentShared =
-        exchange(
-            second,
-            adminToken(),
-            "PUT",
-            "/api/chat-spaces/" + spaceId + "/environments/" + host.environmentId(),
-            "");
-    assertEquals(200, environmentShared.statusCode(), environmentShared.body());
-    Files.createDirectory(skills.resolve(LEFTOVER));
-    var environmentUnshared =
-        exchange(
-            second,
-            adminToken(),
-            "DELETE",
-            "/api/chat-spaces/" + spaceId + "/environments/" + host.environmentId(),
-            "");
-    assertEquals(200, environmentUnshared.statusCode(), environmentUnshared.body());
-    awaitSkillDirectories(skills, Set.of(agentSkill, subSkill));
-
-    var agentUnshared =
-        exchange(
-            second,
-            bobToken,
-            "DELETE",
-            "/api/chat-spaces/" + spaceId + "/agents/" + sharedAgentId,
-            "");
-    assertEquals(200, agentUnshared.statusCode(), agentUnshared.body());
-    awaitSkillDirectories(skills, Set.of());
-  }
-
-  private JsonNode createBuiltinAgent(
-      URI origin,
-      String token,
-      String name,
-      Long modelId,
-      List<String> skillIds,
-      List<Long> subagentIds)
-      throws Exception {
-    var body =
-        JSON.createObjectNode()
-            .put("name", name)
-            .put("driver", "builtin")
-            .put("defaultModelId", modelId.toString())
-            .put("variant", "default")
-            .put("useProjectSkills", true)
-            .put("allowDelegation", false);
-    body.set("tools", JSON.valueToTree(List.of("read")));
-    body.set("skillIds", JSON.valueToTree(skillIds));
-    body.set("subagentIds", JSON.valueToTree(subagentIds.stream().map(Object::toString).toList()));
-    body.set("launchArgs", JSON.createArrayNode());
-    var response = exchange(origin, token, "POST", AGENTS, body.toString());
-    assertEquals(201, response.statusCode(), response.body());
-    return JSON.readTree(response.body());
-  }
-
-  private void assertSkillEndpoints(
-      URI owner, URI second, DaemonHost host, String token, int status) throws Exception {
-    for (URI origin : List.of(owner, second)) {
-      var list = exchange(origin, token, "GET", host.path("/installed-skills"), "");
-      assertEquals(status, list.statusCode(), list.body());
-      var sync = exchange(origin, token, "POST", host.path("/sync-skills"), "");
-      assertEquals(status, sync.statusCode(), sync.body());
-    }
   }
 
   @AfterAll
@@ -1245,61 +853,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         "the second node must not have a local Daemon session");
   }
 
-  private static SkillSource.Candidate skill(
-      String path, String name, String description, Map<String, String> files) throws IOException {
-    var output = new ByteArrayOutputStream();
-    try (var zip = new ZipOutputStream(output)) {
-      zip.putNextEntry(new ZipEntry("SKILL.md"));
-      zip.write(skillMarkdown(name, description).getBytes(StandardCharsets.UTF_8));
-      for (var file : new TreeMap<>(files).entrySet()) {
-        var entry = new ZipEntry(file.getKey());
-        if (file.getKey().endsWith(".sh")) {
-          entry.setComment("x");
-        }
-        zip.putNextEntry(entry);
-        zip.write(file.getValue().getBytes(StandardCharsets.UTF_8));
-      }
-    }
-    return new SkillSource.Candidate(path, name, description, output.toByteArray());
-  }
-
   private static String skillMarkdown(String name, String description) {
     return "---\nname: " + name + "\ndescription: " + description + "\n---\nInstructions\n";
   }
 
-  private static String previewBody(String repositoryId) {
-    var body = JSON.createObjectNode();
-    return repositoryId == null
-        ? body.put("repository", SKILL_REPOSITORY).toString()
-        : body.put("repositoryId", repositoryId).toString();
-  }
-
-  /** Confirms a preview exactly as the browser does, for a new or an existing repository. */
-  private static String saveBody(JsonNode preview, List<String> paths) {
-    var body = JSON.createObjectNode();
-    if (preview.path("repositoryId").isString()) {
-      body.set("repositoryId", preview.get("repositoryId"));
-      body.set("expectedVersion", preview.required("version"));
-    }
-    body.set("repository", preview.required("repository"));
-    body.set("branch", preview.required("branch"));
-    body.set("commitId", preview.required("commitId"));
-    body.set("selectedPaths", JSON.valueToTree(paths));
-    return body.toString();
-  }
-
-  private static String skillId(JsonNode repository, String path) {
-    return repository
-        .required("skills")
-        .valueStream()
-        .filter(skill -> path.equals(skill.required("path").asString()))
-        .findFirst()
-        .orElseThrow()
-        .required("id")
-        .asString();
-  }
-
-  private ObjectNode agentProperties(List<String> skillIds) {
+  private ObjectNode agentProperties() {
     var body =
         JSON.createObjectNode()
             .put("driver", "builtin")
@@ -1308,47 +866,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 jdbc.queryForObject(
                     "select default_model_id::text from agent where name='default-assistant'",
                     String.class))
-            .put("variant", "default")
-            .put("useProjectSkills", true)
-            .put("allowDelegation", false);
+            .put("variant", "default");
     body.set("tools", JSON.valueToTree(List.of("read")));
-    body.set("skillIds", JSON.valueToTree(skillIds));
     body.set("subagentIds", JSON.createArrayNode());
     body.set("launchArgs", JSON.createArrayNode());
     return body;
-  }
-
-  private String skillAgent(String name, List<String> skillIds) {
-    return agentProperties(skillIds).put("name", name).toString();
-  }
-
-  /** A Local Agent on the guest's own host selects a skill without needing a model. */
-  private static String guestAgent(String environmentId, String skillId) {
-    var body =
-        JSON.createObjectNode()
-            .put("name", "guest-agent")
-            .put("driver", "local")
-            .put("environmentId", environmentId)
-            .put("runtime", "claude")
-            .put("useProjectSkills", false)
-            .put("allowDelegation", false);
-    body.set("tools", JSON.createArrayNode());
-    body.set("skillIds", JSON.valueToTree(List.of(skillId)));
-    body.set("subagentIds", JSON.createArrayNode());
-    body.set("launchArgs", JSON.createArrayNode());
-    return body.toString();
-  }
-
-  private JsonNode updateSelection(URI origin, JsonNode agent, List<String> skillIds)
-      throws Exception {
-    var body = agentProperties(skillIds);
-    body.set("expectedVersion", agent.required("version"));
-    return send(
-        client(origin),
-        request(origin, AGENTS + "/" + agent.required("id").asString())
-            .header("Content-Type", "application/json")
-            .PUT(HttpRequest.BodyPublishers.ofString(body.toString())),
-        200);
   }
 
   private void runTurn(URI origin, String path, Long session, Long agentId) throws Exception {
@@ -1362,58 +884,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         "select payload #>> '{sections,4-skills}' from harness_entry where session_id=? and kind='SYSTEM' order by sequence desc limit 1",
         String.class,
         session);
-  }
-
-  private Map<String, String> installedSkills(URI origin, DaemonHost host) throws Exception {
-    return digests(
-        send(client(origin), request(origin, host.path("/installed-skills")).GET(), 200));
-  }
-
-  private static Map<String, String> digests(JsonNode installed) {
-    return installed
-        .valueStream()
-        .collect(
-            Collectors.toMap(
-                skill -> skill.required("id").asString(),
-                skill -> skill.required("sha256").asString()));
-  }
-
-  private void awaitInstalled(URI origin, DaemonHost host, Map<String, String> expected)
-      throws Exception {
-    long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-    Map<String, String> actual = installedSkills(origin, host);
-    while (!expected.equals(actual) && System.nanoTime() < deadline) {
-      Thread.sleep(50);
-      actual = installedSkills(origin, host);
-    }
-    assertEquals(expected, actual, this::readLog);
-  }
-
-  private static Set<String> skillDirectories(Path skills) throws IOException {
-    try (var entries = Files.list(skills)) {
-      return entries.map(entry -> entry.getFileName().toString()).collect(Collectors.toSet());
-    }
-  }
-
-  /** Cleanup runs after the request that caused it returns. */
-  private void awaitSkillDirectories(Path skills, Set<String> expected) throws Exception {
-    long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-    while (!expected.equals(skillDirectories(skills)) && System.nanoTime() < deadline) {
-      Thread.sleep(20);
-    }
-    assertEquals(expected, skillDirectories(skills), this::readLog);
-  }
-
-  private static Map<String, String> fileTree(Path root) throws IOException {
-    var files = new TreeMap<String, String>();
-    try (var paths = Files.walk(root)) {
-      for (Path path : paths.toList()) {
-        files.put(
-            root.relativize(path).toString(),
-            Files.isDirectory(path) ? "directory" : Files.readString(path));
-      }
-    }
-    return files;
   }
 
   private HttpClient client(URI origin) {
@@ -2000,7 +1470,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       if (bean instanceof S3StorageService) {
         return STORAGE;
       }
-      return bean instanceof SkillSource ? UPSTREAM : bean;
+      return bean;
     }
   }
 
@@ -2051,29 +1521,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .inspect(any());
       }
       return workspace;
-    }
-  }
-
-  /** In-memory Git host; the production source would clone over the network. */
-  private static final class UpstreamRepositories implements SkillSource {
-    private final Map<String, Snapshot> snapshots = new ConcurrentHashMap<>();
-
-    void publish(String repository, String commit, Candidate... skills) {
-      snapshots.put(repository, new Snapshot(repository, "main", commit, List.of(skills)));
-    }
-
-    String digest(String repository, String path) {
-      return snapshots.get(repository).skills().stream()
-          .filter(skill -> skill.path().equals(path))
-          .map(skill -> Sha256.hex(skill.archive()))
-          .findFirst()
-          .orElseThrow();
-    }
-
-    @Override
-    public Snapshot read(String repository, String branch, String token) {
-      assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-      return Objects.requireNonNull(snapshots.get(repository), repository);
     }
   }
 

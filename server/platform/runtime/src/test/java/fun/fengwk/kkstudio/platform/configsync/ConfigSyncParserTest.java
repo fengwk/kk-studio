@@ -226,7 +226,6 @@ class ConfigSyncParserTest {
             + "    driver: builtin\n"
             + "    defaultModelName: m\n"
             + "    tools: []\n"
-            + "    skills: []\n"
             + "    subagents: []\n"
             + "    bogus: 1\n";
     ConfigSyncParser.ParsedDocument document = parse(yaml);
@@ -393,7 +392,6 @@ class ConfigSyncParserTest {
                 + "    driver: builtin\n"
                 + "    defaultModelName: m\n"
                 + "    tools: []\n"
-                + "    skills: []\n"
                 + "    subagents: []\n"
                 + "    bogus: 1\n");
     assertTrue(agent.agents().isEmpty());
@@ -456,7 +454,6 @@ class ConfigSyncParserTest {
                 + "    defaultModelName: bad\n"
                 + "    variant: fast\n"
                 + "    tools: []\n"
-                + "    skills: []\n"
                 + "    subagents: []\n");
 
     assertEquals("bad", document.agents().get(0).builtinModel().modelName());
@@ -464,19 +461,21 @@ class ConfigSyncParserTest {
   }
 
   @Test
-  void agentAllowDelegationDefaultsOffAndRequiresStrictBoolean() {
+  void agentPermissionsDefaultToReadAndRequireAnExactSet() {
     String base =
         "agents:\n  - name: a\n    driver: local\n    environmentName: env\n    runtime: claude\n";
-    assertFalse(parse(base).agents().getFirst().properties().isAllowDelegation());
-    assertTrue(
-        parse(base + "    allowDelegation: true\n")
+    assertEquals(List.of("READ"), parse(base).agents().getFirst().properties().getCliPermissions());
+    assertEquals(
+        List.of(),
+        parse(base + "    cliPermissions: []\n")
             .agents()
             .getFirst()
             .properties()
-            .isAllowDelegation());
-    for (String invalid : List.of("\"true\"", "1", "1.5", "[]")) {
+            .getCliPermissions());
+    for (String invalid :
+        List.of("null", "READ", "[null]", "[read]", "[READ, READ]", "[' READ']", "[ADMIN]")) {
       assertThrows(
-          DomainException.class, () -> parse(base + "    allowDelegation: " + invalid + "\n"));
+          DomainException.class, () -> parse(base + "    cliPermissions: " + invalid + "\n"));
     }
   }
 
@@ -523,25 +522,6 @@ class ConfigSyncParserTest {
         parse(
             "providers:\n  - name: p\n    providerType: openai\n    modelCallTimeoutMillis: 1000\n");
     assertEquals(1000L, document.providers().get(0).properties().getModelCallTimeoutMillis());
-  }
-
-  /** Skills are portable names and are accepted without any catalog lookup. */
-  @Test
-  void agentSkillNamesAreParsedWithoutCatalogExistenceChecks() {
-    ConfigSyncParser.ParsedDocument document =
-        parse(
-            "agents:\n"
-                + "  - name: a\n"
-                + "    driver: builtin\n"
-                + "    defaultModelName: m\n"
-                + "    tools: []\n"
-                + "    skills: [missing-skill, another-name]\n"
-                + "    subagents: []\n");
-
-    assertEquals(
-        List.of("missing-skill", "another-name"), document.agents().getFirst().skillNames());
-    assertFalse(document.agents().getFirst().properties().isUseProjectSkills());
-    assertTrue(document.skipped().isEmpty());
   }
 
   /** 已安装插件的普通值按插件自身 schema 归一化；wire 只承载 pluginId 与 valuesJson。 */

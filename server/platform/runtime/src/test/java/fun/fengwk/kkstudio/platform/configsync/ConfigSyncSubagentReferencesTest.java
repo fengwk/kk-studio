@@ -143,8 +143,6 @@ class ConfigSyncSubagentReferencesTest {
         "m",
         "tools",
         List.of(),
-        "skills",
-        List.of(),
         "subagents",
         subagents);
   }

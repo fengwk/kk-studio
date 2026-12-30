@@ -28,9 +28,6 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
-import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -45,6 +42,9 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -96,7 +96,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     when(hostQueries.ready(any()))
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filter).build();
     var admin =

@@ -167,12 +167,11 @@ class ConfigSyncPlannerTest {
         + "\n"
         + configLines
             .replace("      tools:", "    tools:")
-            .replace("      skills:", "    skills:")
             .replace("      subagents:", "    subagents:");
   }
 
   private static String agentConfigLines() {
-    return "      tools: []\n      skills: []\n      subagents: []\n";
+    return "      tools: []\n      subagents: []\n";
   }
 
   private static boolean skipped(List<ConfigSyncSkipped> skipped, String kind, String name) {
@@ -190,8 +189,8 @@ class ConfigSyncPlannerTest {
   }
 
   @Test
-  void agentUnresolvedDependenciesAreSkippedAndMissingSkillsDoNotBlockTheAgent() {
-    // 缺失模型与 subagent 会 skip 整个 Agent；缺失技能只单独列出，Agent 仍导入。
+  void agentUnresolvedDependenciesAreSkipped() {
+    // 缺失模型与 subagent 会 skip 整个 Agent。
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(
@@ -203,12 +202,7 @@ class ConfigSyncPlannerTest {
     String yamlText =
         "agents:\n"
             + agent("missing_model", "x", agentConfigLines())
-            + agent(
-                "missing_skill",
-                "m",
-                "      tools: []\n      skills: [no-catalog-skill]\n      subagents: []\n")
-            + agent(
-                "missing_sub", "m", "      tools: []\n      skills: []\n      subagents: [ghost]\n")
+            + agent("missing_sub", "m", "      tools: []\n      subagents: [ghost]\n")
             + "environments:\n"
             + "  - name: env\n"
             + "    daemonConfig:\n"
@@ -217,9 +211,6 @@ class ConfigSyncPlannerTest {
     ConfigSyncPlan plan = plan(yamlText);
 
     assertEquals("missing model: x", reason(plan.skipped(), "agents", "missing_model"));
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "missing_skill")));
-    assertEquals(
-        "missing skill: no-catalog-skill", reason(plan.skipped(), "agents", "missing_skill"));
     assertEquals("missing subagent: ghost", reason(plan.skipped(), "agents", "missing_sub"));
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
   }
@@ -344,8 +335,7 @@ class ConfigSyncPlannerTest {
     when(toolCatalog.findTool("builtin")).thenReturn(Optional.empty());
 
     String yamlText =
-        "agents:\n"
-            + agent("a", "m", "      tools: [builtin]\n      skills: []\n      subagents: []\n");
+        "agents:\n" + agent("a", "m", "      tools: [builtin]\n      subagents: []\n");
     ConfigSyncPlan plan = plan(yamlText);
 
     assertFalse(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
@@ -461,7 +451,6 @@ class ConfigSyncPlannerTest {
       entry.put("variant", variant);
     }
     entry.put("tools", tools);
-    entry.put("skills", List.of());
     entry.put("subagents", subagents);
     return entry;
   }

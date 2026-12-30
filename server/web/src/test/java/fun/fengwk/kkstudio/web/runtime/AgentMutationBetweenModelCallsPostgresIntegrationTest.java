@@ -30,10 +30,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -77,6 +73,10 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -153,7 +153,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000001"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
@@ -221,7 +221,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     update.setEnvironmentId(environmentId);
     update.setRuntime("pi");
     update.setTools(List.of());
-    update.setSkillIds(List.of());
     update.setSubagentIds(List.of());
     update.setLaunchArgs(List.of());
     agents.updateAgent(actorId, agentId, update);
@@ -342,7 +341,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     update.setDefaultModelId(smallModelId);
     update.setVariant("default");
     update.setTools(List.of("shell"));
-    update.setSkillIds(List.of());
     update.setSubagentIds(List.of());
     agents.updateAgent(actorId, agentId, update);
     mutationApplied.countDown();
@@ -407,7 +405,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     update.setVariant("default");
     update.setSystemPrompt("updated prompt");
     update.setTools(List.of("shell"));
-    update.setSkillIds(List.of());
     update.setSubagentIds(List.of());
     agents.updateAgent(actorId, agentId, update);
     allowRetry.countDown();
@@ -467,7 +464,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     dto.setVariant("default");
     dto.setSystemPrompt(systemPrompt);
     dto.setTools(tools);
-    dto.setSkillIds(List.of());
     dto.setSubagentIds(List.of());
     return agents.createAgent(actorId, dto).getId();
   }

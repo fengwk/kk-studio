@@ -21,9 +21,7 @@ public class AgentDTO {
   private @Nullable Long defaultModelId;
   private @Nullable String variant;
   private List<String> tools = List.of();
-  private List<Long> skillIds = List.of();
-  private boolean useProjectSkills;
-  private boolean allowDelegation;
+  private List<String> cliPermissions = List.of("READ");
   private List<Long> subagentIds = List.of();
   private @Nullable String runtime;
   private @Nullable String model;

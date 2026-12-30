@@ -55,7 +55,6 @@ class LocalPlatformPlanTest {
     local.put("environmentId", environment.toString());
     local.put("runtimeVersion", "1");
     local.put("platformPrompt", "platform text");
-    local.put("skillsPrompt", prefix ? "" : "skills text");
     local
         .putObject("runtimeCapabilities")
         .put("answer", false)
@@ -130,7 +129,7 @@ class LocalPlatformPlanTest {
                 session, thread, new EntryPath(List.of(root, start, input)), preparationJson);
     assertTrue(accepted.systemChange().baseline());
     assertEquals("platform text", accepted.systemChange().sections().get("platform"));
-    assertEquals(!prefix, accepted.systemChange().sections().containsKey("4-skills"));
+    assertEquals(Set.of("platform"), accepted.systemChange().sections().keySet());
     assertTrue(accepted.systemChange().addedTools().isEmpty());
     var frozen = new AtomicReference<String>();
     DriverCommit commit =
@@ -164,8 +163,7 @@ class LocalPlatformPlanTest {
     assertEquals(
         prefix ? "<system-reminder>\nplatform text\n</system-reminder>" : "",
         plan.path("freshSessionPrefix").asString());
-    assertEquals(
-        prefix ? "" : "platform text\n\nskills text", plan.path("appendSystemPrompt").asString());
+    assertEquals(prefix ? "" : "platform text", plan.path("appendSystemPrompt").asString());
     assertEquals("original input", plan.path("inputs").get(0).path("value").asString());
     String configHash = LocalAgentDriver.configHash(preparationJson, settings.execution());
     var binding =
@@ -289,7 +287,6 @@ class LocalPlatformPlanTest {
     local.put("environmentId", environment.toString());
     local.put("runtimeVersion", "1");
     local.put("platformPrompt", reminder);
-    local.put("skillsPrompt", "");
     local.putObject("runtimeCapabilities");
     local.set("settings", HarnessJson.STRICT_DECIMAL.readTree(settingsJson));
     return HarnessJson.STRICT_DECIMAL.writeValueAsString(root);

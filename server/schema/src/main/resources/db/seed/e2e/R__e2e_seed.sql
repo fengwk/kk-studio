@@ -130,14 +130,14 @@ on conflict (id) do update set
 
 insert into agent (
     id, owner_user_id, name, description, driver, default_model_id, system_prompt, variant,
-    tools, use_project_skills, created_at, updated_at, version
+    tools, cli_permissions, created_at, updated_at, version
 ) values (
     2,
     1,
     'default-assistant', 'Default e2e assistant.', 'builtin',
     (select id from model where owner_user_id = 1 and name = 'MiniMax-M2.7'),
     '你是 kk-studio 的本地开发助手。',
-    'high', '{}', false,
+    'high', '{}', '{READ}',
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set
@@ -149,7 +149,7 @@ on conflict (id) do update set
     system_prompt = excluded.system_prompt,
     variant = excluded.variant,
     tools = excluded.tools,
-    use_project_skills = excluded.use_project_skills,
+    cli_permissions = excluded.cli_permissions,
     updated_at = current_timestamp;
 
 -- -----------------------------------------------------------------------------

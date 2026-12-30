@@ -12,8 +12,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository.SkillAgentReference;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryStore;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource;
@@ -21,7 +19,6 @@ import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Candidate;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Snapshot;
 import fun.fengwk.kkstudio.platform.catalog.skill.StoredSkill;
 import fun.fengwk.kkstudio.platform.catalog.skill.StoredSkillRepository;
-import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillAgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillChange;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPreviewDTO;
@@ -64,7 +61,6 @@ public class SkillLibraryService {
 
   private final SkillSource source;
   private final SkillLibraryStore store;
-  private final AgentRepository agentRepository;
   private final StorageUploadService uploads;
   private final StorageBlobManager blobs;
   private final ApplicationEventPublisher events;
@@ -75,7 +71,6 @@ public class SkillLibraryService {
   public SkillLibraryService(
       SkillSource source,
       SkillLibraryStore store,
-      AgentRepository agentRepository,
       StorageUploadService uploads,
       StorageBlobManager blobs,
       ApplicationEventPublisher events,
@@ -84,7 +79,6 @@ public class SkillLibraryService {
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.source = source;
     this.store = store;
-    this.agentRepository = agentRepository;
     this.uploads = uploads;
     this.blobs = blobs;
     this.events = events;
@@ -110,7 +104,6 @@ public class SkillLibraryService {
             request.accessToken());
     Snapshot snapshot = read(connection);
     Map<String, StoredSkill> removed = installed(owner, connection.current());
-    Map<Long, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed.values());
     List<SkillPreviewDTO> skills = new ArrayList<>();
     for (Candidate candidate : snapshot.skills()) {
       StoredSkill skill = removed.remove(candidate.path());
@@ -125,7 +118,7 @@ public class SkillLibraryService {
               candidate.name(),
               candidate.description(),
               change,
-              skill == null ? List.of() : agents.get(skill.id())));
+              List.of()));
     }
     for (StoredSkill skill : removed.values()) {
       skills.add(
@@ -135,7 +128,7 @@ public class SkillLibraryService {
               skill.name(),
               skill.description(),
               SkillChange.REMOVED,
-              agents.get(skill.id())));
+              List.of()));
     }
     StoredSkillRepository current = connection.current();
     return new SkillRepositoryPreviewDTO(
@@ -269,35 +262,22 @@ public class SkillLibraryService {
     events.publishEvent(new SkillLibraryChanged(owner, false));
   }
 
-  /**
-   * 复核删除清单与引用后删除技能。
-   *
-   * <p>先锁 Agent 再锁技能，与 Agent 写入的顺序一致；技能锁定后不会再出现新引用，此时重读的引用必须与确认内容完全一致。
-   */
   private void removeSkills(
       Long owner, Collection<StoredSkill> removed, Map<Long, Set<Long>> confirmed) {
-    Set<Long> agentIds =
-        confirmed.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
-    agentRepository.lockSkillReferences(owner, agentIds);
     List<Long> skillIds = removed.stream().map(StoredSkill::id).toList();
     store.lockSkills(owner, skillIds);
-    Map<Long, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed);
     Map<Long, Set<Long>> actual = new HashMap<>();
-    agents.forEach(
-        (skillId, references) ->
-            actual.put(
-                skillId, references.stream().map(SkillAgentDTO::id).collect(Collectors.toSet())));
+    skillIds.forEach(id -> actual.put(id, Set.of()));
     if (!actual.equals(confirmed)) {
       List<SkillRemovalDTO> removals =
           removed.stream()
-              .map(skill -> new SkillRemovalDTO(skill.id(), skill.name(), agents.get(skill.id())))
+              .map(skill -> new SkillRemovalDTO(skill.id(), skill.name(), List.of()))
               .toList();
       throw DomainException.conflict(
           "SKILL_REMOVAL_NOT_CONFIRMED",
-          "confirm the skills to delete and the agents using them",
+          "confirm the skills to delete",
           Map.of("removals", removals));
     }
-    agentRepository.removeSkillReferences(owner, skillIds, agentIds);
     store.deleteSkills(owner, skillIds);
   }
 
@@ -474,17 +454,6 @@ public class SkillLibraryService {
   }
 
   /** 每个传入技能都有条目，没有引用时为空列表。 */
-  private Map<Long, List<SkillAgentDTO>> agentsBySkill(Long owner, Collection<StoredSkill> skills) {
-    Map<Long, List<SkillAgentDTO>> agents = new HashMap<>();
-    skills.forEach(skill -> agents.put(skill.id(), new ArrayList<>()));
-    for (SkillAgentReference reference : agentRepository.skillReferences(owner, agents.keySet())) {
-      agents
-          .get(reference.skillId())
-          .add(new SkillAgentDTO(reference.agentId(), reference.agentName()));
-    }
-    return agents;
-  }
-
   private static SkillRepositoryDTO toDto(
       StoredSkillRepository repository, Collection<StoredSkill> skills) {
     return new SkillRepositoryDTO(

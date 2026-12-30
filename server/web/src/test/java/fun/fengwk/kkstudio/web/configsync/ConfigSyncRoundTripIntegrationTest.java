@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockCookie;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
@@ -24,7 +23,6 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
@@ -160,11 +158,11 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     User source = createUser("config-sync-local-source");
     User destination = createUser("config-sync-local-destination");
     String name = "portable_local_" + unique();
-    insertSkill(source, "Git Helper");
-    Long destinationSkill = insertSkill(destination, "Git Helper");
     String sourceYaml =
         localAgentYaml(name)
-            .replace("    runtime: claude\n", "    runtime: claude\n    allowDelegation: true\n");
+            .replace(
+                "    runtime: claude\n",
+                "    runtime: claude\n    cliPermissions: [COLLABORATE]\n");
 
     JsonNode created = importYaml(source.cookie(), sourceYaml, false);
     assertTrue(named(created.path("imported"), "portable-env/" + name));
@@ -187,8 +185,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
             "effort",
             "nativeAgent",
             "launchArgs",
-            "skills",
-            "allowDelegation"),
+            "cliPermissions"),
         List.copyOf(agent.keySet()));
     assertEquals("local", agent.get("driver"));
     assertEquals("portable-env", agent.get("environmentName"));
@@ -197,7 +194,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("high", agent.get("effort"));
     assertEquals("general-purpose", agent.get("nativeAgent"));
     assertEquals(List.of("--verbose"), agent.get("launchArgs"));
-    assertEquals(List.of("Git Helper"), agent.get("skills"));
+    assertEquals(List.of("COLLABORATE"), agent.get("cliPermissions"));
 
     JsonNode copied = importYaml(destination.cookie(), portable, false);
     assertTrue(named(copied.path("imported"), "portable-env/" + name));
@@ -209,9 +206,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("high", destinationAgent.path("effort").asText());
     assertEquals("general-purpose", destinationAgent.path("nativeAgent").asText());
     assertEquals(List.of("--verbose"), textList(destinationAgent.path("launchArgs")));
-    assertEquals(List.of(destinationSkill.toString()), textList(destinationAgent.path("skillIds")));
-    assertFalse(destinationAgent.path("useProjectSkills").asBoolean());
-    assertTrue(destinationAgent.path("allowDelegation").asBoolean());
+    assertEquals(List.of("COLLABORATE"), textList(destinationAgent.path("cliPermissions")));
     assertNotEquals(sourceAgent.path("id").asText(), destinationAgent.path("id").asText());
     String destinationEnvironmentId = destinationAgent.path("environmentId").asText();
     assertNotNull(destinationEnvironmentId);
@@ -272,77 +267,6 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
       assertEquals(safeDetail, envelope(applicationError).path("detail").asText());
       assertNull(agent(destination.cookie(), invalidName));
     }
-  }
-
-  @Test
-  void skillsTravelByCurrentNameAndMissingOnesAreConfirmedAndSkipped() throws Exception {
-    User source = createUser("config-sync-skill-source");
-    User empty = createUser("config-sync-skill-empty");
-    User partial = createUser("config-sync-skill-partial");
-    String name = "portable_skills_" + unique();
-    String key = "portable-env/" + name;
-    Long renamed = insertSkill(source, "old-name");
-    insertSkill(source, "alpha");
-    insertSkill(source, "source-only");
-    importYaml(
-        source.cookie(),
-        localAgentYaml(name)
-            .replace(
-                "skills: [Git Helper]",
-                "skills: [source-only, old-name, alpha]\n    useProjectSkills: true"),
-        false);
-    jdbc.update("update skill set name = 'Renamed' where id = ?", renamed);
-
-    String portable = exportYaml(source.cookie(), "agents", key);
-    @SuppressWarnings("unchecked")
-    Map<String, Object> exported =
-        ((List<Map<String, Object>>) parseYaml(portable).get("agents")).getFirst();
-    assertEquals(List.of("source-only", "Renamed", "alpha"), exported.get("skills"));
-    assertEquals(true, exported.get("useProjectSkills"));
-
-    // An empty library keeps the Agent, but only after the owner confirms the skipped skills.
-    JsonNode check =
-        data(
-            mockMvc
-                .perform(
-                    post("/api/me/config-sync/check-import")
-                        .cookie(empty.cookie())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("yaml", portable))))
-                .andExpect(status().isOk())
-                .andReturn());
-    assertTrue(named(check.path("created"), key));
-    assertEquals(
-        List.of("missing skill: source-only", "missing skill: Renamed", "missing skill: alpha"),
-        check.path("skipped").findValuesAsString("reason"));
-    mockMvc
-        .perform(
-            post("/api/me/config-sync/import")
-                .cookie(empty.cookie())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("yaml", portable))))
-        .andExpect(status().isBadRequest());
-    assertNull(agent(empty.cookie(), name));
-    JsonNode emptyResult = importYaml(empty.cookie(), portable, true);
-    assertTrue(named(emptyResult.path("imported"), key));
-    assertEquals(3, emptyResult.path("skipped").size());
-    assertTrue(agent(empty.cookie(), name).path("skillIds").isEmpty());
-    assertTrue(agent(empty.cookie(), name).path("useProjectSkills").asBoolean());
-
-    // Remaining skills keep their order and resolve to the importing owner's rows.
-    Long alpha = insertSkill(partial, "alpha");
-    Long renamedCopy = insertSkill(partial, "Renamed");
-    JsonNode partialResult = importYaml(partial.cookie(), portable, true);
-    assertEquals(
-        List.of("missing skill: source-only"),
-        partialResult.path("skipped").findValuesAsString("reason"));
-    assertEquals(
-        List.of(renamedCopy.toString(), alpha.toString()),
-        textList(agent(partial.cookie(), name).path("skillIds")));
-  }
-
-  private Long insertSkill(User user, String name) {
-    return SkillTestData.insertSkill(JdbcClient.create(jdbc), user.id(), name);
   }
 
   @Test
@@ -798,8 +722,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
         + "    model: sonnet\n"
         + "    effort: high\n"
         + "    nativeAgent: general-purpose\n"
-        + "    launchArgs: [--verbose]\n"
-        + "    skills: [Git Helper]\n";
+        + "    launchArgs: [--verbose]\n";
   }
 
   private static boolean named(JsonNode refs, String name) {

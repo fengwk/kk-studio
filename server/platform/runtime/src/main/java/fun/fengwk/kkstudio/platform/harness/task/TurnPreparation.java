@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
@@ -20,7 +19,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe.Available;
-import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -45,7 +43,6 @@ public class TurnPreparation {
   private final EnvironmentRepository environments;
   private final EnvironmentRegistry connections;
   private final EnvironmentHostQueries hostQueries;
-  private final EnvironmentSkillSync skills;
   private final LocalTurnPreparation local;
 
   public TurnPreparation(
@@ -53,13 +50,11 @@ public class TurnPreparation {
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
       EnvironmentHostQueries hostQueries,
-      EnvironmentSkillSync skills,
       LocalTurnPreparation local) {
     this.spaces = spaces;
     this.environments = environments;
     this.connections = connections;
     this.hostQueries = hostQueries;
-    this.skills = skills;
     this.local = local;
   }
 
@@ -86,8 +81,7 @@ public class TurnPreparation {
       @Nullable CollaborationContext collaboration,
       @Nullable HostAgentContext host,
       @Nullable Available runtime,
-      @Nullable HostStamp hostStamp,
-      @Nullable String localSkillsPrompt) {}
+      @Nullable HostStamp hostStamp) {}
 
   private record EnvironmentFacts(
       long version,
@@ -173,20 +167,19 @@ public class TurnPreparation {
     return switch (agent.agent().config()) {
       case AgentConfig.Builtin ignored -> {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
-          yield new Prepared(selected, null, null, null, cwdStamp, null);
+          yield new Prepared(selected, null, null, null, cwdStamp);
         }
         var context = collaboration(selected);
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
-        skills.sync(stamp, agent.agent().skillIds(), false);
         var host =
             hostQueries.agentContext(
                 stamp,
                 placement.cwd(),
-                agent.agent().skillIds(),
+                List.of(),
                 selected.environment().builtinAgentsMdPaths(),
                 false,
-                agent.agent().useProjectSkills());
-        yield new Prepared(selected, context, host, null, stamp, null);
+                true);
+        yield new Prepared(selected, context, host, null, stamp);
       }
       case AgentConfig.Local localConfig -> {
         String runtime = localConfig.runtime();
@@ -194,15 +187,7 @@ public class TurnPreparation {
           throw DomainException.conflict(
               "LOCAL_RUNTIME_UNSUPPORTED", "Local Agent runtime is not configured");
         }
-        var skillIds = agent.agent().skillIds();
-        boolean useProjectSkills = agent.agent().useProjectSkills();
         boolean compact = selected.purpose() == Purpose.COMPACTION;
-        if ((!skillIds.isEmpty() || useProjectSkills)
-            && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
-          throw DomainException.conflict(
-              "LOCAL_SKILLS_UNSUPPORTED",
-              "The selected Local runtime does not support platform skills");
-        }
         var stamp =
             hostStamp(
                 Objects.requireNonNull(placement),
@@ -213,10 +198,7 @@ public class TurnPreparation {
           throw DomainException.conflict(
               "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
         }
-        skills.sync(stamp, skillIds, false);
-        String skillsPrompt =
-            SkillsPrompt.render(local.skills(stamp, placement.cwd(), skillIds, useProjectSkills));
-        yield new Prepared(selected, collaboration(selected), null, evidence, stamp, skillsPrompt);
+        yield new Prepared(selected, collaboration(selected), null, evidence, stamp);
       }
     };
   }
@@ -300,7 +282,6 @@ public class TurnPreparation {
                       "cli", AgentPromptComposer.cliGuidance(),
                       "environment", AgentPromptComposer.environment(prepared.collaboration())))
               .stripTrailing());
-      local.put("skillsPrompt", Objects.requireNonNullElse(prepared.localSkillsPrompt(), ""));
     }
     try {
       return HarnessJson.STRICT_DECIMAL.writeValueAsString(NullCharacters.replace(root));

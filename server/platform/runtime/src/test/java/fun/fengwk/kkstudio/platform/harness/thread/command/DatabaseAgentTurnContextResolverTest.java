@@ -295,8 +295,8 @@ class DatabaseAgentTurnContextResolverTest {
             runtime(List.of("shell"), List.of()),
             preparation(collaboration(), HostAgentContext.EMPTY).toString());
 
-    assertTrue(context.systemSections().get("2-harness").contains("kk-cli mcp list"));
-    assertTrue(context.systemSections().get("2-harness").contains("kk-cli space show"));
+    assertTrue(context.systemSections().get("2-harness").contains("kk-cli skill list"));
+    assertTrue(context.systemSections().get("2-harness").contains("kk-cli --help"));
     assertFalse(prompt(context).contains(THREAD_ID.toString()));
     assertFalse(prompt(context).contains(ROOT_SESSION_ID.toString()));
     assertFalse(prompt(context).contains(ENVIRONMENT_NUMBER.toString()));
@@ -335,7 +335,7 @@ class DatabaseAgentTurnContextResolverTest {
     String skills = "[4-skills]\nlocation=\"/work/skills/review/SKILL.md\"";
     var existing =
         new SystemContext(
-            Map.of("4-skills", skills, "2-harness", "kk-cli mcp list"), List.of(), List.of());
+            Map.of("4-skills", skills, "2-harness", "kk-cli skill list"), List.of(), List.of());
     when(path.systemContext()).thenReturn(Optional.of(existing));
     var agent = runtime(List.of(), List.of());
     var identity = identity();

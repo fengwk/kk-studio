@@ -39,6 +39,39 @@ class AgentConfigValidatorTest {
       new AgentConfigValidator(builtins, noPlugins(builtins));
 
   @Test
+  void validatesExplicitPermissionSetsWithoutImplicitGrants() {
+    var dto = new AgentCreateDTO();
+    dto.setDriver("local");
+    dto.setEnvironmentId(TestIds.next());
+    dto.setRuntime("claude");
+    assertEquals(List.of("READ"), dto.getCliPermissions());
+    for (var permissions :
+        List.of(
+            List.<String>of(),
+            List.of("DELETE"),
+            List.of(
+                "READ",
+                "COLLABORATE",
+                "ORGANIZE",
+                "MANAGE_AGENT",
+                "MANAGE_SCHEDULE",
+                "MANAGE_RESOURCE",
+                "SHARE",
+                "DELETE"))) {
+      dto.setCliPermissions(permissions);
+      validator.from(201L, dto);
+      assertEquals(permissions, dto.getCliPermissions());
+    }
+    dto.setCliPermissions(null);
+    assertThrows(DomainException.class, () -> validator.from(201L, dto));
+    for (var invalid :
+        List.of(List.of("READ", "READ"), List.of("read"), List.of(" READ"), List.of("ADMIN"))) {
+      dto.setCliPermissions(invalid);
+      assertThrows(DomainException.class, () -> validator.from(201L, dto));
+    }
+  }
+
+  @Test
   void acceptsSelectableBuiltinTools() {
     assertDoesNotThrow(
         () -> validator.validateAvailableTools(201L, List.of(ENVIRONMENT_TOOL_NAME, "task")));
@@ -93,7 +126,7 @@ class AgentConfigValidatorTest {
     builtinForeign.setRuntime("claude");
     assertEquals(
         "builtin Agent cannot define local runtime fields",
-        assertThrows(DomainException.class, () -> validator.from(201L, builtinForeign, false))
+        assertThrows(DomainException.class, () -> validator.from(201L, builtinForeign))
             .getMessage());
 
     var localForeign = new AgentCreateDTO();
@@ -103,12 +136,11 @@ class AgentConfigValidatorTest {
     localForeign.setDefaultModelId(TestIds.next());
     assertEquals(
         "local Agent cannot define builtin fields",
-        assertThrows(DomainException.class, () -> validator.from(201L, localForeign, false))
-            .getMessage());
+        assertThrows(DomainException.class, () -> validator.from(201L, localForeign)).getMessage());
 
     localForeign.setDefaultModelId(null);
     localForeign.setVariant("default");
-    assertThrows(DomainException.class, () -> validator.fromImport(localForeign, false));
+    assertThrows(DomainException.class, () -> validator.fromImport(localForeign));
 
     localForeign.setVariant(null);
     localForeign.setRuntime("claude");
@@ -117,14 +149,13 @@ class AgentConfigValidatorTest {
     assertEquals(
         new AgentConfig.Local(
             localForeign.getEnvironmentId(), "claude", "sonnet", "high", null, List.of()),
-        validator.from(201L, localForeign, false));
+        validator.from(201L, localForeign));
 
     var unknown = new AgentCreateDTO();
     unknown.setDriver("remote");
     assertEquals(
         "driver must be builtin or local",
-        assertThrows(DomainException.class, () -> validator.from(201L, unknown, false))
-            .getMessage());
+        assertThrows(DomainException.class, () -> validator.from(201L, unknown)).getMessage());
   }
 
   private static HarnessCatalog catalog() {

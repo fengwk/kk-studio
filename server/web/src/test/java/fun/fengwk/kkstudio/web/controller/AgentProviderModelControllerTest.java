@@ -287,8 +287,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(jsonPath("$.defaultModelId").value(modelId.toString()))
                 .andExpect(jsonPath("$.variant").value("default"))
                 .andExpect(jsonPath("$.tools").isEmpty())
-                .andExpect(jsonPath("$.skillIds").isEmpty())
-                .andExpect(jsonPath("$.useProjectSkills").value(false))
+                .andExpect(jsonPath("$.cliPermissions[0]").value("READ"))
                 .andExpect(jsonPath("$.subagentIds").isEmpty())
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
@@ -528,7 +527,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     create.setEffort("high");
     create.setNativeAgent("general-purpose");
     create.setLaunchArgs(List.of("--verbose", "--verbose"));
-    create.setUseProjectSkills(true);
+    create.setCliPermissions(List.of("SHARE"));
     JsonNode created =
         data(
             mockMvc
@@ -543,7 +542,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(jsonPath("$.nativeAgent").value("general-purpose"))
                 .andExpect(jsonPath("$.launchArgs[0]").value("--verbose"))
                 .andExpect(jsonPath("$.launchArgs[1]").value("--verbose"))
-                .andExpect(jsonPath("$.useProjectSkills").value(true))
+                .andExpect(jsonPath("$.cliPermissions[0]").value("SHARE"))
                 .andReturn());
 
     AgentUpdateDTO update = new AgentUpdateDTO();
@@ -554,7 +553,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.setModel("default-model");
     update.setEffort("medium");
     update.setLaunchArgs(List.of());
-    update.setUseProjectSkills(false);
+    update.setCliPermissions(List.of());
     mockMvc
         .perform(
             put("/api/platform/agents/{id}", Long.valueOf(created.path("id").asText()))
@@ -566,7 +565,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.effort").value("medium"))
         .andExpect(jsonPath("$.nativeAgent").doesNotExist())
         .andExpect(jsonPath("$.launchArgs").isEmpty())
-        .andExpect(jsonPath("$.useProjectSkills").value(false));
+        .andExpect(jsonPath("$.cliPermissions").isEmpty());
   }
 
   /** A local Agent accepts an explicit null variant and leaves it out of the response. */
@@ -581,8 +580,6 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     body.put("runtime", "claude");
     body.putNull("variant");
     body.putArray("tools");
-    body.putArray("skillIds");
-    body.put("useProjectSkills", false).put("allowDelegation", false);
     body.putArray("subagentIds");
     body.putArray("launchArgs");
     JsonNode created =
@@ -604,8 +601,6 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.put("runtime", "claude");
     update.putNull("variant");
     update.putArray("tools");
-    update.putArray("skillIds");
-    update.put("useProjectSkills", false).put("allowDelegation", false);
     update.putArray("subagentIds");
     update.putArray("launchArgs");
     update.put("expectedVersion", created.path("version").asText());
@@ -1028,7 +1023,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andReturn());
     Long agentId = Long.valueOf(agent.path("id").asText());
     Long ownerId =
-        jdbc.sql("select id from user_account where username='kkstudio'").query(Long.class).single();
+        jdbc.sql("select id from user_account where username='kkstudio'")
+            .query(Long.class)
+            .single();
     Long activeSpace = insertSharedSpace(ownerId, agentId, false);
     insertSharedSpace(ownerId, agentId, true);
 
@@ -1063,17 +1060,14 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   }
 
   @Test
-  public void allowDelegationRequiresAnExplicitBoolean() throws Exception {
+  public void cliPermissionsRequireDistinctSupportedValues() throws Exception {
     Long environmentId = createAdminEnvironment("delegation-flag-env");
     ObjectNode body = objectMapper.createObjectNode();
     body.put("name", "delegation-flag-" + System.nanoTime());
-    body.put("useProjectSkills", false);
-    body.put("allowDelegation", false);
     body.put("driver", "local");
     body.put("environmentId", environmentId.toString());
     body.put("runtime", "claude");
     body.putArray("tools");
-    body.putArray("skillIds");
     body.putArray("subagentIds");
     body.putArray("launchArgs");
 
@@ -1085,17 +1079,22 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body.toString()))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.allowDelegation").value(false))
+                .andExpect(jsonPath("$.cliPermissions[0]").value("READ"))
                 .andReturn());
 
-    for (String invalid : List.of("\"true\"", "1", "null", "missing")) {
+    for (String invalid :
+        List.of(
+            "\"READ\"",
+            "1",
+            "null",
+            "[null]",
+            "[\"READ\",\"READ\"]",
+            "[\"ADMIN\"]",
+            "[\"read\"]",
+            "[\" READ\"]")) {
       ObjectNode bad = body.deepCopy();
       bad.put("name", "invalid-flag-" + System.nanoTime());
-      if (invalid.equals("missing")) {
-        bad.remove("allowDelegation");
-      } else {
-        bad.set("allowDelegation", objectMapper.readTree(invalid));
-      }
+      bad.set("cliPermissions", objectMapper.readTree(invalid));
       String invalidBody = bad.toString();
       mockMvc
           .perform(
@@ -1109,19 +1108,21 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     ObjectNode update = body.deepCopy();
     update.remove("name");
     update.put("expectedVersion", created.path("version").asText());
-    update.put("allowDelegation", true);
+    update.putArray("cliPermissions").add("COLLABORATE");
     mockMvc
         .perform(
             put("/api/platform/agents/{id}", id)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(update.toString()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.allowDelegation").value(true));
+        .andExpect(jsonPath("$.cliPermissions[0]").value("COLLABORATE"));
   }
 
   private Long createAdminEnvironment(String prefix) {
     Long ownerId =
-        jdbc.sql("select id from user_account where username='kkstudio'").query(Long.class).single();
+        jdbc.sql("select id from user_account where username='kkstudio'")
+            .query(Long.class)
+            .single();
     Long environmentId = nextId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values"

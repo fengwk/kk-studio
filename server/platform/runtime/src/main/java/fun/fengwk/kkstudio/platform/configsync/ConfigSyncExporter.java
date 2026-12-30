@@ -186,8 +186,7 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "variant", builtin.variant());
       putIfNotNull(map, "systemPrompt", builtin.systemPrompt());
       map.put("tools", builtin.tools());
-      map.put("skills", agent.skillNames());
-      putSwitches(map, agent);
+      map.put("cliPermissions", agent.cliPermissions());
       map.put(
           "subagents",
           agent.subagentIds().stream()
@@ -213,20 +212,9 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "effort", local.effort());
       putIfNotNull(map, "nativeAgent", local.nativeAgent());
       map.put("launchArgs", local.launchArgs());
-      map.put("skills", agent.skillNames());
-      putSwitches(map, agent);
+      map.put("cliPermissions", agent.cliPermissions());
     }
     return map;
-  }
-
-  /** 开关默认关闭，只在开启时写出。 */
-  private static void putSwitches(Map<String, Object> map, Agent agent) {
-    if (agent.useProjectSkills()) {
-      map.put("useProjectSkills", true);
-    }
-    if (agent.allowDelegation()) {
-      map.put("allowDelegation", true);
-    }
   }
 
   private Map<String, Object> exportEnvironment(Environment env) {
