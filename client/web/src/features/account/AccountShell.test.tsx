@@ -338,7 +338,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     expect(signOut).toHaveBeenCalledTimes(2)
   })
 
-  it('rejects whitespace-only passwords locally in change-password and create-user dialogs', async () => {
+  it.each([' '.repeat(8), '\u001c'.repeat(8)])('rejects Java blank passwords locally in both dialogs %#', async (blank) => {
     const user = userEvent.setup()
     mockedRequest.mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/users') return USER_LIST
@@ -354,8 +354,8 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await user.click(screen.getByRole('button', { name: 'admin' }))
     await user.click(screen.getByRole('menuitem', { name: '修改密码' }))
     await user.type(screen.getByLabelText('当前密码'), 'oldpass123')
-    await user.type(screen.getByLabelText('新密码'), '        ')
-    await user.type(screen.getByLabelText('确认新密码'), '        ')
+    await user.type(screen.getByLabelText('新密码'), blank)
+    await user.type(screen.getByLabelText('确认新密码'), blank)
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(screen.getByText(/密码.*8–128/)).toBeInTheDocument()
     expect(mockedRequest).not.toHaveBeenCalledWith('PUT /api/auth/password', expect.anything())
@@ -364,9 +364,57 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await screen.findByRole('button', { name: '新建用户' })
     await user.click(screen.getByRole('button', { name: '新建用户' }))
     await user.type(screen.getByLabelText('用户名'), 'alice')
-    await user.type(screen.getByLabelText('密码'), '        ')
+    await user.type(screen.getByLabelText('密码'), blank)
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(mockedRequest).not.toHaveBeenCalledWith('POST /api/users', expect.anything())
+  })
+
+  it.each(['\u00a0'.repeat(8), '  middle  '])('submits Java nonblank passwords unchanged %#', async (password) => {
+    const user = userEvent.setup()
+    mockedRequest.mockImplementation(async (endpoint: string) => endpoint === 'GET /api/users' ? USER_LIST : USER_LIST[1])
+    renderWithQuery(
+      <AccountContext.Provider value={{ user: ADMIN_ACCOUNT, refresh: async () => {}, signOut: async () => {} }}>
+        <UsersPage />
+      </AccountContext.Provider>,
+    )
+    await user.click(screen.getByRole('button', { name: '新建用户' }))
+    await user.type(screen.getByLabelText('用户名'), 'alice')
+    await user.type(screen.getByLabelText('密码'), password)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(mockedRequest).toHaveBeenCalledWith('POST /api/users', { body: { username: 'alice', role: 'USER', password } })
+  })
+
+  it('retries only reads after saving self and failing account refresh', async () => {
+    const user = userEvent.setup()
+    const saved = { ...USER_LIST[0], username: 'renamed' }
+    let writes = 0
+    let fail = true
+    mockedRequest.mockImplementation(async (endpoint: string) => {
+      if (endpoint === 'GET /api/users') return writes ? [saved] : USER_LIST
+      if (endpoint === 'PATCH /api/users/{id}') {
+        writes++
+        return saved
+      }
+      if (endpoint === 'GET /api/auth/me') {
+        if (writes && fail) throw new Error('offline')
+        return writes ? saved : ADMIN_ACCOUNT
+      }
+      throw new Error(`Unexpected: ${endpoint}`)
+    })
+    renderWithQuery(<AccountProvider><AccountMenu /><UsersPage /></AccountProvider>)
+    await user.click(await screen.findByRole('button', { name: '编辑 admin' }))
+    await user.clear(screen.getByLabelText('用户名'))
+    await user.type(screen.getByLabelText('用户名'), saved.username)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const message = '已保存更改，但未能同步当前账号。'
+    expect(await screen.findByText(message)).toBeVisible()
+    fail = false
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('button', { name: 'renamed' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: '编辑 renamed' })).toBeVisible()
+    expect(screen.queryByText(message)).toBeNull()
+    expect(writes).toBe(1)
   })
 
   it('UsersPage lists users, retries errors, validates/creates user, handles USERNAME_EXISTS/LAST_ADMIN, and confirms disable', async () => {
