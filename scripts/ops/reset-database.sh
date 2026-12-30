@@ -46,10 +46,10 @@ CLI_PORT=
 CLI_USERNAME=
 CLI_DATABASE=
 
-# 变更阶段的状态，只用于让 on_exit 准确回滚或准确报告：
-#   RENAMED         快照库名已经持有原库（目标库名空闲）
-#   CREATED_DB      本次运行已经建出、但还没有成为目标库的库名（空表示没有）
-#   TARGET_REPLACED 目标库名已经指向本次新建的空库
+# DDL 可能已提交但客户端未收到回执；失败时以库身份判断进度。
+ORIGINAL_OID=
+PARTIAL_OID=
+RENAME_STARTED=false
 RENAMED=false
 CREATED_DB=
 TARGET_REPLACED=false
@@ -249,10 +249,9 @@ preflight() {
   connected=$(database_scalar "$TARGET_DB" "select current_database()")
   [ "$connected" = "$TARGET_DB" ] || fail "connected to an unexpected database"
 
-  local exists
-  exists=$(database_scalar "$MAINTENANCE_DB" \
-    "select count(*) from pg_database where datname = '$TARGET_DB'")
-  [ "$exists" = 1 ] || fail "the target database does not exist"
+  ORIGINAL_OID=$(database_scalar "$MAINTENANCE_DB" \
+    "select oid from pg_database where datname = '$TARGET_DB'")
+  [[ $ORIGINAL_OID =~ ^[1-9][0-9]*$ ]] || fail "the target database does not exist"
 
   local is_template
   is_template=$(database_scalar "$MAINTENANCE_DB" \
@@ -485,10 +484,9 @@ unfreeze_database() {
     -c "alter database \"$SNAPSHOT_DB\" rename to \"$TARGET_DB\"" > /dev/null || return 1
 }
 
-# 改名与禁连不能写进同一个事务（ALTER DATABASE ... RENAME 不允许在事务块内执行），因此这里逐条执行
-# 并逐条记录状态：改名成功后目标库名立即空闲，on_exit 能凭 RENAMED 准确回滚或准确报告。
 freeze_target_database() {
   step "Freeze the old database as $SNAPSHOT_DB"
+  RENAME_STARTED=true
   psql_database "$MAINTENANCE_DB" \
     -c "alter database \"$TARGET_DB\" rename to \"$SNAPSHOT_DB\"" > /dev/null
   RENAMED=true
@@ -504,8 +502,7 @@ freeze_target_database() {
     || fail "refusing to reset: $sessions session(s) connected after preflight; the original database will be restored"
 }
 
-# createdb 没有连接数限制选项，因此分三步完成、逐步记录：一旦 createdb 返回成功，CREATED_DB 立刻记下
-# 这个新库，任何后续失败都不会把它误判成「从未建库」。三步都针对临时名，目标库名只在最后一步出现。
+# 仅在 createdb 成功且取得临时库 OID 后，才允许失败恢复删除该库。
 create_empty_database() {
   local arguments=(
     --no-password
@@ -535,13 +532,17 @@ create_empty_database() {
 
   createdb "${arguments[@]}" "$PARTIAL_DB"
   CREATED_DB=$PARTIAL_DB
+  local oid
+  oid=$(database_scalar "$MAINTENANCE_DB" \
+    "select oid from pg_database where datname = '$CREATED_DB'")
+  [[ $oid =~ ^[1-9][0-9]*$ && $oid != "$ORIGINAL_OID" ]] || fail "cannot identify the new database"
+  PARTIAL_OID=$oid
   if [ "$DB_CONNECTION_LIMIT" != "-1" ]; then
     psql_database "$MAINTENANCE_DB" \
       -c "alter database \"$PARTIAL_DB\" connection limit $DB_CONNECTION_LIMIT" > /dev/null
   fi
   psql_database "$MAINTENANCE_DB" \
     -c "alter database \"$PARTIAL_DB\" rename to \"$TARGET_DB\"" > /dev/null
-  CREATED_DB=
   TARGET_REPLACED=true
 }
 
@@ -567,15 +568,32 @@ on_exit() {
     fi
     exit "$status"
   fi
-  if [ "$status" -eq 0 ] || [ "$TARGET_REPLACED" = true ]; then
-    if [ "$status" -ne 0 ]; then
-      # 变更已经完成，只是后续步骤失败：不再回滚，只报告现状。
-      echo "Reset failed after the database was replaced; $TARGET_DB is empty and the" >&2
-      echo "pre-reset database is frozen as $SNAPSHOT_DB (full backup: $BACKUP_FILE)." >&2
-    fi
+  if [ "$status" -eq 0 ] || [ "$RENAME_STARTED" = false ]; then
     exit "$status"
   fi
-  if [ "$RENAMED" = false ] && [ -z "$CREATED_DB" ]; then
+
+  local state
+  if [ "$TARGET_REPLACED" = false ]; then
+    # 同一条查询取得三个名称的 OID，0 表示名称空闲。查询失败时不信任任何输出。
+    state=$(database_scalar "$MAINTENANCE_DB" \
+      "select concat_ws('|',
+         coalesce((select oid::text from pg_database where datname = '$TARGET_DB'), '0'),
+         coalesce((select oid::text from pg_database where datname = '$SNAPSHOT_DB'), '0'),
+         coalesce((select oid::text from pg_database where datname = '$PARTIAL_DB'), '0'))") || state=
+    if [ "$RENAMED" = false ] && [ "$state" = "$ORIGINAL_OID|0|0" ]; then
+      exit "$status"
+    elif [ -n "$PARTIAL_OID" ] && [ "$state" = "$PARTIAL_OID|$ORIGINAL_OID|0" ]; then
+      TARGET_REPLACED=true
+    elif [ "$state" = "0|$ORIGINAL_OID|0" ]; then
+      CREATED_DB=
+    elif [ -z "$PARTIAL_OID" ] || [ "$state" != "0|$ORIGINAL_OID|$PARTIAL_OID" ]; then
+      echo "ERROR: database state unknown; no automatic recovery. Check $TARGET_DB, $SNAPSHOT_DB and $PARTIAL_DB (backup: $BACKUP_FILE)." >&2
+      exit "$status"
+    fi
+  fi
+  if [ "$TARGET_REPLACED" = true ]; then
+    echo "Reset failed after the database was replaced; $TARGET_DB is empty and the" >&2
+    echo "pre-reset database is frozen as $SNAPSHOT_DB (full backup: $BACKUP_FILE)." >&2
     exit "$status"
   fi
 
@@ -585,19 +603,14 @@ on_exit() {
     if psql_database "$MAINTENANCE_DB" \
         -c "drop database if exists \"$CREATED_DB\" with (force)" > /dev/null; then
       echo "Dropped the incomplete database $CREATED_DB" >&2
-      CREATED_DB=
     else
-      echo "ERROR: the incomplete database $CREATED_DB could not be dropped; remove it manually" >&2
+      echo "ERROR: could not confirm removal of $CREATED_DB; check its identity before manual cleanup" >&2
     fi
   fi
-  if [ "$RENAMED" = true ]; then
-    if unfreeze_database; then
-      echo "The original database is back in place: $TARGET_DB (backup kept: $BACKUP_FILE)" >&2
-    else
-      echo "ERROR: $SNAPSHOT_DB could not be renamed back to $TARGET_DB; the pre-reset data" >&2
-      echo "       is kept as $SNAPSHOT_DB (connections re-enabled when PostgreSQL allowed it)" >&2
-      echo "       and as $BACKUP_FILE" >&2
-    fi
+  if unfreeze_database; then
+    echo "The original database is back in place: $TARGET_DB (backup kept: $BACKUP_FILE)" >&2
+  else
+    echo "ERROR: could not confirm restoration of $SNAPSHOT_DB to $TARGET_DB; check both names and connection status (backup: $BACKUP_FILE)." >&2
   fi
   exit "$status"
 }
