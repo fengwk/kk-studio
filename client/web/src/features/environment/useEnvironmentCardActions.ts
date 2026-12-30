@@ -42,13 +42,16 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
 
   const updateMutation = useMutation({
     mutationFn: (id: string) => environmentService.startEnvironmentUpdate(id),
-    onSuccess: (result, id) => {
-      // 命令回执携带当前快照；先写入缓存再回读列表，界面不会把发送前状态误标成已启动。
+    onMutate: (id) => queryClient.getQueryData(queryKeys.environments.runtime(id)),
+    onSuccess: (result, id, before) => {
+      // 请求期间若已读到变化的快照，保留它并回读确认；不同连接的 revision 不可排序。
+      const key = queryKeys.environments.runtime(id)
+      const changed = queryClient.getQueryData(key) !== before
       const { commandStatus, runtimeStatus } = result
-      queryClient.setQueryData(queryKeys.environments.runtime(id), runtimeStatus)
+      if (!changed) queryClient.setQueryData(key, runtimeStatus)
       setUpdateReceipts((receipts) => ({
         ...receipts,
-        [id]: commandStatus === 'IN_PROGRESS' || runtimeStatus.status.update != null ? undefined : {
+        [id]: changed || commandStatus === 'IN_PROGRESS' || runtimeStatus.status.update != null ? undefined : {
           commandStatus,
           revision: runtimeStatus.revision,
           daemonVersion: runtimeStatus.status.daemonVersion,

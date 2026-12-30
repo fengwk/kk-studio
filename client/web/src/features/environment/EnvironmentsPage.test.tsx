@@ -518,6 +518,8 @@ describe('EnvironmentsPage', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(within(modal).getByRole('textbox', { name: '备注' })).toHaveValue('after')
     expect(proxy).toHaveValue('http://127.0.0.1:7890')
+    expect(within(modal).getByRole('button', { name: '保存配置' })).toBeDisabled()
+    await user.click(within(modal).getByRole('checkbox', { name: /已核对.*备注/ }))
     await user.click(within(modal).getByRole('button', { name: '保存配置' }))
     await waitFor(() =>
       expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1].expectedVersion).toBe('4'),
@@ -742,6 +744,35 @@ describe('EnvironmentsPage', () => {
     expect(await within(card).findByText('1.3.0')).toBeVisible()
     expect(within(card).getByText('无进行中的更新')).toBeVisible()
     expect(within(card).queryByText(message)).not.toBeInTheDocument()
+  })
+
+  it('keeps polled progress when an older update receipt arrives late', async () => {
+    const user = userEvent.setup()
+    vi.mocked(environmentService.listEnvironments).mockResolvedValue([environment({ id: '30', name: 'my-box' })])
+    const initial = runtimeStatus('1.2.0')
+    const progress = runtimeStatus('1.2.0', { targetVersion: '1.3.0', downloadedBytes: '0', totalBytes: null }, '2')
+    const runtime = vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(initial)
+    let finish!: () => void
+    vi.mocked(environmentService.startEnvironmentUpdate).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ commandStatus: 'SENT_UNCONFIRMED', runtimeStatus: initial })
+    }))
+    const { queryClient } = renderPage()
+    const key = queryKeys.environments.runtime('30')
+    const card = await cardFor('my-box')
+    await runManagementAction(user, 'my-box', '更新 Daemon')
+    const modal = await screen.findByRole('alertdialog', { name: '更新 Daemon' })
+    await user.click(within(modal).getByRole('button', { name: '更新 Daemon' }))
+    expect(environmentService.startEnvironmentUpdate).toHaveBeenCalledWith('30')
+    runtime.mockResolvedValue(progress)
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: key }) })
+    const message = '正在更新至 1.3.0 · 已下载 0 B · 总大小未知'
+    expect(await within(card).findByText(message)).toBeVisible()
+    runtime.mockReturnValueOnce(new Promise(() => {}))
+    await act(async () => { finish() })
+    await waitFor(() => expect(modal).not.toBeInTheDocument())
+    expect(queryClient.getQueryData(key)).toEqual(progress)
+    expect(within(card).getByText(message)).toBeVisible()
+    expect(within(card).queryByText('更新请求已发送，待确认')).toBeNull()
   })
 
   it('closes the update confirmation without starting a command when canceled', async () => {
@@ -1148,6 +1179,12 @@ describe('EnvironmentsPage', () => {
         message: 'daemon connection lost',
       },
       {
+        occurredAt: 1784505630000,
+        level: 'INFO',
+        type: 'DISCONNECTED',
+        message: 'daemon connection released',
+      },
+      {
         occurredAt: 1784505660000,
         level: 'INFO',
         type: 'READY',
@@ -1171,6 +1208,8 @@ describe('EnvironmentsPage', () => {
     const events = within(management.getByRole('region', { name: '事件记录' }))
     // 不需展开；保留历史断连与后续就绪，并按当前语言显示。
     expect(await events.findByText('Daemon 连接已断开。')).toBeVisible()
+    expect(events.getByText('已释放 Daemon 连接。')).toBeVisible()
+    expect(events.queryByText('daemon connection released')).toBeNull()
     expect(events.getByText('环境已就绪。')).toBeVisible()
     expect(events.queryByText('daemon connection lost')).not.toBeInTheDocument()
     expect(environmentService.listEnvironmentEvents).toHaveBeenCalledWith('env-recovered')

@@ -20,6 +20,7 @@ const FEEDBACK_DURATION_MS: Record<CopyFeedback, number> = {
  */
 export function CopyTextButton({
   source,
+  shouldFallback,
   label,
   copiedLabel,
   failedLabel,
@@ -57,7 +58,7 @@ export function CopyTextButton({
     setFeedback(null)
     void copyTextToClipboard(source, {
       // 目标已切换、组件已卸载或有更新的点击时，旧请求不得再走 DOM 兜底插入 textarea 抢焦点。
-      shouldFallback: () => request === requestRef.current,
+      shouldFallback: () => request === requestRef.current && (shouldFallback?.() ?? true),
     }).then((copied) => {
       // 旧目标的异步结果不得覆盖当前目标的反馈。
       if (request !== requestRef.current) {
@@ -70,7 +71,7 @@ export function CopyTextButton({
         setFeedback(null)
       }, FEEDBACK_DURATION_MS[outcome])
     })
-  }, [clearTimer, source])
+  }, [clearTimer, source, shouldFallback])
 
   const statusMessage = feedback === 'copied'
     ? copiedLabel
