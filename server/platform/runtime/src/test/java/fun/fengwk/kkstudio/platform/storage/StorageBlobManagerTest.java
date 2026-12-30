@@ -102,6 +102,7 @@ class StorageBlobManagerTest {
         .thenReturn(List.of(blobId));
     when(repository.getById(blobId)).thenReturn(deletingBlob(blobId));
     when(repository.deleteImageModelViews(blobId)).thenReturn(List.of(viewOne, viewTwo));
+    when(repository.deleteDeleting(blobId)).thenReturn(true);
     when(repository.releaseOnce(viewOne)).thenReturn(true);
     when(repository.releaseOnce(viewTwo)).thenReturn(true);
     when(repository.getById(viewOne)).thenReturn(deletingBlob(viewOne));
