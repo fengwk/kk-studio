@@ -24,7 +24,6 @@ final class ApplicationEventResourceState {
   final List<Signal> early = new ArrayList<>();
   Runnable threadSnapshotInvalidationRelease;
   Runnable interactionEnvironmentRelease;
-  Runnable trashAccessRelease;
   final Map<ApplicationEventLocalSubscription, ThreadSnapshotPublisher.Handle>
       threadSnapshotHandles = new HashMap<>();
   AutoCloseable realtimeHandle;

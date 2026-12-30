@@ -7,7 +7,7 @@ await runBrowser(async ({ config, expect, newContext, setSession }) => {
   const editor = await newContext()
   await setSession(writer, a, config.tokenA)
   await setSession(editor, b, config.tokenB)
-  const path = `/api/chat-spaces/${space}/schedules`
+  const path = '/api/schedules'
   const headers = { Origin: a, 'X-Studio-Account': owner }
 
   at('create-paused')
@@ -16,7 +16,7 @@ await runBrowser(async ({ config, expect, newContext, setSession }) => {
     data: {
       title: 'Original', message: 'Fixture only', enabled: false, agentId, timeZone: 'UTC',
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00', catchUpMinutes: 10 },
-      target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/work' },
+      target: { type: 'NEW_SESSION', spaceId: space, environmentId, workspaceMode: 'EXISTING', cwd: '/work' },
     },
   })
   expect(created.status()).toBe(200)

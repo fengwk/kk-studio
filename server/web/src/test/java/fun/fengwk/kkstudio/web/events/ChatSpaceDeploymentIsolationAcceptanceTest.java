@@ -63,16 +63,15 @@ class ChatSpaceDeploymentIsolationAcceptanceTest extends StudioNodeTestSupport {
     // depending on two independent ID generators to collide.
     var jdbc = deployment.getBean(JdbcTemplate.class);
     jdbc.update(
-        "insert into space (id, title, default_for_user_id) values (?, ?, ?)", SPACE, TITLE, user);
-    jdbc.update(
-        "insert into space_member (space_id, user_id, role) values (?, ?, 'OWNER')", SPACE, user);
-    jdbc.update(
         """
-        insert into space_folder (id, space_id, kind, name)
-        values (51, ?, 'ROOT', 'ROOT'), (52, ?, 'TRASH', 'TRASH')
+        with created as (
+          insert into space (id, title, owner_user_id) values (?, ?, ?) returning id, owner_user_id
+        )
+        insert into space_member (space_id, user_id) select id, owner_user_id from created
         """,
         SPACE,
-        SPACE);
+        TITLE,
+        user);
     return Map.of(
         "base", "http://127.0.0.1:" + deployment.getWebServer().getPort(),
         "deploymentId", deployment.getBean(StudioNoiseKeys.class).deploymentId().toString(),

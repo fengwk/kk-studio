@@ -16,10 +16,11 @@ import java.util.function.Consumer;
 final class ChatSpaceNotifications implements SmartInitializingSingleton {
   static final String CHANNEL = "space_changed";
 
-  private final NotificationInvalidationHub trash = new NotificationInvalidationHub();
   private final NotificationInvalidationHub spaces = new NotificationInvalidationHub();
   private final NotificationInvalidationHub lists = new NotificationInvalidationHub();
-  final NotificationInvalidationHub tabs = new NotificationInvalidationHub();
+  private final NotificationInvalidationHub assets = new NotificationInvalidationHub();
+  private final NotificationInvalidationHub schedules = new NotificationInvalidationHub();
+  private final NotificationInvalidationHub tabs = new NotificationInvalidationHub();
   private NotificationBus notificationBus;
 
   @Autowired
@@ -29,13 +30,19 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
 
   @Override
   public void afterSingletonsInstantiated() {
-    notificationBus.subscribe("space_trash_changed", trash::onNotification, trash::broadcastResync);
+    notificationBus.subscribe("assets", assets::onNotification, assets::broadcastResync);
+    notificationBus.subscribe("schedules", schedules::onNotification, schedules::broadcastResync);
     notificationBus.subscribe(WorkbenchTabs.CHANNEL, tabs::onNotification, tabs::broadcastResync);
     notificationBus.subscribe(CHANNEL, this::onNotification, this::onResync);
   }
 
-  Runnable subscribeTrash(Long spaceId, Consumer<NotificationInvalidationSource.Event> consumer) {
-    return trash.subscribe(spaceId, consumer);
+  NotificationInvalidationHub personal(ApplicationEventHub.ResourceKind kind) {
+    return switch (kind) {
+      case WORKBENCH_TABS -> tabs;
+      case ASSETS -> assets;
+      case SCHEDULES -> schedules;
+      default -> throw new IllegalArgumentException("Not a personal hint: " + kind);
+    };
   }
 
   Runnable subscribeSpace(Long spaceId, Consumer<NotificationInvalidationSource.Event> consumer) {

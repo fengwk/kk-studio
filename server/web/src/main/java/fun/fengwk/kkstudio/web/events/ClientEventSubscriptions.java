@@ -29,8 +29,6 @@ final class ClientEventSubscriptions {
     private final ResourceKey resource;
     private Subscription handle;
     private final UUID subscriptionId;
-    // Written under closeLock; read around the writer's lock-free authority lookup.
-    private volatile long trashAccessRevision;
     // Under closeLock. Null directory after overflow means HTTP invalidation-only mode.
     private ChatSpaceTreeDTO directory;
     private boolean hintPending;
@@ -172,7 +170,7 @@ final class ClientEventSubscriptions {
     try {
       String treeCursor = null;
       Signal initialSignal =
-          resource.kind() == ResourceKind.WORKBENCH_TABS ? new Signal.WorkbenchTabsChanged() : null;
+          resource.kind().personalHint() ? new Signal.PersonalChanged(resource.kind()) : null;
       ChatSpaceTreeDTO directory = null;
       ThreadTreeEventPublisher.State threadTree = null;
       if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
@@ -285,8 +283,7 @@ final class ClientEventSubscriptions {
 
   private void onSignal(ActiveSubscription subscription, Signal signal) {
     Runnable hint;
-    if (signal instanceof Signal.ChatSpaceTreeChanged
-        || signal instanceof Signal.ChatSpaceTrashAccessChanged) {
+    if (signal instanceof Signal.ChatSpaceTreeChanged) {
       queueSpaceHint(subscription);
       return;
     }
@@ -332,9 +329,6 @@ final class ClientEventSubscriptions {
       if (!isCurrent(subscription)) {
         return;
       }
-      if (subscription.resource.kind() == ResourceKind.CHAT_SPACE_TRASH) {
-        subscription.trashAccessRevision++;
-      }
       subscription.hintPending = true;
       if (!subscription.hintWorkerRunning) {
         subscription.hintWorkerRunning = true;
@@ -351,23 +345,11 @@ final class ClientEventSubscriptions {
     try {
       treeExecutor.execute(() -> processSpaceHints(subscription));
     } catch (RejectedExecutionException rejected) {
-      if (subscription.resource.kind() == ResourceKind.CHAT_SPACE_TREE) {
-        resetDirectory(subscription);
-      } else {
-        connection.lockClose();
-        try {
-          if (isCurrent(subscription)) {
-            connection.failBackpressure();
-          }
-        } finally {
-          connection.unlockClose();
-        }
-      }
+      resetDirectory(subscription);
     }
   }
 
   private void processSpaceHints(ActiveSubscription subscription) {
-    boolean trash = subscription.resource.kind() == ResourceKind.CHAT_SPACE_TRASH;
     try {
       while (true) {
         ChatSpaceTreeDTO before;
@@ -382,25 +364,17 @@ final class ClientEventSubscriptions {
           }
           subscription.hintPending = false;
           before = subscription.directory;
-          if (!trash && before == null) {
+          if (before == null) {
             enqueueSnapshotRef(subscription, null, admission(subscription, null));
             continue;
           }
         } finally {
           connection.unlockClose();
         }
-        if (trash) {
-          if (!checkAccess(subscription, null)) {
-            return;
-          }
-        } else {
-          projectDirectoryChange(subscription, before);
-        }
+        projectDirectoryChange(subscription, before);
       }
     } catch (RuntimeException error) {
-      if (trash) {
-        connection.authorizationFailed(error);
-      } else if (checkAccess(subscription, null)) {
+      if (checkAccess(subscription, null)) {
         log.warn("ChatSpace directory update failed for {}", subscription.resource, error);
         resetDirectory(subscription);
       }
@@ -732,7 +706,7 @@ final class ClientEventSubscriptions {
 
   private BooleanSupplier admission(ActiveSubscription subscription, Signal signal) {
     return switch (subscription.resource.kind()) {
-      case THREAD, THREAD_TREE, CHAT_SPACE, CHAT_SPACE_TREE, CHAT_SPACE_TRASH -> new FrameAdmission(
+      case THREAD, THREAD_TREE, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
           subscription, null);
       case ACTOR_THREADS -> new FrameAdmission(
           subscription,
@@ -740,7 +714,7 @@ final class ClientEventSubscriptions {
       case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
           ? new FrameAdmission(subscription, changed.rootThreadId())
           : null;
-      case WORKBENCH_TABS, CHAT_SPACES, ENVIRONMENTS -> null;
+      case WORKBENCH_TABS, ASSETS, SCHEDULES, CHAT_SPACES, ENVIRONMENTS -> null;
     };
   }
 
@@ -762,7 +736,6 @@ final class ClientEventSubscriptions {
   private boolean checkAccess(ActiveSubscription subscription, Long eventRoot) {
     while (isActive(subscription)) {
       long revision = accessRevision.get();
-      long trashRevision = subscription.trashAccessRevision;
       StudioPrincipal actor = connection.recheckAuthentication();
       if (actor == null) {
         return false;
@@ -782,8 +755,7 @@ final class ClientEventSubscriptions {
         if (!isCurrent(subscription)) {
           return false;
         }
-        // Demotion uses the same-space change hint, not the global access-revoked channel.
-        if (revision != accessRevision.get() || trashRevision != subscription.trashAccessRevision) {
+        if (revision != accessRevision.get()) {
           continue;
         }
         if (!readable && eventRoot == null && detach(subscription)) {
@@ -808,10 +780,14 @@ final class ClientEventSubscriptions {
       case THREAD, THREAD_TREE -> harnessVisibility
           .visibleThreads(actor, List.of(resource.id()))
           .containsKey(resource.id());
-      case CHAT_SPACE_TRASH -> chatSpaces.isMember(actor.userId(), resource.id())
-          && chatSpaceTreePublisher.isOwner(actor.userId(), resource.id());
       case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
-      case WORKBENCH_TABS, CHAT_SPACES, ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
+      case WORKBENCH_TABS,
+          ASSETS,
+          SCHEDULES,
+          CHAT_SPACES,
+          ACTOR_THREADS,
+          INTERACTIONS,
+          ENVIRONMENTS -> true;
     };
   }
 

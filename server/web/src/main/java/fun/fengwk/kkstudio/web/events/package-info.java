@@ -13,11 +13,11 @@
  * <p>客户端帧（严格 JSON，字段集精确）：
  *
  * <pre>{@code
- * {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-trash","id":"<positive decimal>"}}
+ * {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<positive decimal>"}}
  * {"type":"subscribe","resource":{"kind":"thread","id":"<positive decimal>"},"afterEntryId":"<positive decimal>"}
  * {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<positive decimal>"},"subscriptionId":"<canonical UUID>"}
  * {"type":"subscribe","resource":{"kind":"thread-tree","id":"<positive decimal>"},"afterTreeCursor":"<lowercase SHA-256 hex>"}
- * {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
+ * {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"workbench-tabs"|"assets"|"schedules"|"chat-spaces"}}
  * {"type":"unsubscribe","resource":{...}}
  * {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<positive decimal>"}}
  * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","publicKey":"<base64url>","views":[{"environmentId":"<positive decimal>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
@@ -63,7 +63,7 @@
  * {@code {nodes:[HarnessThreadTreeNodeDTO]}}；delta data 为 {@code
  * {fromCursor,nodes,removedThreadIds}}。
  *
- * <p>chat-space-trash 仅允许当前 Owner 订阅，changed 只提示回读，不带条目；失去资格返回 RESOURCE_NOT_FOUND。
+ * <p>workbench-tabs、assets、schedules 由登录用户绑定，changed 仅提示该用户回读，不携带标识。
  *
  * <p>chat-space-tree 的 subscribe 必带本地订阅身份 {@code subscriptionId}，服务端的
  * subscribed、event、snapshot-ref、 resync 和订阅错误原样回传该身份，不带 cursor。每次订阅先注册监听，再读当前快照 {@code

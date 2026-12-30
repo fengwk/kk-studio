@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.web.events;
 
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.studio.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Group;
@@ -23,15 +22,8 @@ final class ChatSpaceTreeEventPublisher {
 
   private final ChatSpaceTreeProjection projection;
 
-  private final SpaceRelations relations;
-
-  ChatSpaceTreeEventPublisher(ChatSpaceTreeProjection projection, SpaceRelations relations) {
-    this.relations = relations;
+  ChatSpaceTreeEventPublisher(ChatSpaceTreeProjection projection) {
     this.projection = projection;
-  }
-
-  boolean isOwner(Long actor, Long space) {
-    return relations.membership(space, actor).orElse(null) == SpaceRelations.Role.OWNER;
   }
 
   ChatSpaceTreeDTO project(Long actor, Long space) {

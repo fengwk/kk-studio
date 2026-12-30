@@ -74,7 +74,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
@@ -324,7 +323,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
     Long spaceId = chatSpaces.create(adminId, "Subscription access").id();
-    chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
+    chatSpaces.putMember(adminId, spaceId, memberId);
     String threadId = createChatSpaceThread(spaceId, "before membership removal");
     FrameCollector collector = new FrameCollector();
     try (var socket = connect(collector, token)) {
@@ -355,7 +354,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
     Long spaceId = chatSpaces.create(adminId, "Realtime access").id();
-    chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
+    chatSpaces.putMember(adminId, spaceId, memberId);
     String threadId = createChatSpaceThread(spaceId, "before realtime delta");
     var collector = new FrameCollector();
     try (var socket = connect(collector, token)) {
@@ -409,7 +408,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
     Long spaceId = chatSpaces.create(adminId, "Subscription admission race").id();
-    chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
+    chatSpaces.putMember(adminId, spaceId, memberId);
     String threadId = createChatSpaceThread(spaceId, "queued snapshot");
     var removed = new FrameCollector();
     var observer = new FrameCollector();
@@ -842,8 +841,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .update();
     jdbc.sql(
             """
-        insert into space_session(group_id,workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/history', :actor)
+        insert into space_session(folder_id,workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values (null, 'EXISTING',:space, 0, :session, :environment, '/history', :actor)
         """)
         .param("space", space)
         .param("session", sessionId)
@@ -1410,10 +1409,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         placedSessionId ->
             jdbc.sql(
                     """
-                    insert into space_session (group_id,workspace_mode,
+                    insert into space_session (folder_id,workspace_mode,
                         space_id, session_id, position, environment_id, cwd,
                         created_by_user_id)
-                    values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
+                    values (null, 'EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
                     """)
                 .param("space", spaceId)
                 .param("session", placedSessionId)

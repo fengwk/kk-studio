@@ -89,9 +89,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .update();
       jdbc.sql(
               """
-          insert into space_session(group_id,workspace_mode,
+          insert into space_session(folder_id,workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
+          values (null, 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)
@@ -202,9 +202,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .update();
       jdbc.sql(
               """
-          insert into space_session(group_id,workspace_mode,
+          insert into space_session(folder_id,workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
+          values (null, 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)

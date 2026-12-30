@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 
@@ -62,7 +61,7 @@ class ChatSpaceCollaborationAcceptanceTest extends StudioNodeTestSupport {
     Long memberId = accounts.create("directory-member", memberPassword, StudioRole.USER).id();
     String title = "Shared directory acceptance";
     Long space = spaces.create(ownerId, title).id();
-    spaces.putMember(ownerId, space, memberId, Role.MEMBER);
+    spaces.putMember(ownerId, space, memberId);
     var group =
         directory.createGroup(ownerId, space, new ChatSpaceDirectory.CreateGroup(null, "Original"));
     var owner = login("directory-owner", ownerPassword);
