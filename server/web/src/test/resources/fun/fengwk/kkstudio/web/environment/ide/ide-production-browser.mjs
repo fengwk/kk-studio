@@ -11,6 +11,8 @@
 // waits for the authoritative release before attempting to reload the expired view.
 // The top-level-refresh and native-ready scenarios accept the next {entryUrl, viewId, bindingEpoch, claimId}.
 // Default configuration waits for a continuation after Java writes the new Explorer file.
+// The shared-documents scenario takes separate configs for the initial peers and the
+// recovery view; continuation barriers let Java inspect disk and restart the Daemon.
 //
 // Protocol (stdout): newline delimited JSON only:
 //   {"event":"stage","stage":"<safe fixed name>"}
@@ -642,10 +644,139 @@ async function observeNativeReady(context, firstPage, config, lines, bundle) {
   await observe(firstPage, await nextEntry(), false)
 }
 
+async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
+  async function nextBinding() {
+    const next = await lines.next()
+    if (next.done) throw namedError('ProtocolError')
+    return parseConfig(next.value)
+  }
+
+  const second = await nextBinding()
+  if (second.environmentId !== first.environmentId || second.workspaceDirectory !== first.workspaceDirectory
+      || second.viewId === first.viewId || second.browserSessionId === first.browserSessionId
+      || second.browserPublicKey === first.browserPublicKey) throw namedError('ConfigurationError')
+
+  async function proceed() {
+    const message = await lines.next()
+    if (message.done || JSON.parse(message.value)?.continue !== true) throw namedError('ProtocolError')
+  }
+
+  const filename = 'shared-draft.txt'
+  const bundle = await buildProductionBridgeBundle()
+  async function attach(page, config) {
+    await setupProductionBridge(page, config, bundle)
+    const frame = page.frameLocator('iframe[name="kk-ide-workbench"]')
+    const text = frame.locator('.editor-group-container.active .editor-instance .view-lines:visible')
+    const tab = frame.locator('.tab', { hasText: filename })
+    await watchIdeDataStream(page).awaitDuplex(EDITOR_TIMEOUT)
+    return { page, frame, text, tab }
+  }
+
+  async function open(page, config) {
+    const view = await attach(page, config)
+    const file = view.frame.locator('.explorer-folders-view').getByText(filename, { exact: true })
+    await file.dblclick({ timeout: WORKBENCH_TIMEOUT })
+    await expect(view.text).toContainText('base', { timeout: EDITOR_TIMEOUT })
+    await expect(view.tab).toHaveCount(1, { timeout: EDITOR_TIMEOUT })
+    await expect(view.tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+    return view
+  }
+
+  async function insertPrefix(view, value) {
+    await view.page.bringToFront()
+    await focusEditor(workbenchFramePage(view.page), view.text)
+    await view.page.keyboard.press('Control+Home')
+    await view.page.keyboard.type(value)
+  }
+
+  async function expectDirty(view, value) {
+    await expect(view.text).toContainText(value, { timeout: EDITOR_TIMEOUT })
+    await expect(view.tab).toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+  }
+
+  async function newContext(config) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+    await context.addCookies([config.accountCookie])
+    return context
+  }
+
+  stage('shared-open-first')
+  const left = await open(firstPage, first)
+  stage('shared-open-second')
+  const context = await newContext(second)
+  const right = await open(await context.newPage(), second)
+  emit({ event: 'shared-editors-ready' })
+  await proceed()
+
+  stage('shared-edit-propagation')
+  await insertPrefix(left, 'A')
+  await expectDirty(left, 'Abase')
+  await expectDirty(right, 'Abase')
+  emit({ event: 'shared-draft-dirty' })
+  await proceed()
+
+  stage('shared-peer-save')
+  await right.page.bringToFront()
+  await focusEditor(workbenchFramePage(right.page), right.text)
+  await right.page.keyboard.press('Control+s')
+  for (const { tab } of [left, right]) {
+    await expect(tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+  }
+  emit({ event: 'shared-document-saved' })
+  await proceed()
+
+  stage('shared-recovery-edit-propagation')
+  await insertPrefix(right, 'B')
+  await expectDirty(left, 'BAbase')
+  await expectDirty(right, 'BAbase')
+  emit({ event: 'shared-recovery-draft-dirty' })
+  await proceed()
+
+  for (const [label, view] of [['first', left], ['second', right]]) {
+    stage(`shared-close-dirty-${label}`)
+    await view.page.bringToFront()
+    await view.tab.hover()
+    await view.tab.locator('.tab-actions .codicon-close-small').click({ timeout: EDITOR_TIMEOUT })
+    await expect(view.tab).toHaveCount(0, { timeout: EDITOR_TIMEOUT })
+  }
+  await Promise.all([left.page.context().close(), right.page.context().close()])
+  emit({ event: 'shared-old-workbenches-closed' })
+
+  stage('shared-open-fresh-workbench')
+  const recoveredBinding = await nextBinding()
+  if (recoveredBinding.environmentId !== first.environmentId
+      || [first, second].some(old => old.viewId === recoveredBinding.viewId
+        || old.browserSessionId === recoveredBinding.browserSessionId
+        || old.daemonTarget.daemonInstanceId === recoveredBinding.daemonTarget.daemonInstanceId)) {
+    throw namedError('ConfigurationError')
+  }
+  const recoveredContext = await newContext(recoveredBinding)
+  const recovered = await attach(await recoveredContext.newPage(), recoveredBinding)
+  const part = recovered.frame.locator('.part.editor')
+  await part.click({ position: { x: 12, y: 40 }, timeout: WORKBENCH_TIMEOUT })
+  await expect(recovered.tab).toHaveCount(0, { timeout: EDITOR_TIMEOUT })
+
+  stage('shared-open-unsaved-document')
+  await recovered.page.keyboard.press('F1')
+  const picker = recovered.frame.locator('.quick-input-widget')
+  await picker.locator('input').fill('>File: Open Unsaved Shared Document', { timeout: EDITOR_TIMEOUT })
+  await picker.locator('a').filter({ hasText: /Open Unsaved Shared Document/ }).click({ timeout: EDITOR_TIMEOUT })
+  await picker.getByText(filename, { exact: true }).click({ timeout: EDITOR_TIMEOUT })
+  await expectDirty(recovered, 'BAbase')
+  emit({ event: 'shared-recovered-dirty' })
+  await proceed()
+
+  stage('shared-save-recovered-document')
+  await focusEditor(workbenchFramePage(recovered.page), recovered.text)
+  await recovered.page.keyboard.press('Control+s')
+  await expect(recovered.tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+  emit({ event: 'shared-recovered-saved' })
+}
+
 async function run(config, lines) {
   stage('browser-launch')
   const requireModule = createRequire(config.playwrightModule)
-  const { chromium } = requireModule(config.playwrightModule)
+  const { chromium, expect } = requireModule(config.playwrightModule)
 
   let browser = null
   let failure = null
@@ -672,6 +803,13 @@ async function run(config, lines) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     await context.addCookies([config.accountCookie])
     let page = await context.newPage()
+    if (config.scenario === 'shared-documents') {
+      await acceptSharedDocuments(browser, page, config, lines, expect)
+      await browser.close()
+      browser = null
+      emit({ event: 'done' })
+      return
+    }
     if (config.scenario === 'native-ready') {
       const bundle = await buildProductionBridgeBundle()
       await observeNativeReady(context, page, config, lines, bundle)

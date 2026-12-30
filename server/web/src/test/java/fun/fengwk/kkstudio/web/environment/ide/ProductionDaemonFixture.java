@@ -61,7 +61,9 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
   private final String fixtureId;
 
-  private final Process process;
+  private final ProcessBuilder launch;
+
+  private Process process;
 
   /** 崩溃前捕获的受管 code-server 后代句柄。 */
   private final List<ProcessHandle> retainedDescendants = new ArrayList<>();
@@ -78,6 +80,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Path recordsDir,
       String environmentId,
       String fixtureId,
+      ProcessBuilder launch,
       Process process) {
     this.workspace = workspace;
     this.dataDir = dataDir;
@@ -87,6 +90,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
     this.recordsDir = recordsDir;
     this.environmentId = environmentId;
     this.fixtureId = fixtureId;
+    this.launch = launch;
     this.process = process;
   }
 
@@ -162,8 +166,8 @@ final class ProductionDaemonFixture implements AutoCloseable {
               "--runtime-dir",
               distributionDir.toAbsolutePath().toString());
       builder.directory(distributionDir.toFile());
-      builder.redirectOutput(stdoutLog.toFile());
-      builder.redirectError(stderrLog.toFile());
+      builder.redirectOutput(ProcessBuilder.Redirect.appendTo(stdoutLog.toFile()));
+      builder.redirectError(ProcessBuilder.Redirect.appendTo(stderrLog.toFile()));
       builder.environment().put("HOME", homeDir.toString());
       builder.environment().put("XDG_CONFIG_HOME", homeDir.toString());
       builder.environment().put("XDG_CACHE_HOME", homeDir.toString());
@@ -184,6 +188,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
               recordsDir,
               environmentId,
               fixtureId,
+              builder,
               started);
       fixture.recordDaemonProcess(started.pid());
       return fixture;
@@ -276,6 +281,10 @@ final class ProductionDaemonFixture implements AutoCloseable {
     return dataDir.resolve("ide/recovery").resolve(viewId + ".json");
   }
 
+  Path ideDocumentStoreState() {
+    return dataDir.resolve("ide/documents/drafts.v1");
+  }
+
   private Path privateCodeServerDirectory() throws IOException {
     Path codeServer = dataDir.resolve("ide").resolve("code-server");
     ensureOwnerOnlyDirectory(dataDir.resolve("ide"));
@@ -320,6 +329,23 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Thread.currentThread().interrupt();
       return false;
     }
+  }
+
+  /** Restarts the real process with the already provisioned synthetic card and unchanged data. */
+  void restartPreservingData() throws IOException {
+    List<ProcessHandle> previous = ownedHandles();
+    retainedDescendants.addAll(previous);
+    if (!stopGracefully(Duration.ofSeconds(STOP_GRACE_SECONDS)) || process.exitValue() != 0) {
+      throw new IllegalStateException("the previous daemon did not shut down cleanly");
+    }
+    for (ProcessHandle child : previous) {
+      if (awaitExit(child) != ExitOutcome.EXITED) {
+        throw new IllegalStateException("a previous daemon descendant is still running");
+      }
+    }
+    retainedDescendants.clear();
+    process = launch.start();
+    recordDaemonProcess(process.pid());
   }
 
   void crashCodeServer() {

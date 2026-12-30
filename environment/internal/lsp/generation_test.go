@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -51,6 +53,60 @@ func TestLocalLoginPublishProtectsRetiringQueries(t *testing.T) {
 	if _, changed, err := service.Uninstall(t.Context(), "gopls"); changed || err != nil {
 		t.Fatalf("uninstall after retirement: %v %v", changed, err)
 	}
+}
+
+func TestService_CloseWaitsForRetiredGenerationCleanupFailure(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "source.go")
+	if err := os.WriteFile(source, []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		cleanupErr := errors.New("managed termination failed")
+		supervisor := &fakeSupervisor{terminateGate: gate, terminateErr: cleanupErr}
+		owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
+		defer owner.Close()
+		finishTermination := sync.OnceFunc(func() { close(gate) })
+		defer finishTermination()
+		if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := owner.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"}); err != nil {
+			t.Fatal(err)
+		}
+
+		// A held generation lease makes Publish retire the old generation asynchronously.
+		_, release := owner.currentService()
+		release = sync.OnceFunc(release)
+		defer release()
+		if err := publishServers(t, owner, nil); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		synctest.Wait()
+		if got := supervisor.process.terminates.Load(); got != 1 {
+			t.Fatalf("old process termination calls = %d, want one blocked call", got)
+		}
+
+		closed := make(chan error, 1)
+		go func() { closed <- owner.Close() }()
+		synctest.Wait()
+		select {
+		case err := <-closed:
+			t.Fatalf("Close returned before retired generation cleanup: %v", err)
+		default:
+		}
+		finishTermination()
+		var cleanup *LspCleanupError
+		if err := <-closed; !errors.As(err, &cleanup) || !errors.Is(err, cleanupErr) {
+			t.Fatalf("Close error = %v, want retired generation cleanup failure", err)
+		}
+	})
 }
 
 // Synthetic servers exercise protocol and lifecycle paths without installing packages.

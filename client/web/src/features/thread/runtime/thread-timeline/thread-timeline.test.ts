@@ -690,7 +690,6 @@ describe('thread timeline', () => {
     expect(turnEndMeta).toMatchObject({
       endEntryId: 'end-1',
       turnUsage: { input: 100, output: 50 },
-      details: { input: 100, output: 50 },
     })
 
     // 确认后续同一个 SETTINGS 快照和同配置 TURN_START 没有重复发射任何 settings_change

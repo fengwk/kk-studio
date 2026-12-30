@@ -15,18 +15,15 @@ export const queryKeys = {
     list: ['skill-repositories', 'list'] as const,
   },
   tools: {
-    all: ['tools'] as const,
     list: ['tools', 'list'] as const,
   },
   plugins: {
     all: ['plugins'] as const,
     list: ['plugins', 'list'] as const,
-    detail: (pluginId: string) => ['plugins', 'detail', pluginId] as const,
   },
   environments: {
     all: ['environments'] as const,
     list: ['environments', 'list'] as const,
-    detail: (id: string) => ['environments', 'detail', id] as const,
     events: (id: string) => ['environments', 'events', id] as const,
     runtime: (id: string) => ['environments', 'runtime', id] as const,
   },
@@ -35,17 +32,13 @@ export const queryKeys = {
     snapshot: (threadId: string) => ['threads', 'snapshot', threadId] as const,
     compactionAvailability: (threadId: string) =>
       ['threads', 'compaction-availability', threadId] as const,
-    compactionBranch: (threadId: string, afterEntryId: string) =>
-      ['threads', 'compaction-branch', threadId, afterEntryId] as const,
     localSubagents: (threadId: string, version: string) => ['threads', 'local-subagents', threadId, version] as const,
     localSubagentContent: (threadId: string, runId: string, subagentId: string) =>
       ['threads', 'local-subagent-content', threadId, runId, subagentId] as const,
     tree: (threadId: string) => ['threads', 'tree', threadId] as const,
-    entries: (threadId: string) => ['threads', 'entries', threadId] as const,
     requestSummary: (threadId: string) => ['threads', 'request-summary', threadId] as const,
   },
   sessions: {
-    all: ['sessions'] as const,
     /** 选中历史 AssistantEntry 时按需拉取的 provider request 重放预览。 */
     historicalRequestPreview: (sessionId: string, entryId: string) =>
       ['sessions', 'historical-request-preview', sessionId, entryId] as const,
@@ -61,6 +54,5 @@ export const queryKeys = {
     all: ['interactions'] as const,
     list: (rootThreadId?: string | null, cursor?: string | null, limit?: number) =>
       ['interactions', 'list', rootThreadId ?? null, cursor ?? null, limit ?? 50] as const,
-    count: ['interactions', 'count'] as const,
   },
 }

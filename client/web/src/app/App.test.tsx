@@ -34,7 +34,7 @@ let scopedClient: QueryClient | undefined
 vi.mock('@/features/thread/chat-space', () => ({ ThreadPaneRenderer: function Probe() {
   scopedClient = useQueryClient()
   const snapshot = useQuery({ queryKey: queryKeys.threads.snapshot(thread), queryFn: async () => 'Old thread content' })
-  const entries = useQuery({ queryKey: queryKeys.threads.entries(thread), queryFn: async () => 'Old entries' })
+  const entries = useQuery({ queryKey: ['threads', 'entries', thread], queryFn: async () => 'Old entries' })
   return <div>{snapshot.data}{entries.data}</div>
 } }))
 

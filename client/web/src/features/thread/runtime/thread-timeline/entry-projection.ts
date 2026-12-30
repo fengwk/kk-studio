@@ -243,7 +243,7 @@ function projectSettingsChange(
   context.lastSettings = settings
 }
 
-/** 回合页脚只展示用量；缺失时文本为空，分支始终绑定真实 TURN_END Entry id。 */
+/** 回合页脚绑定真实 TURN_END Entry id；无用量时仍保留步骤身份和分支入口。 */
 type TurnEndMeta = MetaDialogueMessage & { endEntryId: string }
 
 function turnEndMeta(

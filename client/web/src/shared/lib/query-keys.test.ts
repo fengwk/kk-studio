@@ -24,7 +24,6 @@ describe('queryKeys', () => {
 
     expect(queryKeys.environments.all).toEqual(['environments'])
     expect(queryKeys.environments.list).toEqual(['environments', 'list'])
-    expect(queryKeys.environments.detail('env-1')).toEqual(['environments', 'detail', 'env-1'])
     expect(queryKeys.environments.events('env-1')).toEqual(['environments', 'events', 'env-1'])
     expect(queryKeys.environments.runtime('env-1')).toEqual(['environments', 'runtime', 'env-1'])
   })

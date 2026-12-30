@@ -305,8 +305,7 @@ func mapWorkspaceError(id string, err error) runtime.CapabilityResult {
 		return codedErrorResult(id, "INVALID_ARGUMENT", "Workspace argument is invalid")
 	case errors.Is(err, workspace.ErrCommitUnavailable):
 		return codedErrorResult(id, "WORKSPACE_COMMIT_UNAVAILABLE", "Workspace commit is unavailable")
-	case errors.Is(err, workspace.ErrUnsafeContent), errors.Is(err, workspace.ErrNestedRepository),
-		errors.Is(err, workspace.ErrSensitivePath), errors.Is(err, workspace.ErrUnsafeGitConfig):
+	case errors.Is(err, workspace.ErrUnsafeContent), errors.Is(err, workspace.ErrSensitivePath), errors.Is(err, workspace.ErrUnsafeGitConfig):
 		return codedErrorResult(id, "WORKSPACE_UNSAFE_CONTENT", "Workspace content or Git configuration is not safe")
 	case errors.Is(err, workspace.ErrDirectoryConflict):
 		return codedErrorResult(id, "WORKSPACE_CONFLICT", "Workspace target conflicts with existing state")

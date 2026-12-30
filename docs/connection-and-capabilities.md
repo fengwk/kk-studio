@@ -185,7 +185,7 @@ sequenceDiagram
 
 ## 8. IDE 能力与多节点集群要点
 
-- **IDE 三路分离**：`ide` 能力仅在契约版本（6）与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器与终端等工作台实时数据经 `ide-data` 端到端传输；这与 Agent 本机 LSP 查询是两条不同路径。共享文档的宿主接口不增加 Mux 流，不能据此判定工作台已支持协作编辑。
+- **IDE 三路分离**：`ide` 能力仅在契约版本（6）与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器与终端等工作台实时数据经 `ide-data` 端到端传输；这与 Agent 本机 LSP 查询是两条不同路径。共享文档通过受管内核的管理 IPC 转交给 Daemon，不增加独立的 Mux 流；工作台是否可用取决于配套的受管构建。
 - **多节点集群互联**：节点间按需经 `/ws/cluster`（强制内部 TLS（HTTPS/WSS 证书校验）+ HMAC 防重放，无 Noise）建立单条复用连接，校验双方构建版本完全一致，空闲 **60 秒**自动关闭，仅传输 `rpc`、`relay` 与 `ide-http` 三类流；滚动升级前须确认版本一致或停齐旧节点再起新节点。
 
 ---

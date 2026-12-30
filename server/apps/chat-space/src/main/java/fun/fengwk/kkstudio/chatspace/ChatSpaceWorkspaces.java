@@ -58,6 +58,7 @@ public class ChatSpaceWorkspaces {
   private final ThreadOperationAdmission admission;
   private final ChatSpaceThreadOperations threadOperations;
   private final TransactionTemplate transactions;
+  private final TransactionTemplate executionChecks;
   private final SpaceRelations relations;
   private final ChatSpaceRebuildRecovery rebuildRecovery;
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
@@ -92,6 +93,9 @@ public class ChatSpaceWorkspaces {
     this.admission = admission;
     this.threadOperations = threadOperations;
     this.transactions = transactions;
+    this.executionChecks =
+        ExecutionTransactions.snapshot(
+            Objects.requireNonNull(transactions.getTransactionManager()));
     this.runtimes = runtimes;
     this.relations = relations;
     this.rebuildRecovery = rebuildRecovery;
@@ -380,15 +384,21 @@ public class ChatSpaceWorkspaces {
     if (executionId == null) {
       return false;
     }
-    var active = runtimes.getObject().findActiveExecution(executionId).orElse(null);
-    if (active == null) {
-      return false;
-    }
-    var turn = active.turn();
-    return turn.controlId().equals(execution.controlId())
-        && turn.actorId().equals(execution.actor())
-        && turn.spaceId().equals(execution.space())
-        && !access.revoked(turn);
+    // Merge and rebuild invoke this callback while holding target locks. The source execution
+    // and its current grants must be read together, outside that READ COMMITTED transaction.
+    return Boolean.TRUE.equals(
+        executionChecks.execute(
+            status -> {
+              var active = runtimes.getObject().findActiveExecution(executionId).orElse(null);
+              if (active == null) {
+                return false;
+              }
+              var turn = active.turn();
+              return turn.controlId().equals(execution.controlId())
+                  && turn.actorId().equals(execution.actor())
+                  && turn.spaceId().equals(execution.space())
+                  && !access.revoked(turn);
+            }));
   }
 
   void requireExecutionScope(Execution execution, Long executionId) {

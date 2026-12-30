@@ -78,6 +78,7 @@ func (c *localCatalog) resolve(ctx context.Context, e *localEntry) (ServerInfo, 
 				command, info.Reason = e.managedCommand(ctx, c.packageDir(e), true)
 				if info.Reason == "" {
 					s.Command = command
+					s.managedClangd = s.ID == "clangd"
 					if e.asset.Runtime == "kk-node" {
 						if s.Env == nil {
 							s.Env = make(map[string]string)

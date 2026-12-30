@@ -1102,10 +1102,6 @@ describe('Turn usage after TURN_END', () => {
         // 费用只来自 Entry.usageCost 读取投影
         cost: null,
       },
-      details: {
-        reasoning: 3,
-        providerTotal: 33,
-      },
     })
   })
 
@@ -1214,7 +1210,6 @@ describe('Turn usage after TURN_END', () => {
     expect(metas.map((message) => message.text)).toEqual(['', ''])
     for (const meta of metas) {
       expect(meta).not.toHaveProperty('turnUsage')
-      expect(meta).not.toHaveProperty('details')
     }
     expect(timeline.messages).toContainEqual(expect.objectContaining({
       id: 'error-1', role: 'assistant', status: 'error', text: '助手回复失败',

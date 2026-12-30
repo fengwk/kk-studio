@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
-import { buildThreadEventTimeline } from './thread-events.fixture'
+import { buildThreadEventTimeline } from '@/test-support/thread-events.fixture'
 
 let clock = 0
 function entry(entryId: string, entryType: string, payload: unknown = {}): HarnessSessionEntryDTO {

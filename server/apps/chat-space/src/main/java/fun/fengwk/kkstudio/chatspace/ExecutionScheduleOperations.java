@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.chatspace;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,14 +49,13 @@ class ExecutionScheduleOperations {
           "--parent");
   private final ChatSpaceSchedules schedules;
   private final ObjectMapper json;
-  private final TransactionTemplate writes;
+  private final ExecutionTransactions transactions;
 
   ExecutionScheduleOperations(
       ChatSpaceSchedules schedules, ObjectMapper json, PlatformTransactionManager transactions) {
     this.schedules = schedules;
     this.json = json;
-    writes = new TransactionTemplate(transactions);
-    writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    this.transactions = new ExecutionTransactions(transactions);
   }
 
   @Bean
@@ -297,20 +294,15 @@ class ExecutionScheduleOperations {
         var flags =
             DelegationFlags.parse(
                 subject ? args.subList(1, args.size()) : args, required, optional);
-        if (!authorized.getAsBoolean()) {
-          return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+        Supplier<ExecutionResult> command =
+            () -> ExecutionOperations.success(json, action.apply(execution, id, flags));
+        if (write) {
+          return transactions.write(authorized, command);
         }
-        // A wait on membership, target or schedule locks can outlive the execution handle.
-        Supplier<ExecutionResult> checked =
-            () -> {
-              Object result = action.apply(execution, id, flags);
-              if (!authorized.getAsBoolean()) {
-                throw DomainException.forbidden(
-                    "SOURCE_EXECUTION_ENDED", "Source execution is no longer authorized");
-              }
-              return ExecutionOperations.success(json, result);
-            };
-        return write ? writes.execute(status -> checked.get()) : checked.get();
+        ExecutionResult result = transactions.read(authorized, command);
+        return authorized.getAsBoolean()
+            ? result
+            : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       } catch (DomainException failure) {
         return ExecutionOperations.businessFailure(failure, args);
       } catch (IllegalArgumentException invalid) {

@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
+import fun.fengwk.kkstudio.harness.local.LocalCheckpointBatch;
 import fun.fengwk.kkstudio.harness.local.LocalStepAction;
 import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
 import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
@@ -39,6 +40,7 @@ final class LocalTurnEventWriter {
     var actions = new ArrayList<LocalStepAction>();
     var checkpoint = work.checkpoint();
     var projector = work.projector();
+    var storageBatch = new LocalCheckpointBatch();
     var deltas = new ArrayList<ProviderStreamEvent>();
     boolean exited = false;
     boolean changed = false;
@@ -55,6 +57,7 @@ final class LocalTurnEventWriter {
       last = event;
       if (!work.stopped() && !checkpoint.ended()) {
         LocalStepProjector.Projection projection = null;
+        LocalStepFrame frame = null;
         if (event.kind() == EventKind.EXIT && event.exited()) {
           projection =
               projector.terminate(
@@ -64,7 +67,6 @@ final class LocalTurnEventWriter {
                       "RUNTIME_EXITED",
                       "The native process exited without an ended frame."));
         } else if (event.kind() == EventKind.RECORD || event.kind() == EventKind.TERMINAL) {
-          LocalStepFrame frame = null;
           try {
             frame = LocalStepProtocol.decode(event.json());
             if (frame instanceof LocalStepFrame.Input input
@@ -123,15 +125,18 @@ final class LocalTurnEventWriter {
                     && !(frame instanceof LocalStepFrame.SubagentDropped);
           }
         }
+        var next = projection == null ? checkpoint : projection.checkpoint();
+        storageBatch.observe(frame, checkpoint, next);
         if (projection != null) {
-          checkpoint = projection.checkpoint();
+          checkpoint = next;
           actions.addAll(projection.actions());
         }
       }
       exited |= event.kind() == EventKind.EXIT && event.exited();
     }
     Long oldHead = work.thread.headEntryId();
-    work.writeProjection(new LocalStepProjector.Projection(checkpoint, actions));
+    work.writeProjection(
+        new LocalStepProjector.Projection(storageBatch.forStorage(checkpoint), actions));
     if (changed && oldHead.equals(work.thread.headEntryId())) {
       work.thread = work.thread.touchVersion(work.tx.now());
       work.tx.threads().update(work.thread);

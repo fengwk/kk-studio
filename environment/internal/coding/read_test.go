@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +119,54 @@ func TestReadCapabilityUsesResolvedExistingPath(t *testing.T) {
 	}
 	if lspPath != resolved || !strings.Contains(result.Contents[0].Text, "path: "+filepath.ToSlash(resolved)+"\n") {
 		t.Fatalf("LSP path=%q result=%q want resolved %q", lspPath, result.Contents[0].Text, resolved)
+	}
+
+	dirAlias := filepath.Join(t.TempDir(), "dir-alias")
+	if err := os.Symlink(dir, dirAlias); err != nil {
+		t.Fatal(err)
+	}
+	call.Arguments = mustJSON(map[string]any{"path": dirAlias})
+	result, err = provider.readCapability(context.Background(), call, runtime.CapabilityContext{})
+	want := "path: " + filepath.ToSlash(filepath.Dir(resolved)) + "\nkind: directory\n\nalias.txt\ntarget.txt"
+	if err != nil || result.Error || result.Contents[0].Text != want {
+		t.Fatalf("directory alias result=%#v err=%v", result, err)
+	}
+}
+
+func TestVerifyReadHandleRejectsWrongTypeOrIdentityAndCloses(t *testing.T) {
+	dir, otherDir := t.TempDir(), t.TempDir()
+	file, otherFile := filepath.Join(dir, "file.txt"), filepath.Join(dir, "other.txt")
+	for _, path := range []string{file, otherFile} {
+		if err := os.WriteFile(path, []byte("same contents"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, checked, opened, message string }{
+		{"expected file", file, dir, "path is not a regular file"},
+		{"expected directory", dir, file, "path is not a directory"},
+		{"different file", file, otherFile, "path changed before it could be read"},
+		{"different directory", dir, otherDir, "path changed before it could be read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checked, err := statReadPath(tc.checked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.OpenFile(tc.opened, os.O_RDONLY|readOpenFlags, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opened, err := verifyReadHandle(f, checked)
+			closeErr := f.Close()
+			result := errorResult("read", err)
+			if opened != nil || !result.Error || !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) ||
+				!strings.Contains(result.Contents[0].Text, tc.message+". The tool was not executed.") {
+				t.Fatalf("expected rejected handle: info=%v result=%#v", opened, result)
+			}
+			if !errors.Is(closeErr, os.ErrClosed) {
+				t.Fatalf("rejected handle was not closed: %v", closeErr)
+			}
+		})
 	}
 }
 

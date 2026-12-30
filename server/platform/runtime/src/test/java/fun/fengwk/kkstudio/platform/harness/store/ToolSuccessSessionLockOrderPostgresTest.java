@@ -125,6 +125,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
             PostgresqlHarnessStoreFixture::nextFixtureId,
             new PostgresNotificationBus(
                 new JdbcTemplate(dataSource),
+                Set.of(),
                 () -> Duration.ofSeconds(1),
                 () -> Duration.ofSeconds(1)));
     runtime =

@@ -50,10 +50,12 @@ type Client struct {
 	jdtls                bool
 	projectImportFailed  atomic.Bool
 	documents            map[string]document
+	documentRevision     uint64 // managed clangd only; guarded by mu, advanced under sendGate
 }
 type document struct {
-	text    string
-	version int
+	text               string
+	version            int
+	definitionRevision uint64
 }
 type stdio struct {
 	in   io.WriteCloser

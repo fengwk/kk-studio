@@ -34,6 +34,7 @@ import javax.sql.DataSource;
 
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -74,6 +75,7 @@ public class ApplicationEventConfiguration {
     // listener.
     return new PostgresNotificationBus(
         dataSource,
+        Set.of(PostgresqlRealtimeEventSource.CHANNEL, HarnessStreamCatchupService.CHANNEL),
         () ->
             Duration.ofMillis(
                 settings.getObject().get().advanced().postgresqlWorkNotificationPollMillis()),

@@ -29,7 +29,6 @@ var (
 	ErrInvalidArgument    = errors.New("invalid workspace argument")
 	ErrCommitUnavailable  = errors.New("workspace commit is unavailable")
 	ErrUnsafeContent      = errors.New("workspace contains unsafe content")
-	ErrNestedRepository   = errors.New("nested Git repository is not checkpointable")
 	ErrSensitivePath      = errors.New("workspace path is sensitive")
 	ErrUnsafeGitConfig    = errors.New("workspace Git configuration is untrusted")
 	ErrWorkspaceUnhealthy = errors.New("managed workspace is unhealthy")

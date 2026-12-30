@@ -90,7 +90,7 @@ flowchart TD
     ├── .update-job-<operationId>.json  # 外层在线更新任务自身失败的诊断（≤ 4 KiB）
     ├── managed-launcher.sh        # Unix 受管启动包装器（恢复未完成更新事务）
     ├── lib/kk-cli(.exe)           # 受管发行目录（含 runtime/code-server、ide-extension、localagent）
-    ├── ide/                       # code-server 运行态与 recovery/ 草稿恢复目录
+    ├── ide/                       # code-server 运行态、documents/ 共享草稿与 recovery/ 视图备份
     ├── lsp/                       # 本卡片受管语言服务器（按服务器 ID 与包摘要存放）
     ├── temp-manifest/             # 受管临时文件清单（每卡 2 GiB 配额、72h 保留、30min 清理）
     └── .work/                     # 暂存、更新验证与回滚工作区
@@ -160,6 +160,8 @@ bash install.sh update --env '<selector>' --version '<version>'
 ## 本地 IDE 草稿恢复
 
 受管 IDE 依赖[独立 IDE Origin](deployment.md#studio-与-ide-origin)、就绪的 Daemon 及随包 code-server，不能用外部 code-server 替代。主站可用但 IDE 打不开时，先查 Origin 与 `ide` 能力；页面打开但编辑连接失败时，再查浏览器到 Daemon 的中继或 P2P 通道。HTTP 环境的 Webview 等功能仍受浏览器安全上下文限制。
+
+**先区分共享草稿和视图备份。** 同一环境内已同步的普通文本草稿由 Daemon 保存在 `<卡片数据目录>/ide/documents/`，不随关闭视图而删除。可以在该环境的新工作台用 `Open Unsaved Shared Document` 打开并检查，不要用视图备份直接覆盖共享草稿。卸载时删除整个卡片数据目录会同时删除两类数据。
 
 托管 IDE 视图在到期回收或撤权时若已持久化未保存草稿（规则见 [IDE 回收与撤权](../server/ide/spec.md#回收与撤权)），备份保存在 `<卡片数据目录>/ide/recovery/<viewId>.json`（含上一代 `.<viewId>.prior`）。运维人员可在宿主机使用不读取配置与凭据的专用子命令取回：
 

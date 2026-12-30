@@ -7,7 +7,7 @@ import { useI18n } from '@/shared/i18n'
 import '@/features/thread/runtime/thread-panel/messages/meta-message-block.css'
 
 /**
- * 特殊 entry / 回合摘要：左对齐，与正文同列，用图标区分。
+ * 用量行：回合页脚或压缩分支里的单次模型调用。
  *
  * 当消息绑定到真正的 TURN_END（`endEntryId` 非空）时，它是一次已关闭回合的 footer。
  * 缺失用量不显示占位，保留步骤身份与分支按钮。
@@ -22,8 +22,6 @@ export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) 
   const title = message.turnUsage != null
     ? formatUsageDetails(message.turnUsage, t)
     : undefined
-  // 回合 footer 的 kind 只有 turn_usage；缺失 usage 事实时投影的 text 为空，
-  // 缺失事实不生成占位符。
   const text = [message.stepLabel, message.text].filter(Boolean).join(' · ')
   const endEntryId = message.endEntryId ?? null
   const branchLabel = t('ai.runtime.branch.fromHistory')

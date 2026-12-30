@@ -144,11 +144,7 @@ public class ChatSpaceDelegationService {
     this.placements = Objects.requireNonNull(placements);
     this.ledger = Objects.requireNonNull(ledger);
     this.runtime = Objects.requireNonNull(runtime);
-    this.reads = new TransactionTemplate(transactions);
-    this.reads.setReadOnly(true);
-    this.reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-    // The execution handle lookup requires its own repeatable-read snapshot during admission.
-    this.reads.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    this.reads = ExecutionTransactions.snapshot(transactions);
     this.checks = new TransactionTemplate(transactions);
     this.checks.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }

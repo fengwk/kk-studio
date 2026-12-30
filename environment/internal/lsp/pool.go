@@ -70,7 +70,7 @@ func NewPool(discovery *Discovery, processes native.Supervisor, options PoolOpti
 	return &Pool{discovery: discovery, processes: processes, options: options, entries: map[string]*poolEntry{}, boots: map[string]*boot{}, retiring: map[string]*retirement{}, closeDone: make(chan struct{})}
 }
 func poolKey(root string, server ServerConfig) string {
-	b, _ := json.Marshal([]any{root, server.ID, server.Command, server.Extensions, server.RootMarkers, server.FirstMatchMarkers, server.Env})
+	b, _ := json.Marshal([]any{root, server.ID, server.Command, server.Extensions, server.RootMarkers, server.FirstMatchMarkers, server.Env, server.managedClangd})
 	return string(b)
 }
 

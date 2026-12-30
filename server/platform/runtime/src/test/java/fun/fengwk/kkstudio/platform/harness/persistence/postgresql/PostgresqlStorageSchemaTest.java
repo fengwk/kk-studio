@@ -91,6 +91,22 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
+  /** 清扫只索引零引用行，同一毫秒的候选按 ID 稳定排序。 */
+  @Test
+  void storageBlobSweepIndexMatchesTheBoundedScan() throws SQLException {
+    try (Connection conn = newConnection()) {
+      assertEquals(
+          1L,
+          queryLong(
+              conn,
+              """
+              select count(*) from pg_indexes
+              where schemaname = 'public' and tablename = 'storage_blob'
+                and indexdef like '%(updated_at, id) WHERE (ref_count = 0)'
+              """));
+    }
+  }
+
   /** 上传行的声明字段与过期约束必须被数据库拒绝。 */
   @Test
   void storageUploadRejectsInvalidDeclarations() throws SQLException {
@@ -285,6 +301,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     for (String index :
         new String[] {
           "uk_storage_blob_positive_hash",
+          "idx_storage_blob_deleting",
           "uk_storage_upload_candidate",
           "idx_storage_upload_blob",
           "idx_storage_upload_cleanup_expiry",
