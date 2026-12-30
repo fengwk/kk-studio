@@ -78,10 +78,14 @@ describe('system settings draft codec', () => {
 
     draft.mux.daemonUdpPort = '0'
     expect(assembleSettingsUpdate(draft, dto.version).mux.daemonUdpPort).toBe(0)
-    draft.mux.daemonUdpPort = '65536'
-    expect(() => assembleSettingsUpdate(draft, dto.version)).toThrowError(
-      expect.objectContaining({ reason: 'muxUdpPortOutOfRange' }),
-    )
+    draft.mux.daemonUdpPort = '65535'
+    expect(assembleSettingsUpdate(draft, dto.version).mux.daemonUdpPort).toBe(65535)
+    for (const port of ['65536', '2147483648', '9007199254740993']) {
+      draft.mux.daemonUdpPort = port
+      expect(() => assembleSettingsUpdate(draft, dto.version)).toThrowError(
+        expect.objectContaining({ reason: 'muxUdpPortOutOfRange' }),
+      )
+    }
   })
 
   it('assembles a complete update with expectedVersion and correct wire types', () => {

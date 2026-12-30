@@ -750,6 +750,18 @@ export const resourcesCatalog = {
   'ai.catalog.form.removePricingRule': { 'en-US': 'Remove rule', 'zh-CN': '删除规则' },
   'ai.catalog.form.pricingFactor': { 'en-US': 'All prices ×', 'zh-CN': '所有费用项倍率' },
   'ai.catalog.form.pricingTierName': { 'en-US': 'Service tier', 'zh-CN': '服务档名称' },
+  'ai.catalog.form.pricingRange.missingBounds': {
+    'en-US': 'Enter a start or end token count.',
+    'zh-CN': '请至少填写输入区间的起点或终点。',
+  },
+  'ai.catalog.form.pricingRange.nonIntegerBounds': {
+    'en-US': 'Use whole numbers without leading zeros. The end must be positive.',
+    'zh-CN': '请填写不带前导零的非负整数，终点必须大于零。',
+  },
+  'ai.catalog.form.pricingRange.boundsTooLarge': {
+    'en-US': 'Token counts cannot exceed 2147483647.',
+    'zh-CN': '输入区间的起点和终点均不能超过 2147483647。',
+  },
   'ai.catalog.form.pricingMinTokens': { 'en-US': 'Start (inclusive)', 'zh-CN': '起点（含）' },
   'ai.catalog.form.pricingMaxTokens': { 'en-US': 'End (exclusive)', 'zh-CN': '终点（不含）' },
   'ai.catalog.form.pricingTimezone': { 'en-US': 'Timezone', 'zh-CN': '时区' },

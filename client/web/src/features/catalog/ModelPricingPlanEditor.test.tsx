@@ -454,10 +454,15 @@ describe('ModelPricingPlanEditor', () => {
     expect(readDraft().definition.inputTokenRanges[0]!.rates).toEqual({ input: '0' })
   })
 
-  it('reveals invalid bounds in another plan on submit without saving', () => {
+  it.each([
+    ['', '', 'Enter a start or end token count.'],
+    ['01', '10', 'Use whole numbers without leading zeros. The end must be positive.'],
+    ['1', '2147483648', 'Token counts cannot exceed 2147483647.'],
+    ['200', '100', 'Start (inclusive) < End (exclusive)'],
+  ])('reveals invalid bounds %s to %s in another plan on submit without saving', (min, max, message) => {
     const bad = change('future', utcDate(5), '2')
     bad.definition.inputTokenRanges = [{
-      draftKey: 'range', minInputTokens: '200', maxInputTokensExclusive: '100', rates: { input: '3' },
+      draftKey: 'range', minInputTokens: min, maxInputTokensExclusive: max, rates: { input: '3' },
       cacheWriteTtlMode: 'inherit', cacheWriteByTtl: [],
     }]
     const save = vi.fn()
@@ -481,7 +486,7 @@ describe('ModelPricingPlanEditor', () => {
     expect(invalid).toHaveBeenCalledWith(expect.objectContaining({ field: 'pricing' }))
     expect(save).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Price plan' })).toHaveAttribute('data-value', 'future')
-    expect(screen.getByRole('alert')).toHaveTextContent('Start (inclusive) < End (exclusive)')
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
   })
 
   it('reveals the plan holding an empty-override range before the form reports its error', () => {

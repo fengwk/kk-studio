@@ -242,7 +242,7 @@ export function findPricingTtlRowIssues(rows: PricingTtlRow[]): Record<string, P
 
 const RANGE_RATE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
 
-type RangeBoundsIssue = 'missingBounds' | 'nonIntegerBounds' | 'invalidBounds'
+type RangeBoundsIssue = 'missingBounds' | 'nonIntegerBounds' | 'boundsTooLarge' | 'invalidBounds'
 
 interface RangeBounds {
   /** Omitted bounds stay undefined because the wire omits them, while an explicit 0 is a real lower bound. */
@@ -271,8 +271,10 @@ export function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds 
   const minInputTokens = min ? Number(min) : undefined
   const maxInputTokensExclusive = max ? Number(max) : undefined
   if ((minInputTokens !== undefined && !isValidTokenBound(minInputTokens))
-    || (maxInputTokensExclusive !== undefined && !isValidTokenBound(maxInputTokensExclusive))
-    || (maxInputTokensExclusive !== undefined && (minInputTokens ?? 0) >= maxInputTokensExclusive)) {
+    || (maxInputTokensExclusive !== undefined && !isValidTokenBound(maxInputTokensExclusive))) {
+    return { issue: 'boundsTooLarge' }
+  }
+  if (maxInputTokensExclusive !== undefined && (minInputTokens ?? 0) >= maxInputTokensExclusive) {
     return { issue: 'invalidBounds' }
   }
   return { bounds: { minInputTokens, maxInputTokensExclusive } }

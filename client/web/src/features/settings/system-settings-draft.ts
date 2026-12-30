@@ -263,7 +263,7 @@ export function assembleSettingsUpdate(
     },
     mux: {
       stunUrls: [...draft.mux.stunUrls],
-      daemonUdpPort: requiredDaemonUdpPort(draft.mux.daemonUdpPort),
+      daemonUdpPort: requiredInt(draft.mux.daemonUdpPort, '65535', 'muxUdpPortOutOfRange'),
     },
     storageMedia: {
       uploadExpiresSeconds: requiredLong(draft.storageMedia.uploadExpiresSeconds),
@@ -326,25 +326,16 @@ function requiredLong(value: string): string {
   return value.trim()
 }
 
-function requiredInt(value: string): number {
+function requiredInt(value: string, max = '2147483647', outOfRange: DraftValidationReason = 'emptyNumericField'): number {
   if (value.trim() === '' || !/^\d+$/u.test(value.trim())) {
     throw new DraftValidationError('emptyNumericField')
   }
   // 先按 Java Integer 的上限校验，避免长数字串在转为 number 时舍入。
   const digits = value.trim().replace(/^0+(?=\d)/u, '')
-  const max = '2147483647'
   if (digits.length > max.length || (digits.length === max.length && digits > max)) {
-    throw new DraftValidationError('emptyNumericField')
+    throw new DraftValidationError(outOfRange)
   }
   return Number(digits)
-}
-
-function requiredDaemonUdpPort(value: string): number {
-  const port = requiredInt(value)
-  if (port > 65535) {
-    throw new DraftValidationError('muxUdpPortOutOfRange')
-  }
-  return port
 }
 
 function nullableText(value: string): string | null {

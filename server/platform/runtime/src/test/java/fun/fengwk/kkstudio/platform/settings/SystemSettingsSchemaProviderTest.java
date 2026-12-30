@@ -4,10 +4,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAdvancedDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAiRuntimeDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsEnvironmentDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsMuxDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSchemaDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsStorageMediaDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsToolDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 
 import java.lang.reflect.RecordComponent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -18,7 +33,7 @@ class SystemSettingsSchemaProviderTest {
   private static final Set<String> CUSTOM_ATOMIC_LEAVES = Set.of("tool.permission");
 
   @Test
-  void schemaPathsExactlyCoverEditableRecordLeavesAndMetadataKeysAreUnique() {
+  void schemaPathsExactlyCoverEditableRecordLeavesAndMetadataKeysAreUnique() throws Exception {
     SystemSettingsSchemaDTO schema = new SystemSettingsSchemaProvider().get();
     Set<String> expectedPaths = new HashSet<>();
     collectRecordLeaves(SystemSettings.class, "", expectedPaths);
@@ -39,6 +54,40 @@ class SystemSettingsSchemaProviderTest {
 
     // 反射集合与 schema 集合必须逐项相等，防止新增 record leaf 后只更新 UI 数量而漏掉路径。
     assertEquals(expectedPaths, actualPaths);
+
+    Path fixture =
+        Path.of("../../../client/web/src/features/settings/system-settings-paths.test.json");
+    JsonMapper mapper = JsonMapper.builder().build();
+    List<String> paths = List.of(mapper.readValue(Files.readString(fixture), String[].class));
+    assertEquals(paths, actualPaths.stream().sorted().toList());
+    assertEquals(
+        paths,
+        wirePaths(mapper, new SystemSettingsDTO(), Set.of("version", "createdAt", "updatedAt")));
+    assertEquals(
+        paths, wirePaths(mapper, new SystemSettingsUpdateDTO(), Set.of("expectedVersion")));
+  }
+
+  private static List<String> wirePaths(
+      JsonMapper mapper, SystemSettingsSectionsDTO dto, Set<String> metadata) {
+    // 只实例化空 section；序列化后的属性名才是前端使用的路径，叶子不填值。
+    dto.setTool(new SystemSettingsToolDTO());
+    dto.setAiRuntime(new SystemSettingsAiRuntimeDTO());
+    dto.setEnvironment(new SystemSettingsEnvironmentDTO());
+    dto.setBackendNetwork(new SystemSettingsBackendNetworkDTO());
+    dto.setStorageMedia(new SystemSettingsStorageMediaDTO());
+    dto.setMux(new SystemSettingsMuxDTO());
+    dto.setAdvanced(new SystemSettingsAdvancedDTO());
+    JsonNode root = mapper.valueToTree(dto);
+    List<String> paths = new ArrayList<>();
+    for (String section : root.propertyNames()) {
+      if (!metadata.contains(section)) {
+        assertTrue(root.get(section).isObject(), section);
+        for (String field : root.get(section).propertyNames()) {
+          paths.add(section + "." + field);
+        }
+      }
+    }
+    return paths.stream().sorted().toList();
   }
 
   @Test

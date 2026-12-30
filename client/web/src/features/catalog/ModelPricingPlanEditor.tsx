@@ -275,6 +275,7 @@ function DefinitionEditor({ definition, configured, onChange }: {
     </Section>
     <Section title={t('ai.catalog.form.pricingRanges')}>
       {inputTokenRanges.map((range, index) => {
+        const parsed = parseRangeBounds(range)
         const update = (patch: Partial<typeof range>) => updateRows('inputTokenRanges', inputTokenRanges.map((row) => row === range ? { ...row, ...patch } : row))
         const rates = RATE_FIELDS.flatMap(([field, label]) => range.rates[field] === null && field === 'reasoning'
           ? [`${t(label)}: ${t('ai.catalog.form.reasoningFollowOutput')}`]
@@ -318,8 +319,10 @@ function DefinitionEditor({ definition, configured, onChange }: {
                 if (mode === 'inherit' || mode === 'unpartitioned' || mode === 'custom') update({ cacheWriteTtlMode: mode })
               }} />
             </div>
-            {'issue' in parseRangeBounds(range) && <span className="field-error" role="alert">
-              {t('ai.catalog.form.pricingMinTokens')} &lt; {t('ai.catalog.form.pricingMaxTokens')}
+            {'issue' in parsed && <span className="field-error" role="alert">
+              {parsed.issue === 'invalidBounds'
+                ? `${t('ai.catalog.form.pricingMinTokens')} < ${t('ai.catalog.form.pricingMaxTokens')}`
+                : t(`ai.catalog.form.pricingRange.${parsed.issue}`)}
             </span>}
             {range.cacheWriteTtlMode === 'custom' && <PricingTtlInputs rows={range.cacheWriteByTtl}
               onChange={(cacheWriteByTtl) => update({ cacheWriteByTtl })} />}
