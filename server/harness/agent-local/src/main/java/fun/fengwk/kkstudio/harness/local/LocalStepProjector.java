@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -277,7 +278,8 @@ public final class LocalStepProjector {
                   null,
                   null,
                   null,
-                  null)));
+                  null,
+                  JobSource.NATIVE)));
     }
     state.jobs.clear();
     var ending = outcome;
@@ -405,7 +407,8 @@ public final class LocalStepProjector {
                   null,
                   null,
                   null,
-                  null)));
+                  null,
+                  JobSource.NATIVE)));
     }
     state.jobs.clear();
     state.realigning = false;
@@ -488,7 +491,8 @@ public final class LocalStepProjector {
                 data.report(),
                 // 本地运行时对成功任务可能上报空串 error，回执以缺失表示没有错误。
                 status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error(),
-                null);
+                null,
+                JobSource.NATIVE);
         if (open != null) {
           receipts.add(value);
         } else {
@@ -512,7 +516,8 @@ public final class LocalStepProjector {
                 Instant.parse(data.startedAt()).truncatedTo(ChronoUnit.MILLIS),
                 null,
                 null,
-                data.stoppable());
+                data.stoppable(),
+                JobSource.NATIVE);
         jobs.put(data.jobId(), value);
       }
     }

@@ -51,7 +51,7 @@ final class ModelTerminalCommitter {
   private final int attempt;
   private final boolean compactionThread;
   private final List<ToolBinding> bindings;
-  private final String providerRef;
+  private final Long providerRef;
   private final ModelStreamPublisher stream;
   private final ModelGroupFailureCommitter groupFailures;
 
@@ -64,7 +64,7 @@ final class ModelTerminalCommitter {
       int attempt,
       boolean compactionThread,
       List<ToolBinding> bindings,
-      String providerRef,
+      Long providerRef,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
     this.commits = Objects.requireNonNull(commits, "commits");

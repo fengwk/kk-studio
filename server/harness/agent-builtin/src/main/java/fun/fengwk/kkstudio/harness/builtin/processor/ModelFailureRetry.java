@@ -26,7 +26,7 @@ final class ModelFailureRetry {
   }
 
   static boolean isRetryable(
-      ModelInvocationError error, ModelProcessorConfig config, String providerRef) {
+      ModelInvocationError error, ModelProcessorConfig config, Long providerRef) {
     if (!error.retryCandidate()) {
       return false;
     }

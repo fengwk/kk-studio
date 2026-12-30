@@ -6,7 +6,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
@@ -684,13 +683,13 @@ public final class LocalAgentDriver implements AgentDriver {
       // WAITING has no open history step, but Stop still mutates the live native run.
       runs =
           runs.stream()
-              .sorted(Comparator.comparing(LocalExecutionStore.Execution::id, UuidOrder.COMPARATOR))
+              .sorted(Comparator.comparing(LocalExecutionStore.Execution::id))
               .map(run -> turns.lock(run.id()).orElseThrow())
               .toList();
       retainedTargets =
           turns.forThread(thread.id()).stream()
               .map(LocalExecutionStore.Execution::id)
-              .sorted(UuidOrder.COMPARATOR)
+              .sorted()
               .map(id -> new WorkTarget(LocalTurnWorker.TYPE, id))
               .toList();
     }
@@ -792,7 +791,7 @@ public final class LocalAgentDriver implements AgentDriver {
     local.unbind(thread.id());
     var turns =
         local.forThread(thread.id()).stream()
-            .sorted(Comparator.comparing(LocalExecutionStore.Execution::id, UuidOrder.COMPARATOR))
+            .sorted(Comparator.comparing(LocalExecutionStore.Execution::id))
             .toList();
     for (var run : turns) {
       WorkTarget workTarget = new WorkTarget(LocalTurnWorker.TYPE, run.id());
@@ -878,7 +877,7 @@ public final class LocalAgentDriver implements AgentDriver {
     return threadIds.stream()
         .flatMap(threadId -> turns.forThread(threadId).stream())
         .map(LocalExecutionStore.Execution::id)
-        .sorted(UuidOrder.COMPARATOR)
+        .sorted()
         .map(turns::lock)
         .map(Optional::orElseThrow)
         .map(turn -> new WorkTarget(LocalTurnWorker.TYPE, turn.id()))
