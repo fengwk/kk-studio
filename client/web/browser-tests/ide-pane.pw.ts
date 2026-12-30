@@ -1,3 +1,4 @@
+import { mockTabs } from './workbench-tabs'
 import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
@@ -12,7 +13,6 @@ const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = '2701131776000000001'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE_ID = '268435456000000001'
 const ideTestServers: IdeTestServer[] = []
 
 test.afterEach(async () => {
@@ -22,7 +22,6 @@ test.afterEach(async () => {
 async function mockIde(page: Page, options: {
   environmentName?: string
   environmentOwnerId?: string
-  sharedInSpace?: boolean
   waitForBootstrap?: () => Promise<void>
   deferWorkbenchReady?: boolean
   sessionProbeResult?: () => { status: number; json: Record<string, unknown> }
@@ -45,11 +44,10 @@ async function mockIde(page: Page, options: {
     connectionId: string
     browserSessionId: string
     directory?: string | null
-    chatSpaceId?: string
     originalClaimId?: string
   }> = []
   const preReads: string[] = []
-  const spaceEnvironmentReads: string[] = []
+  const environmentReads: string[] = []
   const sessionProbes: string[] = []
   const sessionRenews: string[] = []
   const wsSpaceFields: boolean[] = []
@@ -134,7 +132,7 @@ async function mockIde(page: Page, options: {
         }
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]
-        wsSpaceFields.push('chatSpaceId' in message || incomingUsage.some(item => 'chatSpaceId' in item))
+        wsSpaceFields.push([message, ...incomingUsage].some(item => 'chatSpaceId' in item || 'spaceId' in item))
         usages.set(connectionId, incomingUsage)
         const nextPending = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
         const intents: Array<{ viewId: string; claimId: string; intentRevision: string }> = []
@@ -163,14 +161,14 @@ async function mockIde(page: Page, options: {
       await route.fulfill({ status: 403, contentType: 'application/problem+json', json: { status: 403, reason: 'ADMIN_REQUIRED' } })
       return
     }
-    if (url.pathname === `/api/chat-spaces/${CHAT_SPACE_ID}/environments`) {
-      spaceEnvironmentReads.push(url.pathname)
+    if (url.pathname === '/api/workbench/environments') {
+      expect(request.method()).toBe('GET')
+      environmentReads.push(url.pathname)
       const environments: ChatSpaceEnvironmentDTO[] = [
         testChatSpaceEnvironment({
           id: ENV,
           name: envName,
           ownerId: options.environmentOwnerId ?? '101',
-          sharedInSpace: options.sharedInSpace ?? false,
           capabilities: options.capabilities ?? [],
         }),
         testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: '101', status: 'CONNECTING' }),
@@ -188,6 +186,8 @@ async function mockIde(page: Page, options: {
     if (request.method() === 'PUT' && url.pathname.startsWith(`${path}/`) && !url.pathname.endsWith('/directory')) {
       const id = url.pathname.slice(path.length + 1)
       const body = request.postDataJSON() as Record<string, unknown>
+      expect(body).not.toHaveProperty('chatSpaceId')
+      expect(body).not.toHaveProperty('spaceId')
       const storedPending = await request.frame().page().evaluate(([key, viewId]) => {
         const pending = JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending
         return { claimId: pending?.claimId, intentRevision: pending?.intentRevision }
@@ -202,7 +202,6 @@ async function mockIde(page: Page, options: {
         connectionId: String(body.connectionId),
         browserSessionId: String(body.browserSessionId),
         directory: (body.directory as string | null | undefined) ?? null,
-        ...(body.chatSpaceId == null ? {} : { chatSpaceId: String(body.chatSpaceId) }),
         ...(body.originalClaimId == null ? {} : { originalClaimId: String(body.originalClaimId) }),
       })
       const admitted = usages.get(String(body.connectionId))?.find((item) => (
@@ -308,7 +307,7 @@ async function mockIde(page: Page, options: {
   return {
     opens,
     preReads,
-    spaceEnvironmentReads,
+    environmentReads,
     sessionProbes,
     sessionRenews,
     wsSpaceFields,
@@ -359,6 +358,50 @@ async function stableHost(page: Page) {
   }
 }
 
+test('exports edited recovery text without opening a view and deletes only the confirmed backup', async ({ page }) => {
+  const mock = await mockIde(page)
+  const key = '11111111-1111-4111-8111-111111111111.json'
+  const version = '22222222-2222-4222-8222-222222222222'
+  const source = Buffer.from('草稿\nsecond line')
+  const requests: unknown[] = []
+  await page.route(`**/api/ide/environments/${ENV}/recovery`, route => {
+    const request = route.request()
+    expect(request.method()).toBe('POST')
+    const body = request.postDataJSON()
+    requests.push(body)
+    if (!body.key) return route.fulfill({ json: { cursor: '', entries: [
+      { key, version, documents: 1, complete: false, createdAt: '2026-01-01' },
+    ] } })
+    if (body.delete) return route.fulfill({ json: {} })
+    const more = body.offset === 0
+    const bytes = more ? source.subarray(0, 1) : source.subarray(1)
+    return route.fulfill({ json: { path: '/fixture/draft.txt', content: bytes.toString('base64'), more } })
+  })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '恢复备份' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: '文档 1' }).click()
+  const copy = dialog.getByRole('textbox', { name: '/fixture/draft.txt' })
+  await expect(copy).toHaveValue(source.toString())
+  const edited = '副本 ✓\nsecond line'
+  await copy.fill(edited)
+  const downloading = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: '导出副本' }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('recovered.txt')
+  const chunks: Buffer[] = []
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+  expect(Buffer.concat(chunks)).toEqual(Buffer.from(edited))
+  await dialog.getByRole('button', { name: '清理备份' }).click()
+  const read = { cursor: '', key, version, document: 0, offset: 0, delete: false }
+  expect(requests).toEqual([{ ...read, key: '', version: '' }, read, { ...read, offset: 1 }])
+  await dialog.getByRole('button', { name: '确认永久删除' }).click()
+  await expect(dialog.getByText('暂无备份')).toBeVisible()
+  expect(requests.slice(3)).toEqual([{ ...read, delete: true }])
+  await expect(copy).toHaveValue(edited)
+  expect(mock.opens).toEqual([])
+})
+
 test('a non-admin can see environments and open VS Code without querying the admin list', async ({ page }) => {
   const mock = await mockIde(page)
   await openIde(page)
@@ -401,7 +444,6 @@ test('shows the owner upgrade path when the Daemon lacks IDE capability without 
 test('shows the shared Environment owner upgrade prompt without an action or open request', async ({ page }, testInfo) => {
   const mock = await mockIde(page, {
     environmentOwnerId: '102',
-    sharedInSpace: true,
     capabilities: [{ name: 'ide', enabled: false }],
   })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -430,7 +472,7 @@ test('explains that the IDE address is not configured when the open request is r
   expect(mock.opens).toHaveLength(1)
 })
 
-test('opens, resumes the same view, and closes over a real non-loopback insecure HTTP origin', async ({ page }) => {
+test('opens, reopens a fresh view, and closes over a real non-loopback insecure HTTP origin', async ({ page }) => {
   test.setTimeout(60_000)
   const address = nonLoopbackIpv4()
   await withLanPreview(address, URL, studioOrigin => mockIde(page, { studioOrigin }), async (origin, mock) => {
@@ -445,13 +487,11 @@ test('opens, resumes the same view, and closes over a real non-loopback insecure
     const viewId = mock.opens[0]!.viewId
 
     await page.reload()
+    await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
     frame = page.getByTestId('ide-iframe')
     await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
-    expect(mock.opens.map(({ viewId: id, action }) => [id, action])).toEqual([
-      [viewId, 'create'],
-      [viewId, 'resume'],
-    ])
-    expect(mock.opens.map(open => open.chatSpaceId)).toEqual([CHAT_SPACE_ID, CHAT_SPACE_ID])
+    expect(mock.opens.map(open => open.action)).toEqual(['create', 'create'])
+    expect(mock.opens[1]?.viewId).not.toBe(viewId)
     expect(mock.wsSpaceFields.length).toBeGreaterThan(0)
     expect(mock.wsSpaceFields.every(hasSpaceScope => !hasSpaceScope)).toBe(true)
 
@@ -540,19 +580,25 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
   await check()
 })
 
-test('opens independent IDE panes and browser tabs, then restores only the reloaded tab', { tag: '@chat-space-pane' }, async ({ page, context }) => {
-  const path = `/spaces/${CHAT_SPACE_ID}`
-  await context.route('**/spaces/*', async route => {
+async function mockWorkbench(page: Page, environmentOwnerId = '101') {
+  const context = page.context()
+  await context.route('**/', async route => {
     const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
     await route.fulfill({ response: entry })
   })
-  const mock = await mockIde(page, { allTabs: true })
+  const mock = await mockIde(page, { allTabs: true, environmentOwnerId })
+  const tabs = await mockTabs(page)
   await context.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } }))
   await context.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await context.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
-  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1' }] }))
+  return { mock, tabs }
+}
+
+test('opens independent IDE panes and preserves the editor when swapping bindings', { tag: '@chat-space-pane' }, async ({ page, context }) => {
+  const { mock, tabs } = await mockWorkbench(page)
+  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: '123', ownerUserId: '101', title: 'Fixture', version: '1' }] }))
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(path)
+  await page.goto('/')
   await page.getByRole('tab', { name: /^(Environments|环境)$/ }).click()
   await page.getByRole('button', { name: /Open VS Code in local-node|在 local-node 打开 VS Code/ }).click()
   const frames = page.getByTestId('ide-iframe')
@@ -569,42 +615,59 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   await expect(originalPane.locator('[data-pane-grip]')).toHaveText('B')
   await expect(original).toHaveValue('keep this draft')
 
+  expect(mock.opens[0]?.browserSessionId).toBe(mock.opens[1]?.browserSessionId)
+  expect(mock.opens[0]?.viewId).not.toBe(mock.opens[1]?.viewId)
+  expect(Object.values(tabs[0]!.layout.bindings)).toEqual(Array(2).fill({ kind: 'vscode', environmentId: ENV }))
+})
+
+test('new window consumes the root IDE route without a space and restores a fresh view', { tag: '@chat-space-pane' }, async ({ page, context }) => {
+  const { mock, tabs } = await mockWorkbench(page)
+  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [] }))
+  const frame = await openIde(page)
+  const original = frame.contentFrame().getByRole('textbox')
+  await original.fill('keep this draft')
+  await context.addInitScript(origin => {
+    if (window === top && location.origin === origin) sessionStorage.setItem('fixture-route', location.pathname + location.hash)
+  }, new globalThis.URL(page.url()).origin)
   const opened = page.waitForEvent('popup')
   await page.getByRole('button', { name: /Open in new browser tab|在新浏览器标签页打开/ }).click()
   const tab = await opened
   expect(await tab.evaluate(() => window.opener === null)).toBe(true)
+  expect(await tab.evaluate(() => sessionStorage.getItem('fixture-route'))).toBe(`/#ide=${ENV}`)
+  await expect(tab).toHaveURL('/')
   const tabFrame = tab.getByTestId('ide-iframe')
   await expect(tabFrame).toHaveAttribute('data-ready', 'true')
-  await expect(tab).toHaveURL(new RegExp(`${path}$`))
   const tabView = await tabFrame.getAttribute('data-ide-view')
+  expect(tabs).toHaveLength(1)
+  expect(Object.values(tabs[0]!.layout.bindings)).toEqual([{ kind: 'vscode', environmentId: ENV }])
   await tab.reload()
   await expect(tabFrame).toHaveAttribute('data-ready', 'true')
-  await expect(tabFrame).toHaveAttribute('data-ide-view', tabView!)
-  expect(mock.opens.map(open => open.action)).toEqual(['create', 'create', 'create', 'resume'])
+  await expect(tabFrame).not.toHaveAttribute('data-ide-view', tabView!)
+  expect(mock.opens.map(open => open.action)).toEqual(['create', 'create', 'create'])
   expect(new Set(mock.opens.map(open => open.viewId)).size).toBe(3)
-  expect(mock.opens[0]?.browserSessionId).toBe(mock.opens[1]?.browserSessionId)
-  expect(mock.opens[2]?.browserSessionId).not.toBe(mock.opens[0]?.browserSessionId)
-  expect(mock.opens[3]?.browserSessionId).toBe(mock.opens[2]?.browserSessionId)
+  expect(mock.opens[1]?.browserSessionId).not.toBe(mock.opens[0]?.browserSessionId)
+  expect(mock.opens[2]?.browserSessionId).toBe(mock.opens[1]?.browserSessionId)
   await page.bringToFront()
   await expect(original).toHaveValue('keep this draft')
   expect(mock.preReads).toEqual([])
   expect(mock.closes).toEqual([])
 
-  // Only the IDE browser session is copied; pane bindings live in the workbench.
-  const copied = await page.evaluate(sessionKey => [
-    [sessionKey, sessionStorage.getItem(sessionKey)],
-  ], ideSessionStorageKey('101'))
+  // Duplicated storage must not attach a second page to the live editor.
+  const key = ideSessionStorageKey('101')
+  const saved = await tab.evaluate(key => sessionStorage.getItem(key), key)
+  expect(saved).not.toBeNull()
   const duplicate = await context.newPage()
-  await duplicate.addInitScript(records => {
-    for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)
-  }, copied)
-  await duplicate.goto(path)
-  await expect(duplicate.locator('[data-pane-id]')).toHaveCount(1)
-  await expect(duplicate.getByTestId('ide-iframe')).toHaveCount(0)
-  expect(mock.opens).toHaveLength(4)
+  await duplicate.addInitScript(({ key, saved, origin }) => {
+    if (window === top && location.origin === origin) sessionStorage.setItem(key, saved)
+  }, { key, saved: saved!, origin: new globalThis.URL(tab.url()).origin })
+  await duplicate.goto('/')
+  await expect(duplicate.getByTestId('ide-iframe')).toHaveAttribute('data-ready', 'true')
+  expect(mock.opens[3]?.action).toBe('create')
+  expect(mock.opens[3]?.browserSessionId).not.toBe(mock.opens[2]?.browserSessionId)
+  expect(new Set(mock.opens.map(open => open.viewId)).size).toBe(4)
   await duplicate.close()
 
-  // Closing the only IDE pane clears its binding but leaves the space usable.
+  // Closing the only IDE pane clears its binding but leaves the tab usable.
   await tab.bringToFront()
   await tab.getByRole('button', { name: /^(Close pane|关闭窗格)$/ }).click()
   await expect(tabFrame).toHaveCount(0)
@@ -614,26 +677,16 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   await expect(tabFrame).toHaveCount(0)
 })
 
-test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page, context }) => {
-  const space = { id: CHAT_SPACE_ID, title: 'IDE space', version: '1' }
-  await context.route('**/spaces/*', async route => {
-    const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
-    await route.fulfill({ response: entry })
-  })
-  const mock = await mockIde(page, { environmentOwnerId: '102', sharedInSpace: true })
-  await page.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } }))
-  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
-  await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
+test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page }) => {
+  const { mock } = await mockWorkbench(page, '102')
   let holdMembership = false
   let verifyMembership!: () => void
   const verification = new Promise<void>(resolve => { verifyMembership = resolve })
   await page.route('**/api/chat-spaces', async route => {
     if (holdMembership) await verification
-    await route.fulfill({ json: [space] })
+    await route.fulfill({ json: [] })
   })
-  await page.goto(`/spaces/${space.id}`)
-  await page.getByRole('tab', { name: /^(Environments|环境)$/ }).click()
-  await page.getByRole('button', { name: /Open VS Code in local-node|在 local-node 打开 VS Code/ }).click()
+  await page.goto(`/#ide=${ENV}&directory=%2Fsrv%2Ffixture`)
   const frame = page.getByTestId('ide-iframe')
   const editor = frame.contentFrame().getByRole('textbox', { name: 'Editor' })
   await editor.fill('unsaved across tabs')
@@ -667,17 +720,13 @@ test('blocks editor input during membership recheck without reloading the iframe
   await expect(editor).toHaveValue('unsaved across tabs still editable')
   await check()
   expect(mock.opens.map(open => open.action)).toEqual(['create'])
-  expect(mock.spaceEnvironmentReads.length).toBeGreaterThan(0)
-  expect(mock.opens[0]?.chatSpaceId).toBe(CHAT_SPACE_ID)
+  expect(mock.environmentReads.length).toBeGreaterThan(0)
 
   await page.reload()
-  const resumedFrame = page.getByTestId('ide-iframe')
-  await expect(resumedFrame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
-  expect(mock.opens.map(({ viewId, action }) => [viewId, action])).toEqual([
-    [mock.opens[0]?.viewId, 'create'],
-    [mock.opens[0]?.viewId, 'resume'],
-  ])
-  expect(mock.opens[1]?.chatSpaceId).toBe(CHAT_SPACE_ID)
+  await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
+  expect(mock.opens.map(open => open.action)).toEqual(['create', 'create'])
+  expect(mock.opens[1]?.viewId).not.toBe(mock.opens[0]?.viewId)
+  expect(mock.opens.map(open => open.directory)).toEqual(['/srv/fixture', '/srv/fixture'])
   expect(mock.wsSpaceFields.length).toBeGreaterThan(0)
   expect(mock.wsSpaceFields.every(hasSpaceScope => !hasSpaceScope)).toBe(true)
 })
@@ -777,7 +826,7 @@ test('native cancel retains the workbench, then discard and explicit force close
   expect(mock.closes).toEqual([false, false, false, true])
 })
 
-test('reconnect and refresh claim the same view ID against the new connection without pre-GET', async ({ page }) => {
+test('reconnect resumes a mounted view but refresh opens a fresh view without pre-GET', async ({ page }) => {
   const mock = await mockIde(page)
   const frame = await openIde(page)
   const firstUrl = await frame.getAttribute('src')
@@ -785,10 +834,11 @@ test('reconnect and refresh claim the same view ID against the new connection wi
   await expect(frame).not.toHaveAttribute('src', firstUrl!)
   await expect(frame.contentFrame().getByRole('textbox')).toBeVisible()
   await page.reload()
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
   await expect(frame.contentFrame().getByRole('textbox')).toBeVisible()
-  expect(mock.opens.map(({ viewId, action }) => [viewId, action])).toEqual([
-    [mock.opens[0]?.viewId, 'create'], [mock.opens[0]?.viewId, 'resume'], [mock.opens[0]?.viewId, 'resume'],
-  ])
+  expect(mock.opens.map(open => open.action)).toEqual(['create', 'resume', 'create'])
+  expect(mock.opens[1]?.viewId).toBe(mock.opens[0]?.viewId)
+  expect(mock.opens[2]?.viewId).not.toBe(mock.opens[0]?.viewId)
   expect(new Set(mock.opens.map(({ connectionId }) => connectionId)).size).toBe(3)
   expect(mock.preReads).toEqual([])
   expect(mock.closes).toEqual([])
@@ -801,7 +851,7 @@ test('waits and resumes after the previous window releases, using a new intent',
   let active = true
   const mock = await mockIde(page, { previousWindowActive: () => active })
   const frame = await openIde(page)
-  await page.reload()
+  await page.getByTestId('reconnect').click()
   await expect(page.getByTestId('ide-waiting-release')).toBeVisible()
   active = false
   await expect(frame.contentFrame().getByRole('textbox')).toBeVisible()
@@ -817,12 +867,12 @@ test('opens a new view with the same directory instead of closing or taking over
   const frame = await openIde(page)
   await frame.contentFrame().getByTestId('mock-open-posix').click()
   await expect(page.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node · repo-alpha')
-  await page.reload()
+  await page.getByTestId('reconnect').click()
   await expect(page.getByTestId('ide-waiting-release')).toBeVisible()
   await page.getByTestId('ide-open-new-view-btn').click()
   await expect(frame.contentFrame().getByRole('textbox')).toBeVisible()
   const replacement = mock.opens.at(-1)
-  expect(replacement).toMatchObject({ action: 'create', directory: '/srv/projects/repo-alpha', chatSpaceId: CHAT_SPACE_ID })
+  expect(replacement).toMatchObject({ action: 'create', directory: '/srv/projects/repo-alpha' })
   expect(replacement?.viewId).not.toBe(mock.opens[0]?.viewId)
   expect(mock.closes).toEqual([])
 })
@@ -848,7 +898,7 @@ test('masks and retains the iframe during claim revalidation, then removes it on
   await expect(frame).toHaveCount(0)
 })
 
-test('reloading after an unknown create outcome recovers original claim into explicit resume without creating a replacement', async ({ page }) => {
+test('unknown create recovers its claim only within the mounted page', async ({ page }) => {
   const mock = await mockIde(page, {
     failNextPut: { status: 503, reason: 'IDE_OUTCOME_UNKNOWN', createViewBeforeFail: true },
   })
@@ -863,14 +913,12 @@ test('reloading after an unknown create outcome recovers original claim into exp
   expect(mock.opens[1]!.viewId).toBe(createdViewId)
   expect(mock.opens[1]!.originalClaimId).toBe(mock.opens[0]!.claimId)
 
-  // Reload still resumes the exact same viewId without any replacement create
+  // A fresh mount must not consume the recovered claim.
   await page.reload()
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
   await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
-  expect(mock.opens.map((open) => [open.viewId, open.action])).toEqual([
-    [createdViewId, 'create'],
-    [createdViewId, 'recover'],
-    [createdViewId, 'resume'],
-  ])
+  expect(mock.opens.map(open => open.action)).toEqual(['create', 'recover', 'create'])
+  expect(mock.opens[2]?.viewId).not.toBe(createdViewId)
   expect(mock.preReads).toEqual([])
 })
 

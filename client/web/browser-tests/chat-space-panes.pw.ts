@@ -1,3 +1,5 @@
+import { mockTabs } from './workbench-tabs'
+import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { test, expect, type Page, type Locator } from './fixture'
 
 const url = '/browser-tests/chat-space-panes-harness.html'
@@ -6,35 +8,7 @@ const header = (pane: Locator) => pane.locator('[data-pane-header]')
 const shot = (page: Page, name: string) => page.screenshot({ path: `../../reports/r130-panes/${name}.png`, animations: 'disabled' })
 
 test('workbench starts empty and moves the focused pane between tabs on a narrow screen', async ({ page }) => {
-  const tabs: { id: string; title: string | null; layout: unknown; position: number; version: string }[] = []
-  await page.route('**/api/workbench/tabs**', route => {
-    const request = route.request()
-    if (request.method() === 'GET') return route.fulfill({ json: tabs })
-    if (request.method() === 'DELETE') {
-      const url = new URL(request.url())
-      const index = tabs.findIndex(tab => url.pathname.endsWith(`/${tab.id}`))
-      expect(url.searchParams.get('expectedVersion')).toBe(tabs[index]!.version)
-      tabs.splice(index, 1)
-      return route.fulfill({ status: 204 })
-    }
-    const body = request.postDataJSON()
-    if (request.method() === 'POST') {
-      const tab = { id: String(tabs.length + 1), title: null, layout: body.layout, position: tabs.length, version: '1' }
-      tabs.push(tab)
-      return route.fulfill({ json: tab })
-    }
-    const tab = tabs.find(item => request.url().endsWith(`/${item.id}`))!
-    expect(body.expectedVersion).toBe(tab.version)
-    if ('position' in body) {
-      tabs.splice(tabs.indexOf(tab), 1)
-      tabs.splice(body.position, 0, tab)
-      tabs.forEach((item, index) => { item.position = index })
-    }
-    if ('title' in body) tab.title = body.title
-    if ('layout' in body) tab.layout = body.layout
-    tab.version = String(Number(tab.version) + 1)
-    return route.fulfill({ json: tab })
-  })
+  await mockTabs(page)
   await page.setViewportSize({ width: 320, height: 844 })
   await page.goto(`${url}?tabs`)
   const create = page.getByRole('button', { name: 'New tab' })
@@ -73,6 +47,74 @@ test('workbench starts empty and moves the focused pane between tabs on a narrow
   await expect(page.getByRole('tab')).toHaveCount(0)
   await expect(active(page)).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('workbench-tabs changed syncs structure but keeps each page’s selection and focus', async ({ page, context }) => {
+  const tabs = await mockTabs(page)
+  const other = await context.newPage()
+  const hints: (() => void)[] = []
+  for (const client of [page, other]) {
+    await client.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, socket => {
+      createApplicationEventsMuxPeer(socket, (message, send) => {
+        if (message.type !== 'subscribe') return
+        const resource = { kind: 'workbench-tabs' }
+        expect(message.resource).toEqual(resource)
+        send({ type: 'subscribed', resource, cursor: '0' })
+        hints.push(() => send({ type: 'event', resource, name: 'changed', data: {} }))
+      })
+    })
+    await client.goto(`${url}?tabs-live`)
+    await expect(client.getByRole('button', { name: 'New tab' })).toBeVisible()
+  }
+  await expect.poll(() => hints.length).toBe(2)
+  const notify = () => hints.forEach(send => send())
+  const selected = (client: Page) => client.getByRole('tab', { selected: true })
+  const create = page.getByRole('button', { name: 'New tab' })
+  await create.click()
+  await expect(selected(page)).toHaveText('Tab 1')
+  notify()
+  await expect(selected(other)).toHaveText('Tab 1')
+  const left = await active(other).getAttribute('data-pane-id')
+  await active(page).getByRole('button', { name: 'Split right' }).click()
+  await expect.poll(() => Object.keys(tabs[0]!.layout.bindings)).toHaveLength(2)
+  notify()
+  await expect(other.locator('[data-pane-id]')).toHaveCount(2)
+  const right = await active(page).getAttribute('data-pane-id')
+  expect(right).not.toBe(left)
+  await page.getByRole('button', { name: 'Open IDE' }).click()
+  await expect.poll(() => tabs[0]!.layout.bindings[right!]).toEqual({ kind: 'vscode', environmentId: '201', directory: '/fixture' })
+  notify()
+  const local = page.locator('output[data-view]')
+  const remote = other.locator('output[data-view]')
+  await expect(remote).toHaveText('/fixture')
+  const localId = await local.getAttribute('data-view')
+  const remoteId = await remote.getAttribute('data-view')
+  expect(remoteId).not.toBe(localId)
+  await expect(active(other)).toHaveAttribute('data-pane-id', left!)
+  await create.click()
+  await expect(selected(page)).toHaveText('Tab 2')
+  notify()
+  await expect(other.getByRole('tab')).toHaveCount(2)
+  await expect(selected(other)).toHaveText('Tab 1')
+  await expect(active(other)).toHaveAttribute('data-pane-id', left!)
+  await selected(other).press('F2')
+  const input = other.getByRole('textbox', { name: 'Rename tab' })
+  await input.fill('Review')
+  await input.press('Enter')
+  await expect(selected(other)).toHaveText('Review')
+  notify()
+  const review = page.getByRole('tab', { name: 'Review' })
+  await expect(review).toBeVisible()
+  await expect(selected(page)).toHaveText('Tab 2')
+  await review.click()
+  await expect(page.locator('[data-pane-active]:visible')).toHaveAttribute('data-pane-id', right!)
+  await expect(active(other)).toHaveAttribute('data-pane-id', left!)
+  await expect(local).toHaveAttribute('data-view', localId!)
+  await expect(remote).toHaveAttribute('data-view', remoteId!)
+  await other.reload()
+  await expect(remote).toHaveText('/fixture')
+  expect([localId, remoteId]).not.toContain(await remote.getAttribute('data-view'))
+  await other.close()
 })
 
 async function stableHost(pane: Locator) {
@@ -181,7 +223,7 @@ test('preserves connected pane hosts through splitting, resizing, swapping, full
   await stableA(); await stableB(); await stableD()
 })
 
-test('chooses a destination with keyboard or pointer, restores focus and persists by space', async ({ page }) => {
+test('chooses a destination with keyboard or pointer, restores focus and preserves panes across space navigation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(url)
   const alpha = page.getByRole('button', { name: 'Open Alpha' })
