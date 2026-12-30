@@ -228,6 +228,7 @@ class EnvironmentHostPreparationAdapterTest {
     when(client.routeIdentity()).thenReturn(current);
     when(client.exchange(any(), any())).thenThrow(new EnvironmentCapabilityBusyException("busy"));
     var failure = assertThrows(DomainException.class, () -> adapter.runtime(STAMP, "claude"));
+    verify(client).exchange(any(), eq(Duration.ofSeconds(5)));
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE, failure.reason());
   }
 

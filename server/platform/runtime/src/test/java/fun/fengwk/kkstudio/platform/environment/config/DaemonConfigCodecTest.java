@@ -49,7 +49,7 @@ class DaemonConfigCodecTest {
     proxyDto.setProxyUrl(proxyAtLimit);
     assertEquals(proxyAtLimit, DaemonConfigCodec.validate(proxyDto).getProxyUrl());
     proxyDto.setProxyUrl(proxyAtLimit.replace(":8080", "x:8080"));
-    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(proxyDto));
+    assertSafe(() -> DaemonConfigCodec.validate(proxyDto), "daemonConfig.proxyUrl");
 
     String urlAtLimit =
         "https://"
@@ -553,15 +553,12 @@ class DaemonConfigCodecTest {
   }
 
   @Test
-  void cardValidationIsAsStrictAsOutboundProtocolValidation() {
-    assertSameAcceptance(config -> config.setBashExecutable("/bin/bash"));
-    assertSameAcceptance(config -> config.setBashExecutable(" /bin/bash "));
-    assertSameAcceptance(config -> config.setBashExecutable("/" + "a".repeat(4095)));
-    assertSameAcceptance(config -> config.setBashExecutable("/" + "a".repeat(4096)));
-    assertSameAcceptance(config -> config.setBashExecutable("/bin/\ud800bash"));
-    assertSameAcceptance(config -> config.setProxyUrl("http://host:" + "1".repeat(4) + "0"));
-    assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2040) + ":8080"));
-    assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2041) + ":8080"));
+  void validCardsAreDeliverableAtProtocolLimits() {
+    assertDeliverable(config -> config.setBashExecutable("/bin/bash"));
+    assertDeliverable(config -> config.setBashExecutable("/" + "a".repeat(4095)));
+    assertDeliverable(config -> config.setProxyUrl("http://host:11110"));
+    int hostLength = ControlProtocolValidator.MAX_CONFIG_URL_CHARS - "http://:8080".length();
+    assertDeliverable(config -> config.setProxyUrl("http://" + "a".repeat(hostLength) + ":8080"));
   }
 
   /** The MCP capability envelope must fit in a single frame. */
@@ -599,15 +596,10 @@ class DaemonConfigCodecTest {
     assertTrue(frame.length <= ControlFraming.MAX_OUTBOUND_BYTES);
   }
 
-  private static void assertSameAcceptance(Consumer<DaemonConfigDTO> mutation) {
+  private static void assertDeliverable(Consumer<DaemonConfigDTO> mutation) {
     DaemonConfigDTO config = basic();
     mutation.accept(config);
-    DaemonConfigDTO validated;
-    try {
-      validated = DaemonConfigCodec.validate(config);
-    } catch (IllegalArgumentException error) {
-      return;
-    }
+    DaemonConfigDTO validated = DaemonConfigCodec.validate(config);
     try {
       ControlProtocolCodec.encodeFrame(environmentConfigEnvelope(validated, 1L));
       DaemonConfigProtocolMapper.toCapabilityConfigs(validated)

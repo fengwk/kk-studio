@@ -12,6 +12,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -89,7 +91,29 @@ class EnvironmentHostInventoryTest {
   }
 
   @Test
-  void localInventoryRejectsDaemonFailureOrMissingResult() {
+  void staleDaemonRejectsInventoryBeforeExchange() {
+    var client = mock(EnvironmentLocalTurnClient.class);
+    when(daemons.localTurn(STAMP.environmentId().value())).thenReturn(Optional.of(client));
+    when(client.routeIdentity())
+        .thenReturn(
+            new LocalTurnRouteIdentity(
+                STAMP.environmentId().value(), TestIds.key(153).toString(), UUID.randomUUID()));
+    var failure =
+        assertThrows(DomainException.class, () -> adapter.inventory(STAMP, "claude", CWD, "tools"));
+    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.reason());
+    verify(client, never()).exchange(any(), any());
+  }
+
+  enum InvalidResponse {
+    OTHER_REQUEST,
+    RUN_ID,
+    ERROR,
+    MISSING_RESULT
+  }
+
+  @ParameterizedTest
+  @EnumSource(InvalidResponse.class)
+  void localInventoryRejectsInvalidResponse(InvalidResponse invalid) {
     var client = mock(EnvironmentLocalTurnClient.class);
     var current =
         new LocalTurnRouteIdentity(
@@ -97,12 +121,22 @@ class EnvironmentHostInventoryTest {
     when(daemons.localTurn(STAMP.environmentId().value())).thenReturn(Optional.of(client));
     when(client.routeIdentity()).thenReturn(current);
     when(client.exchange(any(), any()))
-        .thenReturn(
-            CompletableFuture.completedFuture(
-                LocalTurnResult.newBuilder()
-                    .setRequestId("other")
-                    .setErrorCode("INVENTORY_FAILED")
-                    .build()));
+        .thenAnswer(
+            invocation -> {
+              LocalTurnControl request = invocation.getArgument(0);
+              var response =
+                  LocalTurnResult.newBuilder()
+                      .setRequestId(request.getRequestId())
+                      .setInventory(
+                          LocalInventoryResult.newBuilder().setKind(LocalInventoryResult.Kind.OK));
+              switch (invalid) {
+                case OTHER_REQUEST -> response.setRequestId(TestIds.key(154).toString());
+                case RUN_ID -> response.setRunId(1L);
+                case ERROR -> response.setErrorCode("INVENTORY_FAILED");
+                case MISSING_RESULT -> response.clearInventory();
+              }
+              return CompletableFuture.completedFuture(response.build());
+            });
     var failure =
         assertThrows(DomainException.class, () -> adapter.inventory(STAMP, "claude", CWD, "tools"));
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE, failure.reason());

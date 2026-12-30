@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -21,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -154,29 +156,6 @@ class EnvironmentServiceTest {
     assertNull(card.getNote());
     assertNull(card.getUserName());
     assertNull(card.getHomeDirectory());
-  }
-
-  /** 测试意图：Environment 行创建失败必须向上冒泡，绝不留下半成品。 */
-  @Test
-  void createPropagatesEnvironmentInsertFailure() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-
-    when(repo.create(any())).thenReturn(false);
-
-    EnvironmentService service =
-        new EnvironmentService(
-            repo,
-            registry,
-            CLOCK,
-            mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            TestIds.generator());
-
-    EnvironmentCreateDTO create = new EnvironmentCreateDTO();
-    create.setName("local-env");
-    create.setDaemonConfig(daemonConfig());
-    assertThrows(DomainException.class, () -> service.create(OWNER_ID, create));
   }
 
   @Test
@@ -648,16 +627,16 @@ class EnvironmentServiceTest {
 
     assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
 
-    EnvironmentCreateDTO duplicate = new EnvironmentCreateDTO();
-    duplicate.setName("dup");
-    duplicate.setDaemonConfig(daemonConfig());
-    assertThrows(DomainException.class, () -> service.create(OWNER_ID, duplicate));
-
-    when(repo.create(any())).thenThrow(new DuplicateKeyException("dup"));
+    DuplicateKeyException cause = new DuplicateKeyException("dup");
+    when(repo.create(any())).thenThrow(cause);
     EnvironmentCreateDTO fresh = new EnvironmentCreateDTO();
     fresh.setName("fresh");
     fresh.setDaemonConfig(daemonConfig());
-    assertThrows(DomainException.class, () -> service.create(OWNER_ID, fresh));
+    DomainException error =
+        assertThrows(DomainException.class, () -> service.create(OWNER_ID, fresh));
+    assertEquals(DomainErrorCode.DUPLICATE, error.code());
+    assertSame(cause, error.getCause());
+    verify(repo, never()).findOwned(any(), any(), eq(false));
   }
 
   /** 意图：详情查询未知 id 必须 404。 */

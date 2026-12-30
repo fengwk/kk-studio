@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.TestIds;
@@ -110,16 +111,29 @@ class EnvironmentUpdateServiceTest {
 
     EnvironmentUpdateDTO missingConfig = new EnvironmentUpdateDTO();
     missingConfig.setExpectedVersion(0L);
-    assertThrows(
-        DomainException.class,
-        () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), missingConfig));
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(environment(0L));
+    DomainException invalid =
+        assertThrows(
+            DomainException.class,
+            () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), missingConfig));
+    assertEquals(DomainErrorCode.VALIDATION, invalid.code());
+    assertEquals("daemonConfig: must be an object", invalid.getMessage());
+    verify(repo, never()).updateById(any(), anyLong());
+  }
+
+  @Test
+  void updateRejectsStaleVersionBeforeWriting() {
+    EnvironmentRepository repo = mock(EnvironmentRepository.class);
+    EnvironmentService service = service(repo);
 
     EnvironmentUpdateDTO stale = new EnvironmentUpdateDTO();
     stale.setExpectedVersion(0L);
     stale.setDaemonConfig(daemonConfig());
     when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(environment(2L));
-    assertThrows(
-        DomainException.class, () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), stale));
+    DomainException conflict =
+        assertThrows(
+            DomainException.class, () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), stale));
+    assertEquals(DomainErrorCode.VERSION_CONFLICT, conflict.code());
     verify(repo, never()).updateById(any(), anyLong());
   }
 
