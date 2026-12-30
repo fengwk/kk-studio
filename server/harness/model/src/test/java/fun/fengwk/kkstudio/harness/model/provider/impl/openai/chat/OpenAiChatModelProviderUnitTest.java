@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,18 +37,13 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.factory.SseModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** 测试意图：验证 OpenAI Chat Provider 的匿名与认证模式。 */
@@ -57,30 +51,19 @@ class OpenAiChatModelProviderUnitTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
-  private HttpClient httpClient;
-  private ExecutorService workerExecutor;
-  private ScheduledExecutorService scheduler;
-  private HttpSseTransport transport;
+  private final ScriptedSseTransport transport = ScriptedSseTransport.events();
   private ProviderDescriptor descriptor;
   private ModelDescriptor modelDesc;
   private ModelVariant defaultVariant;
 
   @BeforeEach
   void setUp() {
-    workerExecutor = Executors.newCachedThreadPool();
-    scheduler = Executors.newSingleThreadScheduledExecutor();
-    httpClient =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
-    transport = new HttpSseTransport(new JdkHttpRequestSender(httpClient), scheduler);
 
     descriptor =
         new ProviderDescriptor(
             "openai",
             ProviderType.OPENAI,
-            "https://api.openai.com/v1",
+            "https://example.invalid/v1",
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
@@ -93,19 +76,6 @@ class OpenAiChatModelProviderUnitTest {
             false,
             false);
     defaultVariant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
-  }
-
-  @AfterEach
-  void tearDown() {
-    if (httpClient != null) {
-      httpClient.shutdownNow();
-    }
-    if (workerExecutor != null) {
-      workerExecutor.shutdownNow();
-    }
-    if (scheduler != null) {
-      scheduler.shutdownNow();
-    }
   }
 
   /** variant 原生 temperature 选项进入实际发往传输的请求体。 */
@@ -132,6 +102,9 @@ class OpenAiChatModelProviderUnitTest {
     createProvider(scripted, descriptor, "sk-test").stream(request, new RecordingStreamHandler());
 
     assertEquals(1, scripted.requests().size());
+    assertEquals(
+        List.of("Bearer sk-test"),
+        scripted.requests().getFirst().headers().allValues("Authorization"));
     JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
     assertEquals(0.2, body.path("temperature").asDouble(), 0.0001);
   }
@@ -155,18 +128,9 @@ class OpenAiChatModelProviderUnitTest {
             List.of(),
             ProviderCacheControl.none());
 
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {}
-
-          @Override
-          public void onError(ProviderException error) {}
-        });
+    provider.stream(request, new RecordingStreamHandler());
+    assertEquals(1, transport.requests().size());
+    assertEquals(List.of(), transport.requests().getFirst().headers().allValues("Authorization"));
   }
 
   @Test

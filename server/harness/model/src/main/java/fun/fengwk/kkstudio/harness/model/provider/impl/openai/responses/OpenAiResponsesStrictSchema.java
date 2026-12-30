@@ -146,6 +146,10 @@ final class OpenAiResponsesStrictSchema {
     if (property == null || !property.isObject()) {
       return false;
     }
+    JsonNode enumeration = property.get("enum");
+    if (enumeration != null && !enumeration.values().stream().anyMatch(JsonNode::isNull)) {
+      return false;
+    }
     JsonNode type = property.get("type");
     if (type != null && !explicitTypeAllowsNull(type)) {
       return false;

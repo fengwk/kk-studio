@@ -378,6 +378,42 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertTrue(resp.blocks().isEmpty());
   }
 
+  @Test
+  void filteredMessagesWithoutTerminalOutputSupplyTextOnce() throws Exception {
+    for (boolean withDelta : List.of(true, false)) {
+      var accumulator = newAccumulator();
+      accumulator.handleEvent(
+          null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}");
+      for (int i = 0; i < 2; i++) {
+        String text = i == 0 ? "first" : "second";
+        if (withDelta) {
+          accumulator.handleEvent(
+              null,
+              """
+              {"type":"response.output_text.delta","output_index":%d,"content_index":0,"delta":"%s"}
+              """
+                  .formatted(i, text));
+        }
+        accumulator.handleEvent(
+            null,
+            """
+            {"type":"response.output_item.done","output_index":%d,"item":{"id":"msg_%d","type":"message",
+             "role":"assistant","content":[{"type":"output_text","text":"%s"}]}}
+            """
+                .formatted(i, i, text));
+      }
+      accumulator.handleEvent(
+          null,
+          """
+          {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"},
+           "usage":{"input_tokens":10,"output_tokens":20,"total_tokens":30}}}
+          """);
+      var response = accumulator.finish().response();
+      assertEquals(GenerationStopReason.FILTERED, response.stopReason());
+      assertEquals("firstsecond", response.text(), "withDelta=" + withDelta);
+    }
+  }
+
   /** 意图：验证三种错误事件均由状态机立即派发为异常，而非等待终态或在 finish 时才失败。 */
   @Test
   void test_streamErrorPayloadThrowsImmediately() throws Exception {

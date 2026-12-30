@@ -340,11 +340,12 @@ final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
     if (explicitTerminalOutputProcessed) {
       return;
     }
+    boolean rebuildText = textBuffer.isEmpty();
     for (JsonNode item : outputItems.items()) {
       String itemType = item.path("type").asString("");
-      if ("message".equals(itemType)) {
+      if (rebuildText && "message".equals(itemType)) {
         JsonNode content = item.get("content");
-        if (content != null && textBuffer.isEmpty()) {
+        if (content != null) {
           appendMessageContent(content);
         }
       }

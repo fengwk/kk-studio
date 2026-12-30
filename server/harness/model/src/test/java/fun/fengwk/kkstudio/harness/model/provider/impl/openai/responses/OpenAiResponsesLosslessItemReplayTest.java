@@ -151,6 +151,86 @@ class OpenAiResponsesLosslessItemReplayTest {
             .get("input");
   }
 
+  private static final String PLACEHOLDER =
+      "{\"id\":\"rs_empty\",\"type\":\"reasoning\",\"summary\":[]}";
+
+  @Test
+  void emptySummaryWithNativeFieldIsNotAPlaceholder() throws Exception {
+    String item =
+        """
+        {"type":"reasoning","id":"rs_1","summary":[],"future_member":true}
+        """;
+    var blocks = accumulateTerminalItems(item).response().blocks();
+    assertEquals(1, blocks.size());
+    assertEquals(MAPPER.readTree(item), encodeNextRequest(blocks).get(1));
+  }
+
+  @Test
+  void placeholderOnlySkipsFreezeButMixedOutputKeepsNativeBlocks() throws Exception {
+    assertTrue(accumulateTerminalItems(PLACEHOLDER).response().blocks().isEmpty());
+    var blocks =
+        accumulateTerminalItems(PLACEHOLDER, MESSAGE_ITEM, UNKNOWN_ITEM).response().blocks();
+    assertEquals(3, blocks.size());
+    assertEquals("rs_empty", ((ProviderOpaqueBlock) blocks.get(0)).providerBlockData().itemId());
+    var message = (ProviderTextBlock) blocks.get(1);
+    assertEquals("sunny", message.text());
+    assertEquals(
+        "final",
+        message.providerBlockData().nativeFields().path("itemFields").path("phase").asString(""));
+    var hosted = (ProviderOpaqueBlock) blocks.get(2);
+    assertEquals(
+        "Paris",
+        hosted
+            .providerBlockData()
+            .nativeFields()
+            .path("item")
+            .path("action")
+            .path("query")
+            .asString(""));
+  }
+
+  @Test
+  void placeholderOnlyFallsBackButMixedHistoryReplaysNativeMessage() throws Exception {
+    var affinity = createDescriptor().affinity("gpt-5.4-mini");
+    var placeholder =
+        new ProviderOpaqueBlock(
+            "reasoning",
+            new ProviderBlockData(
+                ProviderReplayFormat.OPENAI_RESPONSES,
+                affinity,
+                null,
+                null,
+                "rs_empty",
+                "reasoning",
+                null,
+                false,
+                null,
+                true,
+                MAPPER.readTree("{\"item\":{\"summary\":[]}}")));
+    assertEquals(2, encodeNextRequest(List.of(placeholder)).size());
+    var message =
+        new ProviderTextBlock(
+            "answer",
+            new ProviderBlockData(
+                ProviderReplayFormat.OPENAI_RESPONSES,
+                affinity,
+                null,
+                null,
+                "msg_1",
+                "message",
+                "output_text",
+                false,
+                null,
+                true,
+                MAPPER.readTree("{\"itemFields\":{\"phase\":\"final\"}}")));
+    var input = encodeNextRequest(List.of(placeholder, message));
+    assertEquals(4, input.size());
+    assertEquals(MAPPER.readTree(PLACEHOLDER), input.get(1));
+    assertEquals("msg_1", input.get(2).path("id").asString(""));
+    assertEquals("final", input.get(2).path("phase").asString(""));
+    assertEquals("answer", input.get(2).path("content").get(0).path("text").asString(""));
+  }
+
   @Test
   void responseBlocksReplayOrderedNativeItemsFromOwningBlocks() throws Exception {
     ProviderCompletion completion =

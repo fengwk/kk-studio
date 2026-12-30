@@ -494,6 +494,29 @@ class OpenAiResponsesRequestEncoderTest {
         "string", properties.path("blocked").path("anyOf").get(0).path("type").asString(""));
   }
 
+  @Test
+  void strictEnumAllowsNullOnlyForOptionalProperty() throws Exception {
+    String schema =
+        """
+        {"type":"object","properties":{
+          "optional":{"type":["string","null"],"enum":["red"]},
+          "mandatory":{"type":["string","null"],"enum":["red"]}
+        },"required":["mandatory"]}
+        """;
+    var parameters =
+        encodedTools(new ProviderToolDefinition("shape", "shape", schema))
+            .get(0)
+            .path("parameters");
+    assertEquals(MAPPER.readTree("[\"optional\",\"mandatory\"]"), parameters.path("required"));
+    var properties = parameters.path("properties");
+    var original = MAPPER.readTree(schema).path("properties").path("mandatory");
+    assertEquals(original, properties.path("mandatory"));
+    var variants = properties.path("optional").path("anyOf");
+    assertEquals(2, variants.size());
+    assertEquals(original, variants.get(0));
+    assertEquals(MAPPER.readTree("{\"type\":\"null\"}"), variants.get(1));
+  }
+
   /** 验证 prompt_cache_key 直接取 runtime 冻结的会话 key：稳定、可复现、不同 session 不同。 */
   @Test
   void test_promptCacheKeyComesFromRuntimeSessionIdentity() throws Exception {
@@ -520,7 +543,11 @@ class OpenAiResponsesRequestEncoderTest {
 
     ProviderCacheControl otherSession =
         ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741031L);
-    assertNotEquals(otherSession.key(), first.path("prompt_cache_key").asString(""));
+    JsonNode other =
+        MAPPER.readTree(
+            encoder.encode(request(messages, otherSession), createDescriptor()).bodyUtf8Bytes());
+    assertEquals("9007199254741031", other.path("prompt_cache_key").asString(""));
+    assertNotEquals(other.path("prompt_cache_key"), first.path("prompt_cache_key"));
 
     // runtime 未启用缓存时不得凭空发送 key。
     JsonNode none =
