@@ -117,7 +117,7 @@ abstract class HarnessThreadControllerTestSupport {
         new HarnessThreadController(threadService, interactionService);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                controller, new HarnessRequestSummaryController(requestSummaryService, visibility))
+                controller, new HarnessRequestSummaryController(requestSummaryService))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(
                 get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
