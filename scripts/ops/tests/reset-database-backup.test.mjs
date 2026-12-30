@@ -60,10 +60,72 @@ const stubReplacement = `
 DB_LOCALE_PROVIDER=libc
 DB_TABLESPACE=pg_default
 DB_CONNECTION_LIMIT=-1
-psql_database() { printf 'SQL: %s\\n' "$3" >&2; }
-database_scalar() { echo 0; }
-createdb() { return "\${CREATE_STATUS:-0}"; }
+ORIGINAL_OID=101
+target=101 snapshot=0 partial=0
+psql_database() {
+  printf 'SQL: %s\\n' "$3" >&2
+  case "$3" in
+    *'rename to "fixture_pre_'*)
+      target=0 snapshot=101
+      case "$fault" in
+        rename|offline) return 37 ;;
+        foreign) snapshot=303; return 37 ;;
+      esac ;;
+    *'connection limit'*)
+      if [ "$fault" = swapped ]; then partial=303; fi
+      return 37 ;;
+    *'rename to "fixture"')
+      if [ "$partial" != 0 ]; then
+        target=$partial partial=0
+        if [ "$fault" = publish ]; then return 37; fi
+      else
+        target=$snapshot snapshot=0
+      fi ;;
+    'drop database '*) partial=0 ;;
+  esac
+}
+database_scalar() {
+  case "$2" in
+    *pg_stat_activity*) echo 0 ;;
+    *'select oid from pg_database where datname ='*) echo "$partial" ;;
+    *pg_database*)
+      if [ "$fault" = offline ]; then return 2; fi
+      echo "$target|$snapshot|$partial" ;;
+    *) return 91 ;;
+  esac
+}
+fault=none
+createdb() {
+  if [ "\${CREATE_STATUS:-0}" != 0 ]; then return "$CREATE_STATUS"; fi
+  partial=202
+  if [ "$fault" = create ]; then return 37; fi
+}
 `
+
+for (const [fault, outcome, writes] of [
+  ['rename', /original database is back in place/, 3],
+  ['foreign', /database state unknown/, 1],
+  ['offline', /database state unknown/, 1],
+  ['create', /database state unknown/, 2],
+  ['publish', /Reset failed after the database was replaced/, 3],
+  ['swapped', /database state unknown/, 3],
+  ['limit', /original database is back in place/, 6],
+]) {
+  test(`reset reconciles database identities after ${fault} failure`, (t) => {
+    const { run, assertEntries } = fixture(t)
+    const limit = ['limit', 'swapped'].includes(fault) ? 5 : -1
+    const result = run(`${stubReplacement}\nfault=${fault} DB_CONNECTION_LIMIT=${limit}`, 'replace_database')
+    assert.equal(result.status, 37, result.stderr)
+    assertEntries(dumpName, checksumName)
+    assert.match(result.stderr, outcome)
+    const sql = result.stderr.match(/^SQL: .+$/gm)
+    assert.equal(sql.length, writes, result.stderr)
+    if (fault === 'limit') assert.match(sql[3], /drop database .*"fixture__kk_partial_20250102T030405Z"/)
+    if (fault === 'rename' || fault === 'limit') {
+      assert.equal(sql.at(-1), 'SQL: alter database "fixture_pre_20250102T030405Z" rename to "fixture"')
+    }
+  })
+}
 
 function assertCleanupFailure(result, dir, assertEntries) {
   const stages = readdirSync(dir).filter((name) => name.startsWith('.reset-backup.'))
