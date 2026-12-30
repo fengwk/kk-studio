@@ -35,7 +35,7 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 
 	// Use net/http directly because Call always sends a well-formed bearer.
 	for _, authorization := range []string{"", firstHandle, "Bearer unknown"} {
-		raw, err := http.NewRequest(http.MethodPost, "http://"+server.Addr()+callPath, strings.NewReader(`{"operation":"space.inspect","args":[]}`))
+		raw, err := http.NewRequest(http.MethodPost, "http://"+server.Addr()+callPath, strings.NewReader(`{"operation":"space.show","args":[]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,8 +50,8 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 		}
 	}
 
-	request := Request{Operation: SpaceInspect}
-	if result, err := Call(context.Background(), server.Addr(), firstHandle, request); err != nil || string(result) != `{"operation":"space.inspect"}` {
+	request := Request{Operation: SpaceShow}
+	if result, err := Call(context.Background(), server.Addr(), firstHandle, request); err != nil || string(result) != `{"operation":"space.show"}` {
 		t.Fatalf("authorized call = %s, %v", result, err)
 	}
 	if got := <-identities; got != firstIdentity {
@@ -103,7 +103,7 @@ func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T)
 	}
 	t.Cleanup(func() { _ = server.Close() })
 
-	if _, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceInspect}); !errors.Is(err, ErrUnavailable) {
+	if _, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceShow}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("unavailable operation error = %v, want ErrUnavailable", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestRevokeCancelsInFlightHandler(t *testing.T) {
 
 	callDone := make(chan error, 1)
 	go func() {
-		_, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceInspect})
+		_, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceShow})
 		callDone <- err
 	}()
 	select {
@@ -179,7 +179,7 @@ func TestGrantEndsWithItsContext(t *testing.T) {
 
 func assertInactiveHandle(t *testing.T, addr, handle string) {
 	t.Helper()
-	if _, err := Call(t.Context(), addr, handle, Request{Operation: SpaceInspect}); !errors.Is(err, ErrExecutionRequired) {
+	if _, err := Call(t.Context(), addr, handle, Request{Operation: SpaceShow}); !errors.Is(err, ErrExecutionRequired) {
 		t.Errorf("call with inactive handle = %v, want execution required", err)
 	}
 	request := ExecRequest{Target: "target", Workdir: testCWD(t), Argv: []string{"command"}}

@@ -62,7 +62,7 @@ if [ -z "$stream_epoch" ]; then exit 31; fi
 printf '{"type":"session","streamEpoch":"%%s","seq":1,"nativeSessionId":"shell-fixture"}\n' "$stream_epoch"
 cd %q
 %q mcp call workspace.large > %q
-if %q lsp goto-definition main.go 1 2> %q; then exit 32; fi
+if %q lsp goto-definition main.go --line 1 2> %q; then exit 32; fi
 touch %q
 while [ ! -f %q ]; do sleep 0.02; done
 printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
@@ -231,7 +231,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	})
 	select {
 	case request := <-lspRequests:
-		if !slices.Equal(request.Args, []string{filepath.Join(differentCWD, "main.go"), "1"}) {
+		if !slices.Equal(request.Args, []string{filepath.Join(differentCWD, "main.go"), "--line", "1"}) {
 			t.Fatalf("goto-definition arguments = %q", request.Args)
 		}
 	default:

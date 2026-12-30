@@ -1,12 +1,7 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,30 +9,40 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
-// runLSPQuery sends the query to the Daemon, which validates it. Only paths are resolved here,
-// because they are relative to the directory of this command.
-func runLSPQuery(ctx context.Context, op executionipc.Operation, args []string, out io.Writer) error {
-	args = slices.Clone(args)
-	for i, arg := range args {
-		isPath := i == 0 || (i == 1 && op == executionipc.LSPJavaDecompile && !strings.Contains(arg, "://"))
-		if !isPath {
-			continue
-		}
-		path, err := filepath.Abs(arg)
-		if err != nil {
-			return err
-		}
-		args[i] = path
-	}
-	result, err := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
-		executionipc.Request{Operation: op, Args: args})
+// Shell-relative paths must be resolved at the caller, not in the daemon process.
+func resolveLSPPaths(op executionipc.Operation, a *operands) error {
+	path, err := filepath.Abs(a.subject)
 	if err != nil {
-		return err
+		return errors.New("could not resolve the LSP path")
 	}
-	var text string
-	if err := json.Unmarshal(result, &text); err != nil {
-		return errors.New("invalid LSP query response")
+	a.subject = path
+	if op == executionipc.LSPJavaDecompile && !strings.Contains(a.options["target"], "jdt://") {
+		path, err = filepath.Abs(a.options["target"])
+		if err != nil {
+			return errors.New("could not resolve the class path")
+		}
+		a.options["target"] = path
 	}
-	_, err = fmt.Fprintln(out, text)
-	return err
+	return nil
+}
+
+// The native query facade still accepts positional operands. Keep its conversion on
+// the daemon side so IPC has only the canonical subject and named values.
+func nativeLSPQueryOperands(op executionipc.Operation, args []string) ([]string, bool) {
+	a, ok := parseOperands(localSyntax[string(op)], args)
+	if !ok || !slices.Equal(args, a.canonical()) || !validLocalOperands(op, a) {
+		return nil, false
+	}
+	switch op {
+	case executionipc.LSPGotoDefinition:
+		native := []string{a.subject, a.options["line"]}
+		if character := a.options["character"]; character != "" {
+			native = append(native, character)
+		}
+		return native, true
+	case executionipc.LSPWorkspaceSymbols:
+		return []string{a.subject, a.options["query"], a.options["limit"]}, true
+	default:
+		return []string{a.subject, a.options["target"]}, true
+	}
 }
