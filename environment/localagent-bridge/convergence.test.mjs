@@ -91,7 +91,7 @@ for (const kind of ['silent tool', 'unanswered question']) {
     assert.equal(state.running, true);
   });
 }
-test('a pending approval suspends the background idle deadline until withdrawal', async () => {
+test('a pending approval clears elapsed background idle time and withdrawal starts a full interval', async () => {
   const { state, jobs, frames, advance } = setup();
   state.approvals = new Set();
   jobs.update('a', {}); state.end({ kind: 'completed' });
@@ -156,6 +156,23 @@ for (const event of ['turn_active', 'turn_started', 'step']) {
     assertOrder(frames);
   });
 }
+
+test('abort just before receipt grace expires ends the bridge without aborting the idle native turn', async () => {
+  const { state, steps, jobs, frames, advance } = setup();
+  jobs.update('a', {});
+  state.end({ kind: 'completed' });
+  jobs.update('a', { status: 'COMPLETED' });
+  await advance(49);
+  assert(!frames.some(f => f.type === 'ended'));
+
+  const result = await control({ type: 'abort' }, {
+    session: { abort: () => assert.fail('the native turn already ended') },
+    convergence: state, steps, jobs, finish: state.finish, stopJobs: state.stopJobs,
+  });
+  assert.equal(result.kind, 'accepted');
+  await advance(100);
+  assert.deepEqual(frames.filter(f => f.type === 'ended').map(f => f.outcome), [{ kind: 'aborted' }]);
+});
 
 test('delivery arriving during receipt grace suspends the existing deadline', async () => {
   const { state, steps, jobs, frames, advance } = setup();
