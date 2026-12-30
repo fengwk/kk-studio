@@ -30,7 +30,7 @@ Controller 与 Execution Operation 解析请求、传入受信身份并转换响
 Server 的 Maven 依赖从上层指向下层（L5 → L1），但不能仅凭层号添加依赖。先查[模块直接依赖清单](../../scripts/dev/verify/repository/rules/modules.mjs)，再查包级限制。
 
 - **Web 是唯一组合根**，负责把接口和实现装配在一起。Schema 和插件实现用 `runtime` 作用域。Web 生产代码不直接导入插件实现，不动态发现插件；只有[装配规则](../../scripts/dev/verify/repository/rules/composition.mjs)指定的文件可按类型导入指定 Harness 私有实现。全仓禁用 LangChain4j。
-- **Platform 不依赖应用模块**。例如，Platform 需要协作空间数据时，定义由外部实现的服务接口（SPI）并负责空间授权。Studio 实现接口、存储关系，Web 装配两者。[Studio](../../server/studio)（`kk-studio-product`）与 [IDE](../../server/ide)（`kk-studio-ide`）同层，生产与测试都不能相互依赖。
+- **Platform 不依赖应用模块**。Platform 管理账号、个人资产及用户间的 Agent 和执行环境直授。Studio 管理协作空间（Space）、成员、目录、个人定时任务和用户工作台（Workbench）。Platform 需要空间成员资格时定义服务接口（SPI），Studio 实现，Web 装配；成员资格不能代替资产授权。[Studio](../../server/studio)（`kk-studio-product`）与 [IDE](../../server/ide)（`kk-studio-ide`）同层，生产与测试都不能相互依赖。
 - **插件在构建时接入**。工具和连接检查通过公开插件 SPI 提供。插件的仓库内依赖限于 `platform-plugin-api` 和 `common`，工具契约也从允许的包取得，不能另引 Harness Runtime 或 Platform Runtime。
 
 ### 在 Platform 或 Harness 中移动 Java 类
@@ -62,15 +62,16 @@ Server 的 Maven 依赖从上层指向下层（L5 → L1），但不能仅凭层
 
 | 操作 | 边界 |
 | --- | --- |
-| 写入 | 只允许归属目录及其子目录。例如 `harness_*` 只由 `platform.harness.store` 写入 |
+| 写入 | 只允许归属目录及其子目录。`harness_*` 归 `platform.harness.store`；`space`、`schedule`、`workbench_tab` 及其下划线前缀表归 Studio；`agent_share` 归 `platform.catalog.definition`，`environment_share` 和 `mcp_server` 归 `platform.environment` |
 | 跨包读取 Platform 表 | 读者也必须在 Platform 内，且读者层号 ≥ 归属层号。Work 和应用模块均不能直接读 Platform 表 |
-| 私有表 | 即使层号允许，也不得跨归属目录读 `builtin_model_*`、`local_*`、`user_login_session`、`snowflake_id_worker`、`system_identity` |
+| 私有表 | 即使层号允许，也不得跨归属目录读 `builtin_model_*`、`local_*`、`user_login_session`、`user_cli_confirmation`、`snowflake_id_worker`、`system_identity` |
 | 跨模块读取 `durable_work` | 只有 Platform L3 读模型可以直接关联，其他调用方走 Work 公开查询契约 |
 
 例如，认领后台任务时，由 Platform 在认领事务中查询本节点可服务的环境集合。Work 只按传入集合过滤任务的环境亲和性，不反查 Platform。
 
 ### 跨归属写入与清理
 
+- **CLI 人工确认**：要求本人确认的操作不能由 Agent 自批，YOLO 也不例外。通过 [CliConfirmations](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/CliConfirmations.java) 请求确认，只返回待确认标志、请求号和 `/confirm-cli/{requestId}` 路径。请求有效期 5 分钟，发起用户登录 Web 确认后才取得一次性确认码。执行时仍要复核当前权限和目标，在业务写事务内调用 `consume`，不能先单独提交确认码消费。
 - **模型组冷却**：Builtin 在模型事务中调用 Catalog 的组冷却仓储，通过[事务适配器](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/PostgresqlModelGroupCooldowns.java)让冷却与调用记录在同一数据库物理事务提交。`catalog` 不得反向导入 `platform.harness`。
 - **Driver 私有数据**：通用 Harness 存储按注册的 Driver 存储工厂分发读写。Driver 通过 `DriverActivity` 提供活动根与等待线程的 SQL 片段，拼入同一条公共查询。深删对话分支（Thread）时通过 `DriverThreadDeletion` 生命周期清理私有行。
 
@@ -99,21 +100,22 @@ flowchart TD
 
 **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在写事务内通过 `NotificationBus` 登记唤醒提示，提交后才投递。监听重连时唤醒全部调度器，周期轮询也能发现漏掉的任务。执行前必须重读业务状态。
 
-**跨层撤权与账号恢复**：账号只维护自身状态和登录会话，环境续租与定时任务派发根据账号资格决定是否继续。Harness 通过只读 SPI 批量核对成员和共享关系，通知不作为资格依据。**严禁下层反向锁定上层空间**。
+**技能包刷新**：[环境技能刷新](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/skill/EnvironmentSkillRefresh.java)在技能库变更事务内更新关联环境的版本和配置通知。提交后用独立双线程队列（容量 256）同步就绪环境。入队被拒或同步失败时记录警告；重连和新回合仍须核对完整计划。
 
-撤权事件在源事务内发布，提交后才调用监听器；无事务时直接调用。匹配同一事件的监听器按 `@Order` 提交任务，两个队列之间不保证完成顺序：
+**跨层撤权与账号恢复**：环境续租与定时任务派发根据账号资格决定是否继续。个人定时任务只使用自有 Agent 和自有环境，直授不足以取得派发资格。Harness 复核当前成员资格与资产访问权，不靠历史授权代次或通知判定。**严禁下层反向锁定上层空间**。
 
-| 顺序 | 监听器与操作 | 执行队列 |
-| --- | --- | --- |
-| 10 | 技能刷新在调用线程解析受影响环境，再提交刷新。新回合仍须自行同步所选技能 | 独立双线程，队列容量 256 |
-| 20 | ChatSpace 提交清理请求 | 共享单线程，队列容量 256 |
-| 40 | Harness 提交停止失权任务的请求 | 与 ChatSpace 共用 |
+撤权事件在源事务内发布，提交后才调用监听器；无事务时直接调用。匹配同一事件的监听器按 `@Order` 提交任务，下列监听器共用容量 256 的单线程队列：
+
+| 顺序 | 监听器与操作 |
+| --- | --- |
+| 20 | [Studio](../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceRevocations.java) 复核定时任务依赖、暂停失权任务并通知变更 |
+| 40 | [Harness](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/HarnessAccessRevocationListener.java) 复核受影响的执行，停止仍失权的任务 |
 
 [共享派发器](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/events/PostCommitDispatcher.java)的工作线程执行短事务。入队被拒或处理失败时记录日志，不回滚源事务、不阻断后续监听器，也不自动重放。不能把后台任务的轮询恢复机制套用到撤权清理上。
 
 ## 客户端隐藏态与成员复核边界
 
-浏览器标签页切至隐藏时，空间路由将当前成员资格标为待核验，恢复可见后立即重检。复核期间[工作台](../../client/web/src/features/chat-space/ChatSpaceShell.tsx)用 React `<Activity>` 隐藏内容并阻断交互，但保留 DOM。
+浏览器标签页切至隐藏时，[空间路由](../../client/web/src/app/ChatSpaceRoute.tsx)将当前成员资格标为待核验，恢复可见后立即重检。复核期间[工作台](../../client/web/src/features/chat-space/ChatSpaceShell.tsx)用 React `<Activity>` 隐藏内容并阻断交互，但保留 DOM。
 
 [IDE 窗格](../../client/web/src/features/environment/ide/VsCodePaneRenderer.tsx)通过 `isConnected` 与 `MutationObserver` 区分临时隐藏和真实移除。回归时检查两条路径：仍有权限时复用原 iframe，不重载；确认失权时立即卸载。客户端隐藏只改善使用体验，最终权限以服务端裁决和访问授权（Grant）吊销为准。
 
