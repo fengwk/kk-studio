@@ -304,11 +304,7 @@ func readFileReply(stream io.Reader) (*protocol.FileReply, error) {
 	if err != nil {
 		return nil, err
 	}
-	reply := new(protocol.FileReply)
-	if err := proto.Unmarshal(encoded, reply); err != nil || len(reply.ProtoReflect().GetUnknown()) != 0 || reply.GetStatus() == "" {
-		return nil, errors.New("invalid file reply")
-	}
-	return reply, nil
+	return decodeFileReply(encoded)
 }
 
 func tempFileStatus(err error) string {

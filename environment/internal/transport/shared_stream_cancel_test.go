@@ -3,8 +3,10 @@ package transport
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/capability"
@@ -143,87 +145,92 @@ func TestControlStreamLocalCancelDoesNotResetSharedStream(t *testing.T) {
 
 func TestConfirmManagedControlIsolatesCancelAndSerializesWaitPeerRead(t *testing.T) {
 	t.Run("WaitPeerRead timeout keeps control stream healthy and serializes concurrent writes", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 
-		daemon, studio := p2pTestMuxPair(t, ctx)
-		defer daemon.Close()
-		defer studio.Close()
-		out, in := p2pTestControlPair(t, ctx, daemon, studio)
+			left, right := net.Pipe()
+			pipe := &flowPipe{Conn: left}
+			daemon, studio := relayTestOuter(t, ctx, pipe, right)
+			defer daemon.Close()
+			defer studio.Close()
+			out, in := p2pTestControlPair(t, ctx, daemon, studio)
 
-		connCtx, cancelConn := context.WithCancel(ctx)
-		defer cancelConn()
-		ready := make(chan struct{})
-		close(ready)
-		gen := uuid.New()
-		conn := &ControlConnection{
-			ctx:           connCtx,
-			session:       daemon,
-			control:       out,
-			ready:         ready,
-			environmentID: productionEnvironmentID,
-			generation:    gen,
-		}
-
-		// Peer does NOT read yet: ConfirmManagedControl writes the small sample and blocks in WaitPeerRead.
-		probeCtx, cancelProbe := context.WithTimeout(ctx, 180*time.Millisecond)
-		defer cancelProbe()
-		sample1 := runtimeStatusSampleEnvelope(1)
-		probeDone := make(chan error, 1)
-		go func() {
-			_, err := conn.ConfirmManagedControl(probeCtx, sample1)
-			probeDone <- err
-		}()
-
-		// Give ConfirmManagedControl time to acquire the lock, write sample1, and block inside WaitPeerRead.
-		time.Sleep(40 * time.Millisecond)
-
-		// While WaitPeerRead is in progress, a concurrent SendManagement with a shorter deadline
-		// must remain serialized behind controlWrite and time out cleanly without writing or resetting.
-		blockedSendCtx, cancelBlocked := context.WithTimeout(ctx, 40*time.Millisecond)
-		defer cancelBlocked()
-		if err := conn.SendManagement(blockedSendCtx, largeErrorEnvelope("must-wait")); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("concurrent SendManagement during WaitPeerRead = %v; want DeadlineExceeded (serialization violated)", err)
-		}
-
-		// Wait for ConfirmManagedControl's WaitPeerRead to time out.
-		select {
-		case err := <-probeDone:
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("ConfirmManagedControl timeout = %v; want DeadlineExceeded", err)
+			connCtx, cancelConn := context.WithCancel(ctx)
+			defer cancelConn()
+			ready := make(chan struct{})
+			close(ready)
+			gen := uuid.New()
+			conn := &ControlConnection{
+				ctx:           connCtx,
+				session:       daemon,
+				control:       out,
+				ready:         ready,
+				environmentID: productionEnvironmentID,
+				generation:    gen,
 			}
-		case <-ctx.Done():
-			t.Fatal("ConfirmManagedControl did not return on timeout")
-		}
-		if err := out.Context().Err(); err != nil {
-			t.Fatalf("control stream reset after WaitPeerRead timeout: %v", err)
-		}
 
-		// Now subsequent writes and peer reads must succeed with exact ordering.
-		followUp := largeErrorEnvelope("after-probe-timeout")
-		if err := conn.SendManagement(ctx, followUp); err != nil {
-			t.Fatalf("SendManagement after probe timeout failed: %v", err)
-		}
-		if got := readTestEnvelope(t, in); !proto.Equal(got, sample1) {
-			t.Fatalf("first received envelope = %v; want sample1", got.GetMessageType())
-		}
-		if got := readTestEnvelope(t, in); !proto.Equal(got, followUp) {
-			t.Fatalf("second received envelope mismatch")
-		}
+			// Peer does NOT read yet: ConfirmManagedControl writes the small sample and blocks in WaitPeerRead.
+			probeCtx, cancelProbe := context.WithTimeout(ctx, 180*time.Millisecond)
+			defer cancelProbe()
+			sample1 := runtimeStatusSampleEnvelope(1)
+			probeDone := make(chan error, 1)
+			go func() {
+				_, err := conn.ConfirmManagedControl(probeCtx, sample1)
+				probeDone <- err
+			}()
 
-		// With an active peer reader, a new ConfirmManagedControl succeeds and returns generation.
-		sample2 := runtimeStatusSampleEnvelope(2)
-		readDone := make(chan *protocol.Envelope, 1)
-		go func() {
-			readDone <- readTestEnvelope(t, in)
-		}()
-		gotGen, err := conn.ConfirmManagedControl(ctx, sample2)
-		if err != nil || gotGen != gen {
-			t.Fatalf("ConfirmManagedControl = %q, %v; want %q, nil", gotGen, err, gen)
-		}
-		if got := <-readDone; !proto.Equal(got, sample2) {
-			t.Fatalf("confirmed sample mismatch")
-		}
+			if n := pipe.takeData(t, in); n != 4+proto.Size(sample1) || len(conn.controlWrite.ch) != 0 || len(probeDone) != 0 {
+				t.Fatalf("probe not holding write lock after sample: DATA=%d", n)
+			}
+
+			// While WaitPeerRead is in progress, a concurrent SendManagement with a shorter deadline
+			// must remain serialized behind controlWrite and time out cleanly without writing or resetting.
+			blockedSendCtx, cancelBlocked := context.WithTimeout(ctx, 40*time.Millisecond)
+			defer cancelBlocked()
+			if err := conn.SendManagement(blockedSendCtx, largeErrorEnvelope("must-wait")); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("concurrent SendManagement during WaitPeerRead = %v; want DeadlineExceeded (serialization violated)", err)
+			}
+
+			// Wait for ConfirmManagedControl's WaitPeerRead to time out.
+			select {
+			case err := <-probeDone:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("ConfirmManagedControl timeout = %v; want DeadlineExceeded", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("ConfirmManagedControl did not return on timeout")
+			}
+			if err := out.Context().Err(); err != nil {
+				t.Fatalf("control stream reset after WaitPeerRead timeout: %v", err)
+			}
+
+			// Now subsequent writes and peer reads must succeed with exact ordering.
+			followUp := largeErrorEnvelope("after-probe-timeout")
+			if err := conn.SendManagement(ctx, followUp); err != nil {
+				t.Fatalf("SendManagement after probe timeout failed: %v", err)
+			}
+			if got := readTestEnvelope(t, in); !proto.Equal(got, sample1) {
+				t.Fatalf("first received envelope = %v; want sample1", got.GetMessageType())
+			}
+			if got := readTestEnvelope(t, in); !proto.Equal(got, followUp) {
+				t.Fatalf("second received envelope mismatch")
+			}
+
+			// With an active peer reader, a new ConfirmManagedControl succeeds and returns generation.
+			sample2 := runtimeStatusSampleEnvelope(2)
+			readDone := make(chan *protocol.Envelope, 1)
+			go func() {
+				readDone <- readTestEnvelope(t, in)
+			}()
+			gotGen, err := conn.ConfirmManagedControl(ctx, sample2)
+			if err != nil || gotGen != gen {
+				t.Fatalf("ConfirmManagedControl = %q, %v; want %q, nil", gotGen, err, gen)
+			}
+			if got := <-readDone; !proto.Equal(got, sample2) {
+				t.Fatalf("confirmed sample mismatch")
+			}
+		})
 	})
 
 	t.Run("backpressure during probe write does not reset control stream", func(t *testing.T) {
@@ -492,18 +499,29 @@ func TestControlStreamConnectionWriteTimeoutTerminatesWedgedStream(t *testing.T)
 }
 
 func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testing.T) {
+	synctest.Test(t, testReceiptTimeout)
+}
+
+func testReceiptTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	execTarget := NewExecTarget(nil)
 	entries := []*protocol.CapabilityDescriptor{{Name: "exec", Version: 1}, {Name: "fs.read", Version: 1}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(c *ControlConnection) []capability.Registration {
+	entered, returned := make(chan struct{}, 2), make(chan error, 2)
+	connection, studio, control, pipe := flowPeer(t, ctx, DialConfig{Register: func(c *ControlConnection) []capability.Registration {
+		handle := c.OperationReceiptHandler(execTarget, nil)
 		return registrationsForCapabilities(entries, capability.Registration{
 			Name: "exec", Version: 1,
 			Messages: []protocol.MessageType{protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY},
 			Receipts: []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_EXEC},
 			Receive: map[protocol.MessageType]capability.MessageHandler{
-				protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY: c.OperationReceiptHandler(execTarget, nil),
+				protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY: func(ctx context.Context, e *protocol.Envelope) error {
+					entered <- struct{}{}
+					err := handle(ctx, e)
+					returned <- err
+					return err
+				},
 			},
 		})
 	}})
@@ -526,9 +544,12 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 	}
 
 	// Fill capabilities stream send window and hold h.writeMu with a blocked SendBusiness.
-	const prefillFrames = 64
-	for i := range prefillFrames {
-		if err := connection.SendBusiness(ctx, failedEnvelope("prefill")); err != nil {
+	pipe.takeData(t, peer)
+	frameSize := 4 + proto.Size(failedEnvelope("prefill"))
+	prefill := make([]*protocol.Envelope, (256<<10)/frameSize)
+	for i := range prefill {
+		prefill[i] = failedEnvelope("prefill")
+		if err := connection.SendBusiness(ctx, prefill[i]); err != nil {
 			t.Fatalf("prefill %d: %v", i, err)
 		}
 	}
@@ -537,7 +558,9 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 	go func() {
 		holdDone <- connection.SendBusiness(ctx, blocked)
 	}()
-	time.Sleep(30 * time.Millisecond)
+	if n := pipe.takeData(t, peer); n != 256<<10 || len(holdDone) != 0 {
+		t.Fatalf("business send not blocked at window: DATA=%d", n)
+	}
 
 	// Send an ENV_OPERATION_RECEIPT_QUERY while h.writeMu is held; its 60ms local reply timeout
 	// expires in Stage 1 without resetting the capabilities stream!
@@ -563,15 +586,28 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 		t.Fatal(err)
 	}
 
-	// Wait past receiptReplyTimeout (60ms) while write lock is still held.
-	time.Sleep(120 * time.Millisecond)
+	synctest.Wait()
+	if len(entered) != 1 || len(returned) != 0 {
+		t.Fatal("receipt handler not blocked behind business write")
+	}
+	start := time.Now()
+	select {
+	case err := <-returned:
+		if err != nil || time.Since(start) != connection.receiptReplyTimeout || len(holdDone) != 0 {
+			t.Fatalf("receipt handler returned after %v: %v", time.Since(start), err)
+		}
+	case <-ctx.Done():
+		t.Fatal("receipt handler did not time out locally")
+	}
 	if err := peer.Context().Err(); err != nil {
 		t.Fatalf("capabilities stream was reset after receipt reply local timeout: %v", err)
 	}
 
 	// Drain all prefilled frames plus the held frame.
-	for range prefillFrames {
-		readTestEnvelope(t, peer)
+	for i, want := range prefill {
+		if !proto.Equal(readTestEnvelope(t, peer), want) {
+			t.Fatalf("prefill frame %d mismatch", i)
+		}
 	}
 	if got := readTestEnvelope(t, peer); !proto.Equal(got, blocked) {
 		t.Fatalf("blocked business frame mismatch")

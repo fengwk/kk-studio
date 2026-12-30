@@ -3,7 +3,6 @@ package transport
 import (
 	"bytes"
 	"encoding/base64"
-	"net"
 	"testing"
 
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
@@ -26,27 +25,18 @@ func TestPeerTargetKey(t *testing.T) {
 }
 
 func TestReserveP2PPortSharesUDPConn(t *testing.T) {
-	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	if err := probe.Close(); err != nil {
-		t.Fatal(err)
-	}
-
 	connection := &ControlConnection{}
 	defer connection.closeP2P()
-	first, err := connection.reserveP2PPort(uint32(port))
+	first, err := connection.reserveP2PPort(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := connection.reserveP2PPort(uint32(port))
+	second, err := connection.reserveP2PPort(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first != second {
-		t.Fatal("fixed P2P port created multiple UDP muxes")
+	if first == nil || first != second {
+		t.Fatal("same port key did not reuse the UDP mux")
 	}
 }
 

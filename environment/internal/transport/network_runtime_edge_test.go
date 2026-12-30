@@ -174,8 +174,17 @@ func TestNetworkRuntime_RetireDeadline(t *testing.T) {
 	if err := network.RetireWhenIdle(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("retirement error=%v", err)
 	}
-	if err := network.WithResponse(context.Background(), nil, func(*http.Response) error { return nil }); err == nil {
-		t.Fatal("retiring runtime accepted a new request")
+	calls := 0
+	network.client.Transport = runtimeRoundTripper(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	request, err := http.NewRequest(http.MethodGet, "http://example.test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := network.WithResponse(context.Background(), request, func(*http.Response) error { return nil }); err == nil || calls != 0 {
+		t.Fatalf("after retirement deadline: error=%v, RoundTrip calls=%d; want rejection before transport", err, calls)
 	}
 	network.mu.Lock()
 	network.active = 0
