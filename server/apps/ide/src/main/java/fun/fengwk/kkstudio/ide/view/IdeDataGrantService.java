@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 /** Issues and revokes the per-view IDE data grant on the local READY Daemon route. */
 @Component
@@ -32,6 +34,8 @@ public final class IdeDataGrantService {
   private final DaemonGrantRegistry registry;
   private final SystemSettingsSnapshot settings;
   private final BrowserGrants browserGrants;
+  private final List<ReentrantLock> grantWrites =
+      IntStream.range(0, 64).mapToObj(i -> new ReentrantLock()).toList();
 
   public IdeDataGrantService(
       EnvironmentService environmentService,
@@ -74,26 +78,42 @@ public final class IdeDataGrantService {
       browserGrants.issue(
           owner,
           () -> {
-            Predicate<DaemonGrantRegistry.Entry> replaced =
-                entry ->
-                    matchesViewGrant(entry, viewId, null)
-                        && holderId.equals(entry.owner().holderId())
-                        && userId.equals(entry.owner().userId())
-                        && entry.grant().getBindingEpoch() <= bindingEpoch
-                        && !entry.grant().getKey().getSubjectKey().equals(key.getSubjectKey());
-            registry.entries(identity.environmentId(), identity.daemonInstanceId()).stream()
-                .filter(replaced)
-                .map(DaemonGrantRegistry.Entry::owner)
-                .distinct()
-                .forEach(previous -> registry.setHolderPresent(previous, false));
-            registry
-                .revoke(identity.environmentId(), identity.daemonInstanceId(), replaced)
-                .toCompletableFuture()
-                .join();
-            registry
-                .upsert(identity.environmentId(), identity.daemonInstanceId(), owner, grant)
-                .toCompletableFuture()
-                .join();
+            // 登记仅在 ACK 后可见；同一视图的换绑和续租必须串行到 ACK。
+            ReentrantLock lock =
+                grantWrites.get(Math.floorMod(holderId.hashCode(), grantWrites.size()));
+            lock.lock();
+            try {
+              var entries = registry.entries(identity.environmentId(), identity.daemonInstanceId());
+              if (entries.stream()
+                  .anyMatch(
+                      entry ->
+                          matchesViewGrant(entry, viewId, null)
+                              && entry.grant().getBindingEpoch() > bindingEpoch)) {
+                throw IdeProtocol.staleBinding("IDE data grant belongs to a newer binding");
+              }
+              Predicate<DaemonGrantRegistry.Entry> replaced =
+                  entry ->
+                      matchesViewGrant(entry, viewId, null)
+                          && holderId.equals(entry.owner().holderId())
+                          && userId.equals(entry.owner().userId())
+                          && entry.grant().getBindingEpoch() <= bindingEpoch
+                          && !entry.grant().getKey().getSubjectKey().equals(key.getSubjectKey());
+              entries.stream()
+                  .filter(replaced)
+                  .map(DaemonGrantRegistry.Entry::owner)
+                  .distinct()
+                  .forEach(previous -> registry.setHolderPresent(previous, false));
+              registry
+                  .revoke(identity.environmentId(), identity.daemonInstanceId(), replaced)
+                  .toCompletableFuture()
+                  .join();
+              registry
+                  .upsert(identity.environmentId(), identity.daemonInstanceId(), owner, grant)
+                  .toCompletableFuture()
+                  .join();
+            } finally {
+              lock.unlock();
+            }
           });
     } catch (CompletionException | IllegalStateException error) {
       throw DomainException.unavailable(

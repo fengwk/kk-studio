@@ -209,6 +209,44 @@ class IdeDataGrantServiceTest {
   }
 
   @Test
+  void delayedRenewalCannotOverwriteAcknowledgedSameSubjectRebind() throws Exception {
+    Fixture fixture = new Fixture(List.of());
+    when(fixture.registry.entries(ENV, INSTANCE))
+        .thenAnswer(invocation -> fixture.registry.entries());
+    var checking = new CompletableFuture<Void>();
+    var resume = new CompletableFuture<Void>();
+    when(fixture.accounts.activeLoginSessionIds(USER))
+        .thenAnswer(
+            invocation -> {
+              if (checking.complete(null)) {
+                resume.get(2, TimeUnit.SECONDS);
+              }
+              return Set.of(LOGIN_SESSION);
+            });
+    String subject = encode(FIRST_SUBJECT_KEY);
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var renewal =
+          executor.submit(
+              () ->
+                  fixture.service.issue(fixture.identity, USER, LOGIN_SESSION, VIEW, 7L, subject));
+      checking.get(2, TimeUnit.SECONDS);
+      fixture.service.issue(fixture.identity, USER, LOGIN_SESSION, VIEW, 8L, subject);
+      resume.complete(null);
+      ExecutionException failure =
+          assertThrows(ExecutionException.class, () -> renewal.get(2, TimeUnit.SECONDS));
+      assertEquals(
+          "STALE_BINDING", assertInstanceOf(DomainException.class, failure.getCause()).reason());
+      assertEquals(grant(FIRST_SUBJECT_KEY, 8L), fixture.upsertedGrant.get());
+      verify(fixture.registry).upsert(eq(ENV), eq(INSTANCE), any(), any());
+      verify(fixture.registry).revoke(eq(ENV), eq(INSTANCE), any());
+    } finally {
+      resume.complete(null);
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
   void loginInvalidatedDuringAckCannotReturnSuccessfulGrant() throws Exception {
     Fixture fixture = new Fixture(List.of());
     CompletableFuture<Void> acknowledgement = new CompletableFuture<>();
