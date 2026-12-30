@@ -284,9 +284,9 @@ describe('ComposerEditor', () => {
   })
 
   it('normalizes pasted plain text and preserves the caret without touching files', () => {
-    render(<Harness initialParts={[createTextPart('ab')]} />)
-    const editor = editorOf()
     const onFiles = vi.fn()
+    render(<Harness initialParts={[createTextPart('ab')]} onFiles={onFiles} />)
+    const editor = editorOf()
     editor.focus()
     placeCaretInText(editor, 1)
 
@@ -603,6 +603,51 @@ describe('ComposerEditor', () => {
     // 返回 true 表示浏览器默认复制未被接管。
     expect(fireEvent.copy(editor, { clipboardData: { setData: passthrough } })).toBe(true)
     expect(passthrough).not.toHaveBeenCalled()
+  })
+
+  it.each(['copy', 'cut'] as const)('filters only the selected slot marker on %s', (action) => {
+    const onPartsChange = vi.fn()
+    render(<Harness initialParts={[createAttachmentPart('1', 'a.txt')]} onPartsChange={onPartsChange} />)
+    const editor = editorOf()
+    const node = editor.lastChild!.firstChild! as Text
+    expect(node.data).toBe('\u200B')
+    node.appendData('ab')
+    const selection = window.getSelection()!
+    const setData = vi.fn()
+    const dispatch = () => fireEvent[action](editor, { clipboardData: { setData } })
+    selection.setBaseAndExtent(node, 1, node, 2)
+    expect(dispatch()).toBe(true)
+    expect(setData).not.toHaveBeenCalled()
+    selection.setBaseAndExtent(node, 0, node, 2)
+    expect(dispatch()).toBe(false)
+    expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'a')
+    if (action === 'cut') {
+      expect(onPartsChange).toHaveBeenCalledTimes(1)
+      expect(textSnapshot()).toBe('[attachment]b')
+    } else {
+      expect(node.data).toBe('\u200Bab')
+      selection.selectAllChildren(editor.lastChild!)
+      setData.mockClear()
+      expect(dispatch()).toBe(false)
+      expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'ab')
+      expect(onPartsChange).not.toHaveBeenCalled()
+    }
+  })
+
+  it('keeps the selected attachment and text on disabled cut', () => {
+    const onPartsChange = vi.fn()
+    const parts = [createTextPart('ab'), createAttachmentPart('1', 'a.txt')]
+    render(<Harness disabled initialParts={parts} onPartsChange={onPartsChange} />)
+    const editor = editorOf()
+    window.getSelection()!.selectAllChildren(editor)
+    const setData = vi.fn()
+    fireEvent.copy(editor, { clipboardData: { setData } })
+    expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'ab[a.txt]')
+    fireEvent.cut(editor, { clipboardData: { setData } })
+    expect(editor.textContent).toContain('ab[a.txt]')
+    expect(editor.querySelectorAll('.composer-pill')).toHaveLength(1)
+    expect(partsSnapshot()).toEqual(parts)
+    expect(onPartsChange).not.toHaveBeenCalled()
   })
 
   it('cut writes the slot-free text and removes the selected parts', () => {

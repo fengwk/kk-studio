@@ -17,7 +17,7 @@ import {
  * - 复制/剪切在选区触及 caret slot 时接管，slot 占位不得进入剪贴板，
  *   其余情况保留浏览器原生剪贴板与撤销行为。
  *
- * 不可编辑时全部 no-op：contentEditable=false 仍会收到这些事件。
+ * 不可编辑时只允许复制：contentEditable=false 仍会收到这些事件。
  */
 export function useComposerClipboard({
   disabled,
@@ -101,7 +101,7 @@ export function useComposerClipboard({
 
   /** 接管剪切时浏览器不再删除选区，需要自己删除并回流 parts。 */
   function handleCut(event: ClipboardEvent<HTMLDivElement>) {
-    if (!writeSelectionToClipboard(event)) {
+    if (disabled || !writeSelectionToClipboard(event)) {
       return
     }
     window.getSelection()?.deleteFromDocument()

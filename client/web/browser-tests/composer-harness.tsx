@@ -76,20 +76,23 @@ export function ComposerHarnessApp() {
       // 1. 发送开始：pending=true, disabled=true
       setPane1Pending(true)
       setPane1Disabled(true)
-      // 2. 模拟请求返回后绑定完成：更新 key 触发组件重挂载，pending 降沿，产生 focusIntent
-      window.setTimeout(() => {
-        setPane1Key((k) => k + 1)
-        setPane1Pending(false)
-        setPane1FocusIntent(true)
-        // 3. 稍后解除 temporary disabled
-        window.setTimeout(() => {
-          setPane1Disabled(false)
-        }, 60)
-      }, 60)
     }
   }, [firstSendMode])
 
-  // focusIntent 消费逻辑（等价于 useRootThreadControl）：
+  useEffect(() => {
+    if (!firstSendMode || !pane1Pending) {
+      return
+    }
+    const bind = () => {
+      setPane1Key((k) => k + 1)
+      setPane1Pending(false)
+      setPane1FocusIntent(true)
+    }
+    window.addEventListener('bind-draft', bind, { once: true })
+    return () => window.removeEventListener('bind-draft', bind)
+  }, [firstSendMode, pane1Pending])
+
+  // 仅模拟宿主对重挂载的处理，不代表生产路由。
   // 在当前 pane 激活且 disabled 解除时消费一次，若遇阻塞 modal 或失焦则不抢焦
   useEffect(() => {
     if (!pane1FocusIntent) {

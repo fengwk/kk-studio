@@ -383,9 +383,11 @@ export function useAgentThreadController(
     if (isCurrentBindingInFlight()) {
       return Promise.resolve()
     }
-    const trimmed = trimMessageParts(payloadParts ?? draftRef.current)
+    // 与命令菜单一致，只有原文以 / 开头才是命令；本地恢复稿可能已裁剪。
+    const parts = payloadParts ?? draftRef.current
+    const trimmed = trimMessageParts(parts)
     const localDraft = trimMessageParts(localDraftParts ?? draftRef.current)
-    if (!hasMessageContent(trimmed) || slashQueryOf(trimmed) != null || !thread) {
+    if (!hasMessageContent(trimmed) || slashQueryOf(parts) != null || !thread) {
       return Promise.resolve()
     }
     if (!bound || buildBatch == null) {

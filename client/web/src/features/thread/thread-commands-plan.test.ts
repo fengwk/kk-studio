@@ -161,18 +161,23 @@ describe('turn content serialization', () => {
   it('serializes text, attachment, and text in order without non-contract fields', () => {
     const result = plan({
       parts: partsOf(
-        createTextPart('before'),
+        createTextPart('  before\n'),
         createAttachmentPart('local-1', 'a.png', '1'),
-        createTextPart('after'),
+        createTextPart('\nafter  '),
       ),
     })
     expect(result.turnRequest.contents).toEqual([
-      { type: 'TEXT', text: 'before' },
+      { type: 'TEXT', text: 'before\n' },
       { type: 'TEMP_ATTACHMENT', receiptId: '1' },
-      { type: 'TEXT', text: 'after' },
+      { type: 'TEXT', text: '\nafter' },
     ])
     expect(result.turnRequest).not.toHaveProperty('content')
     expect(result.turnRequest).not.toHaveProperty('role')
+  })
+
+  it.each([['  a  b\n'], ['  a ', ' b\n']])('trims both ends of merged text: %s', (...texts) => {
+    const result = plan({ parts: texts.map((text) => createTextPart(text)) })
+    expect(result.turnRequest.contents).toEqual([{ type: 'TEXT', text: 'a  b' }])
   })
 
   it('trims outer text while preserving attachment order', () => {

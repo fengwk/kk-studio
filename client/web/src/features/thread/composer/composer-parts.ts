@@ -136,10 +136,10 @@ export function trimMessageParts(parts: ComposerPart[]): ComposerPart[] {
     result.pop()
   }
   const first = result[0]
-  const last = result[result.length - 1]
   if (first?.type === 'text') {
     result[0] = { ...first, text: first.text.replace(/^\s+/, '') }
   }
+  const last = result[result.length - 1]
   if (last?.type === 'text') {
     result[result.length - 1] = { ...last, text: last.text.replace(/\s+$/, '') }
   }

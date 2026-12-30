@@ -264,22 +264,35 @@ export function placeCaretAtLogicalOffset(root: HTMLElement, offset: number): vo
   applyCaretPoint(root, caretPointAt(root, offset))
 }
 
-function logicalTextOf(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent ?? ''
+// cloneContents 会丢失槽外壳或截掉哨兵，不能把截取后遇到的第一个零宽字符当成占位。
+function selectedText(node: Node, range: Range): string {
+  if (!range.intersectsNode(node)) {
+    return ''
   }
-  if (node.nodeType === Node.ELEMENT_NODE) {
-    const element = node as HTMLElement
-    if (isPillElement(element)) {
-      return element.textContent ?? ''
+  if (node.nodeType === Node.TEXT_NODE) {
+    const start = node === range.startContainer ? range.startOffset : 0
+    const end = node === range.endContainer ? range.endOffset : undefined
+    return (node as Text).data.slice(start, end)
+  }
+  if (isCaretSlot(node)) {
+    const selected = range.cloneRange()
+    selected.selectNodeContents(node)
+    if (node.contains(range.startContainer)) {
+      selected.setStart(range.startContainer, range.startOffset)
     }
-    if (isCaretSlot(element)) {
-      return slotLogicalText(element)
+    if (node.contains(range.endContainer)) {
+      selected.setEnd(range.endContainer, range.endOffset)
     }
+    const before = selected.cloneRange()
+    before.setStart(node, 0)
+    before.setEnd(selected.startContainer, selected.startOffset)
+    return before.toString().includes(CARET_SLOT_PLACEHOLDER)
+      ? selected.toString()
+      : stripSlotPlaceholder(selected.toString())
   }
   let text = ''
   for (const child of Array.from(node.childNodes)) {
-    text += logicalTextOf(child)
+    text += selectedText(child, range)
   }
   return text
 }
@@ -297,7 +310,8 @@ export function serializeSelectionText(root: HTMLElement): string | null {
   if (!root.contains(range.commonAncestorContainer)) {
     return null
   }
-  return logicalTextOf(range.cloneContents())
+  const text = range.toString()
+  return text.includes(CARET_SLOT_PLACEHOLDER) ? selectedText(root, range) : text
 }
 
 /**
@@ -310,8 +324,6 @@ export function selectionTouchesCaretSlot(root: HTMLElement): boolean {
     return false
   }
   const range = selection.getRangeAt(0)
-  if (!root.contains(range.commonAncestorContainer)) {
-    return false
-  }
-  return logicalTextOf(range.cloneContents()) !== range.toString()
+  const text = serializeSelectionText(root)
+  return text !== null && text !== range.toString()
 }

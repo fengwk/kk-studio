@@ -238,7 +238,6 @@ test.describe('ComposerEditor real contenteditable regression', () => {
 
   test('临时附件上传失败与 IME 组合并发时保留组合态，组合结束后可重试成功', async ({ page }) => {
     const editor = page.locator('.composer-editor')
-    const client = await page.context().newCDPSession(page)
     await editor.click()
     await page.click('#fail-upload-btn')
 
@@ -249,22 +248,26 @@ test.describe('ComposerEditor real contenteditable regression', () => {
     })
     await expect(page.locator('.composer-pill')).toHaveCount(1)
 
-    // 上传仍在途时开始中文组合输入。
-    await client.send('Input.imeSetComposition', {
-      text: 'ceshi',
-      selectionStart: 5,
-      selectionEnd: 5,
-    })
-    await expect(editor).toContainText('ceshi')
-
-    // 失败到达：附件条转为失败态，但组合态 DOM 与 pill 保持原状。
     const item = page.locator('[role="listitem"][data-filename="failing.bin"]')
-    await expect(item).toHaveClass(/is-failed/)
-    await expect(editor).toContainText('ceshi')
-    await expect(page.locator('.composer-pill')).toHaveCount(1)
-
-    // 组合结束：汉字上屏，随后点击重试完成上传。
-    await client.send('Input.insertText', { text: '测试' })
+    const client = await page.context().newCDPSession(page)
+    try {
+      await client.send('Input.imeSetComposition', {
+        text: 'ceshi',
+        selectionStart: 5,
+        selectionEnd: 5,
+      })
+      await expect(editor).toContainText('ceshi')
+      await expect(editor).toHaveAttribute('data-composing', 'true')
+      await expect(item).toHaveClass(/is-uploading/)
+      await page.evaluate(() => window.dispatchEvent(new Event('release-upload-failure')))
+      await expect(item).toHaveClass(/is-failed/)
+      await expect(editor).toHaveAttribute('data-composing', 'true')
+      await expect(editor).toContainText('ceshi')
+      await expect(page.locator('.composer-pill')).toHaveCount(1)
+      await client.send('Input.insertText', { text: '测试' })
+    } finally {
+      await client.detach()
+    }
     await expect.poll(() => partsText(page)).toBe('[attachment]测试')
     expect(visibleText(await editor.textContent())).toBe('[failing.bin]测试')
 
@@ -328,6 +331,27 @@ test.describe('ComposerEditor real contenteditable regression', () => {
     // 恢复可见：既有 active 语义仍然把焦点恢复到编辑器末尾。
     await page.check('#active-toggle')
     await expect(editor).toBeFocused()
+  })
+
+  test('禁用后键盘剪切不移除选中的正文与附件', async ({ page }) => {
+    const editor = page.locator('.composer-editor')
+    await editor.fill('locked')
+    await page.setInputFiles('input[type="file"]', {
+      name: 'locked.txt', mimeType: 'text/plain', buffer: Buffer.from('x'),
+    })
+    await expect.poll(() => partsText(page)).toBe('locked[attachment]')
+    await page.check('#disabled-toggle')
+    await expect(editor).toHaveAttribute('contenteditable', 'false')
+    const selected = await editor.evaluate((element) => {
+      const selection = window.getSelection()!
+      selection.selectAllChildren(element)
+      return selection.getRangeAt(0).toString()
+    })
+    expect(visibleText(selected)).toBe('locked[locked.txt]')
+    expect(selected).toContain('\u200B')
+    await page.keyboard.press('Control+x')
+    expect(await editor.textContent()).toBe(selected)
+    expect(await partsText(page)).toBe('locked[attachment]')
   })
 
   test('禁用草稿时 paste/drop/Enter 不编排附件、不提交、不改草稿', async ({ page }) => {
