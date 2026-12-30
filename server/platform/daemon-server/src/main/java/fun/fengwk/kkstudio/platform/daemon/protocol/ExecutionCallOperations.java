@@ -148,6 +148,9 @@ public final class ExecutionCallOperations {
       return false;
     }
     int offset = syntax.subjectCount(args);
+    if (offset == 0 && (operation.equals("space.list") || operation.equals("user.list"))) {
+      return args.isEmpty();
+    }
     if ((args.size() - offset) % 2 != 0) {
       return false;
     }
@@ -216,7 +219,7 @@ public final class ExecutionCallOperations {
       case "SECONDS" -> inRange(value, 0, 15);
       case "UUID" -> canonicalUuid(value);
       case "SPACE_TARGET" -> switch (value) {
-        case "topics", "agents", "environments", "root" -> true;
+        case "topics", "agents", "environments" -> true;
         default -> positiveId(value);
       };
       case "USER_TARGET" -> value.equals("agents") || value.equals("environments");

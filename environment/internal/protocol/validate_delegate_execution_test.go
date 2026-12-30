@@ -13,6 +13,9 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 	}{
 		{"workspace.inspect", nil},
 		{"workspace.inspect", []string{"9223372036854775807"}},
+		{"space.list", nil},
+		{"user.list", nil},
+		{"space.list", []string{"topics", "--limit", "20"}},
 		{"workspace.checkpoint", []string{"--entry", "2"}},
 		{"workspace.diff", []string{"1", "--to", "3", "--from", "2"}},
 		{"session.create", []string{"--key", key, "--agent", "1", "--environment", "2", "--title", "Title", "--workspace-mode", "MANAGED"}},
@@ -48,6 +51,10 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 		op   string
 		args []string
 	}{
+		{"space.list", []string{"--from", "1"}},
+		{"user.list", []string{"--limit", "20"}},
+		{"space.list", []string{"root"}},
+		{"space.find", []string{"example", "--in", "root"}},
 		{"workspace.inspect", []string{"--thread", "1"}},
 		{"workspace.inspect", []string{key}},
 		{"workspace.inspect", []string{"001"}},

@@ -15,11 +15,11 @@ type ExecutionSyntax struct {
 
 var studioSyntax = map[string]ExecutionSyntax{
 	"space.show":           {"", "", "Show your current space and public location."},
-	"space.list":           {"SPACE_TARGET?", "from:ID? limit:LIMIT?", "List direct children (default: root)."},
+	"space.list":           {"SPACE_TARGET?", "from:ID? limit:LIMIT?", "List collections, or the direct children of a collection, group or session."},
 	"space.info":           {"ID", "", "Show a visible resource found with space list or find."},
 	"space.find":           {"NAME", "in:SPACE_TARGET? from:ID? limit:LIMIT?", "Find visible resources by name."},
 	"user.info":            {"", "", "Show your own resource scope."},
-	"user.list":            {"USER_TARGET?", "from:ID? limit:LIMIT?", "List your own agents and environments."},
+	"user.list":            {"USER_TARGET?", "from:ID? limit:LIMIT?", "List personal collections, or the agents or environments you own."},
 	"user.inspect":         {"ID", "", "Inspect one of your own resources."},
 	"user.find":            {"NAME", "in:USER_TARGET? from:ID? limit:LIMIT?", "Find your own resources by name."},
 	"group.create":         {"", "name:NAME parent:PARENT?", "Create a folder (default parent: root)."},

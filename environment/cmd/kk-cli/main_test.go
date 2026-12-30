@@ -102,6 +102,8 @@ func TestExecutionCommands(t *testing.T) {
 		args []string
 		want executionipc.Request
 	}{
+		{[]string{"--json", "space", "list"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{}}},
+		{[]string{"--json", "user", "list"}, executionipc.Request{Operation: "user.list", Args: []string{}}},
 		{[]string{"--json", "space", "show"}, executionipc.Request{Operation: executionipc.SpaceShow, Args: []string{}}},
 		{[]string{"--json", "space", "list", "agents", "--from=3"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{"agents", "--from", "3", "--limit", "20"}}},
 		{[]string{"--json", "thread", "status"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{}}},
@@ -116,7 +118,7 @@ func TestExecutionCommands(t *testing.T) {
 			t.Fatalf("%v: forwarded %+v, want %+v; output %q", tc.args, got, tc.want, out.String())
 		}
 	}
-	for _, args := range [][]string{{"space", "show", "3"}, {"space", "show", "--execution-id", "3"}, {"session", "export", "-3"}, {"session", "export", "3", "4"}, {"thread", "status", "t"}, {"thread", "status", "--thread", "3"}, {"thread", "history", "--detail=true"}, {"thread", "history", "--from", "4", "--around", "3"}, {"thread", "history", "--limit", "101"}} {
+	for _, args := range [][]string{{"space", "list", "--limit", "20"}, {"user", "list", "--from", "3"}, {"space", "list", "root"}, {"space", "show", "3"}, {"space", "show", "--execution-id", "3"}, {"session", "export", "-3"}, {"session", "export", "3", "4"}, {"thread", "status", "t"}, {"thread", "status", "--thread", "3"}, {"thread", "history", "--detail=true"}, {"thread", "history", "--from", "4", "--around", "3"}, {"thread", "history", "--limit", "101"}} {
 		if err := run(ctx, args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
 			t.Fatalf("%v: error = %v, want usage", args, err)
 		}

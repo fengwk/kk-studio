@@ -3118,6 +3118,9 @@ class ChatSpacePostgresIntegrationTest {
     var account = json.readTree(personalInfo.execute(execution, List.of()).getResultJson());
     assertEquals(member.toString(), account.path("user").path("id").asText());
     assertFalse(account.path("user").has("passwordHash"));
+    assertEquals(
+        "{\"collections\":[\"agents\",\"environments\"]}",
+        personalList.execute(execution, List.of()).getResultJson());
     var personalEnvs =
         json.readTree(personalList.execute(execution, List.of("environments")).getResultJson());
     assertEquals(2, personalEnvs.path("items").size());

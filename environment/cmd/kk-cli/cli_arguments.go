@@ -99,14 +99,14 @@ func commandHelp(w io.Writer, op string, spec executionipc.ExecutionSyntax) erro
 	text := "Usage: " + commandUsage(op, spec) + "\n\n" + spec.Summary
 	switch spec.Subject {
 	case "SPACE_TARGET?":
-		text += "\nTargets: root, topics, agents, environments or a visible ID."
+		text += "\nTargets: topics, agents, environments or a visible group or session ID. Omit the target to list collections without pagination."
 	case "USER_TARGET?":
-		text += "\nTargets: agents or environments."
+		text += "\nTargets: agents or environments. Omit the target to list collections without pagination."
 	case "ID?":
 		text += "\nOmit the ID to use the current public object."
 	}
 	for _, field := range []struct{ match, help string }{
-		{" in:SPACE_TARGET?", "--in selects root, topics, agents, environments or a visible ID."},
+		{" in:SPACE_TARGET?", "--in selects topics, agents, environments or a visible group or session ID."},
 		{" in:USER_TARGET?", "--in selects agents or environments."},
 		{" in:THREAD_SCOPE?", "--in selects a thread, session, group ID or topics."},
 		{" limit:LIMIT?", "Limit: 1–100 (default 20)."},
@@ -184,6 +184,10 @@ func parseOperands(spec executionipc.ExecutionSyntax, args []string) (operands, 
 		} else if !optional {
 			return a, false
 		}
+	}
+	// Collection names have no item IDs and cannot be paged.
+	if a.subject == "" && (spec.Subject == "SPACE_TARGET?" || spec.Subject == "USER_TARGET?") {
+		return a, len(args) == 0
 	}
 	fields := make(map[string]string)
 	for _, field := range strings.Fields(spec.Options) {
