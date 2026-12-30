@@ -42,14 +42,12 @@ import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -94,8 +92,8 @@ class AgentServicePostgresIntegrationTest {
     }
     owner = TestIds.next();
     otherOwner = TestIds.next();
-    insertUser(owner, "owner" + owner.toString().substring(0, 8));
-    insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    insertUser(owner, "owner" + owner);
+    insertUser(otherOwner, "other" + otherOwner);
     ownerEnvironment = insertEnvironment(owner, "owner-env");
     otherOwnerEnvironment = insertEnvironment(otherOwner, "other-env");
     revokedDelegations = List.of();
@@ -114,7 +112,7 @@ class AgentServicePostgresIntegrationTest {
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
             new EnvironmentRegistry(
                 jdbcClient,
-                TestIds.next(),
+                TestIds.key(1),
                 Clock.systemUTC(),
                 transactionManager,
                 mock(EnvironmentChangeNotifier.class),
@@ -362,8 +360,7 @@ class AgentServicePostgresIntegrationTest {
                 created.getId(),
                 owner,
                 created.getVersion(),
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), null)));
+                BuiltinExecution.of(TestIds.next(), null)));
   }
 
   @Test
@@ -1304,7 +1301,7 @@ class AgentServicePostgresIntegrationTest {
                 + " (:id,:owner,:name,'{}'::jsonb)")
         .param("id", id)
         .param("owner", ownerId)
-        .param("name", name + "-" + id.toString().substring(0, 8))
+        .param("name", name + "-" + id)
         .update();
     return id;
   }

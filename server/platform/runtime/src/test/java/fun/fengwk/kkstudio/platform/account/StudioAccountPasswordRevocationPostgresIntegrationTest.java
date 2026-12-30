@@ -32,7 +32,7 @@ class StudioAccountPasswordRevocationPostgresIntegrationTest extends PostgresSpr
     String current = accounts.login(username, "old-password").token();
     String revoked = accounts.login(username, "old-password").token();
     UUID oldLogin = StudioAccountService.loginSessionId(revoked);
-    var owner = new Owner(user, oldLogin, TestIds.key(1).toString());
+    var owner = new Owner(user, oldLogin, TestIds.key(1));
     var principal = accounts.authenticate(current).orElseThrow();
     try (var connection = PostgresSchemaSupport.newConnection();
         var statement = connection.createStatement()) {

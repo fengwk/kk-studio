@@ -23,7 +23,7 @@ class ModelRenameIntegrationTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         owner,
-        "rename-test-" + owner.toString().substring(0, 8));
+        "rename-test-" + owner);
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
         providerId,
