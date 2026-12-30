@@ -224,6 +224,9 @@ func validateFailedIDEResult(r *IdeResult) error {
 		if hasIDEViewState(r) {
 			return invalid("failed IDE result with a snapshot must only declare code, message, revision and views")
 		}
+		if err := validateSnapshotViews(r.Views, r.GetRevision()); err != nil {
+			return err
+		}
 	} else if len(r.Views) > 0 {
 		return invalid("ideResult.revision is required with views")
 	} else if hasIDEViewState(r) {

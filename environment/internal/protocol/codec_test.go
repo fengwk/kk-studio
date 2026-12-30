@@ -221,6 +221,35 @@ func TestCodec_IDESnapshot(t *testing.T) {
 	}
 }
 
+func TestCodec_IDEFailureSnapshot(t *testing.T) {
+	view := &IdeViewSummary{
+		ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID),
+		ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1),
+		WorkspacePath: proto.String("/managed/view.code-workspace"), State: IdeViewState_OPEN,
+	}
+	for _, tc := range []struct {
+		name     string
+		revision *int64
+		views    []*IdeViewSummary
+		valid    bool
+	}{
+		{"empty snapshot", proto.Int64(0), nil, true},
+		{"snapshot with zero-folder view", proto.Int64(1), []*IdeViewSummary{view}, true},
+		{"negative revision", proto.Int64(-1), nil, false},
+		{"epoch ahead of revision", proto.Int64(0), []*IdeViewSummary{view}, false},
+		{"duplicate view", proto.Int64(1), []*IdeViewSummary{view, view}, false},
+		{"incomplete view", proto.Int64(1), []*IdeViewSummary{{}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &IdeResult{Ok: proto.Bool(false), Code: proto.String("VIEW_GONE"), Message: proto.String("gone"), Revision: tc.revision, Views: tc.views}
+			e := testEnvelope(MessageType_IDE_RESULT, testInvocationID, &Envelope_IdeResult{IdeResult: r})
+			if _, err := MarshalEnvelope(e); (err == nil) != tc.valid {
+				t.Fatalf("valid=%v, got %v", tc.valid, err)
+			}
+		})
+	}
+}
+
 func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
 	commandEnvelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, nil)
 	release := &IdeCommand{

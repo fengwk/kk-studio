@@ -212,7 +212,7 @@ func validateLocalExecutionIDs(v *LocalTurnControl) error {
 	case *LocalTurnControl_Steer:
 		return positiveID(action.Steer.GetExecutionId(), "localTurnControl.steer.executionId")
 	case *LocalTurnControl_Approve:
-		return positiveID(action.Approve.GetExecutionId(), "localTurnControl.approve.executionId")
+		return validateLocalTurnApprove(action.Approve)
 	case *LocalTurnControl_StopJob:
 		return positiveID(action.StopJob.GetExecutionId(), "localTurnControl.stopJob.executionId")
 	}
@@ -220,6 +220,22 @@ func validateLocalExecutionIDs(v *LocalTurnControl) error {
 		return err
 	}
 	return positiveID(authorization.GetControlId(), "localTurnControl.authorization.controlId")
+}
+
+func validateLocalTurnApprove(approve *LocalTurnApprove) error {
+	if err := positiveID(approve.GetExecutionId(), "localTurnControl.approve.executionId"); err != nil {
+		return err
+	}
+	if size := len(approve.GetApprovalId()); size == 0 || size > 256 {
+		return invalid("localTurnControl.approve.approvalId must be 1..256 bytes")
+	}
+	if decision := approve.GetDecision(); decision != LocalTurnApprove_ALLOW && decision != LocalTurnApprove_DENY {
+		return invalid("localTurnControl.approve.decision must be ALLOW or DENY")
+	}
+	if len(approve.GetReason()) > 4096 {
+		return invalid("localTurnControl.approve.reason exceeds 4096 bytes")
+	}
+	return nil
 }
 
 func validateExecutionIdentity(v *ExecutionIdentity, path string) error {

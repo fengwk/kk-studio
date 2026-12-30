@@ -52,6 +52,9 @@ final class ControlProtocolLocalTurnChecks {
           control.hasRunId(), control.getRunId(), "localTurnControl.runId");
     }
     requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
+    if (control.getReceiptOnly() && !control.hasAnswer() && !control.hasSteer()) {
+      throw new ControlProtocolException("localTurnControl.receiptOnly requires answer or steer");
+    }
     switch (control.getActionCase()) {
       case PROBE -> {
         List<String> runtimes = control.getProbe().getRuntimesList();
@@ -130,8 +133,7 @@ final class ControlProtocolLocalTurnChecks {
             "localTurnControl.answer.answerJson",
             64 * 1024);
       }
-      case APPROVE -> requirePositiveId(
-          true, control.getApprove().getExecutionId(), "localTurnControl.approve.executionId");
+      case APPROVE -> validateLocalTurnApprove(control.getApprove());
       case STOP_JOB -> {
         if (control.getStopJob().getJobId().getBytes(StandardCharsets.UTF_8).length > 256) {
           throw new ControlProtocolException(
@@ -150,6 +152,22 @@ final class ControlProtocolLocalTurnChecks {
       }
       case ACTION_NOT_SET -> throw new ControlProtocolException(
           "localTurnControl.action is required");
+    }
+  }
+
+  private static void validateLocalTurnApprove(LocalTurnApprove approve) {
+    requirePositiveId(true, approve.getExecutionId(), "localTurnControl.approve.executionId");
+    String approvalId = approve.getApprovalId();
+    if (approvalId.isEmpty() || approvalId.getBytes(StandardCharsets.UTF_8).length > 256) {
+      throw new ControlProtocolException(
+          "localTurnControl.approve.approvalId must be 1..256 bytes");
+    }
+    if (approve.getDecision() != LocalTurnApprove.Decision.ALLOW
+        && approve.getDecision() != LocalTurnApprove.Decision.DENY) {
+      throw new ControlProtocolException("localTurnControl.approve.decision must be ALLOW or DENY");
+    }
+    if (approve.getReason().getBytes(StandardCharsets.UTF_8).length > 4096) {
+      throw new ControlProtocolException("localTurnControl.approve.reason exceeds 4096 bytes");
     }
   }
 
@@ -184,6 +202,20 @@ final class ControlProtocolLocalTurnChecks {
         || result.getHistory() == LocalTurnHistory.UNRECOGNIZED) {
       throw new ControlProtocolException("localTurnResult contains an unknown enum value");
     }
+    if (Long.compareUnsigned(result.getAckedCursor(), result.getLastCursor()) > 0) {
+      throw new ControlProtocolException("localTurnResult.ackedCursor must not exceed lastCursor");
+    }
+    if (!result.hasRunId()
+        && (result.getState() != LocalTurnState.LOCAL_TURN_UNKNOWN
+            || result.getHistory() != LocalTurnHistory.LOCAL_HISTORY_UNAVAILABLE
+            || result.getNoStartEvidence() != LocalNoStartEvidence.LOCAL_NO_START_UNSPECIFIED
+            || !result.getStreamEpoch().isEmpty()
+            || result.getLastCursor() != 0
+            || result.hasTerminal()
+            || result.hasExit())) {
+      throw new ControlProtocolException("localTurnResult requires runId for turn state");
+    }
+    validateNoStartEvidence(result);
     if (!result.getErrorCode().isEmpty()) {
       requireText(true, result.getErrorCode(), "localTurnResult.errorCode", 128, true);
     }
@@ -198,6 +230,29 @@ final class ControlProtocolLocalTurnChecks {
     if (!result.getControlReceiptJson().isEmpty()) {
       requireJsonObject(
           true, result.getControlReceiptJson(), "localTurnResult.controlReceiptJson", 64 * 1024);
+    }
+  }
+
+  private static void validateNoStartEvidence(LocalTurnResult result) {
+    boolean notStarted = result.getState() == LocalTurnState.LOCAL_TURN_NOT_STARTED;
+    switch (result.getNoStartEvidence()) {
+      case LOCAL_NO_START_UNSPECIFIED -> {}
+      case LOCAL_NO_START_DEFINITIVE_REJECTION, LOCAL_NO_START_SEALED -> {
+        if (!notStarted
+            || !result.getStreamEpoch().isEmpty()
+            || result.getLastCursor() != 0
+            || result.hasTerminal()
+            || result.hasExit()) {
+          throw new ControlProtocolException("invalid localTurnResult no-start proof");
+        }
+      }
+      case LOCAL_NO_START_PRE_PROCESS_FAILURE -> {
+        if (!notStarted || !result.hasTerminal() || result.hasExit()) {
+          throw new ControlProtocolException("invalid localTurnResult pre-process proof");
+        }
+      }
+      case UNRECOGNIZED -> throw new ControlProtocolException(
+          "localTurnResult.noStartEvidence must be recognized");
     }
   }
 
