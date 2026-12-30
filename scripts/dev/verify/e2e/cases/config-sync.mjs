@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { assertExactFields, cid, expectHttpError } from '../lib/http.mjs'
+import { assertDecimalVersion, assertExactFields, cid, expectHttpError } from '../lib/http.mjs'
 import {
-  assertDaemonConfig,
-  daemonConfigFixture,
   environmentCreateBody,
   providerCreateBody,
   deleteAgentFixture,
   deleteEnvironmentFixture,
 } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
+import { assertEntityId } from '../ui/wire-ids.mjs'
 
 export const cases = []
 const registerCase = createCaseAdder(cases)
@@ -252,7 +251,7 @@ registerCase({
         skills: missingSkills,
         useProjectSkills: true,
       }],
-      environments: [{ name: envName, note: 'portable E2E card', daemonConfig: daemonConfigFixture() }],
+      environments: [{ name: envName, note: 'portable E2E card', daemonConfig: {} }],
     })
     const agentList = async () => (await owner.call('GET', '/api/platform/agents')).json
 
@@ -276,6 +275,7 @@ registerCase({
       assert.deepEqual(result.skipped, skipped)
       const imported = (await agentList()).find((agent) => agent.name === agentName)
       assert(imported, 'imported Agent must exist')
+      assertEntityId(imported.id, 'imported Agent.id')
       assert.deepEqual(imported.skillIds, [])
       assert.equal(imported.useProjectSkills, true)
 
@@ -295,22 +295,35 @@ registerCase({
   id: 'config_sync.environment_identity_and_token',
   level: 'L1',
   title: 'Config Sync Environment 可移植配置与身份隔离',
-  docs: 'POST /api/me/config-sync/{export,check-import,import}：Environment YAML 只携带 name、note 和 daemonConfig（含 LSP env），不含 UUID；导入到另一用户创建新的本地 Environment 身份',
+  docs: 'POST /api/me/config-sync/{export,check-import,import}：Environment YAML 只携带 name、note 和 daemonConfig，不含数字 ID 或 MCP 凭据；普通 MCP 配置可移植，导入到另一用户分配新 ID 并提示配置凭据；LSP 不属于 Environment 卡片配置',
   async run(ctx) {
     const source = await ctx.createUser()
     const target = await ctx.createUser()
     const envName = `e2e-sync-env-${cid().slice(0, 8)}`
     let sourceId = null
     let targetId = null
+    const secretName = 'E2E_SYNC_MCP_VALUE'
+    const secret = `e2e-mcp-fixture-${cid()}`
+    const server = { type: 'stdio', command: 'mcp-test', enabled: false }
     const { json: created } = await source.call(
       'POST',
       '/api/platform/environments',
-      environmentCreateBody(envName),
+      environmentCreateBody(envName, {
+        daemonConfig: { mcpServers: { fixture: server } },
+        mcpSecretPatch: { fixture: { env: { [secretName]: { operation: 'SET', value: secret } } } },
+      }),
     )
     sourceId = created.id
 
     try {
-      assertDaemonConfig(created.daemonConfig)
+      assertEntityId(sourceId, 'source Environment.id')
+      const { secretConfigured, ...portableServer } = created.daemonConfig.mcpServers.fixture
+      assert.equal(secretConfigured?.[`env.${secretName}`], true)
+      assert(!Object.hasOwn(portableServer, 'env') && !Object.hasOwn(portableServer, 'headers'),
+        'Environment readback must not expose MCP secret maps')
+      assert.equal(portableServer.type, server.type)
+      assert.equal(portableServer.command, server.command)
+      assert.equal(portableServer.enabled, false)
       const { json: exported } = await source.call('POST', `${USER_SYNC}/export`, {
         items: [ref('environments', envName)],
       })
@@ -320,22 +333,30 @@ registerCase({
       const cards = yaml.slice(yaml.indexOf('\nenvironments:\n'))
       assert.deepEqual([...cards.matchAll(/^(?:- | {2})([A-Za-z]+):/gm)].map(match => match[1]), ['name', 'note', 'daemonConfig'],
         'an exported card must carry only its portable fields')
-      assert(!yaml.includes(created.id), 'Environment UUID must not be exported')
-      assert(yaml.includes('JAVA_TOOL_OPTIONS'), 'plain LSP env must be exported')
+      assert(!yaml.includes(sourceId), 'Environment id must not be exported')
+      assert(!yaml.includes(secret) && !yaml.includes(secretName)
+        && !/^\s*(?:env|headers|secretConfigured):/m.test(yaml), 'MCP credentials must not be exported')
+      assert(yaml.includes('mcp-test') && !/^\s*lsp:/m.test(yaml), 'only portable MCP configuration belongs in the card')
 
       const { json: check } = await target.call('POST', `${USER_SYNC}/check-import`, { yaml })
       assertImportCheck(check)
       assert.deepEqual(check.created, [ref('environments', envName)])
       assert.deepEqual(check.conflicts, [])
+      assert.deepEqual(check.credentialsRequired, [ref('environments', envName)])
       const { json: result } = await target.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: false })
       assert.deepEqual(result.imported, [ref('environments', envName)])
+      assert.deepEqual(result.credentialsRequired, [ref('environments', envName)])
       const { json: targetEnvironments } = await target.call('GET', '/api/platform/environments')
       const imported = targetEnvironments.find((environment) => environment.name === envName)
       assert(imported, 'target user must own the imported environment')
       targetId = imported.id
+      assertEntityId(targetId, 'imported Environment.id')
       assert.notEqual(targetId, sourceId, 'import must create identity in the target user namespace')
       assert.equal(imported.note, created.note)
-      assert.deepEqual(imported.daemonConfig, created.daemonConfig)
+      assert.deepEqual(imported.daemonConfig, {
+        ...created.daemonConfig,
+        mcpServers: { fixture: { ...portableServer, secretConfigured: {} } },
+      })
     } finally {
       await deleteEnvironment(target, targetId)
       await deleteEnvironment(source, sourceId)
@@ -347,7 +368,7 @@ registerCase({
   id: 'config_sync.config_hard_invalid_precheck',
   level: 'L1',
   title: 'Config Sync 个人格式拒绝不支持的类别',
-  docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/environments/plugins；未知顶层类别、Environment 未知字段和非法 daemonConfig 形状均硬拒绝，不产生配置写入',
+  docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/environments/plugins；未知顶层类别、Environment 未知字段、非法 daemonConfig、卡片 LSP 配置及 MCP 明文凭据均硬拒绝，不产生配置写入',
   async run(ctx) {
     const owner = await ctx.createUser()
     const suffix = cid().slice(0, 8)
@@ -356,7 +377,10 @@ registerCase({
       {},
       { daemonConfig: null },
       { daemonConfig: { proxyUrl: 'https://127.0.0.1:7890' } },
-      { daemonConfig: daemonConfigFixture({ unsupported: true }) },
+      { daemonConfig: { unsupported: true } },
+      { daemonConfig: { lsp: { servers: {} } } },
+      { daemonConfig: { mcpServers: { fixture: { type: 'stdio', command: 'mcp-test', env: { TOKEN: 'fixture' } } } } },
+      { daemonConfig: { mcpServers: { fixture: { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'fixture' } } } } },
     ]
     const before = (await owner.call('GET', '/api/platform/environments')).json
     assert(Array.isArray(before), 'environment list must be readable')
@@ -364,8 +388,10 @@ registerCase({
 
     const unsupportedCategories = JSON.stringify({ format: USER_FORMAT, unknownCategory: {} })
     for (const path of [`${USER_SYNC}/check-import`, `${USER_SYNC}/import`]) {
+      const checkOnly = path.endsWith('/check-import')
+      const request = (yaml) => checkOnly ? { yaml } : { yaml, allowPartial: true }
       await expectHttpError(
-        () => owner.call('POST', path, { yaml: unsupportedCategories, allowPartial: true }),
+        () => owner.call('POST', path, request(unsupportedCategories)),
         { status: 400, code: 'validation' },
       )
       for (let index = 0; index < invalidEntries.length; index += 1) {
@@ -374,7 +400,7 @@ registerCase({
           environments: [{ name: names[index], note: 'invalid shape probe', ...invalidEntries[index] }],
         })
         await expectHttpError(
-          () => owner.call('POST', path, { yaml, allowPartial: true }),
+          () => owner.call('POST', path, request(yaml)),
           { status: 400, code: 'validation' },
         )
       }
@@ -396,17 +422,24 @@ registerCase({
     const { json: exported, headers } = await ctx.call('POST', `${SYSTEM_SYNC}/export`)
     const yaml = exported?.yaml
     assert(typeof yaml === 'string' && yaml.includes(`format: ${SYSTEM_FORMAT}`), 'system export must use the system settings format')
-    assert(!yaml.includes('allowedPrivateDestinations'), 'outbound allowlist must be omitted from system YAML')
+    assert(!/^\s*backendNetwork:/m.test(yaml) && !yaml.includes('allowedPrivateDestinations'),
+      'backend network settings must be omitted from system YAML')
     assert(!yaml.includes('mux_static_key'), 'server private key must not be exported')
     assert(headers.get('cache-control') === 'no-store', 'system export must be no-store')
 
+    const ordinaryUser = await ctx.createUser()
+    for (const [operation, body] of [['export', undefined], ['import', { yaml }]]) {
+      await expectHttpError(() => ordinaryUser.call('POST', `${SYSTEM_SYNC}/${operation}`, body), {
+        status: 403, code: 'forbidden', reason: 'ADMIN_REQUIRED',
+      })
+    }
+
     const { json: imported } = await ctx.call('POST', `${SYSTEM_SYNC}/import`, { yaml })
-    assert(imported.version != null, 'system import must return the resulting version')
+    assertExactFields(imported, ['version'], 'system import result')
+    assertDecimalVersion(imported.version, 'system import version')
     const { json: after } = await ctx.call('GET', '/api/platform/settings')
-    assert.deepEqual(
-      after.backendNetwork?.allowedPrivateDestinations,
-      before.backendNetwork?.allowedPrivateDestinations,
-      'system import must preserve the target instance outbound allowlist',
-    )
+    assert.equal(after.version, imported.version, 'import result must match the persisted version')
+    assert.deepEqual(after.backendNetwork, before.backendNetwork,
+      'system import must preserve the target instance network settings')
   },
 })

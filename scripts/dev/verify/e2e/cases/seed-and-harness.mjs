@@ -13,7 +13,6 @@ import {
   sleep,
 } from '../lib/http.mjs'
 import {
-  canonicalUuid,
   createChatSpace,
   createChatSpaceSession,
   getThreadSnapshot,
@@ -28,6 +27,7 @@ import {
   sseFrame,
 } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
+import { assertEntityId } from '../ui/wire-ids.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
 export const cases = []
@@ -87,7 +87,7 @@ registerCase({
       })}`,
     )
     for (const model of models) {
-      canonicalUuid(model.id, 'ModelDTO.id')
+      assertEntityId(model.id, 'ModelDTO.id')
       if (model.type === 'MODEL') {
         assertExactFields(
           model,
@@ -124,7 +124,7 @@ registerCase({
   id: 'seed.agent_and_provider',
   level: 'L1',
   title: 'Agent/Provider seed 可用',
-  docs: 'seed Agent 返回扁平 Builtin 配置，以 defaultModelId UUID 关联种子 Model；Provider 返回 UUID、名称、八种协议映射及 nullable baseUrl',
+  docs: 'seed Agent 返回扁平 Builtin 配置，以十进制字符串 defaultModelId 关联种子 Model；Provider 返回数字 ID、名称、八种协议映射及 nullable baseUrl',
   async run(ctx) {
     const { json: agentsJson } = await ctx.call('GET', '/api/platform/agents')
     const agents = listResults(agentsJson)
@@ -136,8 +136,8 @@ registerCase({
       'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs', 'sharedSpaceCount',
       'version', 'createdAt', 'updatedAt',
     ], 'AgentDTO')
-    canonicalUuid(agent.id, 'AgentDTO.id')
-    canonicalUuid(agent.defaultModelId, 'AgentDTO.defaultModelId')
+    assertEntityId(agent.id, 'AgentDTO.id')
+    assertEntityId(agent.defaultModelId, 'AgentDTO.defaultModelId')
     assert(agent.driver === 'builtin' && agent.sharedSpaceCount === 0, JSON.stringify(agent))
     assert(agent.useProjectSkills === false, 'seed Agent must not use project skills')
     for (const field of ['tools', 'skillIds', 'subagentIds', 'launchArgs']) {
@@ -164,7 +164,7 @@ registerCase({
     for (const [name, providerType] of expectedProviderTypes) {
       const provider = providers.find((candidate) => candidate.name === name)
       assert(provider?.providerType === providerType, JSON.stringify({ name, providerType, provider }))
-      canonicalUuid(provider.id, 'ProviderDTO.id')
+      assertEntityId(provider.id, 'ProviderDTO.id')
       const hasBaseUrl = Object.hasOwn(provider, 'baseUrl')
       assert(
         !hasBaseUrl || (typeof provider.baseUrl === 'string' && provider.baseUrl.length > 0),
@@ -206,9 +206,9 @@ registerCase({
   id: 'thread.request_summary_missing_thread',
   level: 'L1',
   title: 'Request Summary 不暴露不存在的 Thread',
-  docs: '无 Daemon：GET 对未分配的 Thread UUID 返回 404 not_found + RESOURCE_NOT_FOUND；POST 不受支持（405 validation）',
+  docs: '无 Daemon：GET 对未分配的 Thread 数字 ID 返回 404 not_found + RESOURCE_NOT_FOUND；POST 不受支持（405 validation）',
   async run(ctx) {
-    const endpoint = `/api/harness/builtin/threads/${cid()}/request-summary`
+    const endpoint = `/api/harness/builtin/threads/9223372036854775807/request-summary`
     await expectHttpError(() => ctx.call('GET', endpoint), {
       status: 404,
       code: 'not_found',
@@ -247,10 +247,9 @@ registerCase({
         environmentId: environment.id,
         cwd: environment.homeDirectory,
         agentId: catalog.agent.id,
-        contents: null,
       })
       sessionId = created.sessionId
-      threadId = String(created.threadId)
+      threadId = created.threadId
       await ctx.call(
         'PUT',
         `/api/chat-spaces/${encodeURIComponent(space.id)}/members/${encodeURIComponent(other.user.id)}`,
@@ -309,7 +308,7 @@ registerCase({
   id: 'frontend.proxy_model_contract',
   level: 'L1',
   title: 'Frontend 代理 model 契约',
-  docs: 'Vite 代理 /api/platform/models 返回 Model UUID 与结构化 config',
+  docs: 'Vite 代理 /api/platform/models 返回 Model 数字 ID 与结构化 config',
   async run(ctx) {
     assert(ctx.vars.frontendUrl, 'frontendUrl required')
     const { json } = await httpJson(ctx.vars.frontendUrl, 'GET', '/api/platform/models')
@@ -320,7 +319,7 @@ registerCase({
       ['id', 'name', 'type', 'providerName', 'modelId', 'description', 'config', 'version', 'createdAt', 'updatedAt'],
       'ModelDTO(MODEL)',
     )
-    canonicalUuid(model.id, 'proxied ModelDTO.id')
+    assertEntityId(model.id, 'proxied ModelDTO.id')
     assert(model.group === undefined, 'MODEL wire contract must omit group')
   },
 })

@@ -6,6 +6,7 @@ import { baseModelConfig } from '../lib/fixtures.mjs'
 import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
 import {
   assertRootYoloEnabled,
+  canonicalUuid,
   createChatSpaceSession,
   createChatSpace,
   getThreadSnapshot,
@@ -29,6 +30,7 @@ import {
   withUiFixture as withChatSpaceUiFixture,
   resolveSessionPlacement,
 } from './chat-space-helpers.mjs'
+import { assertEntityId } from './wire-ids.mjs'
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -698,12 +700,9 @@ export async function runChatSpaceContractMatrix(ui) {
           const childView = page.locator('[data-pane-active]')
           const childIdentity = childView.locator('.chat-space-view-short-id')
           await childIdentity.waitFor({ state: 'visible', timeout: 15_000 })
-          const childThreadId = await childIdentity.getAttribute('title')
-          assert(
-            /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(childThreadId ?? ''),
-            'the child pane did not display a Thread identity',
-          )
+          const childThreadId = assertEntityId(await childIdentity.getAttribute('title'), 'child thread id')
           const childSnapshot = await getThreadSnapshot(apiCtx, childThreadId)
+          const childControlId = assertEntityId(childSnapshot.activeControlId, 'child control id')
           assert(childSnapshot.thread?.rootThreadId === fixture.threadId, 'opened Thread does not belong to the expected execution root')
           assert(
             new URL(page.url()).pathname === `/spaces/${fixture.space.id}`
@@ -716,7 +715,7 @@ export async function runChatSpaceContractMatrix(ui) {
             resolveApproval = resolve
           })
 
-          const invocationId = cid()
+          const invocationId = '9223372036854775807' // browser-only fixture; never sent to Studio
           let decided = false
           const interactionsMatcher = (url) => url.pathname === '/api/harness/interactions'
             && url.searchParams.get('rootThreadId') === fixture.threadId
@@ -730,17 +729,13 @@ export async function runChatSpaceContractMatrix(ui) {
                   toolInvocationId: invocationId,
                   threadId: childThreadId,
                   rootThreadId: fixture.threadId,
-                  sessionId: fixture.sessionId,
-                  source: {
-                    kind: 'CHAT_SPACE',
-                    id: fixture.space.id,
-                    title: fixture.space.title,
-                    link: `/spaces/${fixture.space.id}`,
-                  },
+                  sessionId: childSnapshot.thread.sessionId,
+                  spaceId: fixture.space.id,
                   toolCallId: 'call-shell-1',
                   toolName: 'shell',
                   argumentsJson: '{"command":"echo approval"}',
                   approval: { required: true, decision: null, reason: 'Permission rules require approval' },
+                  queuedSameFileCount: 0,
                   createdAt: 1,
                 }],
                 nextCursor: null,
@@ -756,7 +751,8 @@ export async function runChatSpaceContractMatrix(ui) {
             const request = route.request()
             decided = true
             resolveApproval({
-              target: request.url(),
+              target: new URL(request.url()).pathname,
+              method: request.method(),
               body: request.postDataJSON(),
             })
             await route.fulfill({
@@ -764,7 +760,7 @@ export async function runChatSpaceContractMatrix(ui) {
               contentType: 'application/json',
               body: JSON.stringify({
                 id: invocationId,
-                status: 'RUNNING',
+                status: 'READY',
               }),
             })
           }
@@ -784,22 +780,24 @@ export async function runChatSpaceContractMatrix(ui) {
             )
 
             await approval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).click()
-            const { target: approvalTarget, body: approvalBody } = await Promise.race([
+            const { target: approvalTarget, method: approvalMethod, body: approvalBody } = await Promise.race([
               approvalPromise,
               sleep(10_000).then(() => {
                 throw new Error('child thread approval request timed out')
               }),
             ])
             assert(
-              approvalTarget.includes(`/threads/${childThreadId}/tool-invocations/${invocationId}/approval`),
+              approvalMethod === 'PUT'
+              && approvalTarget === `/api/harness/threads/${childThreadId}/tool-invocations/${invocationId}/approval`,
               `approval did not target the child thread: ${approvalTarget}`,
             )
             assert(
-              approvalBody?.decision === 'ALLOW',
+              approvalBody?.decision === 'ALLOW' && approvalBody.controlId === childControlId,
               `unexpected approval payload: ${JSON.stringify(approvalBody)}`,
             )
 
-            await shot(caseArt, 'child-thread-approval-routed')
+            canonicalUuid(approvalBody.decisionId, 'decisionId')
+          await shot(caseArt, 'child-thread-approval-routed')
             expectNoFatal(pageErrors, consoleErrors)
           } finally {
             await page.unroute(interactionsMatcher, interactionsHandler).catch(() => undefined)
@@ -1000,10 +998,14 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
       environmentId: placement.environmentId,
       cwd: placement.cwd,
       agentId: state.agent.id,
+    })
+    state.threadId = created.threadId
+    state.sessionId = created.sessionId
+    const initial = await getThreadSnapshot(apiCtx, state.threadId)
+    await submitTurn(apiCtx, state.threadId, {
+      idempotencyKey: cid(), expectedHeadEntryId: initial.thread.headEntryId, agentId: state.agent.id,
       contents: [{ type: 'TEXT', text: `footer usage ${stamp}` }],
     })
-    state.threadId = String(created.threadId)
-    state.sessionId = String(created.sessionId)
     await waitForQuiescentThread(apiCtx, state.threadId, {
       timeoutMs: 30_000,
       intervalMs: 100,
@@ -1112,8 +1114,8 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       cwd: placement.cwd,
       agentId: state.parentAgent.id,
     })
-    state.threadId = String(created.threadId)
-    state.sessionId = String(created.sessionId)
+    state.threadId = created.threadId
+    state.sessionId = created.sessionId
     return {
       ...state,
       // 浏览器先绑定 Thread，再显式启动 task。
@@ -1246,10 +1248,14 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
       environmentId: matchedEnv.id,
       cwd: workdir,
       agentId: state.agent.id,
+    })
+    state.threadId = created.threadId
+    state.sessionId = created.sessionId
+    const initial = await getThreadSnapshot(apiCtx, state.threadId)
+    await submitTurn(apiCtx, state.threadId, {
+      idempotencyKey: cid(), expectedHeadEntryId: initial.thread.headEntryId, agentId: state.agent.id,
       contents: [{ type: 'TEXT', text: `tool card materialize ${suffix}` }],
     })
-    state.threadId = String(created.threadId)
-    state.sessionId = String(created.sessionId)
     return {
       ...state,
       start: async (toolName) => {

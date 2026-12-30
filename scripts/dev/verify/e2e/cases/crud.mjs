@@ -1,10 +1,100 @@
 import { assert, assertExactFields, expectHttpError, listResults, cid } from '../lib/http.mjs'
 import { baseModelConfig, encodePathTail, providerCreateBody, providerUpdateBody, deleteAgentFixture } from '../lib/fixtures.mjs'
-import { canonicalUuid } from '../lib/harness.mjs'
+import { archiveChatSpace, canonicalUuid, createChatSpace, createChatSpaceSession } from '../lib/harness.mjs'
+import { requireReadyEnvironment } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
+import { assertEntityId } from '../ui/wire-ids.mjs'
 
 export const cases = []
 const registerCase = createCaseAdder(cases)
+
+registerCase({
+  id: 'crud.chat_space.directory_and_trash',
+  level: 'L1',
+  requires: ['tools'],
+  title: 'ChatSpace 目录并发校验与 Trash 所有者确认',
+  docs: '成员可编辑目录，重命名和移动携带原名/原父级；移出目录时核对 expectedGroupId。仅 Owner 可查看、恢复或确认永久删除 Trash 项；恢复后旧确认失效，使用新确认按原范围删除。会话只创建，不发送消息。',
+  async run(ctx) {
+    const title = `e2e-directory-${cid().slice(0, 8)}`
+    const environment = await requireReadyEnvironment(ctx)
+    const agent = listResults((await ctx.call('GET', '/api/platform/agents')).json)
+      .find((item) => item.name === 'default-assistant' && item.driver === 'builtin')
+    assert(agent, 'default builtin Agent required for the directory fixture')
+    const member = await ctx.createUser()
+    const memberId = assertEntityId(member.user.id, 'member user id')
+    const space = await createChatSpace(ctx, { title })
+    const base = `/api/chat-spaces/${space.id}`
+    const ownerRequired = { status: 403, code: 'forbidden', reason: 'CHAT_SPACE_OWNER_REQUIRED' }
+    const directoryChanged = { status: 409, code: 'conflict', reason: 'DIRECTORY_CHANGED' }
+    try {
+      await ctx.call('PUT', `${base}/members/${memberId}`, { role: 'MEMBER' })
+      const group = (await member.call('POST', `${base}/groups`, { name: 'Inbox', parentId: null })).json
+      assertExactFields(group, ['id'], 'created group')
+      const groupId = assertEntityId(group.id, 'group id')
+      const groupPath = `${base}/groups/${groupId}`
+      await member.call('PATCH', groupPath, { name: 'Review', expectedName: 'Inbox' })
+      await expectHttpError(
+        () => member.call('PATCH', groupPath, { name: 'Stale review', expectedName: 'Inbox' }), directoryChanged,
+      )
+      const created = await createChatSpaceSession(ctx, space.id, {
+        idempotencyKey: cid(), title, environmentId: environment.id, cwd: environment.homeDirectory, agentId: agent.id,
+      })
+      assertExactFields(created, ['sessionId', 'threadId'], 'created session')
+      const sessionId = assertEntityId(created.sessionId, 'session id')
+      const threadId = assertEntityId(created.threadId, 'thread id')
+      const sessionPath = `${base}/sessions/${sessionId}`
+      const trashPath = `${base}/trash/${sessionId}`
+      const view = async () => (await ctx.call('GET', `${base}/tree`)).json
+      const trash = async () => (await ctx.call('GET', `${base}/trash`)).json
+      const remove = (expectedGroupId) => member.call('DELETE', `${sessionPath}?expectedGroupId=${expectedGroupId}`)
+      const prepare = (actor) => actor.call('POST', `${trashPath}/delete-confirmation`)
+      const deleteConfirmed = (actor, confirmation) => actor.request(trashPath, {
+        method: 'DELETE', headers: { 'Trash-Confirmation': confirmation },
+      })
+      const restore = (actor) => actor.call('POST', `${trashPath}/restore`, { parentId: groupId })
+
+      await member.call('PUT', `${sessionPath}/position`, { groupId, expectedGroupId: null })
+      await expectHttpError(() => remove('root'), directoryChanged)
+      const tree = await view()
+      assert(tree.groups.some((item) => item.id === groupId && item.name === 'Review'), 'current group name was lost')
+      assert(tree.sessions.some((item) => item.id === sessionId && item.groupId === groupId), 'session must be in the destination group')
+      await expectHttpError(() => member.call('DELETE', groupPath), {
+        status: 409, code: 'conflict', reason: 'GROUP_NOT_EMPTY',
+      })
+      assert((await remove(groupId)).status === 204, 'remove must return 204')
+      assert(!(await view()).sessions.some((item) => item.id === sessionId), 'removed session still visible in directory')
+      assert((await trash()).some((item) => item.sessionId === sessionId && item.title === title), 'removed session missing from Trash')
+      await expectHttpError(() => member.call('GET', `${base}/trash`), ownerRequired)
+      await expectHttpError(() => restore(member), ownerRequired)
+      await expectHttpError(() => prepare(member), ownerRequired)
+
+      const preview = async () => {
+        const { json } = await prepare(ctx)
+        assertExactFields(json, ['confirmation', 'sessions', 'threads'], 'Trash deletion scope')
+        assert(json.sessions.length === 1 && json.sessions[0].id === sessionId && json.sessions[0].title === title,
+          'Trash confirmation must cover only the expected session')
+        assert(json.threads.length === 1 && json.threads[0].id === threadId && json.threads[0].sessionId === sessionId,
+          'Trash confirmation must cover the expected thread')
+        return canonicalUuid(json.confirmation, 'Trash confirmation')
+      }
+      const stale = await preview()
+      await expectHttpError(() => deleteConfirmed(member, stale), ownerRequired)
+      assert((await restore(ctx)).status === 204, 'restore must return 204')
+      assert((await view()).sessions.some((item) => item.id === sessionId && item.groupId === groupId), 'restore must return to the requested group')
+      await remove(groupId)
+      await expectHttpError(() => deleteConfirmed(ctx, stale), {
+        status: 409, code: 'conflict', reason: 'TRASH_CONFIRMATION_REQUIRED',
+      })
+      const fresh = await preview()
+      assert(fresh !== stale, 'permanent deletion needs a fresh confirmation')
+      assert((await deleteConfirmed(ctx, fresh)).status === 204, 'confirmed permanent deletion must return 204')
+      assert(!(await trash()).some((item) => item.sessionId === sessionId), 'permanently deleted session still listed')
+      assert((await member.call('DELETE', groupPath)).status === 204, 'empty group must be removable by a member')
+    } finally {
+      await archiveChatSpace(ctx, space.id)
+    }
+  },
+})
 
 registerCase({
   id: 'crud.provider.invalid_name',
@@ -167,12 +257,12 @@ registerCase({
   id: 'crud.provider.lifecycle',
   level: 'L1',
   title: 'Provider name identity 创建/更新/硬删除/同名重建',
-  docs: 'Provider 返回 canonical UUID id，存续期间 name 与 id 不变；PUT 仅更新 editable properties；DELETE 带 expectedVersion 硬删除后同名可重建，新记录 id 不同且 version 从 0 重新开始并读取到新数据',
+  docs: 'Provider 返回 规范十进制字符串 id，存续期间 name 与 id 不变；PUT 仅更新 editable properties；DELETE 带 expectedVersion 硬删除后同名可重建，新记录 id 不同且 version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const created = (await ctx.call('POST', '/api/platform/providers', providerCreateBody(suffix))).json
     assert(created?.name, JSON.stringify(created))
-    canonicalUuid(created.id, 'Provider.id')
+    assertEntityId(created.id, 'Provider.id')
     const listed = listResults(
       (await ctx.call('GET', '/api/platform/providers')).json,
     )
@@ -193,7 +283,7 @@ registerCase({
         )
       ).json
     assert(updated.name === created.name, JSON.stringify(updated))
-    assert(canonicalUuid(updated.id, 'updated Provider.id') === created.id, JSON.stringify(updated))
+    assert(assertEntityId(updated.id, 'updated Provider.id') === created.id, JSON.stringify(updated))
     assert(updated.baseUrl === 'https://example.com/v2', JSON.stringify(updated))
     assert(updated.credential?.configured === true, 'empty credential should keep configured')
     await deleteProvider(ctx, updated)
@@ -211,7 +301,7 @@ registerCase({
         })
       ).json
     assert(recreated.name === created.name, JSON.stringify(recreated))
-    canonicalUuid(recreated.id, 'recreated Provider.id')
+    assertEntityId(recreated.id, 'recreated Provider.id')
     assert(recreated.id !== created.id, 'recreated Provider must have a new id')
     assert(String(recreated.version) === '0', JSON.stringify(recreated))
     assert(
@@ -234,7 +324,7 @@ registerCase({
   id: 'crud.model.lifecycle',
   level: 'L1',
   title: 'Model 全局逻辑名 identity 创建/更新/硬删除/同名重建',
-  docs: 'path 以全局逻辑名定位；Model 返回 canonical UUID id，更新保持 id 不变；PUT 不改 providerName；protocolOptionsJson 在创建/读取/更新时保留数值文本；DELETE 后同名可重建且新 id 不同、version 从 0 开始；Provider 最后删除',
+  docs: 'path 以全局逻辑名定位；Model 返回 规范十进制字符串 id，更新保持 id 不变；PUT 不改 providerName；protocolOptionsJson 在创建/读取/更新时保留数值文本；DELETE 后同名可重建且新 id 不同、version 从 0 开始；Provider 最后删除',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const provider = (await ctx.call('POST', '/api/platform/providers', providerCreateBody(suffix))).json
@@ -258,7 +348,7 @@ registerCase({
       model?.providerName === provider.name && model.name === name,
       JSON.stringify(model),
     )
-    canonicalUuid(model.id, 'Model.id')
+    assertEntityId(model.id, 'Model.id')
     assert(model.config.variants[0].protocolOptionsJson === originalOptions, 'created options changed')
     const listed = await findModel(ctx, name)
     assert(listed?.config.variants[0].protocolOptionsJson === originalOptions, 'listed options changed')
@@ -283,7 +373,7 @@ registerCase({
         })
       ).json
     assert(updated.providerName === provider.name && updated.name === name, JSON.stringify(updated))
-    assert(canonicalUuid(updated.id, 'updated Model.id') === model.id, JSON.stringify(updated))
+    assert(assertEntityId(updated.id, 'updated Model.id') === model.id, JSON.stringify(updated))
     assert(updated.config.defaultVariant === 'fast', JSON.stringify(updated.config))
     assert(updated.config.variants[0].protocolOptionsJson === updatedOptions, 'updated options changed')
     const relisted = await findModel(ctx, name)
@@ -306,7 +396,7 @@ registerCase({
       recreated.providerName === provider.name && recreated.name === name,
       JSON.stringify(recreated),
     )
-    canonicalUuid(recreated.id, 'recreated Model.id')
+    assertEntityId(recreated.id, 'recreated Model.id')
     assert(recreated.id !== model.id, 'recreated Model must have a new id')
     assert(String(recreated.version) === '0', JSON.stringify(recreated))
     assert(recreated.description === 'recreated', JSON.stringify(recreated))
@@ -324,7 +414,7 @@ registerCase({
   id: 'crud.model_group.lifecycle',
   level: 'L1',
   title: 'Model Group 创建/更新/硬删除 roundtrip',
-  docs: 'GROUP 与 MODEL 共用全局逻辑名：GROUP 返回 canonical UUID id 且 PUT 更新保持 id 不变；创建有序 Fill First 成员、fallbackStatusCodes 与 cooldownSeconds；读取只暴露 group 与派生能力摘要（无组级 pricing/variants/defaultVariant）；PUT 可重排成员并清空状态码/冷却为 0；DELETE 后列表不再包含该组',
+  docs: 'GROUP 与 MODEL 共用全局逻辑名：GROUP 返回 规范十进制字符串 id 且 PUT 更新保持 id 不变；创建有序 Fill First 成员、fallbackStatusCodes 与 cooldownSeconds；读取只暴露 group 与派生能力摘要（无组级 pricing/variants/defaultVariant）；PUT 可重排成员并清空状态码/冷却为 0；DELETE 后列表不再包含该组',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     let provider = null
@@ -380,7 +470,7 @@ registerCase({
           && group.group.cooldownSeconds === 30,
         JSON.stringify(group),
       )
-      canonicalUuid(group.id, 'Model Group.id')
+      assertEntityId(group.id, 'Model Group.id')
       assertExactFields(
         group,
         ['id', 'name', 'type', 'description', 'config', 'group', 'version', 'createdAt', 'updatedAt'],
@@ -412,7 +502,7 @@ registerCase({
             expectedVersion: group.version,
           })
         ).json
-      assert(canonicalUuid(updated.id, 'updated Model Group.id') === group.id, JSON.stringify(updated))
+      assert(assertEntityId(updated.id, 'updated Model Group.id') === group.id, JSON.stringify(updated))
       assert(
         updated.description === 'updated group'
           && updated.group?.members?.[0]?.modelName === models[1].name
@@ -444,7 +534,7 @@ registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
   title: 'Agent name identity 创建/更新/直接删除/同名重建',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds；返回 规范十进制字符串 id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -465,7 +555,7 @@ registerCase({
         })
       ).json
     assert(agent?.name === name && agent.driver === 'builtin' && agent.defaultModelId === model.id, JSON.stringify(agent))
-    canonicalUuid(agent.id, 'Agent.id')
+    assertEntityId(agent.id, 'Agent.id')
     const updated = (
         await ctx.call('PUT', `/api/platform/agents/${agent.id}`, {
           description: 'updated',
@@ -486,7 +576,7 @@ registerCase({
       updated.name === name && updated.driver === 'builtin' && updated.defaultModelId === updatedModel.id,
       JSON.stringify(updated),
     )
-    assert(canonicalUuid(updated.id, 'updated Agent.id') === agent.id, JSON.stringify(updated))
+    assert(assertEntityId(updated.id, 'updated Agent.id') === agent.id, JSON.stringify(updated))
     assert(updated.systemPrompt === 'updated prompt', JSON.stringify(updated))
     assert(updated.tools.length === 0 && updated.skillIds.length === 0 && updated.useProjectSkills === true && updated.subagentIds.length === 0, JSON.stringify(updated))
     await expectHttpError(
@@ -523,7 +613,7 @@ registerCase({
         })
       ).json
     assert(recreated.name === name && recreated.driver === 'builtin' && recreated.defaultModelId === model.id, JSON.stringify(recreated))
-    canonicalUuid(recreated.id, 'recreated Agent.id')
+    assertEntityId(recreated.id, 'recreated Agent.id')
     assert(recreated.id !== agent.id, 'recreated Agent must have a new id')
     assert(String(recreated.version) === '0', JSON.stringify(recreated))
     assert(recreated.systemPrompt === 'recreated prompt', JSON.stringify(recreated))
@@ -541,8 +631,8 @@ registerCase({
 registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
-  title: 'Agent subagent UUID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
+  title: 'Agent subagent 数字 ID 引用与删除保护',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds 字段；subagentIds 请求使用 child 数字 ID，读回 数字 ID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -565,11 +655,11 @@ registerCase({
             launchArgs: [],
           })
         ).json
-      canonicalUuid(child.id, 'child Agent.id')
+      assertEntityId(child.id, 'child Agent.id')
       const agentsByName = listResults((await ctx.call('GET', '/api/platform/agents')).json)
       const childIdByName = new Map(agentsByName.map((agent) => [agent.name, agent.id]))
-      const childId = canonicalUuid(childIdByName.get(child.name), `Agent UUID for ${child.name}`)
-      assert(childId === child.id, 'catalog name-to-UUID mapping must preserve child identity')
+      const childId = assertEntityId(childIdByName.get(child.name), `Agent 数字 ID for ${child.name}`)
+      assert(childId === child.id, 'catalog name-to-ID mapping must preserve child identity')
       parent = (
           await ctx.call('POST', '/api/platform/agents', {
             name: `e2e-parent-${suffix}`,
@@ -587,7 +677,7 @@ registerCase({
           })
         ).json
       assert(
-        canonicalUuid(parent.id, 'parent Agent.id')
+        assertEntityId(parent.id, 'parent Agent.id')
           && parent.driver === 'builtin'
           && parent.defaultModelId === model.id
           && Array.isArray(parent.tools)
@@ -599,7 +689,7 @@ registerCase({
         JSON.stringify(parent),
       )
       const listedChild = agentsByName.find((candidate) => candidate.id === parent.subagentIds[0])
-      assert(listedChild?.name === child.name, 'subagent UUID must resolve to the child Agent name')
+      assert(listedChild?.name === child.name, 'subagent 数字 ID must resolve to the child Agent name')
       await expectHttpError(
         () =>
           ctx.call(
