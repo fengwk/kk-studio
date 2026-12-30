@@ -115,10 +115,16 @@ final class ExecutionTransactions {
           });
     }
 
-    <T> Optional<T> removeGroup(Long id, Function<Long, T> result) {
+    <T> Optional<T> removeGroup(
+        Long id, Function<String, Optional<T>> confirm, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
+            String name = directory.lockGroupDeletion(actor, space, id);
+            var pending = confirm.apply(name);
+            if (pending.isPresent()) {
+              return pending.get();
+            }
             directory.deleteGroup(actor, space, id);
             return result.apply(id);
           });

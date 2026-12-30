@@ -115,8 +115,8 @@ public class ChatSpaceService {
     return space(spaceId);
   }
 
-  @Transactional(isolation = Isolation.READ_COMMITTED)
-  public Space transfer(Long actor, Long spaceId, Long userId, long expectedVersion) {
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  Space lockTransfer(Long actor, Long spaceId, Long userId, long expectedVersion) {
     boolean enabled = lockMemberAccounts(actor, userId);
     Space current = lockOwner(actor, spaceId);
     requireVersion(current, expectedVersion);
@@ -126,6 +126,12 @@ public class ChatSpaceService {
     if (!enabled || !relations.membership(spaceId, userId)) {
       throw DomainException.notFound("user");
     }
+    return current;
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public Space transfer(Long actor, Long spaceId, Long userId, long expectedVersion) {
+    lockTransfer(actor, spaceId, userId, expectedVersion);
     jdbc.sql(
             """
         update space set owner_user_id = :user, updated_at = current_timestamp,
@@ -146,6 +152,20 @@ public class ChatSpaceService {
     if (!current.title().equals(name)) {
       throw DomainException.validation("name", "Enter the exact space name");
     }
+    requireEmpty(spaceId);
+    deleteEmptySpace(spaceId);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  Space lockDeletion(Long actor, Long spaceId, long expectedVersion) {
+    lockEnabled(actor);
+    Space current = lockOwner(actor, spaceId);
+    requireVersion(current, expectedVersion);
+    requireEmpty(spaceId);
+    return current;
+  }
+
+  private void requireEmpty(Long spaceId) {
     boolean occupied =
         jdbc.sql(
                 """
@@ -160,6 +180,9 @@ public class ChatSpaceService {
     if (occupied) {
       throw DomainException.conflict("SPACE_NOT_EMPTY", "The space is not empty");
     }
+  }
+
+  private void deleteEmptySpace(Long spaceId) {
     events.publishEvent(new SpaceTargetDeleting(spaceId, null));
     jdbc.sql(
             "delete from space_creation where space_id = :space and state in ('ABORTED','DELETED')")

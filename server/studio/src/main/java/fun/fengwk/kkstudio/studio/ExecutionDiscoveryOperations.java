@@ -4,7 +4,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
@@ -22,12 +25,15 @@ class ExecutionDiscoveryOperations {
   private final ExecutionDiscovery discovery;
   private final ChatSpaceService spaces;
   private final ExecutionTransactions transactions;
+  private final CliConfirmations confirmations;
 
   ExecutionDiscoveryOperations(
       ObjectMapper json,
       ExecutionDiscovery discovery,
       ChatSpaceService spaces,
-      ExecutionTransactions transactions) {
+      ExecutionTransactions transactions,
+      CliConfirmations confirmations) {
+    this.confirmations = confirmations;
     this.json = json;
     this.discovery = discovery;
     this.spaces = spaces;
@@ -186,7 +192,7 @@ class ExecutionDiscoveryOperations {
             DelegationFlags.parse(
                 args.subList(1, args.size()),
                 required,
-                name.equals("space.delete") ? Set.of("--confirmation") : Set.of());
+                name.equals("space.rename") ? Set.of() : Set.of("--confirmation"));
         String raw = flags.get("--expect-version");
         long version = "0".equals(raw) ? 0 : DecimalLongs.parsePositive(raw, "version");
         if (name.equals("space.rename")) {
@@ -198,20 +204,49 @@ class ExecutionDiscoveryOperations {
         if (flags.containsKey("--confirmation")) {
           DelegationFlags.uuid(flags, "--confirmation");
         }
-        DelegationFlags.optionalId(flags, "--user");
+        Long recipient = DelegationFlags.optionalId(flags, "--user");
+        String token = flags.get("--confirmation");
+        Supplier<ExecutionResult> command =
+            () -> {
+              var current =
+                  recipient == null
+                      ? spaces.lockDeletion(actor, space, version)
+                      : spaces.lockTransfer(actor, space, recipient, version);
+              var action =
+                  new CliConfirmations.Action(
+                      actor,
+                      request.executionId(),
+                      name,
+                      space,
+                      current.title(),
+                      current.version(),
+                      recipient,
+                      null);
+              if (!request.authorized().getAsBoolean()) {
+                return denied();
+              }
+              if (token == null) {
+                return success(confirmations.request(action));
+              }
+              confirmations.consume(action, token);
+              if (recipient != null) {
+                return success(
+                    ExecutionDiscovery.profile(spaces.transfer(actor, space, recipient, version)));
+              }
+              spaces.delete(actor, space, version, current.title());
+              return success(Map.of("spaceId", space.toString()));
+            };
         return () -> {
-          var current = spaces.requireMember(actor, space);
-          if (!actor.equals(current.ownerUserId())) {
-            return denied();
+          try {
+            return transactions
+                .write(request.authorized(), command)
+                .orElseGet(ExecutionDiscoveryOperations::denied);
+          } catch (DomainException rejected) {
+            if (rejected.code() == DomainErrorCode.VERSION_CONFLICT) {
+              return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+            }
+            throw rejected;
           }
-          if (current.version() != version) {
-            return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
-          }
-          return ExecutionOperations.diagnostic(
-              "USER_CONFIRMATION_REQUIRED",
-              "NOT_STARTED",
-              "The space owner must confirm this action in the web app.",
-              args);
         };
       }
       default -> {
