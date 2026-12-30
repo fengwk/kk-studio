@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,45 @@ class AgentContextSchemaTest {
     StringSchema path = (StringSchema) paths.items();
     assertEquals(1, path.minLength());
     assertTrue(path.description().contains("absolute or home-relative"));
+  }
+
+  @Test
+  void validatesSkillIdsAsCanonicalPositiveLongStrings() {
+    EnvironmentCapabilityDescriptor descriptor =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT);
+    String json =
+        "{\"cwd\":\"/tmp\",\"skillIds\":[%s],\"useProjectSkills\":false,\"builtinAgentsMdPaths\":[]}";
+    new EnvironmentCapabilityCall("call", json.formatted("\"9007199254740993\""))
+        .validateFor(descriptor);
+    for (String invalid : Set.of("1", "\"0\"", "\"01\"", "\"9223372036854775808\"")) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new EnvironmentCapabilityCall("call", json.formatted(invalid))
+                  .validateFor(descriptor));
+    }
+  }
+
+  @Test
+  void validatesPresentWorkspaceIdsWithoutRequiringThemForAvailable() {
+    EnvironmentCapabilityDescriptor descriptor =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.HOST_WORKSPACE);
+    new EnvironmentCapabilityCall("call", "{\"op\":\"AVAILABLE\"}").validateFor(descriptor);
+    new EnvironmentCapabilityCall(
+            "call",
+            "{\"op\":\"PREPARE\",\"sessionId\":\"9007199254740993\",\"threadId\":\"9223372036854775807\"}")
+        .validateFor(descriptor);
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityCall("call", "{\"op\":\"PREPARE\",\"sessionId\":1}")
+                .validateFor(descriptor));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityCall(
+                    "call", "{\"op\":\"PREPARE\",\"threadId\":\"9223372036854775808\"}")
+                .validateFor(descriptor));
   }
 
   /** Output arrays may be empty and every object rejects fields outside its declared contract. */
