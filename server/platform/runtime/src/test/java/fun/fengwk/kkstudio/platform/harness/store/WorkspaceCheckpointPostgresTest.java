@@ -830,29 +830,30 @@ class WorkspaceCheckpointPostgresTest {
     WorkspaceCheckpointThreadFence fence = new WorkspaceCheckpointThreadFence(providerOf(store));
     Consumer<ClaimedWork> threadHandler =
         fence.wrap(
-            claim ->
-                store.transaction(
-                    tx -> {
-                      tx.threads().lock(seed.threadId);
-                      tx.entries()
-                          .insert(
-                              new Entry(
-                                  nextStartId,
-                                  seed.sessionId,
-                                  seed.lastEndId,
-                                  new TurnStartPayload(
-                                      TurnStartReason.CONTINUATION,
-                                      new BranchSettings(seed.agentId, null),
-                                      seed.threadId,
-                                      seed.identity),
-                                  tx.now()));
-                      if (tx.work().lockClaimed(claim).isPresent()) {
-                        tx.work().complete(claim);
-                      }
-                      turnStartsCommitted.incrementAndGet();
-                      threadSettled.countDown();
-                      return null;
-                    }));
+            claim -> {
+              store.transaction(
+                  tx -> {
+                    tx.threads().lock(seed.threadId);
+                    tx.entries()
+                        .insert(
+                            new Entry(
+                                nextStartId,
+                                seed.sessionId,
+                                seed.lastEndId,
+                                new TurnStartPayload(
+                                    TurnStartReason.CONTINUATION,
+                                    new BranchSettings(seed.agentId, null),
+                                    seed.threadId,
+                                    seed.identity),
+                                tx.now()));
+                    if (tx.work().lockClaimed(claim).isPresent()) {
+                      tx.work().complete(claim);
+                    }
+                    return null;
+                  });
+              turnStartsCommitted.incrementAndGet();
+              threadSettled.countDown();
+            });
     Map<WorkTargetType, Consumer<ClaimedWork>> handlers =
         Map.of(
             WorkTargetType.THREAD,

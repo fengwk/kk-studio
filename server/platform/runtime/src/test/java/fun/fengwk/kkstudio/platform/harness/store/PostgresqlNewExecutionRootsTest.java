@@ -263,6 +263,8 @@ class PostgresqlNewExecutionRootsTest {
     // Simulate a durable root whose command was never successfully retained.
     assertEquals(
         1, jdbc.update("delete from harness_thread_command where thread_id = ?", targetThread));
+    var before = store.transaction(tx -> tx.threads().find(targetThread).orElseThrow());
+    assertEquals(firstEnd, before.headEntryId());
     DomainException failure =
         assertThrows(
             DomainException.class,
@@ -277,7 +279,6 @@ class PostgresqlNewExecutionRootsTest {
                     AcceptancePreflight.IDENTITY));
 
     assertEquals("IDEMPOTENCY_KEY_REUSED", failure.reason());
-    var before = store.transaction(tx -> tx.threads().find(targetThread).orElseThrow());
     var unchanged = store.transaction(tx -> tx.threads().find(targetThread).orElseThrow());
     assertEquals(firstEnd, unchanged.headEntryId());
     assertEquals(before.nextCommandSequence(), unchanged.nextCommandSequence());

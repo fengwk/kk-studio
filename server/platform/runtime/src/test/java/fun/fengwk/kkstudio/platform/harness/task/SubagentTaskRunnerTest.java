@@ -359,14 +359,33 @@ class SubagentTaskRunnerTest {
 
   @Test
   void localSubagentUsesTheSameTaskContract() {
-    when(admission.currentAgent(TARGET_AGENT_ID, OWNER_ID)).thenReturn(childRuntime("local"));
-    stubSelection(childRuntime("local"));
+    AgentRuntime local = childRuntime(parentPlacement.environmentId());
+    String frozen = "{\"localSkillsPrompt\":\"review\"}";
+    stubSelection(local);
     when(admission.currentAgent(parentAgentId, OWNER_ID))
-        .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), null));
+        .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), parentPlacement.environmentId()));
+    doAnswer(
+            invocation -> {
+              TurnPreparation.Prepared prepared = invocation.getArgument(2);
+              assertSame(local, prepared.selection().agent());
+              BiFunction<AgentRuntime, String, Object> accept = invocation.getArgument(3);
+              return accept.apply(local, frozen);
+            })
+        .when(admission)
+        .commit(any(), any(), any(), any());
 
     runner(config()).accept(taskRequest(null, AGENT, "Review"));
     ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
     verify(runtime).startSubagentTask(captor.capture());
+    SubagentTaskStart start = captor.getValue();
+    assertEquals(TARGET_AGENT_ID, start.agentId());
+    var payload =
+        start.input().apply(threadState(newChildThreadId, parentThreadId, nextTestId()), 9L);
+    assertEquals(
+        new TurnIdentity.AgentRef(TARGET_AGENT_ID, OWNER_ID, "local"), payload.identity().agent());
+    assertEquals(parentPlacement, payload.identity().placement());
+    assertEquals(TARGET_AGENT_ID, payload.settings().agentId());
+    assertEquals(frozen, payload.preparationJson());
   }
 
   @Test
@@ -439,18 +458,18 @@ class SubagentTaskRunnerTest {
   }
 
   private static AgentRuntime childRuntime() {
-    return childRuntime("builtin");
+    return childRuntime(null);
   }
 
-  private static AgentRuntime childRuntime(String driver) {
+  private static AgentRuntime childRuntime(Long environmentId) {
     Agent agent =
         Agent.builder()
             .id(TARGET_AGENT_ID)
             .ownerUserId(OWNER_ID)
             .name(AGENT)
             .config(
-                driver.equals("local")
-                    ? new AgentConfig.Local(null, "claude", null, null, null, List.of())
+                environmentId != null
+                    ? new AgentConfig.Local(environmentId, "claude", null, null, null, List.of())
                     : new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();

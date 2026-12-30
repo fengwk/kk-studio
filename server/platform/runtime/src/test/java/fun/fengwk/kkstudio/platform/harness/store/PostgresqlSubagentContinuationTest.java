@@ -200,18 +200,22 @@ class PostgresqlSubagentContinuationTest {
     }
     assertTrue(snapshot(childId).queuedCommands().isEmpty());
     ThreadCommand applied =
-        commands(childId).stream()
-            .filter(
-                command ->
-                    command.type() == ThreadCommandType.USER_MESSAGE
-                        && command.state() == ThreadCommandState.APPLIED)
-            .findFirst()
-            .orElseThrow();
+        store.transaction(
+            tx ->
+                tx.commands()
+                    .findByIdempotencyKey(
+                        childId,
+                        CommandKeyKind.SUBAGENT_INPUT,
+                        CommandKeyKind.SUBAGENT_INPUT.forInvocation(request.invocationId()))
+                    .orElseThrow());
+    assertEquals(ThreadCommandType.USER_MESSAGE, applied.type());
+    assertEquals(ThreadCommandState.APPLIED, applied.state());
     assertNull(applied.payload());
+    int countBefore = commands(childId).size();
     var replay = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(accepted, replay);
     assertEquals(delegation.firstJoin(), replay.jobId());
-    int countBefore = commands(childId).size();
+    assertEquals(countBefore, commands(childId).size());
     SubagentTaskRequest sameInvocationDifferentPrompt =
         new SubagentTaskRequest(
             request.invocationId(),

@@ -9,10 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -20,6 +28,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
@@ -33,8 +43,17 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
+import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -233,20 +252,78 @@ class PostgresqlTaskCreationConcurrencyTest {
 
     CountDownLatch preparing = new CountDownLatch(1);
     CountDownLatch releaseAfterStop = new CountDownLatch(1);
+    Long owner = nextFixtureId();
+    Long parentAgentId = nextFixtureId();
+    var identity =
+        new TurnIdentity(
+            nextFixtureId(),
+            owner,
+            nextFixtureId(),
+            new TurnIdentity.AgentRef(parentAgentId, owner, "builtin"),
+            null,
+            List.of(),
+            1L);
+    HarnessRuntime kernel = spy(runtime);
+    doReturn(Optional.of(new RunningToolCall(parent.threadId(), parent.rootEntryId(), identity)))
+        .when(kernel)
+        .findRunningToolCall(request.invocationId());
+    AgentRuntime parentAgent = mock(AgentRuntime.class);
+    when(parentAgent.subagents())
+        .thenReturn(List.of(new AgentRuntime.SubagentRuntime(AGENT_ID, "agent", "agent", null)));
+    AgentRuntime child = mock(AgentRuntime.class);
+    when(child.agentId()).thenReturn(AGENT_ID);
+    when(child.ownerId()).thenReturn(owner);
+    when(child.driverId()).thenReturn("builtin");
+    AgentRuntimeReader agents = mock(AgentRuntimeReader.class);
+    when(agents.readCurrentAgent(parentAgentId, owner)).thenReturn(parentAgent);
+    when(agents.resolve(AGENT_ID, null)).thenReturn(child);
+    var beans = new StaticListableBeanFactory();
+    beans.addBean("agents", agents);
+    TurnPreparation preparation = mock(TurnPreparation.class);
+    var target = new TurnPreparation.Target(parent.sessionId(), childId);
+    var selection =
+        new TurnPreparation.Selection(
+            TurnPreparation.Purpose.MESSAGE,
+            owner,
+            target,
+            identity.spaceId(),
+            null,
+            child,
+            null,
+            null);
+    when(preparation.select(
+            TurnPreparation.Purpose.MESSAGE, owner, target, identity.spaceId(), null, child))
+        .thenReturn(selection);
+    var prepared = new TurnPreparation.Prepared(selection, null, null, null, null, null);
+    when(preparation.prepare(selection))
+        .thenAnswer(
+            call -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              preparing.countDown();
+              await(releaseAfterStop);
+              return prepared;
+            });
+    when(preparation.freeze(prepared, selection)).thenReturn("{}");
+    var admission =
+        new SubagentTurnAdmission(
+            mock(HarnessTurnAuthorization.class),
+            beans.getBeanProvider(AgentRuntimeReader.class),
+            preparation,
+            new DataSourceTransactionManager(PostgresqlHarnessStoreFixture.dataSource()));
+    var runner =
+        new SubagentTaskRunner(
+            () -> kernel,
+            admission,
+            preparation,
+            () -> new SubagentConfig(5, 5, 5),
+            PostgresqlHarnessStoreFixture::nextFixtureId);
     ExecutorService pool = Executors.newSingleThreadExecutor();
     try {
       Future<RuntimeException> result =
           pool.submit(
               () -> {
-                preparing.countDown();
-                await(releaseAfterStop);
                 try {
-                  runtime.startSubagentTask(
-                      subagentStart(
-                          request,
-                          parent.rootEntryId(),
-                          (thread, epoch) ->
-                              new UserMessageCommandPayload(AgentMessage.user("late task"))));
+                  runner.accept(request);
                   return null;
                 } catch (RuntimeException failure) {
                   return failure;
@@ -262,6 +339,10 @@ class PostgresqlTaskCreationConcurrencyTest {
       RuntimeException failure = result.get(10, TimeUnit.SECONDS);
       assertNotNull(failure, "expected subagent task to be rejected after parent stop");
       assertInstanceOf(SubagentTaskRejectedException.class, failure);
+      assertEquals("join parent is stopped", failure.getMessage());
+      verify(preparation).freeze(prepared, selection);
+      assertEquals(
+          0, count("durable_work where target_kind = 'THREAD' and target_id = ?", childId));
       assertEquals(0, count("harness_thread where id = ?", childId));
       assertEquals(0, count("harness_thread where parent_thread_id = ?", parent.threadId()));
       assertEquals(0, count("harness_thread_join where invocation_id = ?", request.invocationId()));
