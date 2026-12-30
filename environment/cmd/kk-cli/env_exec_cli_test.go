@@ -41,7 +41,7 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	err = runCommand(ctx, []string{"env", "exec", "123", "--cwd", "/workspace", "--", "tool", "--flag", "value"}, false, &stdout, &stderr, nil)
+	err = runCommand(ctx, []string{"environment", "exec", "123", "--cwd", "/workspace", "--", "tool", "--flag", "value"}, false, &stdout, &stderr, nil)
 	var exitErr *remoteExitError
 	if !errors.As(err, &exitErr) || exitErr.code != 7 {
 		t.Fatalf("error=%v, want remote exit 7", err)
@@ -77,7 +77,7 @@ func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 		{code: 3221225477, message: "remote command exited with status 3221225477 (operationId 8)"},
 	} {
 		code = tc.code
-		err := runCommand(t.Context(), []string{"env", "exec", "123", "--cwd", "/workspace", "--", "tool"}, false, io.Discard, io.Discard, nil)
+		err := runCommand(t.Context(), []string{"environment", "exec", "123", "--cwd", "/workspace", "--", "tool"}, false, io.Discard, io.Discard, nil)
 		var exitErr *remoteExitError
 		if tc.message == "" || runtime.GOOS == "windows" {
 			if !errors.As(err, &exitErr) || exitErr.code != tc.code {
@@ -92,7 +92,7 @@ func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 }
 
 func TestEnvExecRejectsMissingCommand(t *testing.T) {
-	err := runCommand(context.Background(), []string{"env", "exec", "123", "--cwd", "/workspace", "--"}, false, io.Discard, io.Discard, nil)
+	err := runCommand(context.Background(), []string{"environment", "exec", "123", "--cwd", "/workspace", "--"}, false, io.Discard, io.Discard, nil)
 	if err == nil {
 		t.Fatal("missing command was accepted")
 	}

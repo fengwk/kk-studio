@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 class ControlProtocolDelegateExecutionTest {
   private static final String ID = "9007199254740993";
@@ -13,12 +15,37 @@ class ControlProtocolDelegateExecutionTest {
   private static final String KEY = "11111111-1111-4111-8111-111111111111";
 
   @Test
+  void classifiesPublicOperationsOnly() {
+    assertEquals(
+        Set.of("MANAGE_AGENT", "DELETE"),
+        ExecutionCallOperations.requiredPermissions("user.agent.delete").orElseThrow());
+    assertEquals(
+        Set.of("SHARE"),
+        ExecutionCallOperations.requiredPermissions("user.agent.share").orElseThrow());
+    assertEquals(
+        Set.of("COLLABORATE"), ExecutionCallOperations.requiredPermissions("env.cp").orElseThrow());
+    assertEquals(
+        Set.of("READ"),
+        ExecutionCallOperations.requiredPermissions("workspace.compare").orElseThrow());
+    for (String operation : List.of("cli.capabilities", "thread.merge", "trash.list", "unknown")) {
+      assertTrue(ExecutionCallOperations.requiredPermissions(operation).isEmpty());
+    }
+    for (String operation : ExecutionCallOperations.publicOperations()) {
+      assertTrue(ExecutionCallOperations.requiredPermissions(operation).isPresent());
+    }
+  }
+
+  @Test
   void acceptsSubjectFirstArgumentsAndWriteKeys() {
     var invocations =
         List.of(
             call("space.list"),
+            call("cli.capabilities"),
+            call("user.agent.edit", ID, "--data", "{}", "--expect-version", "0"),
+            call("thread.delete", ID, "--confirmation", KEY),
+            call("workspace.compare", ID, "--head", OTHER),
             call("user.show"),
-            call("space.list", "topics", "--limit", "20"),
+            call("space.list", "3", "--limit", "20"),
             call("workspace.inspect"),
             call("workspace.inspect", ID),
             call("workspace.checkpoint", "--entry", OTHER),
@@ -116,7 +143,7 @@ class ControlProtocolDelegateExecutionTest {
             call("session.history"),
             call("thread.execute-unregistered"),
             call("space.show", "--json"),
-            call("space.list", "--from", ID),
+            call("space.list", "--space", "0"),
             call("user.info"),
             call("user.list"),
             call("user.inspect", ID),
@@ -124,6 +151,12 @@ class ControlProtocolDelegateExecutionTest {
             call("user.show", ID),
             call("user.show", "--limit", "20"),
             call("space.list", "root"),
+            call("space.list", "agents"),
+            call("cli.capabilities", ID),
+            call("user.agent.edit", ID, "--data", "{}"),
+            call("user.agent.create", "--data", "[]"),
+            call("thread.delete", ID, "--confirmation", "true"),
+            call("workspace.compare", ID),
             call("space.find", "example", "--in", "root"),
             call("workspace.inspect", "--thread", ID),
             call("workspace.inspect", KEY),

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"unicode"
@@ -19,51 +23,117 @@ var localSyntax = map[string]executionipc.ExecutionSyntax{
 	"daemon.start":          {Subject: "CARD", Options: "card-root:ABS_PATH? runtime-dir:ABS_PATH?", Summary: "Start the selected host card by name or DEPLOYMENT_UUID.ENVIRONMENT_ID."},
 	"daemon.check":          {Subject: "CARD", Options: "card-root:ABS_PATH?", Summary: "Check the selected host card by name or DEPLOYMENT_UUID.ENVIRONMENT_ID."},
 	"daemon.ide-recovery":   {Subject: "ACTION", Options: "data-dir:ABS_PATH draft:HANDLE? output:ABS_PATH?", Summary: "Inspect, export or archive local IDE drafts. ACTION is list, export or archive; export and archive require --draft and --output."},
-	"env.cp":                {Options: "from:ID to:ID src:ABS_PATH dst:ABS_PATH", Summary: "Copy one file between distinct environments without overwriting."},
-	"env.exec":              {Subject: "ID", Options: "cwd:ABS_PATH", Summary: "Run a command on another environment. Arguments and streams pass through unchanged. No --json."},
+	"env.cp":                {Path: "environment copy", Options: "from:ID to:ID src:ABS_PATH dst:ABS_PATH", Summary: "Copy one file between distinct environments without overwriting."},
+	"env.exec":              {Path: "environment exec", Subject: "ID", Options: "cwd:ABS_PATH", Summary: "Run a command on another environment. Arguments and streams pass through unchanged. No --json."},
 	"resource.download":     {Subject: "URI", Summary: "Download the original file using a complete resource://files/UUID link."},
 	"lsp.list":              {Summary: "List language servers and their status in this environment."},
-	"lsp.install":           {Subject: "SERVER", Summary: "Install a supported language server listed by lsp list."},
+	"lsp.install":           {Subject: "SERVER", Summary: "Install a supported language server in this environment."},
 	"lsp.uninstall":         {Subject: "SERVER", Summary: "Uninstall a language server from this environment."},
 	"lsp.goto-definition":   {Subject: "PATH", Options: "line:LINE character:CHARACTER?", Summary: "Find the definition at a one-based line and character (default character: 1)."},
 	"lsp.workspace-symbols": {Subject: "PATH", Options: "query:QUERY limit:LIMIT?", Summary: "Find workspace symbols matching a query."},
 	"lsp.java-decompile":    {Subject: "PATH", Options: "target:TARGET_PATH", Summary: "Read a Java class from a class path or jdt:// target."},
+	"skill.list":            {Subject: "PACKAGE?", Summary: "List available skills, optionally by package."},
 	"mcp.list":              {Subject: "SERVER?", Options: "all-parameters:SWITCH?", Summary: "Discover services, or show one service's tools and parameters."},
 	"mcp.call":              {Subject: "SERVER", Options: "tool:TOOL args:JSON?", Summary: "Call one tool using --FIELD VALUE options, --args JSON or --args - (stdin)."},
 }
 
-const help = `Usage: kk-cli [--json] GROUP COMMAND [SUBJECT] [OPTIONS]
+type command struct {
+	op   executionipc.Operation
+	spec executionipc.ExecutionSyntax
+}
 
-  space      Locate yourself and find visible resources
-  user       Show the current execution user
-  group      Organize session folders
-  session    Create, organize, fork or export sessions
-  trash      Manage removed sessions (space owners only)
-  thread     Read, search and manage public conversations
-  workspace  Inspect directories and saved versions
-  schedule   Manage scheduled work
-  env        Copy files or run a remote command
-  resource   Download an original file
-  lsp        Navigate code and manage language servers
-  mcp        Discover and call external tools
+var commands = publicCommands()
 
-Host maintenance:
-  daemon     Bind, start or check a host daemon; recover IDE drafts
-  --version  Print the installed version
-
-Start here: kk-cli space show
-Help: kk-cli GROUP --help | kk-cli GROUP COMMAND --help`
-
-func commandSyntax(op string) (executionipc.ExecutionSyntax, bool) {
-	if spec, ok := executionipc.StudioExecutionSyntax(op); ok {
-		return spec, true
+func publicCommands() []command {
+	var result []command
+	for _, op := range executionipc.StudioExecutionOperations() {
+		spec, _ := executionipc.StudioExecutionSyntax(op)
+		if spec.Path != "" {
+			result = append(result, command{executionipc.Operation(op), spec})
+		}
 	}
-	spec, ok := localSyntax[op]
-	return spec, ok
+	for op, spec := range localSyntax {
+		if spec.Path == "" {
+			spec.Path = strings.ReplaceAll(op, ".", " ")
+		}
+		result = append(result, command{executionipc.Operation(op), spec})
+	}
+	slices.SortFunc(result, func(a, b command) int { return strings.Compare(a.spec.Path, b.spec.Path) })
+	return result
+}
+
+const unknownCommand = cliUsageError("unknown subcommand; see kk-cli --help")
+
+func resolveCommand(args []string) (command, []string, bool) {
+	for _, cmd := range commands {
+		words := strings.Fields(cmd.spec.Path)
+		if len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
+			return cmd, args[len(words):], true
+		}
+	}
+	return command{}, nil, false
+}
+
+func showHelp(ctx context.Context, w io.Writer, path []string) error {
+	var matches []command
+	for _, cmd := range commands {
+		words := strings.Fields(cmd.spec.Path)
+		if len(words) >= len(path) && slices.Equal(words[:len(path)], path) {
+			matches = append(matches, cmd)
+		}
+	}
+	if len(matches) == 0 {
+		return unknownCommand
+	}
+	var allowed []string
+	handle := os.Getenv(executionipc.HandleEnv)
+	if handle != "" {
+		data, err := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), handle, executionipc.Request{Operation: "cli.capabilities"})
+		if err != nil {
+			return err
+		}
+		var result struct {
+			Operations []string `json:"operations"`
+		}
+		if json.Unmarshal(data, &result) != nil || result.Operations == nil {
+			return executionipc.ErrUnavailable
+		}
+		allowed = result.Operations
+	}
+	var lines []string
+	for _, cmd := range matches {
+		words := strings.Fields(cmd.spec.Path)
+		if handle != "" && (words[0] == "daemon" || !slices.Contains(allowed, string(cmd.op))) {
+			continue
+		}
+		if len(words) == len(path) {
+			return commandHelp(w, string(cmd.op), cmd.spec)
+		}
+		if len(path) == 0 {
+			if len(lines) == 0 || lines[len(lines)-1] != words[0] {
+				lines = append(lines, words[0])
+			}
+		} else {
+			lines = append(lines, commandUsage(string(cmd.op), cmd.spec))
+		}
+	}
+	if len(path) == 0 {
+		text := "Usage: kk-cli [--json] GROUP [RESOURCE] COMMAND [SUBJECT] [OPTIONS]\n\n" + strings.Join(lines, "\n")
+		if handle == "" {
+			text += "\n\ndaemon: bind, start or check a host daemon; recover IDE drafts\n--version: print the installed version\nStart here: kk-cli space profile show"
+		}
+		_, err := fmt.Fprintln(w, text+"\nHelp: kk-cli GROUP [RESOURCE] [COMMAND] --help")
+		return err
+	}
+	if len(lines) == 0 {
+		return unknownCommand
+	}
+	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
+	return err
 }
 
 func commandUsage(op string, spec executionipc.ExecutionSyntax) string {
-	usage := "kk-cli " + strings.Replace(op, ".", " ", 1)
+	usage := "kk-cli " + spec.Path
 	if spec.Subject != "" {
 		subject, optional := strings.CutSuffix(spec.Subject, "?")
 		if optional {
@@ -97,15 +167,12 @@ func commandUsage(op string, spec executionipc.ExecutionSyntax) string {
 
 func commandHelp(w io.Writer, op string, spec executionipc.ExecutionSyntax) error {
 	text := "Usage: " + commandUsage(op, spec) + "\n\n" + spec.Summary
-	switch spec.Subject {
-	case "SPACE_TARGET?":
-		text += "\nTargets: topics, agents, environments or a visible group or session ID. Omit the target to list collections without pagination."
-	case "ID?":
-		text += "\nOmit the ID to use the current public object."
+	if spec.Subject == "ID?" && op != "space.list" {
+		text += "\nOmit the ID to use the current object."
 	}
 	for _, field := range []struct{ match, help string }{
-		{" in:SPACE_TARGET?", "--in selects topics, agents, environments or a visible group or session ID."},
-		{" in:THREAD_SCOPE?", "--in selects a thread, session, group ID or topics."},
+		{" data:JSON", "Use --data - to read a JSON object from stdin."},
+		{" in:THREAD_SCOPE?", "--in selects a thread, session, folder ID or topics."},
 		{" limit:LIMIT?", "Limit: 1–100 (default 20)."},
 		{" from:ID?", "For the next page, pass the last matching ID as --from."},
 		{" key:UUID?", "A UUID key is generated if omitted. Keep the original key to check delivery or retry the same request."},
@@ -116,40 +183,22 @@ func commandHelp(w io.Writer, op string, spec executionipc.ExecutionSyntax) erro
 		}
 	}
 	if strings.Contains(spec.Options, ":PARENT") {
-		text += "\nA parent is root or a group ID from space list."
+		text += "\nA parent is root or a folder ID."
 	}
 	if example := commandExamples[op]; example != "" {
-		text += "\nExample: kk-cli " + example
+		text += "\nExample: kk-cli " + spec.Path + " " + example
 	}
 	_, err := fmt.Fprintln(w, text)
 	return err
 }
 
 var commandExamples = map[string]string{
-	"space.list":          "space list environments",
-	"thread.history":      "thread history 41363177550914048 --limit 10 --detail",
-	"thread.send":         "thread send 41363177550914048 --control 41363177550914049 --message 'Include refund cases.'",
-	"workspace.diff":      "workspace diff --from 41363177550914048 --to 41363177550914049",
-	"lsp.goto-definition": "lsp goto-definition src/Main.java --line 42",
-	"daemon.ide-recovery": "daemon ide-recovery list --data-dir /var/lib/kk-studio",
-}
-
-func groupHelp(w io.Writer, group string) (bool, error) {
-	ops := executionipc.StudioExecutionOperations()
-	ops = append(ops, slices.Collect(maps.Keys(localSyntax))...)
-	slices.Sort(ops)
-	var lines []string
-	for _, op := range ops {
-		if strings.HasPrefix(op, group+".") {
-			spec, _ := commandSyntax(op)
-			lines = append(lines, commandUsage(op, spec))
-		}
-	}
-	if len(lines) == 0 {
-		return false, nil
-	}
-	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
-	return true, err
+	"space.list":          "--space 123",
+	"thread.history":      "41363177550914048 --limit 10 --detail",
+	"thread.send":         "41363177550914048 --control 41363177550914049 --message 'Include refund cases.'",
+	"workspace.diff":      "--from 41363177550914048 --to 41363177550914049",
+	"lsp.goto-definition": "src/Main.java --line 42",
+	"daemon.ide-recovery": "list --data-dir /var/lib/kk-studio",
 }
 
 type operands struct {
@@ -182,10 +231,6 @@ func parseOperands(spec executionipc.ExecutionSyntax, args []string) (operands, 
 			return a, false
 		}
 	}
-	// Collection names have no item IDs and cannot be paged.
-	if a.subject == "" && spec.Subject == "SPACE_TARGET?" {
-		return a, len(args) == 0
-	}
 	fields := make(map[string]string)
 	for _, field := range strings.Fields(spec.Options) {
 		name, kind, _ := strings.Cut(field, ":")
@@ -212,6 +257,22 @@ func parseOperands(spec executionipc.ExecutionSyntax, args []string) (operands, 
 				return a, false
 			}
 			value, args = args[0], args[1:]
+		}
+		if name == "data" {
+			const maxDataBytes = 4096 * 4
+			data := []byte(value)
+			if value == "-" {
+				var err error
+				data, err = io.ReadAll(io.LimitReader(os.Stdin, maxDataBytes+1))
+				if err != nil {
+					return a, false
+				}
+			}
+			var compact bytes.Buffer
+			if len(data) > maxDataBytes || json.Compact(&compact, data) != nil {
+				return a, false
+			}
+			value = compact.String()
 		}
 		if !protocol.ValidExecutionValue(kind, value) {
 			return a, false

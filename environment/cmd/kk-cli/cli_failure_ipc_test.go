@@ -23,7 +23,7 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	const key = "11111111-1111-4111-8111-111111111111"
 	const private = "test-only-private-value"
-	const conflictMessage = "The thread history head changed. Run kk-cli thread status again."
+	const conflictMessage = "The thread history head changed. Run kk-cli thread branch show again."
 	var calls atomic.Int32
 	server, err := executionipc.Listen(registry, func(_ context.Context, got executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		calls.Add(1)
@@ -31,6 +31,11 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 			t.Error("handler received the wrong execution identity")
 		}
 		switch request.Operation {
+		case "user.agent.create":
+			if !slices.Equal(request.Args, []string{"--data", `{"name":"fixture"}`}) {
+				t.Error("expected compact stdin JSON")
+			}
+			return nil, executionipc.ErrForbidden
 		case executionipc.SpaceShow:
 			return nil, executionipc.ErrForbidden
 		case executionipc.ThreadStatus:
@@ -72,15 +77,16 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 		code, outcome, message, key string
 		calls                       int32
 	}{
-		{"forbidden", []string{"space", "show"}, "FORBIDDEN", "NOT_STARTED", executionipc.ErrForbidden.Error(), "", 1},
-		{"invalid", []string{"thread", "status", "7"}, "INVALID_ARGUMENTS", "NOT_STARTED", executionipc.ErrInvalidArguments.Error(), "", 1},
-		{"usage", []string{"thread", "status", private}, "INVALID_ARGUMENTS", "NOT_STARTED", "", "", 0},
-		{"conflict", []string{"thread", "send", "7", "--control", "8", "--message", private, "--key", key}, "HEAD_CHANGED", "NOT_STARTED", conflictMessage, key, 1},
-		{"unknown", []string{"thread", "stop", "7", "--control", "8", "--key", key}, "OUTCOME_UNKNOWN", "UNKNOWN", "No reliable execution receipt was received. Check the current state before resending.", key, 1},
-		{"compact-rejected", []string{"thread", "compact", "7", "--head", "8"}, "MANUAL_COMPACTION_UNAVAILABLE", "NOT_STARTED", "", "", 1},
-		{"decline-unknown", []string{"thread", "decline", "7", "--interaction", "8", "--key", key}, "OUTCOME_UNKNOWN", "UNKNOWN", "", key, 1},
-		{"answer-rejected", []string{"thread", "answer", "7", "--interaction", "8", "--answers", `{"answers":[["yes"]]}`, "--key", key}, "LOCAL_ANSWER_REJECTED", "FAILED", "", key, 1},
-		{"success-with-code", []string{"thread", "jobs", "7"}, "", "", "", "", 1},
+		{"stdin", []string{"user", "agent", "create", "--data", "-"}, "FORBIDDEN", "NOT_STARTED", executionipc.ErrForbidden.Error(), "", 1},
+		{"forbidden", []string{"space", "profile", "show"}, "FORBIDDEN", "NOT_STARTED", executionipc.ErrForbidden.Error(), "", 1},
+		{"invalid", []string{"thread", "branch", "show", "7"}, "INVALID_ARGUMENTS", "NOT_STARTED", executionipc.ErrInvalidArguments.Error(), "", 1},
+		{"usage", []string{"thread", "branch", "show", private}, "INVALID_ARGUMENTS", "NOT_STARTED", "", "", 0},
+		{"conflict", []string{"thread", "message", "send", "7", "--control", "8", "--message", private, "--key", key}, "HEAD_CHANGED", "NOT_STARTED", conflictMessage, key, 1},
+		{"unknown", []string{"thread", "execution", "stop", "7", "--control", "8", "--key", key}, "OUTCOME_UNKNOWN", "UNKNOWN", "No reliable execution receipt was received. Check the current state before resending.", key, 1},
+		{"compact-rejected", []string{"thread", "history", "compact", "7", "--head", "8"}, "MANUAL_COMPACTION_UNAVAILABLE", "NOT_STARTED", "", "", 1},
+		{"decline-unknown", []string{"thread", "interaction", "decline", "7", "--interaction", "8", "--key", key}, "OUTCOME_UNKNOWN", "UNKNOWN", "", key, 1},
+		{"answer-rejected", []string{"thread", "interaction", "answer", "7", "--interaction", "8", "--answers", `{"answers":[["yes"]]}`, "--key", key}, "LOCAL_ANSWER_REJECTED", "FAILED", "", key, 1},
+		{"success-with-code", []string{"thread", "job", "list", "7"}, "", "", "", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, jsonMode := range []bool{false, true} {
@@ -91,6 +97,9 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				cmd := exec.CommandContext(ctx, binary, args...)
 				cmd.Env = append(os.Environ(), executionipc.AddressEnv+"="+server.Addr(), executionipc.HandleEnv+"="+handle)
+				if tc.name == "stdin" {
+					cmd.Stdin = bytes.NewBufferString("{\n  \"name\": \"fixture\"\n}\n")
+				}
 				var stderr bytes.Buffer
 				cmd.Stderr = &stderr
 				before := calls.Load()

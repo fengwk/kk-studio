@@ -50,24 +50,29 @@ func TestDelegateExecutionContract(t *testing.T) {
 	t.Setenv(executionipc.HandleEnv, handle)
 
 	for _, tc := range []struct {
+		op         executionipc.Operation
 		args, want []string
 		generated  bool
 	}{
-		{[]string{"workspace", "inspect"}, nil, false},
-		{[]string{"thread", "interactions", "--cursor", "0:1"}, []string{"--cursor", "0:1"}, false},
-		{[]string{"thread", "interactions", "10", "--cursor", "1234:9007199254740993"}, []string{"10", "--cursor", "1234:9007199254740993"}, false},
-		{[]string{"workspace", "checkpoint", "10", "--entry=11"}, []string{"10", "--entry", "11"}, false},
-		{[]string{"workspace", "diff", "--to", "12", "--from", "11"}, []string{"--from", "11", "--to", "12"}, false},
-		{[]string{"session", "create", "--title", "New session", "--workspace-mode", "MANAGED", "--agent", "1", "--environment", "2"}, []string{"--agent", "1", "--environment", "2", "--key", "GENERATED", "--title", "New session", "--workspace-mode", "MANAGED"}, true},
-		{[]string{"session", "fork", "4", "--at", "6", "--title", "Fork", "--environment", "2", "--workspace-mode", "EXISTING", "--cwd", identity.CWD, "--key", key}, []string{"4", "--at", "6", "--cwd", identity.CWD, "--environment", "2", "--key", key, "--title", "Fork", "--workspace-mode", "EXISTING"}, false},
-		{[]string{"thread", "branch", "10", "--at", "11", "--name", "Alternative", "--message", "one\r\n\ttwo", "--key", key}, []string{"10", "--at", "11", "--key", key, "--message", "one\r\n\ttwo", "--name", "Alternative"}, false},
-		{[]string{"thread", "wait", "10", "--key", key, "--timeout", "0"}, []string{"10", "--key", key, "--timeout", "0"}, false},
-		{[]string{"thread", "approve", "10", "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", "GENERATED"}, true},
-		{[]string{"thread", "deny", "10", "--interaction", "11", "--key", key}, []string{"10", "--interaction", "11", "--key", key}, false},
-		{[]string{"thread", "answer", "10", "--interaction", "11", "--answers", `{"answers":[]}`}, []string{"10", "--answers", `{"answers":[]}`, "--interaction", "11", "--key", "GENERATED"}, true},
-		{[]string{"thread", "decline", "10", "--key", key, "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", key}, false},
-		{[]string{"group", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
-		{[]string{"trash", "delete", "10", "--confirmation", "server-token"}, []string{"10", "--confirmation", "server-token"}, false},
+		{"user.plugin.edit", []string{"user", "plugin", "edit", "sample", "--expect-version", "0", "--data", "{\n}\n"}, []string{"sample", "--data", "{}", "--expect-version", "0"}, false},
+		{"user.agent.share", []string{"user", "agent", "share", "10", "--user", "3"}, []string{"10", "--user", "3"}, false},
+		{"schedule.history", []string{"user", "schedule", "history", "4"}, []string{"4", "--limit", "20"}, false},
+		{"workspace.compare", []string{"thread", "workspace", "compare", "4", "--head", "7"}, []string{"4", "--head", "7"}, false},
+		{"workspace.inspect", []string{"thread", "workspace", "show"}, nil, false},
+		{"thread.interactions", []string{"thread", "interaction", "list", "--cursor", "0:1"}, []string{"--cursor", "0:1"}, false},
+		{"thread.interactions", []string{"thread", "interaction", "list", "10", "--cursor", "1234:9007199254740993"}, []string{"10", "--cursor", "1234:9007199254740993"}, false},
+		{"workspace.checkpoint", []string{"thread", "workspace", "checkpoint", "10", "--entry=11"}, []string{"10", "--entry", "11"}, false},
+		{"workspace.diff", []string{"thread", "workspace", "diff", "--to", "12", "--from", "11"}, []string{"--from", "11", "--to", "12"}, false},
+		{"session.create", []string{"space", "session", "create", "--title", "New session", "--workspace-mode", "MANAGED", "--agent", "1", "--environment", "2"}, []string{"--agent", "1", "--environment", "2", "--key", "GENERATED", "--title", "New session", "--workspace-mode", "MANAGED"}, true},
+		{"session.fork", []string{"thread", "branch", "fork", "4", "--at", "6", "--title", "Fork", "--environment", "2", "--workspace-mode", "EXISTING", "--cwd", identity.CWD, "--key", key}, []string{"4", "--at", "6", "--cwd", identity.CWD, "--environment", "2", "--key", key, "--title", "Fork", "--workspace-mode", "EXISTING"}, false},
+		{"thread.branch", []string{"thread", "branch", "create", "10", "--at", "11", "--name", "Alternative", "--message", "one\r\n\ttwo", "--key", key}, []string{"10", "--at", "11", "--key", key, "--message", "one\r\n\ttwo", "--name", "Alternative"}, false},
+		{"thread.wait", []string{"thread", "execution", "wait", "10", "--key", key, "--timeout", "0"}, []string{"10", "--key", key, "--timeout", "0"}, false},
+		{"thread.approve", []string{"thread", "interaction", "approve", "10", "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", "GENERATED"}, true},
+		{"thread.deny", []string{"thread", "interaction", "deny", "10", "--interaction", "11", "--key", key}, []string{"10", "--interaction", "11", "--key", key}, false},
+		{"thread.answer", []string{"thread", "interaction", "answer", "10", "--interaction", "11", "--answers", `{"answers":[]}`}, []string{"10", "--answers", `{"answers":[]}`, "--interaction", "11", "--key", "GENERATED"}, true},
+		{"thread.decline", []string{"thread", "interaction", "decline", "10", "--key", key, "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", key}, false},
+		{"group.move", []string{"space", "folder", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
+		{"thread.delete", []string{"thread", "branch", "delete", "10", "--confirmation", key}, []string{"10", "--confirmation", key}, false},
 	} {
 		var out bytes.Buffer
 		if err := run(t.Context(), tc.args, &out, nil); err != nil {
@@ -81,33 +86,41 @@ func TestDelegateExecutionContract(t *testing.T) {
 				tc.want[pos] = req.Args[pos]
 			}
 		}
-		if req.Operation != executionipc.Operation(tc.args[0]+"."+tc.args[1]) || !slices.Equal(req.Args, tc.want) || out.String() != "accepted=true\n" {
+		if req.Operation != tc.op || !slices.Equal(req.Args, tc.want) || out.String() != "accepted=true\n" {
 			t.Fatalf("%v: request=%+v, want args %v; stdout=%q", tc.args, req, tc.want, out.String())
 		}
 	}
 
 	before := calls.Load()
+	for _, legacy := range []string{"space show", "space list", "user show", "session export", "group remove 4", "thread status", "thread history 4", "workspace inspect", "trash list", "schedule list", "env cp", "env exec", "cli capabilities"} {
+		if err := run(t.Context(), strings.Fields(legacy), io.Discard, nil); err != unknownCommand {
+			t.Fatalf("expected unknown command for %s: %v", legacy, err)
+		}
+	}
 	for _, args := range [][]string{
-		{"thread", "answer", "10", "--interaction", "11", "--answers", `{"question":"unwrapped"}`},
-		{"thread", "approve", "10", "--interaction", "11", "--key", "invalid"},
-		{"workspace", "inspect", "0"}, {"workspace", "inspect", "01"}, {"workspace", "inspect", "+1"},
-		{"workspace", "inspect", "9223372036854775808"}, {"workspace", "inspect", " 1"},
-		{"thread", "interactions", "--cursor"},
-		{"thread", "interactions", "--cursor", "1:0"},
-		{"thread", "interactions", "--cursor", " 1:2"},
-		{"thread", "interactions", "--cursor", "1:2:3"},
-		{"thread", "interactions", "--cursor", "1:2", "--cursor", "1:3"},
-		{"workspace", "inspect", key}, {"workspace", "checkpoint", "10"},
-		{"session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "EXISTING"},
-		{"session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "MANAGED", "--cwd", identity.CWD},
-		{"thread", "wait", "10", "--key", key, "--timeout", "16"},
-		{"thread", "send", "10", "--control", "2", "--head", "3", "--message", "M"},
-		{"thread", "send", "10", "--control", "2", "--message", "\x00"},
-		{"thread", "send", "10", "--control", "2", "--message", "--key"},
-		{"thread", "send", "10", "--control", "2", "--message", "M", "--message=M"},
-		{"thread", "send", "10", "--control", "2", "--message", "M", "--user", "3"},
-		{"group", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12", "--after", "13"},
-		{"trash", "delete", "10", "--confirm=true"},
+		{"user", "provider", "create", "--data", "{}", "--api-key", "invalid"},
+		{"user", "agent", "edit", "7", "--data", "{}"},
+		{"user", "schedule", "run", "3"},
+		{"thread", "interaction", "answer", "10", "--interaction", "11", "--answers", `{"question":"unwrapped"}`},
+		{"thread", "interaction", "approve", "10", "--interaction", "11", "--key", "invalid"},
+		{"thread", "workspace", "show", "0"}, {"thread", "workspace", "show", "01"}, {"thread", "workspace", "show", "+1"},
+		{"thread", "workspace", "show", "9223372036854775808"}, {"thread", "workspace", "show", " 1"},
+		{"thread", "interaction", "list", "--cursor"},
+		{"thread", "interaction", "list", "--cursor", "1:0"},
+		{"thread", "interaction", "list", "--cursor", " 1:2"},
+		{"thread", "interaction", "list", "--cursor", "1:2:3"},
+		{"thread", "interaction", "list", "--cursor", "1:2", "--cursor", "1:3"},
+		{"thread", "workspace", "show", key}, {"thread", "workspace", "checkpoint", "10"},
+		{"space", "session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "EXISTING"},
+		{"space", "session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "MANAGED", "--cwd", identity.CWD},
+		{"thread", "execution", "wait", "10", "--key", key, "--timeout", "16"},
+		{"thread", "message", "send", "10", "--control", "2", "--head", "3", "--message", "M"},
+		{"thread", "message", "send", "10", "--control", "2", "--message", "\x00"},
+		{"thread", "message", "send", "10", "--control", "2", "--message", "--key"},
+		{"thread", "message", "send", "10", "--control", "2", "--message", "M", "--message=M"},
+		{"thread", "message", "send", "10", "--control", "2", "--message", "M", "--user", "3"},
+		{"space", "folder", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12", "--after", "13"},
+		{"thread", "branch", "delete", "10", "--confirm=true"},
 	} {
 		if err := run(t.Context(), args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
 			t.Errorf("%v: expected usage error, got %v", args, err)
@@ -118,7 +131,7 @@ func TestDelegateExecutionContract(t *testing.T) {
 	}
 
 	var out, stderr bytes.Buffer
-	err = run(t.Context(), []string{"--json", "thread", "send", "10", "--control", "2", "--message", "M"}, &out, nil)
+	err = run(t.Context(), []string{"--json", "thread", "message", "send", "10", "--control", "2", "--message", "M"}, &out, nil)
 	if err == nil || out.Len() != 0 {
 		t.Fatalf("rejected call: stdout %q, error %v", out.String(), err)
 	}
@@ -131,7 +144,7 @@ func TestDelegateExecutionContract(t *testing.T) {
 	if !strings.Contains(stderr.String(), `code="HEAD_CHANGED"`) || !strings.Contains(stderr.String(), `message="Read status again."`) {
 		t.Fatalf("text error lost business details: %s", &stderr)
 	}
-	err = run(t.Context(), []string{"thread", "stop", "10", "--key", key, "--control", "2"}, io.Discard, nil)
+	err = run(t.Context(), []string{"thread", "execution", "stop", "10", "--key", key, "--control", "2"}, io.Discard, nil)
 	stderr.Reset()
 	if err == nil {
 		t.Fatal("expected unknown outcome after failed write")
@@ -142,6 +155,44 @@ func TestDelegateExecutionContract(t *testing.T) {
 	}
 }
 
+func TestCapabilityHelp(t *testing.T) {
+	registry := new(executionipc.Registry)
+	handle, revoke, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 1, ControlID: 2, CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer revoke()
+	server, err := executionipc.Listen(registry, executionTools(func(_ context.Context, _ executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
+		if req.Operation != "cli.capabilities" || len(req.Args) != 0 {
+			t.Errorf("unexpected call: %v", req.Operation)
+		}
+		return json.RawMessage(`{"operations":["thread.status","environment.list"]}`), nil
+	}, nil, nil, nil, nil, nil), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	t.Setenv(executionipc.AddressEnv, server.Addr())
+	t.Setenv(executionipc.HandleEnv, handle)
+	for path, want := range map[string]string{"": "environment\nthread", "thread": "thread branch show", "thread branch": "thread branch show", "thread branch show": "Usage: kk-cli thread branch show", "environment": "environment list"} {
+		var out bytes.Buffer
+		if err := run(t.Context(), append(strings.Fields(path), "--help"), &out, nil); err != nil || !strings.Contains(out.String(), want) || strings.Contains(out.String(), "delete") || strings.Contains(out.String(), "daemon") || strings.Contains(out.String(), "thread history") || strings.Contains(out.String(), "copy") {
+			t.Fatalf("%q: %q %v", path, out.String(), err)
+		}
+	}
+	for _, path := range []string{"space", "thread history", "thread branch delete", "daemon bind", "environment copy", "cli capabilities"} {
+		var out bytes.Buffer
+		if err := run(t.Context(), append(strings.Fields(path), "--help"), &out, nil); err == nil || out.Len() != 0 {
+			t.Fatalf("hidden %q: %q %v", path, out.String(), err)
+		}
+	}
+	t.Setenv(executionipc.AddressEnv, "")
+	var out bytes.Buffer
+	if err := run(t.Context(), nil, &out, nil); err == nil || out.Len() != 0 {
+		t.Fatal("failed open without IPC")
+	}
+}
+
 func TestOfflineCLIHelp(t *testing.T) {
 	t.Setenv(executionipc.AddressEnv, "")
 	t.Setenv(executionipc.HandleEnv, "")
@@ -149,10 +200,10 @@ func TestOfflineCLIHelp(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "Start here: kk-cli space show"},
+		{nil, "Start here: kk-cli space profile show"},
 		{[]string{"--json", "thread", "--help"}, "kk-cli thread history"},
-		{[]string{"thread", "history", "--help"}, "Limit: 1–100 (default 20)"},
-		{[]string{"thread", "interactions", "--help"}, "--cursor CURSOR"},
+		{[]string{"thread", "history", "list", "--help"}, "Limit: 1–100 (default 20)"},
+		{[]string{"thread", "interaction", "list", "--help"}, "--cursor CURSOR"},
 		{[]string{"daemon", "ide-recovery", "--help"}, "--output ABS_PATH"},
 		{[]string{"mcp", "call", "--help"}, "--tool TOOL"},
 	} {

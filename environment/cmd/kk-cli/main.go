@@ -60,32 +60,20 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 }
 
 func runCommand(ctx context.Context, args []string, jsonMode bool, out, stderr io.Writer, readCode func() (string, error)) error {
-	if len(args) == 0 || (len(args) == 1 && wantsHelp(args[0])) {
-		_, err := fmt.Fprintln(out, help)
-		return err
-	}
 	if len(args) == 1 && args[0] == "--version" && !jsonMode {
 		_, err := fmt.Fprintln(out, "kk-cli", config.DaemonVersion)
 		return err
 	}
-	group := args[0]
-	if len(args) == 1 || (len(args) == 2 && wantsHelp(args[1])) {
-		if known, err := groupHelp(out, group); known {
-			return err
+	cmd, raw, known := resolveCommand(args)
+	if !known || len(raw) == 1 && wantsHelp(raw[0]) {
+		if len(args) > 0 && wantsHelp(args[len(args)-1]) {
+			args = args[:len(args)-1]
 		}
-		return cliUsageError("unknown command; see kk-cli --help")
+		return showHelp(ctx, out, args)
 	}
-	action, raw := args[1], args[2:]
-	op := executionipc.Operation(group + "." + action)
-	spec, known := commandSyntax(string(op))
-	if !known {
-		return cliUsageError("unknown subcommand; see kk-cli --help")
-	}
-	if len(raw) == 1 && wantsHelp(raw[0]) {
-		return commandHelp(out, string(op), spec)
-	}
+	op, spec := cmd.op, cmd.spec
 	invalid := cliUsageError("usage: " + commandUsage(string(op), spec))
-	if jsonMode && (group == "daemon" || op == executionipc.EnvExec) {
+	if jsonMode && (args[0] == "daemon" || op == executionipc.EnvExec) {
 		return cliUsageError("this command does not support --json")
 	}
 	if op == executionipc.MCPCall || op == executionipc.MCPList {
