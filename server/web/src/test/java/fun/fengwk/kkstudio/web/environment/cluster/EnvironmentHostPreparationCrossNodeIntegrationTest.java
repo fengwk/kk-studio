@@ -43,6 +43,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -109,6 +110,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -182,6 +184,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private JdbcClusterNodeRegistry clusterNodes;
   @Autowired private HarnessWorkDispatcher ownerWorkers;
+  @Autowired private GatewayConfiguration ownerGateway;
   @Autowired private HikariDataSource ownerPool;
   @Autowired private StudioAccountService accounts;
 
@@ -196,6 +199,29 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private Path daemonLog;
   private boolean workersStarted;
   private boolean ownerWorkersStarted;
+
+  @Test
+  void independentClientsRaceAndReplayOneTurnAcrossNodes() throws Exception {
+    URI owner = startNodes();
+    DaemonHost host = provisionDaemon(owner, "turn-replay");
+    startDaemon(host);
+    var peerGateway = secondContext.getBean(GatewayConfiguration.class);
+    int before = ownerGateway.runs.get() + peerGateway.runs.get();
+    try (var scenario = new CrossNodeTurnReplay(jdbc, owner, secondOrigin(), trustSslContext())) {
+      // Do not borrow the Daemon owner's last connection for the concurrency gate.
+      var gate =
+          new SimpleDriverDataSource(
+              new Driver(), sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
+      var turn = scenario.submitConcurrently(host.environmentId(), fixture.resolve("home"), gate);
+      ownerWorkers.start();
+      ownerWorkersStarted = true;
+      workersStart();
+      awaitTurnEnd(turn.sessionId());
+      awaitExecutionTreeIdle(turn.threadId());
+      scenario.verifyReplayAfterExecution(turn);
+      assertEquals(before + 1, ownerGateway.runs.get() + peerGateway.runs.get());
+    }
+  }
 
   @Test
   void recoversRealManagedCheckoutAfterPreparingNodeExitsBeforeAdmission() throws Exception {
@@ -2050,6 +2076,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
   @Configuration(proxyBeanMethods = false)
   static class GatewayConfiguration {
+    private final AtomicInteger runs = new AtomicInteger();
+
     @Bean
     @Primary
     SingleModelGateway hostRoutingModel() {
@@ -2058,6 +2086,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
               new ModelGateway.Admitted() {
                 @Override
                 public ModelGateway.Outcome run(ModelGateway.Sink sink) {
+                  runs.incrementAndGet();
                   return new ModelGateway.Succeeded(
                       new ProviderCompletion(
                           new ProviderResponse(
