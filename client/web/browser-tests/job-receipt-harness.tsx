@@ -113,7 +113,7 @@ const ENTRIES: HarnessSessionEntryDTO[] = [
     ].join('\n'),
     partial: 'partial diagnostics',
   }),
-  notificationEntry('entry-budget', 'TASK_BUDGET', { used: 49, budget: 50 }),
+  notificationEntry('entry-budget', 'JOB_WAIT_REMINDER', { waitReminder: { elapsedMinutes: 15, jobs: [{ id: 'tests', kind: 'SHELL', elapsedMinutes: 25, title: 'Tests' }] } }),
   notificationEntry('entry-unknown', 'SOMETHING_ELSE', {}),
 ]
 

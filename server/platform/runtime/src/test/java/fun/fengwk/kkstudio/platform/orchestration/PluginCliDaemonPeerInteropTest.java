@@ -122,7 +122,7 @@ class PluginCliDaemonPeerInteropTest {
   private static final Long ACTOR = 468L;
   private static final Long OTHER_ACTOR = 585L;
   private static final Long EXECUTION_ID = 702L;
-  private static final Long TURN_ID = 819L;
+  private static final Long CONTROL_ID = 819L;
   private static final String REGISTRATION_TOKEN = "interop-registration-token";
 
   @TempDir Path workdir;
@@ -170,7 +170,7 @@ class PluginCliDaemonPeerInteropTest {
     when(environments.getById(ENVIRONMENT.value())).thenReturn(new Environment());
     var admittedExecution =
         new ExecutionLookup.Execution(
-            TURN_ID,
+            CONTROL_ID,
             ACTOR,
             sessionId,
             sessionId,
@@ -257,7 +257,7 @@ class PluginCliDaemonPeerInteropTest {
     var pluginCall = new PluginCallOperation(catalog, pluginRegistry, json, storage);
     ExecutionCallHandler calls =
         new ExecutionOperations(
-            ignored -> Optional.of(admittedExecution),
+            id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
             List.of(
                 new PluginListOperation(catalog, pluginRegistry, environments, null, json),
                 pluginCall));
@@ -323,7 +323,8 @@ class PluginCliDaemonPeerInteropTest {
                   new EnvironmentCapabilityCall(EXECUTION_ID.toString(), arguments),
                   Duration.ofSeconds(30),
                   null,
-                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd),
+                  new EnvironmentCapabilityExecutionRequest.Execution(
+                      EXECUTION_ID, CONTROL_ID, cwd),
                   null);
           // This framed-control fixture has no Mux capabilities stream; apply its selection
           // explicitly before invoking a capability.
@@ -359,14 +360,12 @@ class PluginCliDaemonPeerInteropTest {
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);
           assertTrue(tempPath.find(), output);
           Path downloaded = Path.of(tempPath.group(1));
-          assertTrue(
-              downloaded.startsWith(
-                  Path.of(
-                      cwd,
-                      ".kk-studio",
-                      "temp",
-                      DEPLOYMENT_ID.toString(),
-                      ENVIRONMENT.toString())));
+          Path root =
+              Path.of(cwd, ".kk-studio", "temp", DEPLOYMENT_ID.toString(), ENVIRONMENT.toString());
+          assertTrue(downloaded.startsWith(root));
+          assertEquals(root, downloaded.normalize().getParent().getParent());
+          String entry = downloaded.getParent().getFileName().toString();
+          assertEquals(entry, UUID.fromString(entry).toString());
           assertArrayEquals(downloadContent, Files.readAllBytes(downloaded));
           var request = ArgumentCaptor.forClass(PluginTool.Request.class);
           verify(ownedTool).execute(request.capture());

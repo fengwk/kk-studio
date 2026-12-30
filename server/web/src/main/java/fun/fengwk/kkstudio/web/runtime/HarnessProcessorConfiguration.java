@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
+import fun.fengwk.kkstudio.harness.runtime.processor.JobWaitReminders;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -77,7 +78,7 @@ public class HarnessProcessorConfiguration {
 
   /** 模型 HTTP 状态策略现读通道：每次带 HTTP 状态的失败 retry 判定点按冻结 Provider 身份解析，Provider 覆盖优先于系统名单。 */
   @Bean
-  public Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider(
+  public Function<Long, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider(
       SystemSettingsSnapshot systemSettingsSnapshot, ProviderRepository agentProviderRepository) {
     return providerRef -> {
       SystemSettings.AiRuntime aiRuntime = systemSettingsSnapshot.get().aiRuntime();
@@ -115,7 +116,7 @@ public class HarnessProcessorConfiguration {
   public ModelProcessorConfig modelProcessorConfig(
       Supplier<ProcessorLeaseConfig> leaseConfigProvider,
       Supplier<InvocationRetryPolicy> retryPolicyProvider,
-      Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider,
+      Function<Long, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider,
       SystemSettingsSnapshot systemSettingsSnapshot,
       ToolHistoryActionResolver toolHistoryActionResolver,
       SpaceAccess access) {
@@ -172,8 +173,11 @@ public class HarnessProcessorConfiguration {
 
   @Bean
   public ThreadProcessor threadProcessor(
-      HarnessStore store, DriverRegistry driverRegistry, ThreadProcessorConfig config) {
-    return new ThreadProcessor(store, driverRegistry, config);
+      HarnessStore store,
+      DriverRegistry driverRegistry,
+      ThreadProcessorConfig config,
+      JobWaitReminders jobWaitReminders) {
+    return new ThreadProcessor(store, driverRegistry, config, jobWaitReminders);
   }
 
   /** Model 执行线程与定时刷新任务：每个任务一个虚拟线程（执行线程在 Provider 调用期间阻塞）。 */

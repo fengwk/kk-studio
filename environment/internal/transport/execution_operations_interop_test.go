@@ -115,6 +115,8 @@ func studioInteropOperands(t *testing.T, operation string) []string {
 			return "false"
 		case "JSON":
 			return `{}`
+		case "ANSWERS":
+			return `{"answers":{"question":"fixture"}}`
 		default:
 			t.Fatalf("no sample for %s %s", operation, kind)
 			return ""

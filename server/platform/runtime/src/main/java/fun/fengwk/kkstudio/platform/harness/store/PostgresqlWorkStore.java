@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.work.ServiceableRoutes;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -243,6 +244,44 @@ final class PostgresqlWorkStore implements WorkStore {
     return released;
   }
 
+  @Override
+  public void requestAt(WorkTarget target, Instant dueAt) {
+    tx.checkOpen();
+    requireWorkOwnerLocked(target);
+    tx.requireCanLockWork(target);
+    var work = toWork(target, store(target).requestAt(target.id(), dueAt));
+    tx.recordWorkLock(target);
+    tx.notifyWorkChanged(target, work.requiredEnvironmentId());
+  }
+
+  @Override
+  public Optional<JobWait> findJobWait(Long threadId) {
+    return tx.queryOne(
+        "select turn_start_entry_id, control_id, started_at from harness_job_wait where thread_id = ?",
+        (rs, row) ->
+            new JobWait(
+                rs.getObject(1, Long.class),
+                rs.getObject(2, Long.class),
+                rs.getTimestamp(3).toInstant()),
+        threadId);
+  }
+
+  @Override
+  public void putJobWait(Long threadId, JobWait wait) {
+    tx.requireLocked(LockKey.thread(threadId));
+    tx.updateJdbc(
+        """
+        insert into harness_job_wait (thread_id, turn_start_entry_id, control_id, started_at)
+        values (?, ?, ?, ?)
+        on conflict (thread_id) do update set turn_start_entry_id = excluded.turn_start_entry_id,
+          control_id = excluded.control_id, started_at = excluded.started_at, updated_at = statement_timestamp()
+        """,
+        threadId,
+        wait.turnStartEntryId(),
+        wait.controlId(),
+        PostgresqlHarnessRows.timestamp(wait.startedAt()));
+  }
+
   private DurableWorkStore store(WorkTarget target) {
     Objects.requireNonNull(target, "target");
     return store(target.type());
@@ -256,7 +295,8 @@ final class PostgresqlWorkStore implements WorkStore {
 
   private void requireWorkOwnerLocked(WorkTarget target) {
     Long threadId;
-    if (WorkTargetType.THREAD.equals(target.type())) {
+    if (WorkTargetType.THREAD.equals(target.type())
+        || WorkTargetType.JOB_WAIT.equals(target.type())) {
       threadId =
           tx.threads()
               .find(target.id())
@@ -298,7 +338,8 @@ final class PostgresqlWorkStore implements WorkStore {
   }
 
   private boolean targetExists(WorkTarget target) {
-    if (WorkTargetType.THREAD.equals(target.type())) {
+    if (WorkTargetType.THREAD.equals(target.type())
+        || WorkTargetType.JOB_WAIT.equals(target.type())) {
       return tx.queryExists(
           "select exists (select 1 from harness_thread where id = ?)", target.id());
     }

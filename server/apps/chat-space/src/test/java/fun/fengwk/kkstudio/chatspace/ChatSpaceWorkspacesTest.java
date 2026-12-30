@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -37,11 +38,12 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -114,6 +116,9 @@ class ChatSpaceWorkspacesTest {
             }
           });
 
+  private final ChatSpaceRebuildConfirmations confirmations =
+      mock(ChatSpaceRebuildConfirmations.class);
+  private final UUID confirmation = UUID.randomUUID();
   private final ChatSpaceWorkspaces service =
       new ChatSpaceWorkspaces(
           access,
@@ -128,12 +133,14 @@ class ChatSpaceWorkspacesTest {
           runtimes,
           relations,
           rebuildRecovery,
+          confirmations,
           ChatSpaceTestIds::nextId);
   private final HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());
   private final Long executionId = ChatSpaceTestIds.nextId();
 
   @BeforeEach
   void setUp() {
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
     when(access.isMember(ACTOR, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
@@ -236,6 +243,9 @@ class ChatSpaceWorkspacesTest {
     when(hostWorkspace.inspect(any()))
         .thenReturn(new Status(CWD, null, "WORKTREE_GIT_FILE_MISSING"));
     assertTrue(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.MEMBER));
+    assertFalse(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "REPOSITORY_UNAVAILABLE"));
     assertFalse(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
     assertNull(healthy.unavailableReason());
@@ -301,13 +311,16 @@ class ChatSpaceWorkspacesTest {
       when(hostWorkspace.inspect(any())).thenReturn(status);
       assertEquals(
           "WORKSPACE_NOT_INVALIDATED",
-          assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD))
+          assertThrows(
+                  DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
               .reason());
     }
     when(hostWorkspace.inspect(any())).thenReturn(null);
     assertEquals(
         "WORKSPACE_NOT_INVALIDATED",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
     verify(hostWorkspace, never()).rebuild(any(), any());
     verifyNoInteractions(threadOperations);
   }
@@ -318,7 +331,9 @@ class ChatSpaceWorkspacesTest {
         .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.EXISTING, "/shared")));
     assertEquals(
         "WORKSPACE_REBUILD_NOT_MANAGED",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
 
     when(workspaces.find(THREAD))
         .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
@@ -326,7 +341,9 @@ class ChatSpaceWorkspacesTest {
     when(runtime.isTreeConverged(THREAD)).thenReturn(false);
     assertEquals(
         "WORKSPACE_THREAD_BUSY",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
 
     // Timeout while inspecting is propagated and never interpreted as permission to rebuild.
     when(runtime.isTreeConverged(THREAD)).thenReturn(true);
@@ -335,7 +352,9 @@ class ChatSpaceWorkspacesTest {
     when(hostWorkspace.inspect(any())).thenThrow(timeout);
     assertEquals(
         "HOST_PREPARATION_UNAVAILABLE",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
     verify(hostWorkspace, never()).rebuild(any(), any());
     verifyNoInteractions(threadOperations);
   }
@@ -358,7 +377,7 @@ class ChatSpaceWorkspacesTest {
               return "new-baseline-sha";
             });
 
-    ChatSpaceThreadWorkspaceDTO result = service.rebuild(ACTOR, SPACE, THREAD);
+    ChatSpaceThreadWorkspaceDTO result = service.rebuild(ACTOR, SPACE, THREAD, confirmation);
     assertTrue(insideHostIo.get());
     assertEquals("new-baseline-sha", result.commit());
     assertFalse(result.rebuildable());
@@ -376,13 +395,14 @@ class ChatSpaceWorkspacesTest {
 
     doThrow(new IllegalStateException("host offline")).when(hostWorkspace).fenceRebuild(any());
     DomainException failed =
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
+        assertThrows(
+            DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation));
     assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, failed.reason());
     verify(rebuildRecovery, never()).releaseOwned(any(), any());
 
     doNothing().when(hostWorkspace).fenceRebuild(any());
     clearInvocations(rebuildRecovery);
-    assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
+    assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation));
     verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
   }
 
@@ -390,7 +410,7 @@ class ChatSpaceWorkspacesTest {
   void preRebuildArmFailureReleasesWithoutFenceOrRebuild() {
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(hostWorkspace.armRebuild(any())).thenThrow(new IllegalStateException("arm timeout"));
-    assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
+    assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation));
     verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
     verify(hostWorkspace, never()).fenceRebuild(any());
     verify(hostWorkspace, never()).rebuild(any(), any());
@@ -404,7 +424,8 @@ class ChatSpaceWorkspacesTest {
         .when(rebuildRecovery)
         .releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
 
-    assertThrows(IllegalStateException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
+    assertThrows(
+        IllegalStateException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation));
     verify(rebuildRecovery, times(1)).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
     verify(hostWorkspace, never()).fenceRebuild(any());
   }
@@ -417,7 +438,9 @@ class ChatSpaceWorkspacesTest {
     when(versions.isPending(sibling)).thenReturn(true);
     assertEquals(
         "WORKSPACE_THREAD_BUSY",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
     verify(rebuildRecovery, never()).register(any());
     verify(threadOperations, never()).acquire(any(), any(), any(), any(), any());
 
@@ -425,7 +448,9 @@ class ChatSpaceWorkspacesTest {
     when(runtime.isTreeConverged(sibling)).thenReturn(false);
     assertEquals(
         "WORKSPACE_THREAD_BUSY",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
     verify(rebuildRecovery, never()).register(any());
   }
 
@@ -438,6 +463,27 @@ class ChatSpaceWorkspacesTest {
     var active = activeInSpace(executionId, SPACE);
     when(runtime.findActiveExecution(executionId)).thenReturn(Optional.of(active.execution()));
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
+    var expected =
+        new ChatSpaceWorkspaces.RebuildScope(
+            ACTOR,
+            SPACE,
+            new ChatSpaceWorkspaces.Resolved(THREAD, SESSION, ENV, WorkspaceMode.MANAGED, CWD),
+            stamp,
+            "THREAD_BRANCH_MISSING",
+            List.of(THREAD));
+    when(confirmations.issue(expected)).thenReturn(confirmation);
+    AtomicBoolean spent = new AtomicBoolean();
+    doAnswer(
+            call -> {
+              if (!expected.equals(call.getArgument(0))
+                  || !confirmation.equals(call.getArgument(1))
+                  || spent.getAndSet(true)) {
+                throw DomainException.conflict("WORKSPACE_CONFIRMATION_REQUIRED", "Invalid token");
+              }
+              return null;
+            })
+        .when(confirmations)
+        .consume(any(), any());
     var preview = operation.execute(execution, executionId, List.of(THREAD.toString()), "preview");
     String token = json.readTree(preview.getResultJson()).get("confirmation").asString();
     var args = List.of(THREAD.toString(), "--confirmation", token);
@@ -539,10 +585,11 @@ class ChatSpaceWorkspacesTest {
             ? new TurnEndPayload(ChatSpaceTestIds.nextId(), TurnEndOutcome.COMPLETED, false, null)
             : new NotificationPayload(
                 UUID.randomUUID(),
-                NotificationKind.TASK_BUDGET,
+                NotificationKind.JOB_WAIT_REMINDER,
                 ChatSpaceTestIds.nextId(),
                 null,
-                new TaskBudget(1, 10));
+                new JobWaitReminder(
+                    1, List.of(new JobWaitReminder.Item("1", JobKind.SHELL, 10, "Job"))));
     return new Entry(id, SESSION, ChatSpaceTestIds.nextId(), payload, Instant.now());
   }
 

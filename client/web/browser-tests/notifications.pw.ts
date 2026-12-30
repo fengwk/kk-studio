@@ -44,7 +44,7 @@ test('notification preference, permission, cross-tab claim and click', async ({ 
     await expect(winner.getByRole('status').last()).toHaveText(`Fixture conversation: ${outcome === 'FAILED' ? '执行失败' : '执行完成'}`)
     const loser = winner === page ? other : page
     await loser.getByText(outcome, { exact: true }).evaluate((button: HTMLButtonElement) => button.click())
-    await loser.evaluate(() => navigator.locks.request('kk-studio:notifications', () => {}))
+    await loser.evaluate(() => navigator.locks.request('kk-studio:abc00000-0000-4000-8000-000000000001:notifications:fixture', () => {}))
     expect(await loser.evaluate(() => (window as unknown as TestWindow).sent.length)).toBe(0)
     await winner.screenshot({ path: test.info().outputPath(`execution-${outcome.toLowerCase()}.png`) })
   }

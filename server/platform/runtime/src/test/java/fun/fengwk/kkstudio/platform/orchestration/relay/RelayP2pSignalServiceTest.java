@@ -129,7 +129,7 @@ class RelayP2pSignalServiceTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var targetOwner = mock(RelayTarget.class);
     when(targetOwner.authorizeRelay(any()))
-        .thenReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null));
+        .thenReturn(new RelayTarget.RelayAuthorization(target, nextId(), null));
     var connections = mock(RelayConnections.class);
     when(connections.isReady(target)).thenReturn(true);
     var forwarded = new CompletableFuture<P2pSignal>();

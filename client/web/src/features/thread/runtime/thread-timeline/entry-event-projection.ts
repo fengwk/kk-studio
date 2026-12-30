@@ -1,6 +1,6 @@
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { formatAgentLabel } from '@/shared/lib/agent-label'
-import { parseJobReceipt, parseTaskBudget } from './job-facts'
+import { parseJobReceipt, parseJobWaitReminder } from './job-facts'
 import type {
   EntryAuditMessage,
   EntryNotificationMessage,
@@ -149,7 +149,7 @@ export function projectUnknownEntry(entry: HarnessSessionEntryDTO): EntryAuditMe
 
 const NOTIFICATION_TITLE_KEYS: Record<string, TranslationKey> = {
   JOB_RESULT: 'ai.runtime.notification.entry.JOB_RESULTTitle',
-  TASK_BUDGET: 'ai.runtime.notification.entry.TASK_BUDGETTitle',
+  JOB_WAIT_REMINDER: 'ai.runtime.notification.entry.JOB_WAIT_REMINDERTitle',
 }
 
 /**
@@ -169,7 +169,7 @@ export function projectNotificationEntry(
     ? record.sourceThreadId
     : null
   const job = kind === 'JOB_RESULT' ? parseJobReceipt(record.job) : null
-  const budget = kind === 'TASK_BUDGET' ? parseTaskBudget(record) : null
+  const waitReminder = kind === 'JOB_WAIT_REMINDER' ? parseJobWaitReminder(record.waitReminder) : null
   const titleKey = NOTIFICATION_TITLE_KEYS[kind]
   return {
     ...eventFields(
@@ -180,7 +180,7 @@ export function projectNotificationEntry(
       translate('ai.runtime.notification.entry.emptyText'),
     ),
     kind: 'notification',
-    notification: { kind, sourceThreadId, job, budget },
+    notification: { kind, sourceThreadId, job, waitReminder },
   }
 }
 

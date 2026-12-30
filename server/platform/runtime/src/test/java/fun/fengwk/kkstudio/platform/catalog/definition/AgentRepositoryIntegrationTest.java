@@ -60,8 +60,8 @@ class AgentRepositoryIntegrationTest {
     otherOwner = TestIds.next();
     modelId = TestIds.next();
     childId = TestIds.next();
-    insertUser(owner, "owner" + owner.toString().substring(0, 8));
-    insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    insertUser(owner, "owner" + owner);
+    insertUser(otherOwner, "other" + otherOwner);
     for (Long environmentOwner : List.of(owner, otherOwner)) {
       jdbcClient
           .sql(

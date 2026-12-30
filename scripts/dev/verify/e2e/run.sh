@@ -81,7 +81,7 @@ Env:
   E2E_REPORT_ROOT=...     # use a dedicated directory for results-only (default: $REPO_ROOT/reports/e2e)
   DAEMON_ENV_ROOT=...     # optional tool-case work directory; default: $E2E_WORK_DIR/environment
   DAEMON_ENV_NAME=...          # card name for cases and READY wait (default: DEFAULT_DAEMON_ENV_NAME in lib/fixtures.mjs)
-  DAEMON_ENVIRONMENT_ID=...    # card UUID that start_daemon binds and starts (default: 11111111-1111-1111-1111-111111111111)
+  DAEMON_ENVIRONMENT_ID=30     # positive decimal card number, combined with the authenticated deployment UUID
                                # Not derived from DAEMON_ENV_NAME: when run.sh starts a host Daemon, both must point to the same card
 EOF
 }

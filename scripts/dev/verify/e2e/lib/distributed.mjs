@@ -9,9 +9,9 @@ import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 import { redactSecrets } from './redact.mjs'
 
 export const NODE_IDS = ['a', 'b']
-export const ENV_A_ID = '33333333-3333-3333-3333-333333333333'
-export const ENV_B_ID = '44444444-4444-4444-4444-444444444444'
-export const ENV_C_ID = '55555555-5555-5555-5555-555555555555'
+export const ENV_A_ID = '32'
+export const ENV_B_ID = '33'
+export const ENV_C_ID = '34'
 
 // Read the committed lease; the browser projection intentionally hides owner and generation.
 export function readDistributedReadyLease(environmentId) {

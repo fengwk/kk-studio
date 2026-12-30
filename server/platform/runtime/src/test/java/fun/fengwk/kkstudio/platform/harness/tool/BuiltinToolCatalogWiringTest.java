@@ -11,10 +11,10 @@ import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
-import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.HarnessPostgresSpringTestSupport;
 
 /** 验证固定 {@link HarnessCatalog} 及其资源组件各装配一次。 */
-class BuiltinToolCatalogWiringTest extends PostgresSpringTestSupport {
+class BuiltinToolCatalogWiringTest extends HarnessPostgresSpringTestSupport {
 
   @Autowired private HarnessCatalog harnessCatalog;
   @Autowired private ApplicationContext context;

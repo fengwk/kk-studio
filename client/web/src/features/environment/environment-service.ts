@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { request } from '@/shared/api/client'
 import type {
   EnvironmentBindCodeDTO,
@@ -9,17 +10,22 @@ import type {
   EnvironmentUpdateStartDTO,
 } from '@/shared/api/generated/contracts'
 
+function environmentPath(environmentId: string) {
+  if (!isCanonicalPositiveSigned64(environmentId)) throw new Error('Invalid environmentId')
+  return { environmentId }
+}
+
 export const environmentService = {
   listEnvironments: (signal?: AbortSignal): Promise<EnvironmentDTO[]> =>
     request('GET /api/platform/environments', {}, { signal }),
 
   listEnvironmentEvents: (id: string): Promise<EnvironmentEventDTO[]> =>
     request('GET /api/platform/environments/{environmentId}/events', {
-      path: { environmentId: id },
+      path: environmentPath(id),
     }),
 
   getEnvironment: (id: string): Promise<EnvironmentDTO> =>
-    request('GET /api/platform/environments/{environmentId}', { path: { environmentId: id } }),
+    request('GET /api/platform/environments/{environmentId}', { path: environmentPath(id) }),
 
   /**
    * 读取当前有效 owner 的运行快照。CONNECTING 但租约仍有效时也允许读取；
@@ -27,7 +33,7 @@ export const environmentService = {
    */
   getEnvironmentRuntime: (id: string): Promise<EnvironmentRuntimeStatusDTO> =>
     request('GET /api/platform/environments/{environmentId}/runtime', {
-      path: { environmentId: id },
+      path: environmentPath(id),
     }),
 
   /**
@@ -36,7 +42,7 @@ export const environmentService = {
    */
   startEnvironmentUpdate: (id: string): Promise<EnvironmentUpdateStartDTO> =>
     request('POST /api/platform/environments/{environmentId}/update-daemon', {
-      path: { environmentId: id },
+      path: environmentPath(id),
     }),
 
   /** 创建完整卡片：name、note 与 daemonConfig 一次提交。 */
@@ -46,20 +52,20 @@ export const environmentService = {
   /** 整体替换可编辑属性，expectedVersion 参与 CAS。 */
   updateEnvironment: (id: string, data: EnvironmentUpdateDTO): Promise<EnvironmentDTO> =>
     request('PUT /api/platform/environments/{environmentId}', {
-      path: { environmentId: id },
+      path: environmentPath(id),
       body: data,
     }),
 
   /** 签发一次性绑定码。 */
   createBindCode: (id: string, expectedVersion: string): Promise<EnvironmentBindCodeDTO> =>
     request('POST /api/platform/environments/{environmentId}/bind-codes', {
-      path: { environmentId: id },
+      path: environmentPath(id),
       body: { expectedVersion },
     }),
 
   deleteEnvironment: (id: string, expectedVersion: string): Promise<void> =>
     request('DELETE /api/platform/environments/{environmentId}', {
-      path: { environmentId: id },
+      path: environmentPath(id),
       query: { expectedVersion },
     }),
 }

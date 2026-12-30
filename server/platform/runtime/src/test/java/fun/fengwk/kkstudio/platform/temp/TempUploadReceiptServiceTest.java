@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.TestIds;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -24,7 +25,9 @@ class TempUploadReceiptServiceTest {
   @Test
   void readsOnceAndEvaluatesValidityAndArchiveTargetOnTheReturnedSnapshot() {
     TempUploadReceiptRepository repository = mock(TempUploadReceiptRepository.class);
-    var service = new TempUploadReceiptService(repository, TestIds::nextId);
+    var identity = mock(StudioNoiseKeys.class);
+    when(identity.deploymentId()).thenReturn(TestIds.key(42));
+    var service = new TempUploadReceiptService(repository, identity, TestIds::nextId);
     Long receiptId = nextId();
     Long environment = nextId();
     Long session = nextId();
@@ -47,9 +50,10 @@ class TempUploadReceiptServiceTest {
         .thenReturn(Optional.of(active), Optional.of(new Snapshot(receipt, false)));
 
     assertEquals(receipt, service.requireSnapshot(receiptId).receipt());
-    assertEquals(receipt.registration().reference(), service.activeReference(active));
+    assertEquals(
+        receipt.registration().reference(TestIds.key(42)), service.activeReference(active));
     var source = service.archiveSource(active, session);
-    assertEquals(receipt.registration().reference(), source.reference());
+    assertEquals(receipt.registration().reference(TestIds.key(42)), source.reference());
     assertEquals(root, source.rootThreadId());
     assertEquals(
         "TEMP_ARCHIVE_SCOPE",

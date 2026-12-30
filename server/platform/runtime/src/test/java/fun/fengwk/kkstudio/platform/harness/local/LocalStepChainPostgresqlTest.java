@@ -124,7 +124,7 @@ class LocalStepChainPostgresqlTest {
       var statuses = new ArrayList<ThreadRuntimeStatus>();
       var expectedActions = new ArrayList<LocalStepAction>();
       var projected = LocalStepCheckpoint.initial();
-      var projector = new LocalStepProjector(runId, "claude");
+      var projector = new LocalStepProjector("claude");
       for (String frame : frames) {
         var projection = projector.apply(projected, LocalStepProtocol.decode(frame));
         projected = projection.checkpoint();
@@ -544,7 +544,7 @@ class LocalStepChainPostgresqlTest {
       var seed = seedLocalTurn(store, environment, runId);
       var actions = new ArrayList<LocalStepAction>();
       var checkpoint = LocalStepCheckpoint.initial();
-      var projector = new LocalStepProjector(runId, "claude");
+      var projector = new LocalStepProjector("claude");
       for (var packed : recorded) {
         var frame = LocalStepProtocol.decode(packed.toString());
         var projection = projector.apply(checkpoint, frame);
@@ -566,6 +566,7 @@ class LocalStepChainPostgresqlTest {
             var thread = tx.threads().lock(seed.threadId()).orElseThrow();
             tx.commands().loadQueued(thread.id());
             var run = privateStore(tx).lock(runId).orElseThrow();
+            var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
             var written =
                 new LocalHistoryWriter()
                     .write(
@@ -577,9 +578,9 @@ class LocalStepChainPostgresqlTest {
                           throw new AssertionError();
                         },
                         null,
-                        TurnEndReason.USER_STOP);
+                        TurnEndReason.USER_STOP,
+                        data);
             thread = written.thread();
-            var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
             frozen.writeTo(data);
             privateStore(tx).journal(runId, data.toString());
             if (frozen.nativeSession() != null) {

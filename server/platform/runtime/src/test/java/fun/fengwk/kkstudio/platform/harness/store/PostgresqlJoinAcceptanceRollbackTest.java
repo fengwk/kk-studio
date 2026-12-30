@@ -117,28 +117,16 @@ class PostgresqlJoinAcceptanceRollbackTest {
   }
 
   private static Ticket joinRequest(
-      Long invocationId,
-      Long parentThreadId,
-      Long expectedHead,
-      int maxTurns,
-      int concurrentQuota) {
+      Long invocationId, Long parentThreadId, Long expectedHead, int concurrentQuota) {
     return Ticket.task(
-        invocationId,
-        parentThreadId,
-        expectedHead,
-        HASH,
-        "test-agent",
-        maxTurns,
-        3,
-        concurrentQuota,
-        3);
+        invocationId, parentThreadId, expectedHead, HASH, "test-agent", 3, concurrentQuota, 3);
   }
 
   @Test
   void spawnPreflightFailureRollsBackAllTablesWithoutOrphans() {
     Baseline baseline = seedThreadBaseline(store);
     Long joinInvocationId = nextFixtureId();
-    Long childThreadId = nextFixtureId();
+    Long childThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(joinInvocationId);
     long sessionsBefore =
         jdbcTemplate.queryForObject("select count(*) from harness_session", Long.class);
     long entriesBefore =
@@ -151,7 +139,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 runtime,
                 newSessionChild(
                     nextFixtureId(), childThreadId, baseline.threadId(), "run subagent task"),
-                joinRequest(joinInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3),
+                joinRequest(joinInvocationId, baseline.threadId(), baseline.rootEntryId(), 3),
                 (current, input) -> {
                   throw new IllegalStateException("preflight rejected");
                 }));
@@ -180,8 +168,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
   void spawnQuotaExceededRollsBackEntirely() {
     Baseline baseline = seedThreadBaseline(store);
     Long join1InvocationId = nextFixtureId();
-    Ticket join1 =
-        joinRequest(join1InvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 1);
+    Ticket join1 = joinRequest(join1InvocationId, baseline.threadId(), baseline.rootEntryId(), 1);
     ThreadState first =
         SpawnTestSupport.acceptAndJoin(
             runtime,
@@ -195,14 +182,14 @@ class PostgresqlJoinAcceptanceRollbackTest {
         jdbcTemplate.queryForObject("select count(*) from harness_thread", Long.class);
 
     Long join2InvocationId = nextFixtureId();
-    Long child2ThreadId = nextFixtureId();
+    Long child2ThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(join2InvocationId);
     assertThrows(
         SubagentQuotaExceededException.class,
         () ->
             SpawnTestSupport.acceptAndJoin(
                 runtime,
                 newSessionChild(nextFixtureId(), child2ThreadId, baseline.threadId(), "task 2"),
-                joinRequest(join2InvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 1),
+                joinRequest(join2InvocationId, baseline.threadId(), baseline.rootEntryId(), 1),
                 AcceptancePreflight.IDENTITY));
 
     assertEquals(
@@ -224,8 +211,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
   void reusedInvocationIdReplaysWithoutOrphans() {
     Baseline baseline = seedThreadBaseline(store);
     Long sharedInvocationId = nextFixtureId();
-    Ticket join1 =
-        joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3);
+    Ticket join1 = joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 3);
     ThreadState first =
         SpawnTestSupport.acceptAndJoin(
             runtime,
@@ -243,7 +229,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
             runtime,
             newSessionChild(
                 nextFixtureId(), nextFixtureId(), baseline.threadId(), "conflicting subagent"),
-            joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3),
+            joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 3),
             AcceptancePreflight.IDENTITY);
 
     assertEquals(first, replayed);
@@ -269,11 +255,11 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
     Long child1SessionId = nextFixtureId();
     Long join1Id = nextFixtureId();
-    Long child1ThreadId = nextFixtureId();
+    Long child1ThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(join1Id);
 
     Long child2SessionId = nextFixtureId();
     Long join2Id = nextFixtureId();
-    Long child2ThreadId = nextFixtureId();
+    Long child2ThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(join2Id);
 
     CountDownLatch tx1HoldingLock = new CountDownLatch(1);
     CountDownLatch tx1CanCommit = new CountDownLatch(1);
@@ -288,7 +274,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       newSessionChild(
                           child1SessionId, child1ThreadId, baseline.threadId(), "task 1"),
-                      joinRequest(join1Id, baseline.threadId(), baseline.rootEntryId(), 5, 5),
+                      joinRequest(join1Id, baseline.threadId(), baseline.rootEntryId(), 5),
                       (current, input) -> {
                         tx1HoldingLock.countDown();
                         try {
@@ -313,7 +299,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 return SpawnTestSupport.acceptAndJoin(
                     runtime,
                     newSessionChild(child2SessionId, child2ThreadId, baseline.threadId(), "task 2"),
-                    joinRequest(join2Id, baseline.threadId(), baseline.rootEntryId(), 5, 5),
+                    joinRequest(join2Id, baseline.threadId(), baseline.rootEntryId(), 5),
                     AcceptancePreflight.IDENTITY);
               });
 
@@ -361,7 +347,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     Long childSessionId = TestIds.id(5000);
     UUID childCommandKey = TestIds.key(5002);
     Long joinInvocationId = TestIds.id(5003);
-    Long childThreadId = nextFixtureId();
+    Long childThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(joinInvocationId);
     Long parentSessionId = TestIds.id(5004);
     Long parentRootEntryId = TestIds.id(5005);
     Long parentThreadId = TestIds.id(5006);
@@ -394,7 +380,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
     Child request =
         newSession(childSessionId, childThreadId, parentThreadId, childCommandKey, "child task");
-    Ticket join = joinRequest(joinInvocationId, parentThreadId, parentRootEntryId, 5, 3);
+    Ticket join = joinRequest(joinInvocationId, parentThreadId, parentRootEntryId, 3);
 
     CountDownLatch tx1HoldingTreeLock = new CountDownLatch(1);
     CountDownLatch tx1CanCommit = new CountDownLatch(1);
@@ -495,7 +481,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
     Long childSessionId = nextFixtureId();
     Long joinInvocationId = nextFixtureId();
-    Long childThreadId = nextFixtureId();
+    Long childThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(joinInvocationId);
 
     // 1. 正常接受子任务
     ThreadState accepted =
@@ -503,21 +489,21 @@ class PostgresqlJoinAcceptanceRollbackTest {
             runtime,
             newSessionChild(
                 childSessionId, childThreadId, baseline.threadId(), "calculate factorial(5)"),
-            joinRequest(joinInvocationId, baseline.threadId(), parentHeadEntryId, 5, 3),
+            joinRequest(joinInvocationId, baseline.threadId(), parentHeadEntryId, 3),
             AcceptancePreflight.IDENTITY);
     assertNotNull(accepted);
 
     // 2. 插入并回滚一个失败的垃圾请求，验证 PG 表级隔离
     Long abortedSessionId = nextFixtureId();
     Long abortedJoinId = nextFixtureId();
-    Long abortedThreadId = nextFixtureId();
+    Long abortedThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(abortedJoinId);
     assertThrows(
         RuntimeException.class,
         () ->
             SpawnTestSupport.acceptAndJoin(
                 runtime,
                 newSessionChild(abortedSessionId, abortedThreadId, baseline.threadId(), "garbage"),
-                joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 5, 3),
+                joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 3),
                 (current, input) -> {
                   throw new RuntimeException("abort");
                 }));
@@ -661,14 +647,14 @@ class PostgresqlJoinAcceptanceRollbackTest {
     Long childASessionId = TestIds.id(7003);
     UUID childACommandKey = TestIds.key(7005);
     Long joinAInvocationId = TestIds.id(7006);
-    Long childAThreadId = nextFixtureId();
+    Long childAThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(joinAInvocationId);
     Long rootBSessionId = TestIds.id(7010);
     Long rootBRootEntryId = TestIds.id(7011);
     Long rootBThreadId = TestIds.id(7012);
     Long childBSessionId = TestIds.id(7013);
     UUID childBCommandKey = TestIds.key(7015);
     Long joinBInvocationId = TestIds.id(7016);
-    Long childBThreadId = nextFixtureId();
+    Long childBThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(joinBInvocationId);
 
     seedRootThread(rootASessionId, rootARootEntryId, rootAThreadId);
     seedRootThread(rootBSessionId, rootBRootEntryId, rootBThreadId);
@@ -792,7 +778,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
   private static Ticket globalJoinRequest(
       Long invocationId, Long parentThreadId, Long expectedHead, int globalCap) {
     return Ticket.task(
-        invocationId, parentThreadId, expectedHead, HASH, "test-agent", 5, 3, 5, globalCap);
+        invocationId, parentThreadId, expectedHead, HASH, "test-agent", 3, 5, globalCap);
   }
 
   private int incompleteSubagentJoins() {

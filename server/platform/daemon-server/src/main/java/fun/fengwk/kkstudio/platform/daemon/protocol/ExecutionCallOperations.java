@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireJsonObject;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -63,10 +64,10 @@ public final class ExecutionCallOperations {
           studio("thread.abandon", "ID", "execution:ID expect-version:VERSION"),
           studio("thread.yolo", "ID", "enabled:BOOL expect-version:VERSION"),
           studio("thread.cancel-job", "ID", "control:ID job:ID"),
-          studio("thread.approve", "ID", "interaction:ID"),
-          studio("thread.deny", "ID", "interaction:ID"),
-          studio("thread.answer", "ID", "interaction:ID answers:JSON"),
-          studio("thread.decline", "ID", "interaction:ID"),
+          studio("thread.approve", "ID", "interaction:ID key:UUID"),
+          studio("thread.deny", "ID", "interaction:ID key:UUID"),
+          studio("thread.answer", "ID", "interaction:ID answers:ANSWERS key:UUID"),
+          studio("thread.decline", "ID", "interaction:ID key:UUID"),
           studio("workspace.inspect", "ID?", ""),
           studio("workspace.checkpoint", "ID?", "entry:ID"),
           studio("workspace.diff", "ID?", "from:ID to:ID"),
@@ -229,6 +230,7 @@ public final class ExecutionCallOperations {
       case "BOOL" -> value.equals("true") || value.equals("false");
       case "SWITCH" -> value.equals("true");
       case "JSON" -> validJsonObject(value);
+      case "ANSWERS" -> validAnswers(value);
       case "IDS" -> {
         for (String part : value.split(",", -1)) {
           if (!positiveId(part)) {
@@ -240,6 +242,16 @@ public final class ExecutionCallOperations {
       case "TEXT", "NAME", "MESSAGE", "QUERY", "TOKEN" -> true;
       default -> throw new IllegalStateException("Unknown execution operand kind");
     };
+  }
+
+  private static boolean validAnswers(String value) {
+    try {
+      var wrapped = JsonValues.readTree(value);
+      var answers = wrapped.path("answers");
+      return wrapped.isObject() && wrapped.size() == 1 && (answers.isArray() || answers.isObject());
+    } catch (IllegalArgumentException invalid) {
+      return false;
+    }
   }
 
   private static boolean validJsonObject(String value) {

@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
-import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -191,9 +190,6 @@ class TurnPreparationTest {
     assertEquals("LOCAL_SKILLS_UNSUPPORTED", unsupported.reason());
 
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
-    // Local prompts do not use the Builtin CLI catalog.
-    assertEquals(List.of(), prepared.collaboration().mcpServers());
-    assertEquals(List.of(), prepared.collaboration().pluginNames());
     assertEquals(stamp, prepared.hostStamp());
     verify(skills).sync(stamp, List.of(SKILL), false);
     verify(hostQueries, times(1))
@@ -201,6 +197,18 @@ class TurnPreparationTest {
     String frozen;
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {
+      var otherActor =
+          preparation.select(
+              selection.purpose(),
+              nextTestId(),
+              selection.target(),
+              selection.spaceId(),
+              selection.placement(),
+              selection.agent());
+      assertEquals(
+          "TURN_AUTHORIZATION_CHANGED",
+          assertThrows(DomainException.class, () -> preparation.freeze(prepared, otherActor))
+              .reason());
       frozen = preparation.freeze(prepared, selection);
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
@@ -213,13 +221,30 @@ class TurnPreparationTest {
     assertTrue(localNode.required("runtimeCapabilities").required("approvals").asBoolean());
     String reminder = localNode.required("platformPrompt").asString();
     assertTrue(reminder.contains("<job_result>"), reminder);
-    assertEquals(
-        PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
-            .formatted(SESSION, THREAD, ENVIRONMENT)
-            .stripTrailing(),
-        reminder);
-    String appendPrompt = SkillsPrompt.local(List.of(skill));
-    assertEquals(appendPrompt, localNode.required("skillsPrompt").asString());
+    assertTrue(reminder.contains("kk-cli mcp list"));
+    assertTrue(reminder.contains("kk-cli mcp call SERVER --tool TOOL"));
+    assertTrue(reminder.contains("kk-cli space show"));
+    assertTrue(
+        reminder.endsWith(
+            "<environment os=\"linux\" arch=\"x86_64\" cwd=\"/work/&amp;&lt;project&gt;\"/>"));
+    for (String absent :
+        List.of(
+            "Alpha",
+            "zeta",
+            "kk-cli plugin list",
+            "Work &amp;",
+            SESSION.toString(),
+            THREAD.toString(),
+            ENVIRONMENT.toString(),
+            "Agent Loop",
+            "host_rules")) {
+      assertTrue(!reminder.contains(absent), reminder);
+    }
+    String appendPrompt = localNode.required("skillsPrompt").asString();
+    assertTrue(
+        appendPrompt.contains(
+            "<skill name=\"review\" location=\"/skills/review/SKILL.md\">Review changes</skill>"),
+        appendPrompt);
 
     var compactionSelection =
         new TurnPreparation.Selection(
@@ -250,7 +275,7 @@ class TurnPreparationTest {
     }
     var replacedLocal = HarnessJson.STRICT_DECIMAL.readTree(replacedFrozen).required("local");
     assertEquals(
-        SkillsPrompt.local(
+        SkillsPrompt.render(
             List.of(
                 new HostAgentContext.Skill(
                     "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),

@@ -41,7 +41,7 @@ import java.util.UUID;
 class EnvironmentHostPreparationRoutingServiceTest {
 
   private static final HostStamp STAMP = new HostStamp(EnvironmentId.parse("1"), UUID.randomUUID());
-  private static final Long OWNER = TestIds.id(144);
+  private static final UUID OWNER = TestIds.key(144);
 
   private final EnvironmentHostRoutes routes = mock(EnvironmentHostRoutes.class);
   private final EnvironmentHostPreparationAdapter local =

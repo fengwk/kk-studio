@@ -31,6 +31,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -47,6 +49,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import javax.imageio.ImageIO;
@@ -87,6 +90,8 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private InMemoryS3StorageService s3;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private SessionBlobRefManager refs;
+  @Autowired private PlatformTransactionManager transactions;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private SkillRelay skills;
@@ -163,47 +168,55 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             Long.valueOf(blobId)));
 
     // The same upload remains consumable by its owner after the rejected cross-user attempt.
-    String aliceSession = createdSessionId(alice, aliceSpace, attachmentMessage(source.id()));
+    JsonNode created =
+        json(
+            createSession(alice, aliceSpace, attachmentMessage(source.id()))
+                .andExpect(status().isOk())
+                .andReturn());
+    String aliceSession = created.required("sessionId").asString();
     assertEquals(
         1,
         count(
             "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
             Long.valueOf(aliceSession),
             Long.valueOf(blobId)));
-    // Text blobs have no generated preview object. Presigning is authorization against an ACTIVE
-    // blob (StorageBlobManager.presignPreviewUrl); seed the object so the in-memory fixture also
-    // models a usable preview URL target.
-    s3.putDirect(StorageObjectKeys.blobPreview(Long.valueOf(blobId)), CONTENT, "image/webp");
-    String token = token(aliceSession, blobId);
-    signFile(alice, token, "download-url").andExpect(status().isOk());
-    signFile(alice, token, "preview-url").andExpect(status().isOk());
-
-    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
-    signSession(bob, aliceSession, blobId, "preview-url").andExpect(status().isNotFound());
-    signSession(bob, bobSession, blobId, "download-url").andExpect(status().isNotFound());
-    signSession(bob, bobSession, blobId, "preview-url").andExpect(status().isNotFound());
-    getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
-    getResource(alice, token).andExpect(status().isOk());
-    getResource(bob, bobSession, blobId).andExpect(status().isNotFound());
-
-    // A formal file credential authorizes the read; a bare Blob and Session pair never does.
-    Long bobId = userId("attach-owner-b");
-    addMember(aliceSpace, bobId);
-    signFile(bob, token, "download-url").andExpect(status().isOk());
-    MvcResult stream = getResource(bob, token).andExpect(request().asyncStarted()).andReturn();
-    mvc.perform(asyncDispatch(stream))
-        .andExpect(status().isOk())
-        .andExpect(content().bytes(CONTENT));
-    getResource(bob, bobSession, blobId).andExpect(status().isNotFound());
-    deleteWithOrigin("/api/chat-spaces/" + aliceSpace + "/members/" + bobId, administrator)
-        .andExpect(status().isOk());
-    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
-    getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
-
-    signFile(alice, UUID.randomUUID().toString(), "download-url").andExpect(status().isNotFound());
+    // A bare Blob and Session pair never authorizes a read, even for the Session owner.
+    String legacy = "/api/harness/sessions/" + aliceSession;
+    postJson(legacy + "/blobs/" + blobId + "/download-url", alice, "")
+        .andExpect(status().isNotFound());
+    postJson(legacy + "/blobs/" + blobId + "/preview-url", alice, "")
+        .andExpect(status().isNotFound());
+    mvc.perform(get(legacy + "/resources/" + blobId).cookie(alice))
+        .andExpect(status().isNotFound());
 
     Upload disposable = complete(alice, upload(alice, "delete-me.txt"));
     deleteWithOrigin(uploadPath(disposable.id()), alice).andExpect(status().isNoContent());
+
+    // The real Thread endpoint is the ACL witness; possession of its file token is independent.
+    String threadPath = "/api/harness/threads/" + created.required("threadId").asString();
+    mvc.perform(get(threadPath).cookie(alice)).andExpect(status().isOk());
+    mvc.perform(get(threadPath).cookie(bob)).andExpect(status().isNotFound());
+    String token = token(aliceSession, blobId);
+    getResource(null, token).andExpect(status().isUnauthorized());
+    signFile(null, token, "download-url").andExpect(status().isUnauthorized());
+    signFile(null, token, "preview-url").andExpect(status().isUnauthorized());
+    signFile(bob, token, "download-url").andExpect(status().isOk());
+    // Text blobs do not generate previews; supply the presigned object's target in this fixture.
+    s3.putDirect(StorageObjectKeys.blobPreview(Long.valueOf(blobId)), CONTENT, "image/webp");
+    signFile(bob, token, "preview-url").andExpect(status().isOk());
+    assertResourceBytes(bob, token);
+
+    Long bobId = userId("attach-owner-b");
+    addMember(aliceSpace, bobId);
+    mvc.perform(get(threadPath).cookie(bob)).andExpect(status().isOk());
+    deleteWithOrigin("/api/chat-spaces/" + aliceSpace + "/members/" + bobId, administrator)
+        .andExpect(status().isOk());
+    mvc.perform(get(threadPath).cookie(bob)).andExpect(status().isNotFound());
+    assertResourceBytes(bob, token);
+
+    postJson("/api/auth/logout", bob, "").andExpect(status().isNoContent());
+    getResource(bob, token).andExpect(status().isUnauthorized());
+    signFile(alice, UUID.randomUUID().toString(), "download-url").andExpect(status().isNotFound());
   }
 
   @Test
@@ -242,9 +255,11 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1, count("select count(*) from storage_upload where cleanup_requested_at is null"));
     signFile(bob, token(session, kept.blobId()), "download-url").andExpect(status().isOk());
-    signSession(bob, session, omitted.blobId(), "download-url").andExpect(status().isNotFound());
-    signSession(bob, session, omitted.blobId(), "preview-url").andExpect(status().isNotFound());
-    getResource(bob, session, omitted.blobId()).andExpect(status().isNotFound());
+    assertEquals(
+        0,
+        count(
+            "select count(*) from storage_file_grant where blob_id = ?",
+            Long.valueOf(omitted.blobId())));
   }
 
   private static byte[] png(int color) throws Exception {
@@ -294,7 +309,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     String aliceSession = createdSessionId(alice, aliceSpace, attachmentMessage(source.id()));
     // Alice's consumed upload no longer proves a current holding even though the Blob remains live.
     pendingId(reserve(alice, "consumed-proof.txt", source.id()));
-    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
+    String aliceToken = token(aliceSession, blobId);
 
     // Bob gets an independent, consumable upload only after submitting the matching bytes.
     putBytes(bobPending, CONTENT);
@@ -310,8 +325,30 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     String bobSpace = createSpace("Bob", "attach-owner-b");
     String bobSession = createdSessionId(bob, bobSpace, attachmentMessage(bobUpload.id()));
     assertEquals(3, blobRefCount(blobId));
-    signFile(bob, token(bobSession, blobId), "download-url").andExpect(status().isOk());
-    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
+    String bobToken = token(bobSession, blobId);
+    assertNotEquals(aliceToken, bobToken);
+    signFile(bob, bobToken, "download-url").andExpect(status().isOk());
+
+    // A different Session's hold preserves the shared credential, but a READY upload alone does
+    // not.
+    releaseRef(aliceSession, blobId);
+    assertEquals(2, blobRefCount(blobId));
+    assertResourceBytes(bob, aliceToken);
+    releaseRef(bobSession, blobId);
+    assertEquals(1, blobRefCount(blobId));
+    assertEquals(
+        Long.valueOf(blobId),
+        jdbc.queryForObject(
+            "select blob_id from storage_upload where id = ? and cleanup_requested_at is null",
+            Long.class,
+            Long.valueOf(reuse.required("id").asString())));
+    signFile(bob, bobToken, "download-url").andExpect(status().isNotFound());
+    signFile(bob, aliceToken, "download-url").andExpect(status().isNotFound());
+    signFile(bob, aliceToken, "preview-url").andExpect(status().isNotFound());
+    getResource(bob, aliceToken).andExpect(status().isNotFound());
+    assertEquals(
+        0,
+        count("select count(*) from storage_file_grant where blob_id = ?", Long.valueOf(blobId)));
   }
 
   private JsonNode reserve(Cookie user, String filename, String reuseUploadId) throws Exception {
@@ -434,10 +471,11 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private String token(String sessionId, String blobId) {
     return jdbc.queryForObject(
         """
-        select distinct t.value from harness_entry e
-        cross join lateral jsonb_array_elements_text(jsonb_path_query_array(e.payload, '$.**.fileToken')) t(value)
+        select t.value from harness_thread_command c
+        join harness_thread h on h.id = c.thread_id
+        cross join lateral jsonb_array_elements_text(jsonb_path_query_array(c.payload, '$.**.fileToken')) t(value)
         join storage_file_grant g on g.token_hash = encode(sha256(convert_to(t.value,'UTF8')), 'hex')
-        where e.session_id = ? and g.blob_id = ? limit 1
+        where h.session_id = ? and g.blob_id = ? limit 1
         """,
         String.class,
         Long.valueOf(sessionId),
@@ -449,21 +487,24 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private ResultActions getResource(Cookie user, String token) throws Exception {
-    return mvc.perform(
-        get("/api/harness/files").param("fileToken", token).cookie(user).header("Origin", ORIGIN));
+    var request = get("/api/harness/files").param("fileToken", token).header("Origin", ORIGIN);
+    if (user != null) {
+      request.cookie(user);
+    }
+    return mvc.perform(request);
   }
 
-  private ResultActions signSession(Cookie user, String sessionId, String blobId, String action)
-      throws Exception {
-    return postJson(
-        "/api/harness/sessions/" + sessionId + "/blobs/" + blobId + "/" + action, user, "");
+  private void assertResourceBytes(Cookie user, String token) throws Exception {
+    var stream = getResource(user, token).andExpect(request().asyncStarted()).andReturn();
+    mvc.perform(asyncDispatch(stream))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(CONTENT));
   }
 
-  private ResultActions getResource(Cookie user, String sessionId, String blobId) throws Exception {
-    return mvc.perform(
-        get("/api/harness/sessions/{sessionId}/resources/{resourceId}", sessionId, blobId)
-            .cookie(user)
-            .header("Origin", ORIGIN));
+  private void releaseRef(String sessionId, String blobId) {
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            ignored -> refs.releaseRef(Long.valueOf(sessionId), Long.valueOf(blobId)));
   }
 
   private ResultActions postJson(String path, Cookie user, String body) throws Exception {

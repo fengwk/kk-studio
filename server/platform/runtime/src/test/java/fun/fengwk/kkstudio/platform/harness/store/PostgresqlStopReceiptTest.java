@@ -19,14 +19,15 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -194,10 +195,14 @@ class PostgresqlStopReceiptTest {
                 new NotificationCommandPayload(
                     new NotificationPayload(
                         UUID.randomUUID(),
-                        NotificationKind.TASK_BUDGET,
+                        NotificationKind.JOB_WAIT_REMINDER,
                         receipt.threadId(),
                         null,
-                        new TaskBudget(1, 10)))));
+                        new JobWaitReminder(
+                            1,
+                            List.of(
+                                new JobWaitReminder.Item(
+                                    "job", JobKind.SHELL, 10, "Shell job")))))));
       }
       tx.commands().insert(commands);
       List<ThreadCommand> cancelled = new ArrayList<>(commands.size());

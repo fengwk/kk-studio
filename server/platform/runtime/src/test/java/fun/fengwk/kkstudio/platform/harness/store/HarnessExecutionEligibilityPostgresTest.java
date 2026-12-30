@@ -126,7 +126,7 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, registration_token_hash, config)
-        values (?, ?, 'fixture', repeat(replace(?, '-', ''), 2), '{}'::jsonb)
+        values (?, ?, 'fixture', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{}'::jsonb)
         """,
         id,
         owner,
@@ -181,7 +181,7 @@ class HarnessExecutionEligibilityPostgresTest {
                         WorkTargetType.THREAD,
                         UUID.randomUUID(),
                         Duration.ofMinutes(1),
-                        nextFixtureId())
+                        UUID.randomUUID())
                     .orElseThrow());
     assertEquals(old, claim.target().id());
 
@@ -323,7 +323,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   root,
                   tx.nextId(),
                   1,
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
@@ -379,7 +379,7 @@ class HarnessExecutionEligibilityPostgresTest {
                             sequence,
                             new UserMessageCommandPayload(
                                 AgentMessage.user("input"), childInputIdentity, null, null),
-                            tx.nextId(),
+                            UUID.randomUUID(),
                             "0".repeat(64),
                             null,
                             null,
@@ -393,8 +393,6 @@ class HarnessExecutionEligibilityPostgresTest {
                           root,
                           child,
                           sequence,
-                          null,
-                          0,
                           null,
                           null,
                           null,
@@ -460,7 +458,7 @@ class HarnessExecutionEligibilityPostgresTest {
         insert into harness_control_authorization (
             control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
             environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch)
-        select 900001, a.session_id, a.thread_id, cast(? as bigint), a.space_id, a.agent_id,
+        select 900000 + row_number() over (), a.session_id, a.thread_id, cast(? as bigint), a.space_id, a.agent_id,
             a.agent_owner_id, a.driver_id, a.environment_id, a.environment_owner_id, a.cwd,
             a.delegation_path, a.authorization_epoch
         from harness_control_authorization a cross join generate_series(1, 4000)
@@ -470,8 +468,8 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
-        select 900002, session_id, parent_entry_id, kind,
-            jsonb_set(payload, '{identity}', to_jsonb('900003'::text)), path_turn_count, path_tool_call_count
+        select 910000 + generate_series, session_id, parent_entry_id, kind,
+            jsonb_set(payload, '{identity}', to_jsonb((900000 + generate_series)::text)), path_turn_count, path_tool_call_count
         from harness_entry cross join generate_series(1, 4000) where id = ?
         """,
         start);
@@ -498,8 +496,8 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
-        select 900004, session_id, id, 'TURN_END',
-            jsonb_build_object('turnStartEntryId', '900005', 'reason', 'COMPLETED', 'continueModel', false),
+        select 920000 + generate_series, session_id, id, 'TURN_END',
+            jsonb_build_object('turnStartEntryId', (930000 + generate_series)::text, 'reason', 'COMPLETED', 'continueModel', false),
             path_turn_count, path_tool_call_count
         from harness_entry cross join generate_series(1, 4000) where id = ?
         """,
@@ -573,7 +571,7 @@ class HarnessExecutionEligibilityPostgresTest {
                               1,
                               new UserMessageCommandPayload(
                                   AgentMessage.user("child"), childIdentity, null, null),
-                              tx.nextId(),
+                              UUID.randomUUID(),
                               "0".repeat(64),
                               null,
                               null,
@@ -586,8 +584,6 @@ class HarnessExecutionEligibilityPostgresTest {
                           root,
                           childId,
                           1,
-                          null,
-                          0,
                           null,
                           null,
                           null,
@@ -706,7 +702,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   root,
                   tx.nextId(),
                   1,
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
@@ -857,7 +853,7 @@ class HarnessExecutionEligibilityPostgresTest {
           root,
           tx.nextId(),
           1,
-          tx.nextId(),
+          UUID.randomUUID(),
           ExecutionExitKind.LOCAL_EXECUTION,
           null,
           EnvironmentId.of(environment),
@@ -942,7 +938,7 @@ class HarnessExecutionEligibilityPostgresTest {
                       root,
                       tx.nextId(),
                       1,
-                      tx.nextId(),
+                      UUID.randomUUID(),
                       ExecutionExitKind.LOCAL_EXECUTION,
                       null,
                       EnvironmentId.of(environment),

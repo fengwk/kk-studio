@@ -40,7 +40,7 @@ const SAMPLE_PROVIDER: ProviderDTO = {
 /** 工具目录候选：不带来源分组。 */
 const SAMPLE_TOOLS: ToolCatalogEntryDTO[] = [
   { name: 'read', description: 'Read workspace files' },
-  { name: 'web_search', description: 'Search the public web' },
+  { name: 'grep', description: 'Search workspace file contents' },
 ]
 
 /** 离线子代理目录：来源是全局 Agent 定义。 */

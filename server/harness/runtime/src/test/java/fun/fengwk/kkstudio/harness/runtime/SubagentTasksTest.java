@@ -52,20 +52,18 @@ class SubagentTasksTest {
         prompt,
         "agent",
         null,
-        null,
         "delegated task",
         "call-1",
         TestIds.id(100_000L + (invocation)));
   }
 
   private static SubagentTaskRequest resumeRequest(
-      Long invocation, Long parentId, String prompt, Integer maxTurns, Long childId) {
+      Long invocation, Long parentId, String prompt, Long childId) {
     return new SubagentTaskRequest(
         invocation,
         parentId,
         prompt,
         null,
-        maxTurns,
         childId,
         null,
         "call-resume",
@@ -78,7 +76,6 @@ class SubagentTasksTest {
         request,
         parentHead,
         HarnessRuntimeTestSupport.settings().agentId(),
-        request.maxTurns(),
         maxDepth,
         maxChildren,
         maxThreads,
@@ -119,7 +116,6 @@ class SubagentTasksTest {
             request,
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
-            null,
             5,
             5,
             5,
@@ -139,7 +135,7 @@ class SubagentTasksTest {
     SubagentTaskReceipt initial =
         runtime.startSubagentTask(start(newRequest(TestIds.id(200), parent.threadId(), "initial")));
     SubagentTaskRequest appendReq =
-        resumeRequest(TestIds.id(201), parent.threadId(), "more", null, initial.threadId());
+        resumeRequest(TestIds.id(201), parent.threadId(), "more", initial.threadId());
 
     SubagentTaskReceipt appended = runtime.appendSubagentTask(appendReq).orElseThrow();
     assertTrue(appended.appended());
@@ -161,7 +157,7 @@ class SubagentTasksTest {
   void idleChildAppendReturnsEmptyWhileStartCreatesNewTaskOnSameThread() {
     Long childId = seedIdleSubagent(parent.threadId());
     SubagentTaskRequest appendReq =
-        resumeRequest(TestIds.id(301), parent.threadId(), "next", null, childId);
+        resumeRequest(TestIds.id(301), parent.threadId(), "next", childId);
     assertTrue(runtime.appendSubagentTask(appendReq).isEmpty());
 
     SubagentTaskStart create =
@@ -171,14 +167,12 @@ class SubagentTasksTest {
                 parent.threadId(),
                 "next",
                 null,
-                null,
                 childId,
                 "continued title",
                 null,
                 childId == null ? TestIds.id(100_000L + (TestIds.id(301))) : null),
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
-            7,
             5,
             5,
             5,
@@ -192,24 +186,17 @@ class SubagentTasksTest {
   }
 
   @Test
-  void rejectsForeignParentAndMaxTurnsOnAppendWithoutWriting() {
+  void rejectsForeignParentOnAppendWithoutWriting() {
     SubagentTaskReceipt initial =
         runtime.startSubagentTask(start(newRequest(TestIds.id(400), parent.threadId(), "initial")));
     SubagentTaskRequest wrongParent =
-        resumeRequest(TestIds.id(401), TestIds.id(999), "more", null, initial.threadId());
+        resumeRequest(TestIds.id(401), TestIds.id(999), "more", initial.threadId());
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(wrongParent));
 
-    SubagentTaskRequest explicitMaxTurns =
-        resumeRequest(TestIds.id(402), parent.threadId(), "more", 4, initial.threadId());
-    SubagentTaskRejectedException error =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> runtime.startSubagentTask(start(explicitMaxTurns)));
-    assertEquals("max_turns does not apply when appending to a running task", error.getMessage());
     assertEquals(
         2L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
-    assertTrue(findJoin(store, TestIds.id(402)).isEmpty());
+    assertTrue(findJoin(store, TestIds.id(401)).isEmpty());
   }
 
   @Test
@@ -224,7 +211,6 @@ class SubagentTasksTest {
                 parent.threadId(),
                 "task",
                 "agent",
-                null,
                 null,
                 "delegated task",
                 null,
@@ -299,7 +285,6 @@ class SubagentTasksTest {
             request,
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
-            null,
             5,
             5,
             5,

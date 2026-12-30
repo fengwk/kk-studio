@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -49,6 +50,16 @@ func ValidExecutionValue(kind, value string) bool {
 		return value == "true"
 	case "JSON":
 		return jsonField(value, "executionCall.args", 4096*4, true) == nil
+	case "ANSWERS":
+		if !ValidExecutionValue("JSON", value) {
+			return false
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(value), &fields) != nil || len(fields) != 1 {
+			return false
+		}
+		answers := fields["answers"]
+		return len(answers) != 0 && (answers[0] == '{' || answers[0] == '[')
 	case "IDS":
 		for _, part := range strings.Split(value, ",") {
 			if !id.Valid(part) {

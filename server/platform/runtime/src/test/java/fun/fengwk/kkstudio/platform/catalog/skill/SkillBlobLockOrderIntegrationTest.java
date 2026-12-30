@@ -76,8 +76,9 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
         jdbc.queryForList("select blob_id from skill order by blob_id", Long.class);
     Long low = ordered.getFirst();
     Long high = ordered.getLast();
-    assertThat(low.getMostSignificantBits()).isPositive();
-    assertThat(high.getMostSignificantBits()).isNegative();
+    assertThat(ordered).hasSize(16).doesNotHaveDuplicates();
+    assertThat(low).isPositive();
+    assertThat(high).isGreaterThan(low);
 
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
@@ -95,7 +96,7 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
                       }));
       assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
       Future<?> batch =
-          pool.submit(() -> tx.executeWithoutResult(status -> blobs.lockBlobs(List.of(low, high))));
+          pool.submit(() -> tx.executeWithoutResult(status -> blobs.lockBlobs(List.of(high, low))));
       awaitLockWaiters(1);
       List<SkillRemovalConfirmationDTO> removals =
           repository.skills().stream()

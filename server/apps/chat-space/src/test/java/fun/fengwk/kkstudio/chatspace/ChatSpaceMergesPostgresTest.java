@@ -308,10 +308,10 @@ class ChatSpaceMergesPostgresTest {
                                         """
                                         insert into harness_thread_command
                                           (thread_id, sequence, kind, submitted_by_user_id, payload,
-                                           idempotency_key, request_hash)
+                                           key_kind, idempotency_key, request_hash)
                                         values (:thread, :sequence, 'USER_MESSAGE', :actor,
                                                 jsonb_build_object('identity', cast(:control as text)),
-                                                :commandKey, :hash)
+                                                'MERGE', :commandKey, :hash)
                                         """)
                                     .param("thread", targetThread)
                                     .param("sequence", sequence)
@@ -524,7 +524,7 @@ class ChatSpaceMergesPostgresTest {
                 headKind.equals("STOP")
                     ? "{\"reason\":\"USER_STOP\"}"
                     : headKind.equals("NOTIFICATION")
-                        ? "{\"kind\":\"TASK_BUDGET\",\"used\":0,\"budget\":1}"
+                        ? "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":{\"elapsedMinutes\":0,\"jobs\":[{\"id\":\"1\",\"kind\":\"SHELL\",\"elapsedMinutes\":1}]}}"
                         : "{}");
     Long sourceNonTurn = insertEntry(rootEntry, "SETTINGS", "{}");
     setThreadHead(targetId, nonTurnEndHead, "RUNNABLE");

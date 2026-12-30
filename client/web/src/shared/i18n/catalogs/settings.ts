@@ -457,14 +457,6 @@ export const settingsCatalog = {
     'en-US': 'Pending Application',
     'zh-CN': '待应用',
   },
-  'plugins.capabilities': {
-    'en-US': 'Active Capabilities',
-    'zh-CN': '生效能力',
-  },
-  'plugins.capabilities.none': {
-    'en-US': 'None',
-    'zh-CN': '无',
-  },
   'plugins.connectionCheck': {
     'en-US': 'Check Connection',
     'zh-CN': '检查连接',
@@ -806,13 +798,13 @@ export const settingsCatalog = {
     'en-US': 'Global limit on concurrent subagents across all conversation sessions. Set to 0 for no global cap.',
     'zh-CN': '全系统所有会话中同时运行的子 Agent 任务总数上限。设为 0 表示不设全局上限。',
   },
-  'settings.field.aiRuntime.subagentMaxTurns': {
-    'en-US': 'Max turns',
-    'zh-CN': '最大轮数',
+  'settings.field.aiRuntime.jobWaitReminderMinutes': {
+    'en-US': 'Job wait reminder interval (minutes)',
+    'zh-CN': '任务等待提醒间隔（分钟）',
   },
-  'settings.field.aiRuntime.subagentMaxTurns.hint': {
-    'en-US': 'Soft interaction-turn budget for a subagent task. At the limit, the subagent is reminded to finish the current phase and report.',
-    'zh-CN': '单个子 Agent 任务的交互轮数软预算。达到上限后提醒子 Agent 结束当前阶段并汇报。',
+  'settings.field.aiRuntime.jobWaitReminderMinutes.hint': {
+    'en-US': 'Measured from each new wait. Set to 0 to turn reminders off.',
+    'zh-CN': '每次进入等待时重新计时。设为 0 关闭提醒。',
   },
   'settings.option.imageTier.720p': {
     'en-US': '720p (fits 1280×720)',

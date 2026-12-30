@@ -69,16 +69,13 @@ export function PluginCard({
   // 能力来自实例 metadata；未应用或坐标缺失时不提供可提交的检查坐标。
   const connectionCheckAvailable = pluginConnectionCheckExpected(plugin) !== null
 
-  const rows: ResourceCardMetaRow[] = [
-    ...(isPendingApplication ? [
-      [t('plugins.configurationVersion'), `v${plugin.configuration.version}`] as ResourceCardMetaRow,
-      [t('plugins.appliedVersion'), plugin.appliedVersion == null ? '—' : `v${plugin.appliedVersion}`] as ResourceCardMetaRow,
-    ] : []),
-    [
-      t('plugins.capabilities'),
-      plugin.pluginToolNames.length > 0 ? plugin.pluginToolNames.join(', ') : t('plugins.capabilities.none'),
-    ],
-  ]
+  const rows: ResourceCardMetaRow[] = []
+  if (isPendingApplication) {
+    rows.push(
+      [t('plugins.configurationVersion'), `v${plugin.configuration.version}`],
+      [t('plugins.appliedVersion'), plugin.appliedVersion == null ? '—' : `v${plugin.appliedVersion}`],
+    )
+  }
 
   if (plugin.applicationError) {
     rows.push({

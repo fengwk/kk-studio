@@ -32,7 +32,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.HarnessPostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.time.Duration;
@@ -40,7 +40,7 @@ import java.util.List;
 import java.util.Set;
 
 /** 基于 PostgreSQL 的 attempt-time Provider 解析证据：保留 Provider type affinity，并在每次解析时使用当前连接配置。 */
-class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTestSupport {
+class DatabaseProviderResolutionServiceIntegrationTest extends HarnessPostgresSpringTestSupport {
 
   @Autowired private ProviderService providerService;
   @Autowired private JdbcTemplate jdbc;
@@ -57,7 +57,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerUserId,
-        "provider-resolution-" + ownerUserId.toString().substring(0, 8));
+        "provider-resolution-" + ownerUserId);
   }
 
   @Test
@@ -70,15 +70,12 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         createProvider(name, "openai", "https://api.openai.com/v1", "original-secret", 12_000L);
     Long modelId = createModel(created.getId(), name);
     ProviderRequest request =
-        request(
-            created,
-            modelId,
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc1-stable"));
+        request(created, modelId, ProviderCacheControl.session(PromptCacheRetention.SHORT, 121L));
 
     ProviderResolutionService.ResolvedExecution first =
         resolution.resolve(identity(), ProviderType.OPENAI, request);
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc1-stable"),
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 121L),
         first.effectiveRequest().cacheControl());
     assertEquals(Duration.ofSeconds(12), first.timeoutPolicy().modelCallTimeout());
     first.openProvider(first.timeoutPolicy());
@@ -112,8 +109,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         createProvider(name, "openai", "https://original.example/v1", "secret", 12_000L);
     Long modelId = createModel(created.getId(), name);
     ProviderRequest request =
-        request(
-            created, modelId, ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc1-key"));
+        request(created, modelId, ProviderCacheControl.session(PromptCacheRetention.SHORT, 121L));
     jdbc.update("delete from model where owner_user_id = ? and id = ?", ownerUserId, modelId);
     providerService.deleteProvider(ownerUserId, name, created.getVersion());
     IllegalArgumentException failure =
@@ -162,7 +158,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         otherOwner,
-        "provider-resolution-b-" + otherOwner.toString().substring(0, 8));
+        "provider-resolution-b-" + otherOwner);
     ProviderDTO providerB =
         providerService.createProvider(
             otherOwner,
@@ -179,7 +175,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     resolved.openProvider(resolved.timeoutPolicy());
     assertEquals("secret-a", factory.credential);
     assertEquals("wire-a", resolved.effectiveRequest().model().modelId());
-    assertEquals(modelA.toString(), resolved.effectiveRequest().model().modelRef());
+    assertEquals(modelA, resolved.effectiveRequest().model().modelRef());
 
     // Same display name for another owner never authorizes foreign refs.
     assertThrows(
@@ -195,13 +191,8 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         "update provider set http_retry_status_codes = ARRAY[503] where id = ?", providerA.getId());
     assertEquals(
         List.of(503),
-        providerRepository
-            .findHttpRetryPolicy(providerA.getId().toString())
-            .orElseThrow()
-            .retryStatusCodes());
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> providerRepository.findHttpRetryPolicy("owner:provider"));
+        providerRepository.findHttpRetryPolicy(providerA.getId()).orElseThrow().retryStatusCodes());
+    assertThrows(IllegalArgumentException.class, () -> providerRepository.findHttpRetryPolicy(-1L));
 
     // Deleting and recreating a same-name model creates a new asset ID and cannot take over.
     jdbc.update("delete from model where id = ?", modelB);
@@ -294,7 +285,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   private ProviderRequest request(
       Long modelId, Long providerId, String wireModel, ProviderCacheControl cacheControl) {
     return new ProviderRequest(
-        descriptor(providerId.toString(), modelId.toString(), wireModel),
+        descriptor(providerId, modelId, wireModel),
         new ModelVariant("default", null, cacheControl.retention(), null),
         1024,
         "Test system instruction.",
@@ -303,7 +294,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         cacheControl);
   }
 
-  private static ModelDescriptor descriptor(String providerRef, String modelRef, String wireModel) {
+  private static ModelDescriptor descriptor(Long providerRef, Long modelRef, String wireModel) {
     return new ModelDescriptor(
         providerRef,
         modelRef,
@@ -345,28 +336,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
   private ProviderRequest request(
       ProviderDTO provider, Long modelId, ProviderCacheControl cacheControl) {
-    String providerName = provider.getId().toString();
-    String modelName = modelId.toString();
-    return new ProviderRequest(
-        descriptor(providerName, modelName),
-        new ModelVariant("default", null, cacheControl.retention(), null),
-        1024,
-        "Test system instruction.",
-        List.of(),
-        List.of(),
-        cacheControl);
-  }
-
-  private static ModelDescriptor descriptor(String providerName, String modelName) {
-    return new ModelDescriptor(
-        providerName,
-        modelName,
-        "gpt-5",
-        Set.of(ModelInputModality.TEXT),
-        false,
-        false,
-        false,
-        false);
+    return request(modelId, provider.getId(), "gpt-5", cacheControl);
   }
 
   private Long createModel(Long providerId, String name) {
@@ -378,7 +348,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
             + "\"defaultVariant\":\"default\",\"variants\":[{\"id\":\"default\",\"promptCacheRetention\":\"SHORT\"}]}'::jsonb)",
         modelId,
         ownerUserId,
-        "model-" + name + "-" + modelId.toString().substring(0, 8),
+        "model-" + name + "-" + modelId,
         providerId);
     return modelId;
   }

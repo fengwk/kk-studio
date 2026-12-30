@@ -31,10 +31,11 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptFailure;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -112,7 +113,7 @@ class PostgresqlGenerationAttemptTest {
                   1L,
                   "partial",
                   "",
-                  ModelSelection.model("model", "v1"),
+                  ModelSelection.model(101L, "v1"),
                   T1,
                   new ModelInvocationError(ProviderErrorKind.TRANSIENT, "transient"),
                   T2,
@@ -210,10 +211,13 @@ class PostgresqlGenerationAttemptTest {
                       current.headEntryId(),
                       new NotificationPayload(
                           UUID.randomUUID(),
-                          NotificationKind.TASK_BUDGET,
+                          NotificationKind.JOB_WAIT_REMINDER,
                           movedSeed.threadId(),
                           null,
-                          new TaskBudget(1, 9)),
+                          new JobWaitReminder(
+                              1,
+                              List.of(
+                                  new JobWaitReminder.Item("job", JobKind.SHELL, 9, "Shell job")))),
                       T2));
           tx.threads().update(current.advanceHead(notice, T2));
           return null;

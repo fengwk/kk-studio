@@ -221,18 +221,20 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     } finally {
       carriers.remove(id, carrier);
       try {
-        if (fileGrants != null) {
-          try {
+        browser.retireEvents();
+      } finally {
+        try {
+          if (fileGrants != null) {
             fileGrants.holderDisconnected(
                 browser.source, StudioAccountService.loginSessionId(browser.token));
-          } catch (RuntimeException failure) {
-            log.warn(
-                "Could not stop renewing browser file grants: {}",
-                failure.getClass().getSimpleName());
           }
+        } catch (RuntimeException failure) {
+          log.warn(
+              "Could not stop renewing browser file grants: {}",
+              failure.getClass().getSimpleName());
+        } finally {
+          carrier.close();
         }
-      } finally {
-        carrier.close();
       }
     }
   }
@@ -312,11 +314,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             EventFrameCodec.SEND_FAILED, "Event channel internal failure", StatusCode.SERVER_ERROR);
       }
     } finally {
-      if (state != null) {
+      if (state == null) {
+        sender.finish();
+      } else {
         browser.closeEvents(state);
       }
-      // A terminal application error, if queued, is written before FIN by the sender.
-      sender.finish();
     }
   }
 
@@ -422,34 +424,48 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     void closeEvents(ClientEventConnection state) {
-      state.close();
-      lock.lock();
       try {
-        events.remove(state);
+        state.disconnect();
       } finally {
-        lock.unlock();
+        lock.lock();
+        try {
+          events.remove(state);
+        } finally {
+          lock.unlock();
+        }
+        connections.remove(state.connectionId(), state);
       }
-      connections.remove(state.connectionId(), state);
     }
 
     private void loginRequired() {
+      // Revoke the stream state (including IDE proof) before sending 4001 on the carrier.
+      if (retireEvents()) {
+        carrier.close(LOGIN_REQUIRED_CLOSE_CODE, LOGIN_REQUIRED_REASON);
+      }
+    }
+
+    private boolean retireEvents() {
       List<ClientEventConnection> active;
       lock.lock();
       try {
         if (revoked) {
-          return;
+          return false;
         }
         revoked = true;
         active = List.copyOf(events);
+        events.clear();
       } finally {
         lock.unlock();
       }
-      // Revoke the stream state (including IDE proof) before sending 4001 on the carrier.
-      try {
-        active.forEach(ClientEventConnection::close);
-      } finally {
-        carrier.close(LOGIN_REQUIRED_CLOSE_CODE, LOGIN_REQUIRED_REASON);
+      // A stream reader can be blocked in a baseline query after its carrier has ended.
+      for (ClientEventConnection state : active) {
+        try {
+          closeEvents(state);
+        } catch (RuntimeException failure) {
+          log.warn("Failed to release disconnected event stream {}", state.connectionId(), failure);
+        }
       }
+      return true;
     }
   }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { problemError } from './fixtures/problem.mjs'
 
 import {
@@ -16,7 +17,21 @@ import { httpJsonAnonymous, setStudioCookie } from '../lib/http.mjs'
 
 const CASE_ID = 'environment.card_config_cas_roundtrip'
 const SCRIPT_CASE_ID = 'environment.bind_code_install_scripts'
-const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000def'
+const ENVIRONMENT_ID = '9007199254740993'
+const DEPLOYMENT_ID = '1b6cee51-4788-44d0-8ace-0be8f039ed61'
+const SELECTOR = `${DEPLOYMENT_ID}.${ENVIRONMENT_ID}`
+
+function wrapperFixture(os, action, origin = '') {
+  const windows = os === 'windows'
+  const name = windows ? 'environment-install-windows.ps1' : 'environment-install-unix.sh'
+  const template = readFileSync(new URL(`../../../../../server/platform/runtime/src/main/resources/fun/fengwk/kkstudio/platform/environment/service/${name}`, import.meta.url), 'utf8')
+  const release = '3.0.3'
+  const installer = `https://raw.githubusercontent.com/fengwk/kk-studio/v${release}/scripts/daemon/install.${windows ? 'ps1' : 'sh'}`
+  const args = windows ? `-Command ${action} -Env $selector` : `${action} --env "$selector"`
+  const installArgs = windows ? ` -Version '${release}' -Studio '${origin}'` : ` --version '${release}' --studio '${origin}'`
+  const fields = [`'${SELECTOR}'`, `'${installer}'`, args + (action === 'install' ? installArgs : '')]
+  return template.replaceAll('%s', () => fields.shift())
+}
 
 test('anonymous HTTP helper sends Origin without inheriting a Studio session cookie', async (t) => {
   // Test intent: prove the CLI bind client sends the required Origin but never sends the E2E login cookie.
@@ -67,7 +82,7 @@ test('canonical daemon config has exactly the expected fields', () => {
 
 test('environment card-config case exercises CAS persistence, version advance and hard rejection', async () => {
   // Test intent: recorder proves the matrix case executes version conflict, writes, rejects invalid data and cleans up.
-  const environmentId = '00000000-0000-4000-8000-000000000abc'
+  const environmentId = '9007199254740992'
   let version = '0'
   let note = null
   let saved = null
@@ -163,6 +178,7 @@ test('environment install case verifies binding codes and official OS installer 
     async call(method, path, body) {
       calls.push({ method, path, body })
       const environmentPath = `/api/platform/environments/${ENVIRONMENT_ID}`
+      if (method === 'GET' && path === '/api/auth/deployment') return { json: { deploymentId: DEPLOYMENT_ID } }
       if (method === 'POST' && path === '/api/platform/environments') {
         note = body.note
         savedConfig = body.daemonConfig
@@ -196,19 +212,13 @@ test('environment install case verifies binding codes and official OS installer 
         const url = new URL(path, 'http://matrix.local')
         const os = url.searchParams.get('os')
         if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
-        const origin = new URL(ctx.baseUrl).origin
-        const release = '3.0.3'
-        const installer = `https://raw.githubusercontent.com/fengwk/kk-studio/v${release}/scripts/daemon/install.${os === 'windows' ? 'ps1' : 'sh'}`
-        const json = os === 'windows'
-          ? `Invoke-WebRequest -UseBasicParsing -Uri '${installer}' -OutFile $installer\n& powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Command install -EnvironmentId '${ENVIRONMENT_ID}' -Version '${release}' -Studio '${origin}'\n`
-          : `curl -q -fsSL '${installer}' -o "$stage/install.sh"\nbash "$stage/install.sh" install --env '${ENVIRONMENT_ID}' --version '${release}' --studio '${origin}'\n`
-        return { json, headers: scriptHeaders() }
+        return { json: wrapperFixture(os, 'install', new URL(ctx.baseUrl).origin), headers: scriptHeaders() }
       }
       if (method === 'GET' && path.startsWith(`${environmentPath}/uninstall-script`)) {
         const url = new URL(path, 'http://matrix.local')
         const os = url.searchParams.get('os')
         if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
-        return { json: `uninstall ${ENVIRONMENT_ID}\n`, headers: scriptHeaders() }
+        return { json: wrapperFixture(os, 'uninstall'), headers: scriptHeaders() }
       }
       if (method === 'DELETE' && path.startsWith(`${environmentPath}?`)) {
         assert.equal(new URL(path, 'http://matrix.local').searchParams.get('expectedVersion'), version)
@@ -222,12 +232,13 @@ test('environment install case verifies binding codes and official OS installer 
       assert.equal(method, 'POST')
       assert.equal(path, '/api/daemon/bind')
       assert.deepEqual(Object.keys(body).sort(), ['bindCode', 'environmentId'])
-      if (body.bindCode === pendingCode) {
+      if (body.environmentId === ENVIRONMENT_ID && body.bindCode === pendingCode) {
         pendingCode = null
         version = String(BigInt(version) + 1n)
         return {
           status: 200,
           json: {
+            deploymentId: DEPLOYMENT_ID,
             environmentId: ENVIRONMENT_ID,
             environmentName: card.name,
             daemonToken: 'synthetic-daemon-token',
@@ -244,9 +255,10 @@ test('environment install case verifies binding codes and official OS installer 
   assert.equal(issueCount, 2, 'case must test original and replacement bind codes')
   assert.deepEqual(anonymousCalls.map(({ body }) => body), [
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-1' },
+    { environmentId: SELECTOR, bindCode: 'synthetic-bind-code-2' },
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
-  ], 'case must reject the replaced code, redeem the replacement, then reject replay')
+  ], 'case must reject both the replaced code and a compound wire ID, redeem the replacement, then reject replay')
   assert.equal(version, '1')
   assert.equal(deleted, true)
   assert.deepEqual(secrets, [], 'case must not write code, script or credential artifacts')
@@ -263,12 +275,14 @@ test('environment install case verifies binding codes and official OS installer 
 test('uninstall script assertion checks card identity and excludes secrets', () => {
   // Test intent: detect card mismatch and leakage from scripts generated for each OS.
   const options = {
-    environmentId: ENVIRONMENT_ID,
+    selector: SELECTOR,
     secrets: ['synthetic-bind-code', 'card note', 'https://studio.example.com'],
+    operatingSystem: 'linux',
   }
-  assert.doesNotThrow(() => assertUninstallScript(`uninstall ${ENVIRONMENT_ID}`, { ...options, operatingSystem: 'linux' }))
-  assert.throws(() => assertUninstallScript('uninstall wrong-card', { ...options, operatingSystem: 'linux' }), /card UUID/)
-  assert.throws(() => assertUninstallScript(`uninstall ${ENVIRONMENT_ID} synthetic-bind-code`, { ...options, operatingSystem: 'linux' }), /secrets/)
+  const script = wrapperFixture('linux', 'uninstall')
+  assert.doesNotThrow(() => assertUninstallScript(script, options))
+  assert.throws(() => assertUninstallScript(script.replace(SELECTOR, ENVIRONMENT_ID), options), /deployment-scoped card selector/)
+  assert.throws(() => assertUninstallScript(`${script}synthetic-bind-code`, options), /secrets/)
 })
 
 test('bind code expiry wire value is a thirty-minute epoch-millisecond integer', () => {

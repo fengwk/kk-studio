@@ -37,7 +37,7 @@ interface SystemSettingsAiRuntimeDraft {
   subagentMaxConcurrency: DraftNumericField
   /** 字符串草稿：'0' 表示不设上限；'' 是非法空值而非无限制，保存时按必填数值拒绝。 */
   subagentMaxTotalConcurrency: DraftNumericField
-  subagentMaxTurns: DraftNumericField
+  jobWaitReminderMinutes: DraftNumericField
   modelHttpRetryStatusCodes: (number | string)[]
 }
 
@@ -180,7 +180,7 @@ function aiRuntimeToDraft(
     subagentMaxDepth: String(dto.subagentMaxDepth),
     subagentMaxConcurrency: String(dto.subagentMaxConcurrency),
     subagentMaxTotalConcurrency: String(dto.subagentMaxTotalConcurrency),
-    subagentMaxTurns: String(dto.subagentMaxTurns),
+    jobWaitReminderMinutes: String(dto.jobWaitReminderMinutes),
     modelHttpRetryStatusCodes: [...dto.modelHttpRetryStatusCodes],
   }
 }
@@ -248,7 +248,7 @@ export function assembleSettingsUpdate(
       subagentMaxTotalConcurrency: requiredInt(
         draft.aiRuntime.subagentMaxTotalConcurrency,
       ),
-      subagentMaxTurns: requiredInt(draft.aiRuntime.subagentMaxTurns),
+      jobWaitReminderMinutes: requiredInt(draft.aiRuntime.jobWaitReminderMinutes),
       modelHttpRetryStatusCodes: assembleHttpStatusList(
         draft.aiRuntime.modelHttpRetryStatusCodes,
       ),

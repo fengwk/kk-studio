@@ -11,6 +11,7 @@ import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspacePro
 import { parseIdeTabIntent } from '@/features/environment/ide/ide-tab-link'
 import type { VsCodeTarget } from '@/features/environment/ide/ide-workspace-context'
 import { createUuid } from '@/shared/lib/uuid'
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { StatusPanel } from '@/features/thread/chat-space/StatusPanel'
@@ -128,7 +129,7 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
     return () => { document.removeEventListener('visibilitychange', onVisibilityChange) }
   }, [refreshMembership])
   const checking = expired || status !== 'ready'
-  const storageKey = `chat-space-last-active:${userId}`
+  const storageKey = scopedStorageKey(`chat-space-last-active:${userId}`)
   const settings = <Link className="btn-primary" to="/settings/preferences">{t('chatSpace.settings')}</Link>
   const verification = status === 'failed'
     ? <StateBlock tone="danger" title={t('chatSpace.unavailable')} action={<>

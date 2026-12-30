@@ -87,8 +87,8 @@ class ModelServiceTest extends PostgresSpringTestSupport {
             .map(ModelGroupMember::modelName)
             .toList());
 
-    String groupIdentity = group.id().toString();
-    String memberIdentity = first.id().toString();
+    Long groupIdentity = group.id();
+    Long memberIdentity = first.id();
     harnessStore.transaction(
         tx -> {
           var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
@@ -247,7 +247,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', ?)",
         ownerId,
-        "model-test-" + ownerId.toString().substring(0, 8),
+        "model-test-" + ownerId,
         role);
     return ownerId;
   }

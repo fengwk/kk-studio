@@ -15,6 +15,8 @@ import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
+import java.util.List;
+
 /** 非 Local 取消回执唤醒矩阵：取消来源 × 结果状态 × 直接接收方 Thread 用途。 */
 class NotificationPayloadWakesModelTest {
 
@@ -63,10 +65,11 @@ class NotificationPayloadWakesModelTest {
   private static NotificationPayload budget() {
     return new NotificationPayload(
         TestIds.key(25001L),
-        NotificationKind.TASK_BUDGET,
+        NotificationKind.JOB_WAIT_REMINDER,
         TestIds.id(25002L),
         null,
-        new TaskBudget(1, 5));
+        new JobWaitReminder(
+            1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job"))));
   }
 
   private static NotificationPayload payload(JobReceipt job) {

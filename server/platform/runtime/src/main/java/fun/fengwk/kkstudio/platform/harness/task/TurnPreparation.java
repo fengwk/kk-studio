@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -214,7 +215,7 @@ public class TurnPreparation {
         }
         skills.sync(stamp, skillIds, false);
         String skillsPrompt =
-            SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillIds, useProjectSkills));
+            SkillsPrompt.render(local.skills(stamp, placement.cwd(), skillIds, useProjectSkills));
         yield new Prepared(selected, collaboration(selected), null, evidence, stamp, skillsPrompt);
       }
     };
@@ -293,7 +294,12 @@ public class TurnPreparation {
       capabilities.put("steer", evidence.steer());
       local.put(
           "platformPrompt",
-          PromptRenderer.render(REMINDER, prepared.collaboration().localValues()).stripTrailing());
+          PromptRenderer.render(
+                  REMINDER,
+                  Map.of(
+                      "cli", AgentPromptComposer.cliGuidance(),
+                      "environment", AgentPromptComposer.environment(prepared.collaboration())))
+              .stripTrailing());
       local.put("skillsPrompt", Objects.requireNonNullElse(prepared.localSkillsPrompt(), ""));
     }
     try {
@@ -303,19 +309,10 @@ public class TurnPreparation {
     }
   }
 
-  private CollaborationContext collaboration(Selection selection) {
+  private static CollaborationContext collaboration(Selection selection) {
     var env = Objects.requireNonNull(selection.environment());
-    var target = selection.target();
     return new CollaborationContext(
-        selection.spaceId(),
-        selection.spaceTitle(),
-        target.sessionId(),
-        target.threadId(),
-        env.context(),
-        env.architecture(),
-        Objects.requireNonNull(selection.placement()).cwd(),
-        List.of(),
-        List.of());
+        env.context(), env.architecture(), Objects.requireNonNull(selection.placement()).cwd());
   }
 
   private static void requireTransaction(boolean active) {

@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -852,7 +853,8 @@ public class ChatSpaceScheduleDispatcher {
             AgentRuntimeAdapter.ref(agent),
             placement,
             grant.spaceId(),
-            preparation);
+            preparation,
+            CommandKeyKind.SCHEDULE);
     var target = schedule.target();
     Integer limit = imageLimits.resolve(agent.ownerId(), agent.model());
     Long newThread = initial.target().threadId();

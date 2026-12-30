@@ -90,10 +90,10 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from harness_thread_command where thread_id = ? and idempotency_key = ? and kind = 'NOTIFICATION'",
+            "select count(*) from harness_thread_command where thread_id = ? and key_kind = 'JOB_RESULT' and idempotency_key = ? and kind = 'NOTIFICATION'",
             Integer.class,
             ownerThread,
-            expired));
+            CommandKeyKind.JOB_RESULT.forInvocation(expired)));
     assertEquals(
         JobStatus.TIMED_OUT,
         store.transaction(

@@ -478,9 +478,9 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
     Long parentThread = seedThreadBaseline(store).threadId();
     // 故意让后创建的子节点持有更大 runId，contexts.reversed() 先收敛较大 runId 再收敛较小 runId。
-    Long lowRunId = 0L;
-    Long highRunId = 16777215L;
-    Long unstartedRunId = 8947848L;
+    Long lowRunId = nextTestId();
+    Long unstartedRunId = nextTestId();
+    Long highRunId = nextTestId();
     Seed firstChild = seedLocalTurn(store, env, lowRunId, localPreparation(env));
     Seed secondChild = seedLocalTurn(store, env, highRunId, localPreparation(env));
     Seed thirdChild = seedLocalTurn(store, env, unstartedRunId, localPreparation(env));

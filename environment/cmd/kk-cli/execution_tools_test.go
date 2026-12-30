@@ -186,7 +186,7 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"mcp", "call", "srv.interrupt"}, io.Discard, nil) }()
+	go func() { done <- run(ctx, []string{"mcp", "call", "srv", "--tool", "interrupt"}, io.Discard, nil) }()
 	select {
 	case <-started:
 	case <-ctx.Done():

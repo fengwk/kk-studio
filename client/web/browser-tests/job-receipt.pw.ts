@@ -1,7 +1,7 @@
 import { expect, test } from './fixture'
 
 const HARNESS_URL = '/browser-tests/job-receipt-harness.html'
-const BUDGET_TEXT = { 'zh-CN': '已用 49 / 50 步', 'en-US': 'Used 49 of 50 steps' }
+const REMINDER_TEXT = { 'zh-CN': '已等待任务 15 分钟', 'en-US': 'Waiting for jobs for 15 min' }
 
 for (const locale of ['zh-CN', 'en-US'] as const) {
   for (const width of [1440, 390]) {
@@ -24,11 +24,11 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       await expect(first.locator('.thread-disclosure-body')).not.toContainText('<job_result')
       expect(await cards.evaluateAll((elements) => elements.every((element) => element.scrollWidth <= element.clientWidth + 1))).toBe(true)
       await expect(page.locator('.thread-job-receipt.is-error .thread-disclosure-error').first()).toBeVisible()
-      const budget = page.locator('[data-notification-kind="TASK_BUDGET"]')
-      await expect(budget).toBeVisible()
-      await budget.getByRole('button', { name: locale === 'zh-CN' ? '展开详情' : 'Expand details' }).click()
-      await expect(budget.locator('.thread-disclosure-preview')).toContainText(BUDGET_TEXT[locale])
-      expect(await budget.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      const reminder = page.locator('[data-notification-kind="JOB_WAIT_REMINDER"]')
+      await expect(reminder).toBeVisible()
+      await reminder.getByRole('button', { name: locale === 'zh-CN' ? '展开详情' : 'Expand details' }).click()
+      await expect(reminder.locator('.thread-disclosure-preview')).toContainText(REMINDER_TEXT[locale])
+      expect(await reminder.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
     })
   }
 }

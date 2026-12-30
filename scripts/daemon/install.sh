@@ -83,8 +83,9 @@ Usage: bash install.sh install --env <deploymentUUID>.<environmentId> --version 
        bash install.sh help
 
 Installs, updates, inspects or removes the official Environment Daemon of exactly one Studio
-card. The canonical --env selector scopes the installation directory and the OS service; two cards
-of the same user never share a service or a program directory. All local installation, update,
+card. The --env selector is a lowercase deployment UUID, a dot and a canonical positive int64
+environment number. Cards with the same number from different deployments use separate directories
+and services. All local installation, update,
 binding and uninstall operations are serialized by a single outer lock
 (~/.kk-studio/environments/install.lock).
 

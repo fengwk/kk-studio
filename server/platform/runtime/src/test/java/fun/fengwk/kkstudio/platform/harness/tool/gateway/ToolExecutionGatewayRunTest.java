@@ -20,6 +20,9 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
@@ -32,16 +35,22 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityI
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolOutcome;
 import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 
@@ -389,6 +398,59 @@ class ToolExecutionGatewayRunTest {
     assertTrue(remoteExecutions.exitConfirmed.isEmpty());
   }
 
+  @Test
+  void passesReservedChildThreadFromExecutionToTaskRunner() {
+    Long candidate = 157L;
+    var captured = new AtomicReference<SubagentTaskRequest>();
+    var task =
+        new TaskTool(
+            request -> {
+              captured.set(request);
+              return new SubagentTaskReceipt(
+                  request.childThreadId(), request.invocationId(), request.title(), false);
+            },
+            HarnessJson.STRICT_DECIMAL);
+    var contribution = ToolContribution.of(task, ToolVisibility.SELECTABLE);
+    var catalog = new HarnessCatalog(List.of(contribution));
+    var gateway =
+        ToolGatewayTestSupport.gateway(catalog, new ToolGatewayTestSupport.FakeTransport(), store);
+    var call =
+        new ToolCall(
+            "task-1",
+            task.descriptor().name(),
+            """
+        {"title":"Review","subagent_type":"reviewer","prompt":"Review the change"}
+        """);
+    var binding =
+        new ToolBinding(contribution.definition(), EnvironmentSupport.NONE, null, null, null);
+    var request = new ToolInvocationRequest(call, binding);
+    var execution =
+        new ToolGateway.Execution(
+            ToolGatewayTestSupport.INVOCATION_ID,
+            ToolGatewayTestSupport.scope(),
+            request,
+            ToolApproval.notRequired(),
+            new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+            candidate);
+
+    try (var run = assertInstanceOf(ToolGateway.Admitted.class, gateway.admit(execution)).run()) {
+      var succeeded = assertInstanceOf(ToolGateway.Succeeded.class, run.execute(partial -> {}));
+      assertFalse(succeeded.success().result().error());
+    }
+    assertEquals(
+        new SubagentTaskRequest(
+            ToolGatewayTestSupport.INVOCATION_ID,
+            ToolGatewayTestSupport.THREAD_ID,
+            "Review the change",
+            "reviewer",
+            null,
+            null,
+            "Review",
+            call.id(),
+            candidate),
+        captured.get());
+  }
+
   /** 同一 Tool 的多次远端 execute 各自在发送前登记独立 Long，并分别映射回同一模型 call id。 */
   @Test
   void eachRemoteExecuteRegistersIndependentIdBeforeSend() {
@@ -401,7 +463,6 @@ class ToolExecutionGatewayRunTest {
         };
     tool.body =
         (request, progress) -> {
-          assertEquals(43L, request.context().taskChildThreadId());
           BoundEnvironment environment = request.context().environment().orElseThrow();
           environment.execute(REMOTE_CAPABILITY, request, progress);
           return new ToolOutcome(environment.execute(REMOTE_CAPABILITY, request, progress));

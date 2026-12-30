@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import '@/test-support/deployment-fixture'
 import { createRoot } from 'react-dom/client'
 import { useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

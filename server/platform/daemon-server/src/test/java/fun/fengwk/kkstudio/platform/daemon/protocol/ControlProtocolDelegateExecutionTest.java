@@ -77,6 +77,25 @@ class ControlProtocolDelegateExecutionTest {
             call("thread.stop", ID, "--key", KEY, "--control", OTHER),
             call("thread.wait", ID, "--key", KEY, "--timeout", "0"),
             call("thread.wait", ID, "--key", KEY, "--timeout", "15"),
+            call("thread.approve", ID, "--interaction", OTHER, "--key", KEY),
+            call(
+                "thread.answer",
+                ID,
+                "--interaction",
+                OTHER,
+                "--key",
+                KEY,
+                "--answers",
+                "{\"answers\":[]}"),
+            call(
+                "thread.answer",
+                ID,
+                "--answers",
+                "{\"answers\":{}}",
+                "--key",
+                KEY,
+                "--interaction",
+                OTHER),
             call("schedule.modify", ID, "--expect-version", "0", "--message", "a\nb"));
     for (Envelope envelope : invocations) {
       assertEquals(
@@ -233,7 +252,28 @@ class ControlProtocolDelegateExecutionTest {
                 "4",
                 "--after",
                 "5"),
-            call("thread.answer", ID, "--interaction", OTHER, "--answers", "{\"a\":1,\"a\":2}"),
+            call("thread.approve", ID, "--interaction", OTHER),
+            call("thread.deny", ID, "--interaction", OTHER, "--key", ID),
+            call("thread.decline", ID, "--interaction", OTHER),
+            call("thread.answer", ID, "--interaction", OTHER, "--answers", "{\"answers\":[]}"),
+            call(
+                "thread.answer",
+                ID,
+                "--interaction",
+                OTHER,
+                "--key",
+                KEY,
+                "--answers",
+                "{\"a\":1,\"a\":2}"),
+            call(
+                "thread.answer",
+                ID,
+                "--interaction",
+                OTHER,
+                "--key",
+                KEY,
+                "--answers",
+                "{\"answers\":null}"),
             call("schedule.modify", ID, "--expect-version", "0"),
             call("schedule.modify", ID, "--expect-version", "0", "--target", "CONTINUE"));
     for (Envelope envelope : invocations) {

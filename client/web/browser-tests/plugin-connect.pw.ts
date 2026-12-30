@@ -330,9 +330,8 @@ test('renders three plugin shapes (None, StaticKey, DeepLink) and opens configur
   await expect(page.getByText('Offline StaticKey Plugin')).toBeVisible()
   await expect(page.getByText('Offline NoAuth Plugin')).toBeVisible()
 
-  // Capabilities rendered
-  await expect(page.getByText('search_tool')).toBeVisible()
-  await expect(page.getByText('static_tool')).toBeVisible()
+  // The cards do not render the tool names from the plugin response.
+  await expect(page.getByText(/search_tool|static_tool/)).toHaveCount(0)
 
   // Application pending status on NoAuth plugin
   await expect(page.getByTestId('plugin-app-status-offline-noauth')).toHaveText('待应用')

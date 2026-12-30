@@ -15,6 +15,7 @@ import (
 
 // ServerConfig is an immutable language-server declaration.
 type ServerConfig struct {
+	tsserverPath                                        string
 	ID                                                  string
 	Command, Extensions, RootMarkers, FirstMatchMarkers []string
 	Env                                                 map[string]string

@@ -1,30 +1,25 @@
+import { environmentSelector, issueEnvironmentBindCode, requireEnvironmentId } from './daemon-binding.mjs'
 import { httpJson, listResults, loginStudio } from './http.mjs'
 
 // The code mode's stdout is connected directly to kk-cli stdin. Never print response bodies.
-const [mode, baseUrl, value, name] = process.argv.slice(2)
+const [mode, baseUrl, value] = process.argv.slice(2)
 const environments = '/api/platform/environments'
 try {
-  await loginStudio(baseUrl)
-  if (mode === 'environment') {
+  if (mode === 'environment' && value) {
+    await loginStudio(baseUrl)
+    const { json: identity } = await httpJson(baseUrl, 'GET', '/api/auth/deployment')
     const { json } = await httpJson(baseUrl, 'GET', environments)
-    let environment = listResults(json).find((item) => item.name === name)
+    let environment = listResults(json).find((item) => item.name === value)
     if (!environment) {
       environment = (await httpJson(baseUrl, 'POST', environments, {
-        name, daemonConfig: {},
+        name: value, daemonConfig: {},
       })).json
     }
-    if (!/^[0-9a-f-]{36}$/.test(environment.id)) throw new Error('invalid environment ID')
-    process.stdout.write(`${environment.id}\n`)
+    process.stdout.write(`${environmentSelector(identity?.deploymentId, environment?.id)}\n`)
   } else if (mode === 'code') {
-    if (!/^[0-9a-f-]{36}$/.test(value)) throw new Error('invalid environment ID')
-    const resource = `${environments}/${value}`
-    const { json: environment } = await httpJson(baseUrl, 'GET', resource)
-    const { json } = await httpJson(baseUrl, 'POST', `${resource}/bind-codes`, {
-      expectedVersion: environment.version,
-    })
-    const code = json?.code
-    if (typeof code !== 'string' || !/^[A-Za-z0-9_-]+$/.test(code)) throw new Error('invalid bind code')
-    process.stdout.write(`${code}\n`)
+    const environmentId = requireEnvironmentId(value)
+    await loginStudio(baseUrl)
+    process.stdout.write(`${await issueEnvironmentBindCode(baseUrl, environmentId)}\n`)
   } else {
     throw new Error('invalid operation')
   }

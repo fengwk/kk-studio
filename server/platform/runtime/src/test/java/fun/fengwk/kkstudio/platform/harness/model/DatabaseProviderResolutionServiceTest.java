@@ -61,7 +61,9 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 class DatabaseProviderResolutionServiceTest {
 
@@ -70,7 +72,8 @@ class DatabaseProviderResolutionServiceTest {
   private static final Long MODEL_ID = 3L;
   private static final String PROVIDER_DISPLAY_NAME = "test-provider";
   private static final String PROVIDER_NAME = PROVIDER_ID.toString();
-  private static final String MODEL_NAME = MODEL_ID.toString();
+  private static final UUID FILE_TOKEN = new UUID(1, 1);
+  private static final Long BLOB_ID = 1L;
   private static final String ENDPOINT = "https://example/v1";
   private final ModelProviderFactory factory = mock(ModelProviderFactory.class);
   private final ProviderRepository repository = mock(ProviderRepository.class);
@@ -135,7 +138,7 @@ class DatabaseProviderResolutionServiceTest {
                 .kind(ModelKind.MODEL)
                 .providerId(PROVIDER_ID)
                 .build());
-    ProviderRequest request = requestWithIdentities(PROVIDER_NAME, foreignModelId.toString());
+    ProviderRequest request = requestWithIdentities(PROVIDER_ID, foreignModelId);
 
     IllegalArgumentException failure =
         assertThrows(
@@ -149,23 +152,13 @@ class DatabaseProviderResolutionServiceTest {
   }
 
   @Test
-  void resolveRejectsMalformedRefsWithoutRepositoryLookup() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            resolution()
-                .resolve(
-                    TURN_IDENTITY,
-                    ProviderType.OPENAI,
-                    requestWithIdentities("test-provider", MODEL_NAME)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            resolution()
-                .resolve(
-                    TURN_IDENTITY,
-                    ProviderType.OPENAI,
-                    requestWithIdentities(PROVIDER_NAME, "owner:asset")));
+  void rejectsNonPositiveRefsBeforeRepositoryLookup() {
+    var invalidProvider =
+        assertThrows(IllegalArgumentException.class, () -> requestWithIdentities(0L, MODEL_ID));
+    assertEquals("providerRef must be positive", invalidProvider.getMessage());
+    var invalidModel =
+        assertThrows(IllegalArgumentException.class, () -> requestWithIdentities(PROVIDER_ID, -1L));
+    assertEquals("modelRef must be positive", invalidModel.getMessage());
 
     verify(repository, never()).getByName(any(), anyString());
     verify(repository, never()).getById(any(), any());
@@ -281,7 +274,7 @@ class DatabaseProviderResolutionServiceTest {
     DatabaseProviderResolutionService resolution = resolution();
 
     ProviderRequest persisted =
-        request(ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc-key"));
+        request(ProviderCacheControl.session(PromptCacheRetention.SHORT, 121L));
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted);
 
@@ -291,7 +284,7 @@ class DatabaseProviderResolutionServiceTest {
     assertEquals(persisted.messages(), resolved.effectiveRequest().messages());
     assertEquals(persisted.tools(), resolved.effectiveRequest().tools());
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc-key"),
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 121L),
         resolved.effectiveRequest().cacheControl());
     assertEquals(ModelCallTimeoutPolicy.DEFAULT, resolved.timeoutPolicy(), "config 未配置超时字段时使用默认策略");
 
@@ -323,7 +316,7 @@ class DatabaseProviderResolutionServiceTest {
             List.of(
                 sibling,
                 new ProviderResourceBlock(
-                    Long.valueOf(1L),
+                    FILE_TOKEN,
                     "scan.txt",
                     null,
                     null,
@@ -391,7 +384,7 @@ class DatabaseProviderResolutionServiceTest {
                     ProviderMessageRole.USER,
                     List.of(
                         new ProviderResourceBlock(
-                            Long.valueOf(1L),
+                            FILE_TOKEN,
                             "scan.txt",
                             null,
                             null,
@@ -516,8 +509,7 @@ class DatabaseProviderResolutionServiceTest {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     DatabaseProviderResolutionService resolution = resolution();
-    ProviderCacheControl frozen =
-        ProviderCacheControl.session(PromptCacheRetention.LONG, "session-key");
+    ProviderCacheControl frozen = ProviderCacheControl.session(PromptCacheRetention.LONG, 121L);
 
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, request(frozen));
@@ -534,7 +526,7 @@ class DatabaseProviderResolutionServiceTest {
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    Long blobId = 1L;
+    Long blobId = BLOB_ID;
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setMediaType("image/png");
@@ -556,7 +548,7 @@ class DatabaseProviderResolutionServiceTest {
                     ProviderMessageRole.USER,
                     List.of(
                         new ProviderResourceBlock(
-                            blobId,
+                            FILE_TOKEN,
                             "scan.png",
                             null,
                             null,
@@ -588,8 +580,8 @@ class DatabaseProviderResolutionServiceTest {
     DatabaseProviderResolutionService resolution = resolution();
     ModelDescriptor model =
         new ModelDescriptor(
-            PROVIDER_NAME,
-            MODEL_NAME,
+            PROVIDER_ID,
+            MODEL_ID,
             "model",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -601,7 +593,7 @@ class DatabaseProviderResolutionServiceTest {
             ProviderMessageRole.USER,
             List.of(
                 new ProviderResourceBlock(
-                    Long.valueOf(1L),
+                    FILE_TOKEN,
                     "scan.txt",
                     null,
                     null,
@@ -647,7 +639,7 @@ class DatabaseProviderResolutionServiceTest {
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    Long blobId = 1L;
+    Long blobId = BLOB_ID;
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setMediaType("image/png");
@@ -664,7 +656,7 @@ class DatabaseProviderResolutionServiceTest {
                     ProviderMessageRole.USER,
                     List.of(
                         new ProviderResourceBlock(
-                            blobId,
+                            FILE_TOKEN,
                             "scan.png",
                             null,
                             null,
@@ -694,6 +686,8 @@ class DatabaseProviderResolutionServiceTest {
 
   private DatabaseProviderResolutionService resolution(
       StorageBlobManager blobManager, StorageBlobContentService contentService) {
+    var grants = mock(StorageFileGrants.class);
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(BLOB_ID));
     return new DatabaseProviderResolutionService(
         repository,
         modelRepository,
@@ -704,7 +698,7 @@ class DatabaseProviderResolutionServiceTest {
             contentService,
             () -> ImageInputTier.P720,
             TestImageModelViews.of(contentService),
-            mock(StorageFileGrants.class)));
+            grants));
   }
 
   private static Provider provider(ProviderType type, String baseUrl) {
@@ -733,11 +727,11 @@ class DatabaseProviderResolutionServiceTest {
         .build();
   }
 
-  private static ProviderRequest requestWithIdentities(String providerName, String modelName) {
+  private static ProviderRequest requestWithIdentities(Long providerRef, Long modelRef) {
     return new ProviderRequest(
         new ModelDescriptor(
-            providerName,
-            modelName,
+            providerRef,
+            modelRef,
             "model",
             Set.of(ModelInputModality.TEXT),
             false,
@@ -770,7 +764,7 @@ class DatabaseProviderResolutionServiceTest {
       Set<ModelInputModality> inputModalities) {
     return new ProviderRequest(
         new ModelDescriptor(
-            PROVIDER_NAME, MODEL_NAME, "model", inputModalities, false, false, false, false),
+            PROVIDER_ID, MODEL_ID, "model", inputModalities, false, false, false, false),
         new ModelVariant("default", null, cacheControl.retention(), null),
         1024,
         "Test system instruction.",

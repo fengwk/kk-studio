@@ -26,8 +26,8 @@ import java.util.function.IntSupplier;
  *
  * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Chat Space 使用按空间失效源，Chat Spaces
  * 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
- * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。 actor-scoped thread-tree / ChatSpace tree 的 cursor 由
- * WebSocket 层在 hint 注册后读取权威投影并返回。全局与普通提示型资源的 ACK cursor 固定为 0。
+ * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。 WebSocket 层在注册 hint 后读取权威投影，只有 thread-tree
+ * 返回投影游标；ChatSpace 目录使用订阅身份。全局与普通提示型资源的 ACK cursor 固定为 0。
  *
  * <p>同一资源的状态（上游句柄、订阅者集合、early 缓冲）由 {@link ApplicationEventResourceState} 的监视器串行化；map
  * 只做「生命周期围栏内创建/获取」与「状态锁内的 identity 条件删除」。{@link #lifecycleFence} 只把「{@link #closed} 边界」与「向 map
@@ -88,6 +88,7 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
           Signal.ChatSpaceChanged,
+          Signal.ChatSpaceTrashAccessChanged,
           Signal.ChatSpaceTreeSnapshot,
           Signal.ChatSpaceTreeDelta,
           Signal.ChatSpaceTreeChanged,
@@ -134,6 +135,11 @@ final class ApplicationEventHub implements AutoCloseable {
     record EnvironmentChanged() implements Signal {}
 
     record ChatSpaceChanged() implements Signal {}
+
+    /**
+     * Internal recheck only: a space change may demote a Trash subscriber without changing Trash.
+     */
+    record ChatSpaceTrashAccessChanged() implements Signal {}
 
     record ChatSpaceTreeSnapshot(ChatSpaceTreeDTO snapshot) implements Signal {}
 
@@ -419,9 +425,14 @@ final class ApplicationEventHub implements AutoCloseable {
       case CHAT_SPACE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
               state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
-      case CHAT_SPACE_TRASH -> state.invalidationRelease =
-          chatSpaceNotifications.subscribeTrash(
-              state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
+      case CHAT_SPACE_TRASH -> {
+        state.invalidationRelease =
+            chatSpaceNotifications.subscribeTrash(
+                state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
+        state.trashAccessRelease =
+            chatSpaceNotifications.subscribeSpace(
+                state.key.id(), ignored -> fanout(state, new Signal.ChatSpaceTrashAccessChanged()));
+      }
       case CHAT_SPACE_TREE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
               state.key.id(), event -> fanout(state, chatSpaceTreeSignal(event)));
@@ -636,6 +647,7 @@ final class ApplicationEventHub implements AutoCloseable {
   private static void closeUpstreams(ApplicationEventResourceState state) {
     closeQuietly(state.key, state.threadSnapshotInvalidationRelease);
     closeQuietly(state.key, state.interactionEnvironmentRelease);
+    closeQuietly(state.key, state.trashAccessRelease);
     for (ThreadSnapshotPublisher.Handle handle : state.threadSnapshotHandles.values()) {
       closeQuietly(state.key, handle);
     }

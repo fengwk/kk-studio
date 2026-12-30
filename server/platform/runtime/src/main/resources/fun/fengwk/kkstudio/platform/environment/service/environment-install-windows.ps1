@@ -1,3 +1,5 @@
+[CmdletBinding(PositionalBinding = $false)]
+param([string]$Env)
 & {
 function Set-KkPrivateAcl([string]$Path, [switch]$Directory) {
   $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -11,6 +13,8 @@ function Set-KkPrivateAcl([string]$Path, [switch]$Directory) {
 }
 Set-PSDebug -Off
 $ErrorActionPreference = 'Stop'
+$selector = %s
+if ($Env -cne $selector) { throw 'Card selector mismatch. Copy the command again from Studio.' }
 $stage = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null

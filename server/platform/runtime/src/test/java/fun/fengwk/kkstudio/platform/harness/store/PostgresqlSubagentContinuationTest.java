@@ -64,7 +64,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -123,10 +122,7 @@ class PostgresqlSubagentContinuationTest {
       Long firstJoin) {}
 
   private static BranchSettings branchSettings(TurnIdentity identity) {
-    return new BranchSettings(
-        identity.agent().agentId(),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(identity.agent().agentId(), BuiltinExecution.of(101L, "v1"));
   }
 
   private Delegation runningChild() {
@@ -162,7 +158,6 @@ class PostgresqlSubagentContinuationTest {
             delegation.parentThreadId(),
             "second task",
             null,
-            null,
             childId,
             null,
             "append-call",
@@ -191,7 +186,6 @@ class PostgresqlSubagentContinuationTest {
             nextFixtureId(),
             delegation.parentThreadId(),
             "second task",
-            null,
             null,
             childId,
             null,
@@ -224,7 +218,6 @@ class PostgresqlSubagentContinuationTest {
             delegation.parentThreadId(),
             "changed task",
             null,
-            null,
             childId,
             null,
             "append-call",
@@ -242,7 +235,6 @@ class PostgresqlSubagentContinuationTest {
             nextFixtureId(),
             delegation.parentThreadId(),
             "racing append",
-            null,
             null,
             childId,
             null,
@@ -327,7 +319,6 @@ class PostgresqlSubagentContinuationTest {
             forkId,
             "take over old child",
             "test-agent",
-            null,
             childId,
             "takeover",
             null,
@@ -341,7 +332,6 @@ class PostgresqlSubagentContinuationTest {
                         takeover,
                         snapshot(forkId).thread().headEntryId(),
                         branchSettings(delegation.identity()).agentId(),
-                        null,
                         3,
                         3,
                         3,
@@ -406,7 +396,6 @@ class PostgresqlSubagentContinuationTest {
         snapshot(parentId).thread().headEntryId(),
         CREATION_REQUEST_HASH,
         "test-agent",
-        10,
         3,
         3,
         3);

@@ -223,7 +223,7 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    new ModelSelection(modelId.toString(), null),
+                    new ModelSelection(modelId, null),
                     null,
                     null)),
             root.createdAt());
@@ -356,7 +356,7 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    ModelSelection.model(modelId.toString(), "default"),
+                    ModelSelection.model(modelId, "default"),
                     null,
                     null),
                 null),

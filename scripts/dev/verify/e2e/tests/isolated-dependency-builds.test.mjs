@@ -31,7 +31,9 @@ if (args[0] === 'compose' && args.includes('up') && process.env.FAIL_COMPOSE_STA
 if (args[0] === 'compose' && args.includes('exec') && args.includes('postgres')) console.log('1')
 if (args[0] === 'compose' && args.includes('run') && args.includes('bind')) {
   const code = require('node:fs').readFileSync(0, 'utf8')
-  if (code !== 'fake-bind-code\\n' || args.includes(code.trim())) process.exit(92)
+  const selector = args[args.indexOf('--env') + 1]
+  const id = selector?.split('.')[1]
+  if (code !== 'fake-bind-code-' + id + '\\n' || args.includes(code.trim())) process.exit(92)
 }
 `
 
@@ -45,7 +47,26 @@ function runEntrypoint(script, args, fail = false, failStart = false) {
     const tools = {
       docker: DOCKER,
       node: script === 'e2e/distributed.sh'
-        ? '#!/usr/bin/env bash\nif [[ "${1:-}" == *stack-bind.mjs ]]; then\n  if [[ "${2:-}" == environment ]]; then printf "33333333-3333-3333-3333-333333333333\\n"; else printf "fake-bind-code\\n"; fi\nelif [[ "${1:-}" == --input-type=module ]]; then printf "fake-cookie\\n"\nelif [[ "${1:-}" == *json-probe.mjs && "${2:-}" == environment-status ]]; then printf "READY\\n"\nfi\n'
+        ? `#!/usr/bin/env bash
+if [[ "\${1:-}" == *stack-bind.mjs ]]; then
+  case "$2" in
+    environment)
+      case "$4" in
+        distributed-a) id=32 ;;
+        distributed-b) id=33 ;;
+        distributed-c) id=34 ;;
+        *) exit 2 ;;
+      esac
+      printf '33333333-3333-3333-3333-333333333333.%s\\n' "$id" ;;
+    code)
+      [[ "$4" =~ ^(32|33|34)$ ]] || exit 2
+      printf 'fake-bind-code-%s\\n' "$4" ;;
+    *) exit 2 ;;
+  esac
+elif [[ "\${1:-}" == --input-type=module ]]; then printf 'fake-cookie\\n'
+elif [[ "\${1:-}" == *json-probe.mjs && "\${2:-}" == environment-status ]]; then printf 'READY\\n'
+fi
+`
         : '#!/usr/bin/env bash\nexit 0\n',
       curl: '#!/usr/bin/env bash\nexit 0\n',
       openssl: '#!/usr/bin/env bash\nexec /usr/bin/openssl "$@"\n',
@@ -76,6 +97,9 @@ function runEntrypoint(script, args, fail = false, failStart = false) {
       writeFileSync(path.join(javaHome, 'bin/keytool'), '#!/usr/bin/env bash\ntouch truststore.p12\n', { mode: 0o755 })
       env.JAVA_HOME = javaHome
       env.TMPDIR = directory
+      env.DISTRIBUTED_ENV_A_NAME = 'distributed-a'
+      env.DISTRIBUTED_ENV_B_NAME = 'distributed-b'
+      env.DISTRIBUTED_ENV_C_NAME = 'distributed-c'
     }
     const argv = [path.join(REPOSITORY_ROOT, 'scripts/dev/verify', script), ...args]
     if (script === 'performance/run.sh') {
@@ -102,6 +126,12 @@ test('test intent: distributed startup orders app, bind, and daemon phases', () 
       ['app-a', 'app-b', 'daemon-ingress'],
       ['workspace-init'],
       ['daemon-a', 'daemon-b', 'daemon-c'],
+    ], context)
+    const binds = calls.filter((call) => call[0] === 'compose' && call.includes('bind'))
+    assert.deepEqual(binds.map((call) => call.slice(call.indexOf('--entrypoint') + 2)), [
+      ['daemon-a', 'daemon', 'bind', '--studio', 'https://daemon-ingress:8441', '--env', '33333333-3333-3333-3333-333333333333.32', '--card-root', '/workspace/.kk-studio/environments'],
+      ['daemon-b', 'daemon', 'bind', '--studio', 'https://daemon-ingress:8442', '--env', '33333333-3333-3333-3333-333333333333.33', '--card-root', '/workspace/.kk-studio/environments'],
+      ['daemon-c', 'daemon', 'bind', '--studio', 'https://daemon-ingress:8443', '--env', '33333333-3333-3333-3333-333333333333.34', '--card-root', '/workspace/.kk-studio/environments'],
     ], context)
     assert.equal(calls.filter((call) => call[0] === 'build').length, sourceBuilds, context)
   }

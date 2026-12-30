@@ -18,7 +18,7 @@ vi.mock('@/features/environment/environment-service', () => ({
 }))
 vi.mock('@/shared/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
 
-const card = testEnvironment({ id: 'env-1', name: 'box', version: '7', status: 'OFFLINE' })
+const card = testEnvironment({ id: '30', name: 'box', version: '7', status: 'OFFLINE' })
 const copyInstall = () => screen.getByRole('button', { name: '复制安装命令' })
 const copyUninstall = () => screen.getByRole('button', { name: '复制卸载命令' })
 const commandLabel = '安装命令'
@@ -36,12 +36,12 @@ function open(options: { uninstall?: boolean; environment?: typeof card } = {}) 
 
 function installCommandUrl(os: 'linux' | 'macos' | 'windows', origin = window.location.origin) {
   return `${origin}${url('GET /api/platform/environments/{environmentId}/install-script', {
-    path: { environmentId: 'env-1' }, query: { os },
+    path: { environmentId: '30' }, query: { os },
   })}`
 }
 
 function expectedInstallCommand(os: 'linux' | 'macos', code: string, origin = window.location.origin) {
-  return `(set -o pipefail; curl -fsSL $'${installCommandUrl(os, origin)}' | KK_STUDIO_BIND_CODE=$'${code}' bash)`
+  return `(set -o pipefail; curl -fsSL $'${installCommandUrl(os, origin)}' | KK_STUDIO_BIND_CODE=$'${code}' bash -s -- --env $'abc00000-0000-4000-8000-000000000001.30')`
 }
 
 describe('EnvironmentInstallModal', () => {
@@ -69,7 +69,7 @@ describe('EnvironmentInstallModal', () => {
     const user = userEvent.setup()
     open()
     await user.click(copyInstall())
-    expect(environmentService.createBindCode).toHaveBeenCalledWith('env-1', '7')
+    expect(environmentService.createBindCode).toHaveBeenCalledWith('30', '7')
     expect(copyInstall()).toBeDisabled()
     expect(screen.getByRole('button', { name: '操作系统' })).toBeDisabled()
     expect(copyTextToClipboard).not.toHaveBeenCalled()
@@ -97,7 +97,7 @@ describe('EnvironmentInstallModal', () => {
     open()
     await user.click(copyInstall())
     const command = expectedInstallCommand('linux', 'bind-secret')
-    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '7')
+    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('30', '7')
     expect(vi.mocked(copyTextToClipboard)).toHaveBeenCalledExactlyOnceWith(command, { shouldFallback: expect.any(Function) })
     expect(await screen.findByText('安装命令已复制，30 分钟内有效。')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
@@ -116,7 +116,7 @@ describe('EnvironmentInstallModal', () => {
     expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
     await user.click(screen.getByRole('button', { name: '复制命令' }))
     expect(vi.mocked(copyTextToClipboard).mock.calls.map(([value]) => value)).toEqual([command, command])
-    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '7')
+    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('30', '7')
   })
 
   it('replaces the command with a newly issued code on another main click', async () => {
@@ -129,8 +129,8 @@ describe('EnvironmentInstallModal', () => {
     expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(expectedInstallCommand('linux', 'first-code'))
     await user.click(copyInstall())
     expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(expectedInstallCommand('linux', 'second-code'))
-    expect(environmentService.createBindCode).toHaveBeenNthCalledWith(1, 'env-1', '7')
-    expect(environmentService.createBindCode).toHaveBeenNthCalledWith(2, 'env-1', '7')
+    expect(environmentService.createBindCode).toHaveBeenNthCalledWith(1, '30', '7')
+    expect(environmentService.createBindCode).toHaveBeenNthCalledWith(2, '30', '7')
     expect(vi.mocked(copyTextToClipboard).mock.calls.map(([value]) => value)).toEqual([
       expectedInstallCommand('linux', 'first-code'), expectedInstallCommand('linux', 'second-code'),
     ])
@@ -180,13 +180,13 @@ describe('EnvironmentInstallModal', () => {
       await chooseSelectOption(user, copy.os, 'Linux')
       await user.click(screen.getByRole('button', { name: copy.uninstall }))
       const uninstallUrl = `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
-        path: { environmentId: 'env-1' }, query: { os: 'linux' },
+        path: { environmentId: '30' }, query: { os: 'linux' },
       })}`
       expect(vi.mocked(copyTextToClipboard).mock.calls).toEqual([
         [expectedInstallCommand('macos', 'bind-secret', origin), { shouldFallback: expect.any(Function) }],
-        [`(set -o pipefail; curl -fsSL $'${uninstallUrl}' | bash)`, { shouldFallback: expect.any(Function) }],
+        [`(set -o pipefail; curl -fsSL $'${uninstallUrl}' | bash -s -- --env $'abc00000-0000-4000-8000-000000000001.30')`, { shouldFallback: expect.any(Function) }],
       ])
-      expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '7')
+      expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('30', '7')
     } finally {
       vi.unstubAllGlobals()
       setLocale('zh-CN')
@@ -205,7 +205,7 @@ describe('EnvironmentInstallModal', () => {
     await user.click(within(conflict).getByRole('button', { name: '刷新' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     await user.click(copyInstall())
-    expect(environmentService.createBindCode).toHaveBeenLastCalledWith('env-1', '12')
+    expect(environmentService.createBindCode).toHaveBeenLastCalledWith('30', '12')
 
     rerender(
       <QueryClientProvider client={queryClient}>
@@ -213,7 +213,7 @@ describe('EnvironmentInstallModal', () => {
       </QueryClientProvider>,
     )
     await user.click(copyInstall())
-    expect(environmentService.createBindCode).toHaveBeenLastCalledWith('env-1', '13')
+    expect(environmentService.createBindCode).toHaveBeenLastCalledWith('30', '13')
   })
 
   it('lets the user try again when issuance fails without copying a command', async () => {

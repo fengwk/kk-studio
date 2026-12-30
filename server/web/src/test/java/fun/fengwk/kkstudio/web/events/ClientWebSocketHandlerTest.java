@@ -39,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -1161,6 +1162,100 @@ class ClientWebSocketHandlerTest {
     recorder.complete(2);
     assertTrue(recorder.sent.get(3).contains("RESOURCE_NOT_FOUND"));
     assertNull(hints.get());
+  }
+
+  @Test
+  void sameSpaceNoticeInvalidatesAnInFlightTrashAdmission() throws Exception {
+    var tasks = new ArrayDeque<Runnable>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
+    when(relations.membership(THREAD, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    connection = openEvents();
+    handleMessage(
+        """
+        {"type":"subscribe","resource":{"kind":"chat-space-trash","id":"%s"}}
+        """
+            .formatted(THREAD));
+    recorder.complete(0);
+
+    var role = new AtomicReference<>(SpaceRelations.Role.OWNER);
+    var roleRead = new CountDownLatch(1);
+    var resumeAdmission = new CountDownLatch(1);
+    when(relations.membership(THREAD, ACTOR))
+        .thenAnswer(
+            ignored -> {
+              var observed = role.get();
+              roleRead.countDown();
+              assertTrue(resumeAdmission.await(5, TimeUnit.SECONDS));
+              return Optional.of(observed);
+            });
+    var trashNotice = new AtomicReference<Consumer<String>>();
+    // Capture the production Trash channel alongside the real space fan-out.
+    var bus = mock(NotificationBus.class);
+    doAnswer(
+            call -> {
+              trashNotice.set(call.getArgument(1));
+              return null;
+            })
+        .when(bus)
+        .subscribe(eq("chat_space_trash_changed"), any(), any());
+    chatSpaceNotifications.setNotificationBus(bus);
+    chatSpaceNotifications.afterSingletonsInstantiated();
+
+    // The recorder dispatches on enqueue by default; explicitly start queue-head admission
+    // on another thread with no connection lock, as the real EventStreamSender does.
+    recorder.deferAdmissions = true;
+    trashNotice.get().accept(THREAD.toString());
+    try (ExecutorService writer = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<?> send = writer.submit(recorder::drain);
+      try {
+        assertTrue(roleRead.await(5, TimeUnit.SECONDS), "queued hint did not reach admission");
+        chatSpaceNotifications.onNotification(BASE.toString());
+        assertTrue(tasks.isEmpty(), "another space must not trigger a Trash access review");
+        role.set(SpaceRelations.Role.MEMBER);
+        chatSpaceNotifications.onNotification(THREAD.toString());
+        assertEquals(1, tasks.size(), "same-space change schedules an access-only review");
+      } finally {
+        resumeAdmission.countDown();
+      }
+      send.get(5, TimeUnit.SECONDS);
+    }
+    assertEquals(2, recorder.sent.size());
+    assertTrue(recorder.sent.get(1).contains("RESOURCE_NOT_FOUND"));
+    tasks.remove().run();
+    trashNotice.get().accept(THREAD.toString());
+    assertEquals(2, recorder.sent.size());
+    verify(relations, times(4)).membership(THREAD, ACTOR);
+  }
+
+  @Test
+  void closingWhileReadingTheFirstDirectorySnapshotReleasesTheUpstream() throws Exception {
+    var reading = new CountDownLatch(1);
+    var resumeRead = new CountDownLatch(1);
+    var released = new CountDownLatch(1);
+    doReturn((Runnable) released::countDown)
+        .when(chatSpaceNotifications)
+        .subscribeSpace(eq(THREAD), any());
+    when(directoryProjection.project(ACTOR, THREAD))
+        .thenAnswer(
+            ignored -> {
+              reading.countDown();
+              assertTrue(resumeRead.await(5, TimeUnit.SECONDS));
+              return directory("abandoned baseline");
+            });
+    connection = openEvents();
+    try (ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<?> subscribe = worker.submit(() -> subscribeDirectory("1"));
+      try {
+        assertTrue(reading.await(5, TimeUnit.SECONDS));
+        worker.submit(connection::close).get(5, TimeUnit.SECONDS);
+        assertTrue(
+            released.await(1, TimeUnit.SECONDS), "close must not wait on the directory read");
+      } finally {
+        resumeRead.countDown();
+      }
+      subscribe.get(5, TimeUnit.SECONDS);
+    }
+    assertTrue(recorder.sent.isEmpty());
   }
 
   @Test

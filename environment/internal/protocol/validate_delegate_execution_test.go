@@ -23,6 +23,7 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 		{"thread.stop", []string{"1", "--key", key, "--control", "3"}},
 		{"thread.wait", []string{"1", "--timeout", "15", "--key", key}},
 		{"thread.history", []string{"--detail", "true", "--around", "4"}},
+		{"thread.answer", []string{"1", "--interaction", "2", "--key", key, "--answers", `{"answers":{"q":"a"}}`}},
 		{"schedule.create", []string{"--key", key, "--title", "T", "--message", "M", "--agent", "2", "--time-zone", "UTC", "--trigger", `{"type":"CRON","cron":"0 8 * * *"}`, "--target", "CONTINUE", "--thread", "4"}},
 	} {
 		if err := ValidateExecutionArguments(tc.op, tc.args); err != nil {
@@ -68,7 +69,10 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 		{"group.move", []string{"--to", "root", "--expect-parent", "2", "1"}},
 		{"trash.delete", []string{"1", "--confirm", "true"}},
 		{"schedule.modify", []string{"1", "--expect-version", "3"}},
-		{"thread.answer", []string{"1", "--interaction", "2", "--answers", `{"a":1,"a":2}`}},
+		{"thread.answer", []string{"1", "--interaction", "2", "--key", key, "--answers", `{"answers":{"a":1,"a":2}}`}},
+		{"thread.answer", []string{"1", "--interaction", "2", "--key", key, "--answers", `{"answers":[],"extra":1}`}},
+		{"thread.answer", []string{"1", "--interaction", "2", "--answers", `{"answers":[]}`}},
+		{"thread.approve", []string{"1", "--interaction", "2"}},
 	} {
 		if err := ValidateExecutionArguments(tc.op, tc.args); err == nil {
 			t.Errorf("accepted %s %q", tc.op, tc.args)

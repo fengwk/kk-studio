@@ -44,6 +44,7 @@ type ServerInfo struct {
 
 type asset struct {
 	Version, URL, SHA256, Format, Entry, Runtime string
+	TSServerPath                                 string // archive-relative SDK used by the TypeScript release
 	Args                                         []string
 }
 type catalogEntry struct {
@@ -57,15 +58,18 @@ type platform struct{ os, arch string }
 var currentPlatform = platform{runtime.GOOS, runtime.GOARCH}
 
 func localManifest() []catalogEntry {
-	// No kk-lsp assets have been verified for this daemon yet.
-	return []catalogEntry{
+	entries := []catalogEntry{
 		{server: ServerConfig{ID: "clangd", Command: []string{"clangd"}, Extensions: []string{".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}, FirstMatchMarkers: []string{"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}}},
-		{server: ServerConfig{ID: "gopls", Command: []string{"gopls"}, Extensions: []string{".go"}, RootMarkers: []string{"go.work"}, FirstMatchMarkers: []string{"go.mod", ".git"}, Env: map[string]string{"GOTOOLCHAIN": "local"}}, requires: []string{"go"}},
+		{server: ServerConfig{ID: "gopls", Command: []string{"gopls"}, Extensions: []string{".go"}, RootMarkers: []string{"go.work"}, FirstMatchMarkers: []string{"go.mod", ".git"}, Env: map[string]string{"GOTOOLCHAIN": "local", "GOTELEMETRY": "off"}}, requires: []string{"go"}},
 		{server: ServerConfig{ID: "jdtls", Command: []string{"jdtls"}, Extensions: []string{".java"}, RootMarkers: []string{"settings.gradle", "settings.gradle.kts", ".mvn"}, FirstMatchMarkers: []string{"pom.xml", "build.gradle", "build.gradle.kts", ".project", ".git"}}},
 		{server: ServerConfig{ID: "pyright", Command: []string{"pyright-langserver", "--stdio"}, Extensions: []string{".py", ".pyi"}, FirstMatchMarkers: []string{"pyrightconfig.json", "pyproject.toml", ".git"}}},
 		{server: ServerConfig{ID: "rust-analyzer", Command: []string{"rust-analyzer"}, Extensions: []string{".rs"}, FirstMatchMarkers: []string{"Cargo.toml", "rust-project.json", ".git"}, Env: map[string]string{"CARGO_NET_OFFLINE": "true"}}, requires: []string{"cargo", "rustc"}},
 		{server: ServerConfig{ID: "typescript-language-server", Command: []string{"typescript-language-server", "--stdio"}, Extensions: []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"}, FirstMatchMarkers: []string{"tsconfig.json", "jsconfig.json", "package.json", ".git"}}},
 	}
+	for i := range entries {
+		entries[i].assets = releaseAssets(entries[i].server.ID)
+	}
+	return entries
 }
 
 type localCatalog struct {

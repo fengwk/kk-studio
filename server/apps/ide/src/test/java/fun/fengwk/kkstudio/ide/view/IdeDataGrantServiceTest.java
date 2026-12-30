@@ -99,7 +99,9 @@ class IdeDataGrantServiceTest {
       assertEquals("ide-data", grant.getKey().getStreamType());
       assertEquals(VIEW.toString(), grant.getKey().getReference());
       assertEquals(7L, grant.getBindingEpoch());
-      assertEquals(LOGIN_SESSION, fixture.upsertedOwner.get().loginSessionId());
+      assertEquals(
+          new DaemonGrantRegistry.Owner(USER, LOGIN_SESSION, holderId(VIEW)),
+          fixture.upsertedOwner.get());
       verify(fixture.registry).upsert(eq(ENV), eq(INSTANCE), any(), any());
     } finally {
       executor.shutdownNow();

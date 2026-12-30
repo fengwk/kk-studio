@@ -110,8 +110,6 @@ public final class CompactionChildSpawn {
                 threadId,
                 command.sequence(),
                 null,
-                0,
-                null,
                 null,
                 null,
                 now,

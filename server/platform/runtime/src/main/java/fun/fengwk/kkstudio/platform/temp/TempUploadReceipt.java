@@ -77,9 +77,17 @@ public record TempUploadReceipt(
       expiresAt = Objects.requireNonNull(expiresAt, "expiresAt").truncatedTo(ChronoUnit.MILLIS);
     }
 
-    public Reference reference() {
+    public Reference reference(UUID deploymentId) {
+      Objects.requireNonNull(deploymentId, "deploymentId");
       String relativePath =
-          ".kk-studio/temp/" + binding.environmentId() + "/" + managedEntryId + "/" + filename;
+          ".kk-studio/temp/"
+              + deploymentId
+              + "/"
+              + binding.environmentId()
+              + "/"
+              + managedEntryId
+              + "/"
+              + filename;
       return new Reference(
           managedEntryId,
           binding.environmentId(),

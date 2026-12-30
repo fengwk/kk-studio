@@ -293,6 +293,7 @@ async function mockChatSpace(
     const json = (value: unknown) => route.fulfill({ json: value })
     if (method === 'GET' && path.endsWith('/tree')) treeGets.push(path)
 
+    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([
       { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: options.archivedAt ?? null },
@@ -398,13 +399,13 @@ async function mockChatSpace(
       ] : [])])
     }
     const tempArchiveMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/sessions\/([^/]+)\/temp-attachments\/([^/]+)\/archive$/)
-    if (tempArchiveMatch && method === 'GET') return json({ blobId: '42' })
+    if (tempArchiveMatch && method === 'GET') return json({ archived: true })
     if (path === `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive/download` && method === 'GET') {
       return route.fulfill({ contentType: 'application/octet-stream', body: 'archived' })
     }
     if (tempArchiveMatch && method === 'POST') {
       tempArchiveRequests.push(path)
-      return json({})
+      return json({ archived: true })
     }
     if (path === '/api/harness/actor-threads' && method === 'GET' && crossSpace) return json([
       { threadId: THREAD_ID, name: 'A root', status: 'RUNNING', currentActorId: USER_ID,
@@ -1118,12 +1119,17 @@ test('restores both Thread panes and reopens the second Thread from its session'
   await expect(page.locator('.chat-space-thread-view')).toHaveCount(2)
   await capture(page, testInfo, 'restored-thread-panes.png')
 
-  // A second tab in the same browser context reads the same account/space layout.
+  // A new tab shares the account and deployment, not another tab's sessionStorage.
   const duplicate = await context.newPage()
   await duplicate.setViewportSize(viewport)
   await duplicate.goto(path)
+  await expect(duplicate.getByRole('treeitem', { name: 'Project session', exact: true })).toBeVisible()
+  await expect(paneHeader(duplicate, 'Main')).toHaveCount(0)
+  await expect(paneHeader(duplicate, 'Review')).toHaveCount(0)
+  await duplicate.getByRole('treeitem', { name: 'Main', exact: true }).click()
   await expect(paneHeader(duplicate, 'Main')).toBeVisible()
-  await expect(paneHeader(duplicate, 'Review')).toBeVisible()
+  await expect(paneHeader(duplicate, 'Review')).toHaveCount(0)
+  await expect(review).toBeVisible()
   await duplicate.close()
 
   await review.getByRole('button', { name: 'Close pane' }).click()

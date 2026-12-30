@@ -80,6 +80,7 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 class HarnessRuntimeResponseMapperSnapshotTest {
 
@@ -107,7 +108,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     var child = id(97);
     var subagentJob =
         new JobView(
-            "subagent-job",
+            idText(96),
             JobKind.SUBAGENT,
             JobStatus.RUNNING,
             "review",
@@ -122,7 +123,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             null,
             null,
             true,
-            JobSource.NATIVE);
+            JobSource.KK);
     var snapshot =
         new ThreadSnapshot(
             base.thread(),
@@ -168,6 +169,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals(job.deadlineAt(), mapped.getDeadlineAt());
     assertTrue(mapped.isStoppable());
     var mappedSubagent = dto.getJobs().getLast();
+    assertEquals(subagentJob.source(), mappedSubagent.getSource());
+    assertEquals(subagentJob.jobId(), mappedSubagent.getJobId());
     assertEquals(child.toString(), mappedSubagent.getChildThreadId());
     assertEquals("reviewer", mappedSubagent.getAgent());
     assertEquals("Current Model", mappedSubagent.getModel());
@@ -227,7 +230,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null),
                     null,
-                    ModelSelection.model(frozen, "default"),
+                    ModelSelection.model(modelId, "default"),
                     NOW,
                     null),
                 null),
@@ -239,14 +242,14 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             id(82),
             new ModelAttemptFailurePayload(
                 new ModelAttemptSnapshot(1, 0, "partial", ""),
-                ModelSelection.model(frozen, "default"),
+                ModelSelection.model(modelId, "default"),
                 NOW,
                 new AssistantError("TRANSIENT", "failed"),
                 NOW),
             NOW);
     HarnessResponseCatalog.Lookup lookup =
         new HarnessResponseCatalog.Lookup(
-            Map.of(), Map.of(frozen, "Current Model"), Map.of(), Map.of(), driver -> Set.of());
+            Map.of(), Map.of(modelId, "Current Model"), Map.of(), Map.of(), driver -> Set.of());
 
     var assistantPayload =
         HarnessRuntimeResponseMapper.toEntryDto(assistant, null, lookup).getPayload();
@@ -531,7 +534,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
         ToolApproval.request(NOW, "requires approval", null)
             .decide(
                 ToolApprovalDecision.ALLOWED,
-                id(80),
+                new UUID(0, 80),
                 id(81),
                 "requires approval",
                 NOW.plusSeconds(1));

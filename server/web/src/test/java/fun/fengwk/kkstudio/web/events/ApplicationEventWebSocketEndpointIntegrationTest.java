@@ -87,6 +87,7 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -536,6 +537,48 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         "STALE_BINDING",
         assertThrows(DomainException.class, () -> browserUseClient.claimOpenIntent(request))
             .reason());
+  }
+
+  @Test
+  void disconnectReleasesStreamWhileDirectorySnapshotIsBlockedInPostgres() throws Exception {
+    Long spaceId = chatSpaces.create(adminId, "Disconnect during directory read").id();
+    var collector = new FrameCollector();
+    try (var socket = connect(collector);
+        var blocker =
+            DriverManager.getConnection(
+                sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword())) {
+      ConnectionIdentity identity = assertConnected(collector);
+      socket.sendText(
+          ideUseFrame(UUID.randomUUID(), nextId(), UUID.randomUUID(), UUID.randomUUID()));
+      assertEquals("ide-use-accepted", MAPPER.readTree(collector.nextText()).path("type").asText());
+      assertTrue(browserUseRegistry.usage(identity).isPresent());
+
+      blocker.setAutoCommit(false);
+      try (var statement = blocker.createStatement()) {
+        statement.execute("lock table chat_space_group in access exclusive mode");
+        socket.sendText(
+            """
+            {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"%s"},"subscriptionId":"%s"}
+            """
+                .formatted(spaceId, UUID.randomUUID()));
+        awaitPostCommitEffect(
+            () ->
+                jdbc.sql(
+                        """
+                    select exists(select 1 from pg_locks where relation = 'chat_space_group'::regclass
+                                 and mode = 'AccessShareLock' and not granted)
+                    """)
+                    .query(Boolean.class)
+                    .single(),
+            "the directory projection waiting on the group table");
+        socket.abort();
+        awaitPostCommitEffect(
+            () -> browserUseRegistry.usage(identity).isEmpty(),
+            "stream released before the blocked PostgreSQL read returns");
+      } finally {
+        blocker.rollback();
+      }
+    }
   }
 
   @Test
@@ -1097,8 +1140,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           parent,
                           id,
                           1,
-                          null,
-                          0,
                           null,
                           null,
                           null,

@@ -21,7 +21,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiModelProvide
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
-import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.HarnessPostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -37,7 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
+class ModelExecutionConfigurationTest extends HarnessPostgresSpringTestSupport {
 
   @Autowired private ModelProviderFactory factory;
 

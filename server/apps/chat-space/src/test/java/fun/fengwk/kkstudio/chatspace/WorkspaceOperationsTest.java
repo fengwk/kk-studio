@@ -182,14 +182,14 @@ class WorkspaceOperationsTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         inspect.execute(execution, EXECUTION_ID, List.of(THREAD.toString()), "inv").getErrorCode());
-    verify(workspaces, never()).statusOf(any());
+    verify(workspaces, never()).statusOf(any(), any(), any());
   }
 
   @Test
   void inspectAndCheckpointReturnExplicitStatusesWithoutFabrication() throws Exception {
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
     when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
-    when(workspaces.statusOf(resolved))
+    when(workspaces.statusOf(resolved, execution.actor(), execution.space()))
         .thenReturn(
             new ChatSpaceThreadWorkspaceDTO(
                 WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE", false));

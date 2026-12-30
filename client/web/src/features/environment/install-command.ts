@@ -1,4 +1,6 @@
 import { url } from '@/shared/api/client'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   DAEMON_OPERATING_SYSTEM_VALUES,
   type DaemonOperatingSystem,
@@ -80,24 +82,27 @@ function scriptUrl(originValue: string, path: string): string {
 }
 
 /** 一行：curl 失败或远端脚本失败都返回非零。 */
-function unixCommand(url: string): string {
-  return `(set -o pipefail; curl -fsSL ${sh(url)} | bash)`
+function unixCommand(url: string, selector: string): string {
+  return `(set -o pipefail; curl -fsSL ${sh(url)} | bash -s -- --env ${sh(selector)})`
 }
 
 /** 一行：下载前关闭调试输出；变量与错误策略在局部作用域隔离。 */
-function windowsCommand(url: string): string {
+function windowsCommand(url: string, selector: string): string {
   const quoted = ps(url)
-  return `& { Set-PSDebug -Off; $ErrorActionPreference='Stop'; $script = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri ${quoted}).Content; if ([string]::IsNullOrEmpty($script)) { throw 'Empty installer' }; & ([scriptblock]::Create($script)) }`
+  return `& { Set-PSDebug -Off; $ErrorActionPreference='Stop'; $script = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri ${quoted}).Content; if ([string]::IsNullOrEmpty($script)) { throw 'Empty installer' }; & ([scriptblock]::Create($script)) -Env ${ps(selector)} }`
 }
 
 /** 安装命令只通过环境变量向下载脚本传递绑定码，不把它放入 URL。 */
 export function generateInstallCommand(
   origin: string,
+  deploymentId: string,
   environmentId: string,
   os: InstallOperatingSystem,
   bindCode: string,
 ): string {
-  nonblankText(environmentId, 'environmentId')
+  if (!isCanonicalUuid(deploymentId)) fail('deploymentId')
+  if (!isCanonicalPositiveSigned64(environmentId)) fail('environmentId')
+  const selector = `${deploymentId}.${environmentId}`
   nonblankText(bindCode, 'bindCode')
   if (/\s/.test(bindCode)) {
     fail('bindCode')
@@ -112,19 +117,22 @@ export function generateInstallCommand(
   )
   if (os === 'windows') {
     const quoted = ps(downloadUrl)
-    return `& { Set-PSDebug -Off; $ErrorActionPreference='Stop'; $env:KK_STUDIO_BIND_CODE=${ps(bindCode)}; try { $script = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri ${quoted}).Content; if ([string]::IsNullOrEmpty($script)) { throw 'Empty installer' }; & ([scriptblock]::Create($script)) } finally { Remove-Item Env:KK_STUDIO_BIND_CODE -ErrorAction SilentlyContinue } }`
+    return `& { Set-PSDebug -Off; $ErrorActionPreference='Stop'; $env:KK_STUDIO_BIND_CODE=${ps(bindCode)}; try { $script = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri ${quoted}).Content; if ([string]::IsNullOrEmpty($script)) { throw 'Empty installer' }; & ([scriptblock]::Create($script)) -Env ${ps(selector)} } finally { Remove-Item Env:KK_STUDIO_BIND_CODE -ErrorAction SilentlyContinue } }`
   }
-  return `(set -o pipefail; curl -fsSL ${sh(downloadUrl)} | KK_STUDIO_BIND_CODE=${sh(bindCode)} bash)`
+  return `(set -o pipefail; curl -fsSL ${sh(downloadUrl)} | KK_STUDIO_BIND_CODE=${sh(bindCode)} bash -s -- --env ${sh(selector)})`
 }
 
 /** 卸载命令只定位当前卡片与目标 OS；不读取、不携带任何凭据。 */
 export function generateUninstallCommand(
   origin: string,
+  deploymentId: string,
   environmentId: string,
   os: InstallOperatingSystem,
   deleteCardData = false,
 ): string {
-  nonblankText(environmentId, 'environmentId')
+  if (!isCanonicalUuid(deploymentId)) fail('deploymentId')
+  if (!isCanonicalPositiveSigned64(environmentId)) fail('environmentId')
+  const selector = `${deploymentId}.${environmentId}`
   if (!isInstallOperatingSystem(os)) fail('operatingSystem')
   const downloadUrl = scriptUrl(
     origin,
@@ -133,5 +141,5 @@ export function generateUninstallCommand(
       query: deleteCardData ? { os, deleteCardData: true } : { os },
     }),
   )
-  return os === 'windows' ? windowsCommand(downloadUrl) : unixCommand(downloadUrl)
+  return os === 'windows' ? windowsCommand(downloadUrl, selector) : unixCommand(downloadUrl, selector)
 }

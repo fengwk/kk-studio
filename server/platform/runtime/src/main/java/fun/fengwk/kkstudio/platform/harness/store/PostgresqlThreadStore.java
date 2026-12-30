@@ -489,6 +489,7 @@ final class PostgresqlThreadStore implements ThreadStore {
     List<WorkTarget> workTargets = new ArrayList<>();
     for (Long threadId : targets) {
       workTargets.add(new WorkTarget(WorkTargetType.THREAD, threadId));
+      workTargets.add(new WorkTarget(WorkTargetType.JOB_WAIT, threadId));
     }
     workTargets.addAll(driverTargets);
     for (ToolInvocation tool : lockedTools) {

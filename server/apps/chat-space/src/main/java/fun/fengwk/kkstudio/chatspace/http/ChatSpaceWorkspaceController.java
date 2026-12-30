@@ -6,13 +6,18 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceWorkspaces;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+
+import java.util.UUID;
 
 /** Public workspace capability, state, historical checkpoint and baseline rebuild endpoints. */
 @RestController
@@ -32,20 +37,29 @@ public class ChatSpaceWorkspaceController {
   @GetMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace")
   public ChatSpaceThreadWorkspaceDTO workspace(
       StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
+    ChatSpaceInput.requireId(threadId);
     return workspaces.workspace(actor.userId(), spaceId, threadId);
   }
 
-  /** Explicit {"confirm":true} confirmation is required; missing/null/false are rejected. */
+  @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild-confirmation")
+  public ChatSpaceWorkspaceRebuildPreviewDTO preview(
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
+    ChatSpaceInput.requireId(threadId);
+    return workspaces.preview(actor.userId(), spaceId, threadId);
+  }
+
   @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild")
   public ChatSpaceThreadWorkspaceDTO rebuild(
       StudioPrincipal actor,
       @PathVariable Long spaceId,
       @PathVariable Long threadId,
       @RequestBody(required = false) ChatSpaceWorkspaceRebuildDTO request) {
-    if (request == null || !Boolean.TRUE.equals(request.confirm())) {
-      throw DomainException.validation("confirm", "Rebuild requires confirm=true");
+    ChatSpaceInput.requireId(threadId);
+    UUID token = request == null ? null : Uuids.parseCanonicalOrNull(request.confirmation());
+    if (token == null) {
+      throw DomainException.validation("confirmation", "Rebuild requires a confirmation token");
     }
-    return workspaces.rebuild(actor.userId(), spaceId, threadId);
+    return workspaces.rebuild(actor.userId(), spaceId, threadId, token);
   }
 
   @GetMapping(
@@ -55,6 +69,8 @@ public class ChatSpaceWorkspaceController {
       @PathVariable Long spaceId,
       @PathVariable Long threadId,
       @PathVariable Long turnEndEntryId) {
+    ChatSpaceInput.requireId(threadId);
+    ChatSpaceInput.requireId(turnEndEntryId);
     return workspaces.checkpoint(actor.userId(), spaceId, threadId, turnEndEntryId);
   }
 }

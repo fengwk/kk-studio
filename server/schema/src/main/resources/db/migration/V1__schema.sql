@@ -436,7 +436,7 @@ insert into system_setting (id, config) values (
     1,
     '{
       "advanced":{"applicationEventHeartbeatIntervalMillis":20000,"applicationEventMaxBytes":2097152,"applicationEventQueueCapacity":512,"applicationEventSendTimeoutMillis":10000,"modelDispatchBusyFallbackDelayMillis":1000,"postgresqlWorkNotificationPollMillis":5000,"postgresqlWorkReconnectBackoffMillis":1000,"processorHeartbeatIntervalMillis":10000,"processorLeaseDurationMillis":30000,"threadResolveFailureDelayMillis":1000,"toolDispatchBusyFallbackDelayMillis":1000,"toolPreflightFailureDelayMillis":1000},
-      "aiRuntime":{"compactionKeepRecentTokens":20000,"modelHttpRetryStatusCodes":[408,429,500,502,503,504],"retryBackoffStrategy":"EXPONENTIAL","retryBaseDelayMillis":2000,"retryMaxDelayMillis":60000,"retryMaxRetries":3,"subagentMaxConcurrency":10,"subagentMaxDepth":2,"subagentMaxTotalConcurrency":0,"subagentMaxTurns":50},
+      "aiRuntime":{"compactionKeepRecentTokens":20000,"modelHttpRetryStatusCodes":[408,429,500,502,503,504],"retryBackoffStrategy":"EXPONENTIAL","retryBaseDelayMillis":2000,"retryMaxDelayMillis":60000,"retryMaxRetries":3,"subagentMaxConcurrency":10,"subagentMaxDepth":2,"subagentMaxTotalConcurrency":0,"jobWaitReminderMinutes":15},
       "environment":{"heartbeatTimeoutMillis":60000},
       "mux":{"daemonUdpPort":0,"stunUrls":["stun:stun.cloudflare.com:3478"]},
       "backendNetwork":{"allowedPrivateDestinations":"","noProxyHosts":"localhost,127.*,::1"},
@@ -488,14 +488,10 @@ create table harness_entry (
         kind <> 'NOTIFICATION' or not (payload ? 'message') and coalesce(
             (payload ->> 'kind' = 'JOB_RESULT'
                 and jsonb_typeof(payload -> 'job') = 'object'
-                and not (payload ? 'used')
-                and not (payload ? 'budget'))
-            or (payload ->> 'kind' = 'TASK_BUDGET'
+                and not (payload ? 'waitReminder'))
+            or (payload ->> 'kind' = 'JOB_WAIT_REMINDER'
                 and not (payload ? 'job')
-                and jsonb_typeof(payload -> 'used') = 'number'
-                and jsonb_typeof(payload -> 'budget') = 'number'
-                and payload ->> 'used' ~ '^[0-9]+$'
-                and payload ->> 'budget' ~ '^[1-9][0-9]*$'),
+                and jsonb_typeof(payload -> 'waitReminder') = 'object'),
             false
         )
     ),
@@ -555,7 +551,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 ID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION_START/COMPACTION_END/COMPACTION/NATIVE_LAUNCH/NATIVE_TERMINAL/TURN_END/STOP/NOTIFICATION/SETTINGS）';
-comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START、COMPACTION_START、NATIVE_LAUNCH 与 NATIVE_TERMINAL 的 identity 只保存 harness_control_authorization.control_id 引用字符串，不内嵌平台授权身份、提示词、模型配置或工具定义；TURN_START 另存真实模型回合的执行设置；COMPACTION_START 另存压缩协调的 mode/trigger/cut/子执行，COMPACTION_END 保存 compactionStartEntryId、outcome、continueModel、reason，两者均非模型回合；COMPACTION 摘要位于两者之间；NATIVE_LAUNCH 保存 settings、ownerThreadId 与 USER input；NATIVE_TERMINAL 保存 ownerThreadId、status、终止 error 与 unansweredInput，两者均非模型回合；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，JOB_WAIT_REMINDER 含 waitReminder 快照；按 kind 编码的不可变 JSON object；TURN_START、COMPACTION_START、NATIVE_LAUNCH 与 NATIVE_TERMINAL 的 identity 只保存 harness_control_authorization.control_id 引用字符串，不内嵌平台授权身份、提示词、模型配置或工具定义；TURN_START 另存真实模型回合的执行设置；COMPACTION_START 另存压缩协调的 mode/trigger/cut/子执行，COMPACTION_END 保存 compactionStartEntryId、outcome、continueModel、reason，两者均非模型回合；COMPACTION 摘要位于两者之间；NATIVE_LAUNCH 保存 settings、ownerThreadId 与 USER input；NATIVE_TERMINAL 保存 ownerThreadId、status、终止 error 与 unansweredInput，两者均非模型回合；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -719,14 +715,10 @@ create table harness_thread_command (
         payload is null or kind <> 'NOTIFICATION' or not (payload ? 'message') and coalesce(
             (payload ->> 'kind' = 'JOB_RESULT'
                 and jsonb_typeof(payload -> 'job') = 'object'
-                and not (payload ? 'used')
-                and not (payload ? 'budget'))
-            or (payload ->> 'kind' = 'TASK_BUDGET'
+                and not (payload ? 'waitReminder'))
+            or (payload ->> 'kind' = 'JOB_WAIT_REMINDER'
                 and not (payload ? 'job')
-                and jsonb_typeof(payload -> 'used') = 'number'
-                and jsonb_typeof(payload -> 'budget') = 'number'
-                and payload ->> 'used' ~ '^[0-9]+$'
-                and payload ->> 'budget' ~ '^[1-9][0-9]*$'),
+                and jsonb_typeof(payload -> 'waitReminder') = 'object'),
             false
         )
     ),
@@ -1015,6 +1007,25 @@ comment on column workspace_checkpoint.updated_at is '捕获结果或不可用�
 comment on index idx_workspace_checkpoint_thread is '按公开根 Thread 查询检查点及支撑外键级联清理';
 comment on index idx_workspace_checkpoint_pending_thread is '按公开根 Thread 快速判定仍有待捕获检查点，用于新受控 Turn 前围栏';
 
+create table harness_job_wait (
+    thread_id                    bigint         not null check (thread_id > 0),
+    turn_start_entry_id          bigint         not null check (turn_start_entry_id > 0),
+    control_id                   bigint         not null check (control_id > 0),
+    started_at                   timestamptz(3) not null,
+    created_at                   timestamptz(3) not null default current_timestamp,
+    updated_at                   timestamptz(3) not null default current_timestamp,
+    constraint pk_harness_job_wait primary key (thread_id),
+    constraint fk_harness_job_wait_thread foreign key (thread_id)
+        references harness_thread (id) on delete cascade
+);
+comment on table harness_job_wait is '当前或已检查的父 Thread 等待预约；不是 Thread 活动状态';
+comment on column harness_job_wait.thread_id is '预约属主线程';
+comment on column harness_job_wait.turn_start_entry_id is '无外键：进入等待时该线程刚关闭的回合入口，历史可被重写';
+comment on column harness_job_wait.control_id is '无外键：进入等待时冻结的执行身份，仅用于与当前回合比较';
+comment on column harness_job_wait.started_at is '实际进入等待的时间';
+comment on column harness_job_wait.created_at is '首条预约记录创建时间';
+comment on column harness_job_wait.updated_at is '预约记录最近更新时间';
+
 create table harness_thread_join (
     invocation_id                bigint          primary key check (invocation_id > 0),
     parent_thread_id             bigint          not null check (parent_thread_id > 0),
@@ -1023,8 +1034,6 @@ create table harness_thread_join (
     title                        varchar(200)    not null check (btrim(title) <> ''),
     tool_call_id                 varchar(256),
     delivery                     varchar(32)     not null,
-    max_turns                    integer,
-    reminder_turn                bigint          not null default 0,
     terminal_entry_id            bigint check (terminal_entry_id > 0),
     final_answer_entry_id        bigint check (final_answer_entry_id > 0),
     delivery_command_sequence    bigint,
@@ -1047,12 +1056,6 @@ create table harness_thread_join (
     ),
     constraint ck_harness_thread_join_parent_not_child check (
         parent_thread_id <> child_thread_id
-    ),
-    constraint ck_harness_thread_join_max_turns check (
-        max_turns is null or max_turns > 0
-    ),
-    constraint ck_harness_thread_join_reminder_turn check (
-        reminder_turn >= 0
     ),
     constraint ck_harness_thread_join_final_answer check (
         final_answer_entry_id is null or terminal_entry_id is not null
@@ -1085,8 +1088,6 @@ comment on column harness_thread_join.source_command_sequence is '子 Thread 接
 comment on column harness_thread_join.title is '任务标题：规范化空白后非空，至多 200 字符';
 comment on column harness_thread_join.tool_call_id is '无外键：模型生成的外部工具调用 ID，非工具发起时为空';
 comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner';
-comment on column harness_thread_join.max_turns is '软预算最大 turn 数（可空）';
-comment on column harness_thread_join.reminder_turn is '上次发出 max_turns 软提醒时的已用步骤数（首次达预算提醒，此后每满 5 步再提醒）';
 comment on column harness_thread_join.terminal_entry_id is '冻结的 terminal Entry ID（可空，非空表示 matched）';
 comment on column harness_thread_join.final_answer_entry_id is '可空的最终回答 Entry ID（仅 terminal_entry_id 非空时可非空）';
 comment on column harness_thread_join.delivery_command_sequence is '向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched）';
@@ -2598,6 +2599,36 @@ comment on column chat_space_trash_confirmation.scope_hash is '待删除会话�
 comment on column chat_space_trash_confirmation.placed_session_ids is '删除范围内独立放置的会话 ID，用于恢复时撤销确认';
 comment on column chat_space_trash_confirmation.created_at is '创建时间';
 comment on column chat_space_trash_confirmation.updated_at is '更新时间';
+
+create table chat_space_rebuild_confirmation (
+    space_id    bigint not null check (space_id > 0),
+    actor_id    bigint not null check (actor_id > 0),
+    session_id  bigint not null check (session_id > 0),
+    thread_id   bigint not null check (thread_id > 0),
+    token       uuid not null unique,
+    scope_hash  varchar(64) not null check (scope_hash ~ '^[0-9a-f]{64}$'),
+    expires_at  timestamptz not null,
+    created_at  timestamptz(3) not null default current_timestamp,
+    updated_at  timestamptz(3) not null default current_timestamp,
+    constraint pk_chat_space_rebuild_confirmation primary key (space_id, actor_id, session_id),
+    constraint fk_chat_space_rebuild_confirmation_member foreign key (space_id, actor_id)
+        references chat_space_member (space_id, user_id) on delete cascade,
+    constraint fk_chat_space_rebuild_confirmation_thread foreign key (session_id, thread_id)
+        references harness_thread (session_id, id) on delete cascade
+);
+
+create index idx_chat_space_rebuild_confirmation_thread on chat_space_rebuild_confirmation (session_id, thread_id);
+
+comment on table chat_space_rebuild_confirmation is 'Owner 对托管会话工作区重建的单次确认，每个会话仅保留该操作者最近一次预览';
+comment on column chat_space_rebuild_confirmation.space_id is '所属空间';
+comment on column chat_space_rebuild_confirmation.actor_id is '发起重建预览的 Owner';
+comment on column chat_space_rebuild_confirmation.session_id is '受重建影响的会话';
+comment on column chat_space_rebuild_confirmation.thread_id is '发起重建的目标分支';
+comment on column chat_space_rebuild_confirmation.token is '随机单次确认令牌';
+comment on column chat_space_rebuild_confirmation.scope_hash is '宿主、工作区状态与公开分支范围摘要';
+comment on column chat_space_rebuild_confirmation.expires_at is '数据库时钟计算的确认截止时间';
+comment on column chat_space_rebuild_confirmation.created_at is '创建时间';
+comment on column chat_space_rebuild_confirmation.updated_at is '最近一次预览更新时间';
 
 create table chat_space_thread_workspace (
     session_id            bigint          not null check (session_id > 0),

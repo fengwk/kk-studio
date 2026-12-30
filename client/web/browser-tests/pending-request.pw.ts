@@ -24,7 +24,7 @@ test('two tabs cannot claim the same pending turn', async ({ context, page }) =>
   await Promise.all([page, other, reader].map((tab) => tab.goto('/browser-tests/pending-request-harness.html')))
   // 先写入已有用户的草稿，再从另一个标签页打开含未决消息的新库。
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
-    const request = indexedDB.open('kk-studio.thread-drafts:alice', 1)
+    const request = indexedDB.open('kk-studio:abc00000-0000-4000-8000-000000000001:thread-drafts:alice', 1)
     request.onupgradeneeded = () => {
       request.result.createObjectStore('threadDrafts', { keyPath: 'threadId' }).put({ threadId: 'thread-0', parts: ['existing'] })
     }
@@ -44,7 +44,7 @@ test('two tabs cannot claim the same pending turn', async ({ context, page }) =>
   expect((await page.evaluate(k => window.pendingStore.clearBoundPendingMessage('alice', 'thread-0', k, 1), key)).removed).toBe(false)
   expect((await other.evaluate(() => window.pendingStore.loadBoundPendingMessage('alice', 'thread-0'))).pending).toEqual(stored[0])
   expect(await reader.evaluate(() => new Promise<unknown>((resolve, reject) => {
-    const request = indexedDB.open('kk-studio.thread-drafts:alice')
+    const request = indexedDB.open('kk-studio:abc00000-0000-4000-8000-000000000001:thread-drafts:alice')
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const read = request.result.transaction('threadDrafts').objectStore('threadDrafts').get('thread-0')
@@ -70,7 +70,7 @@ test('discarding an incompatible pending record never deletes a concurrent valid
     }
     await page.evaluate(async (target) => {
       await new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('kk-studio.thread-drafts:alice', 2)
+        const open = indexedDB.open('kk-studio:abc00000-0000-4000-8000-000000000001:thread-drafts:alice', 2)
         open.onerror = () => reject(open.error)
         open.onsuccess = () => {
           const tx = open.result.transaction('pendingMessages', 'readwrite')

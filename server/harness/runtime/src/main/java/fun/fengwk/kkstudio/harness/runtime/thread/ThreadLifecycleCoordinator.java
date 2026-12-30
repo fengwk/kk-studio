@@ -1,12 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -17,25 +11,21 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
- * 执行终止边界上的 Join 冻结与父 Thread 通知交付，以及短预算提醒物化。
+ * 执行终止边界上的 Join 冻结与父 Thread 通知交付。
  *
  * <p>普通终止（最终回答 / 不可继续失败）只有在源输入已应用、且本 Thread 收敛（无未完成的直接子 Join、无待处理输入、无未确认执行）时才冻结 Join；Stop
  * 结算允许纳入尚未应用的源命令，但仍要求同一收敛事实。冻结结果与父通知在同一事务提交；终态 Entry 已先物化时，可在最后一次退出确认的事务中补结算。父 Thread 为 STOPPED
  * 时通知直接固化到历史而不唤醒模型。
  */
 public final class ThreadLifecycleCoordinator {
-
-  public static final String DEFAULT_MAX_TURNS_REMINDER_TAG = "task-budget";
 
   private ThreadLifecycleCoordinator() {}
 
@@ -266,85 +256,5 @@ public final class ThreadLifecycleCoordinator {
                                 && start.joinInvocationId().equals(join.invocationId())
                                 && start.childThreadId().equals(join.childThreadId())))
         .isPresent();
-  }
-
-  /** 在已确定继续运行的边界把 max-turn 短预算提醒作为 NOTIFICATION 物化到历史（按 Join 与提醒步数幂等，不分配邮箱 sequence）。 */
-  public static void remindSoftBudgetIfDue(
-      HarnessStore.Transaction tx, ThreadState thread, EntryPath path, Instant now) {
-    Objects.requireNonNull(tx, "tx");
-    Objects.requireNonNull(thread, "thread");
-    Objects.requireNonNull(path, "path");
-    Objects.requireNonNull(now, "now");
-
-    List<ThreadJoin> joins = tx.joins().loadIncomplete(thread.id());
-    if (joins.isEmpty()) {
-      return;
-    }
-    ThreadState current = thread;
-    EntryPath currentPath = path;
-    for (ThreadJoin join : joins) {
-      if (join.maxTurns() == null || join.maxTurns() <= 0 || join.matched()) {
-        continue;
-      }
-      int actualTurns = countActualTurns(tx, currentPath, join);
-      if (actualTurns < join.maxTurns()
-          || (join.reminderTurn() > 0 && actualTurns - join.reminderTurn() < 5)) {
-        continue;
-      }
-      UUID notificationId =
-          UUID.nameUUIDFromBytes(
-              (DEFAULT_MAX_TURNS_REMINDER_TAG + ":" + join.invocationId() + ":" + actualTurns)
-                  .getBytes(StandardCharsets.UTF_8));
-      Long entryId = tx.nextId();
-      Entry entry =
-          new Entry(
-              entryId,
-              current.sessionId(),
-              currentPath.head().id(),
-              new NotificationPayload(
-                  notificationId,
-                  NotificationKind.TASK_BUDGET,
-                  join.childThreadId(),
-                  null,
-                  new TaskBudget(actualTurns, join.maxTurns())),
-              now);
-      tx.entries().insert(entry);
-      current = current.advanceHead(entryId, now);
-      tx.threads().update(current);
-      List<Entry> extended = new ArrayList<>(currentPath.entries());
-      extended.add(entry);
-      currentPath = new EntryPath(extended);
-      tx.joins().update(join.remind(actualTurns, now));
-    }
-  }
-
-  /** 从 join 源命令的已应用 Entry（含）起计 INPUT / CONTINUATION 模型工作轮，与路径轮次计数口径一致。 */
-  public static int countActualTurns(HarnessStore.Transaction tx, EntryPath path, ThreadJoin join) {
-    Objects.requireNonNull(tx, "tx");
-    Objects.requireNonNull(path, "path");
-    Objects.requireNonNull(join, "join");
-
-    ThreadCommand sourceCommand =
-        tx.commands().find(join.childThreadId(), join.sourceCommandSequence()).orElse(null);
-    if (sourceCommand == null || sourceCommand.appliedEntryId() == null) {
-      return 0;
-    }
-    Long appliedStart = sourceCommand.appliedEntryId();
-    List<Entry> entries = path.entries();
-    int startIndex = -1;
-    for (int i = 0; i < entries.size(); i++) {
-      if (entries.get(i).id().equals(appliedStart)) {
-        startIndex = i;
-        break;
-      }
-    }
-    if (startIndex < 0) {
-      return 0;
-    }
-    int count = 0;
-    for (int i = startIndex; i < entries.size(); i++) {
-      count += EntryPathMetrics.increment(entries.get(i)).turnCount();
-    }
-    return count;
   }
 }
