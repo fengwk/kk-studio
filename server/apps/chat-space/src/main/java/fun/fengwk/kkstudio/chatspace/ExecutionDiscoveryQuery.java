@@ -31,8 +31,7 @@ class ExecutionDiscoveryQuery {
     GROUP,
     SESSION,
     AGENTS,
-    ENVIRONMENTS,
-    ASSETS
+    ENVIRONMENTS
   }
 
   record Target(Scope scope, @Nullable Long id) {}
@@ -94,9 +93,9 @@ class ExecutionDiscoveryQuery {
   private static final String SHARES =
       """
       agent_shares as (select agent_id as id, shared_by_user_id as owner_id
-                       from chat_space_agent where space_id = :space and not :personal),
+                       from chat_space_agent where space_id = :space),
       environment_shares as (select environment_id as id, shared_by_user_id as owner_id
-                             from chat_space_environment where space_id = :space and not :personal),
+                             from chat_space_environment where space_id = :space),
       """;
 
   private static final String GROUPS =
@@ -163,15 +162,9 @@ class ExecutionDiscoveryQuery {
         .optional();
   }
 
-  Optional<Row> item(Long actor, Long space, Target target, boolean personal, Long id) {
+  Optional<Row> item(Long actor, Long space, Target target, Long id) {
     var rows =
-        query(
-                actor,
-                space,
-                target,
-                personal,
-                false,
-                "select * from resources where id = :id limit 2")
+        query(actor, space, target, false, "select * from resources where id = :id limit 2")
             .param("id", id)
             .query(Row.class)
             .list();
@@ -183,7 +176,6 @@ class ExecutionDiscoveryQuery {
       Long actor,
       Long space,
       Target target,
-      boolean personal,
       @Nullable String name,
       @Nullable Long from,
       int limit) {
@@ -191,7 +183,6 @@ class ExecutionDiscoveryQuery {
             actor,
             space,
             target,
-            personal,
             name != null,
             """
         select * from resources r
@@ -207,13 +198,11 @@ class ExecutionDiscoveryQuery {
         .list();
   }
 
-  boolean contains(
-      Long actor, Long space, Target target, boolean personal, @Nullable String name, Long id) {
+  boolean contains(Long actor, Long space, Target target, @Nullable String name, Long id) {
     return query(
             actor,
             space,
             target,
-            personal,
             name != null,
             "select count(*) = 1 from (select id from resources where id = :id limit 2) anchors")
         .param("name", name)
@@ -223,7 +212,7 @@ class ExecutionDiscoveryQuery {
   }
 
   private JdbcClient.StatementSpec query(
-      Long actor, Long space, Target target, boolean personal, boolean find, String select) {
+      Long actor, Long space, Target target, boolean find, String select) {
     String extra = "";
     if (find && target.scope == Scope.GROUP) {
       extra =
@@ -271,13 +260,12 @@ class ExecutionDiscoveryQuery {
           case SESSION -> THREADS + " where s.session_id = :target";
           case AGENTS -> AGENTS;
           case ENVIRONMENTS -> ENVIRONMENTS;
-          case ASSETS -> AGENTS + UNION + ENVIRONMENTS;
         };
     String inputs =
         switch (target.scope) {
           case ALL -> TOPIC_INPUTS + SHARES;
           case TOPICS, CONTAINERS, GROUP, SESSION -> TOPIC_INPUTS;
-          case AGENTS, ENVIRONMENTS, ASSETS -> SHARES;
+          case AGENTS, ENVIRONMENTS -> SHARES;
         };
     String resources;
     // Name filtering belongs to the same relation as anchor validation and pagination.
@@ -293,7 +281,6 @@ class ExecutionDiscoveryQuery {
     return jdbc.sql("with recursive " + inputs + extra + resources + select)
         .param("actor", actor)
         .param("space", space)
-        .param("personal", personal)
         .param("target", target.id);
   }
 
@@ -359,7 +346,6 @@ class ExecutionDiscoveryQuery {
                     + WINDOW_SQL)
             .param("actor", actor)
             .param("space", space)
-            .param("personal", false)
             .param("current", current));
   }
 

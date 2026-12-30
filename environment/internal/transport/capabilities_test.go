@@ -293,8 +293,8 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 	operations := map[string][]string{
 		"exec":         {"env.exec"},
 		"file":         {"env.cp"},
-		"local-agent":  {"mcp.list", "mcp.call", "space.show", "thread.history", "session.export", "user.list", "user.inspect", "thread.status"},
-		"process.exec": {"mcp.list", "mcp.call", "space.show", "thread.history", "session.export", "user.list", "user.inspect", "thread.status"},
+		"local-agent":  {"mcp.list", "mcp.call", "space.show", "thread.history", "session.export", "user.show", "thread.status"},
+		"process.exec": {"mcp.list", "mcp.call", "space.show", "thread.history", "session.export", "user.show", "thread.status"},
 	}
 	for _, test := range []struct {
 		operation  string
@@ -313,13 +313,11 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "space.show", capability: "process.exec", want: true},
 		{operation: "thread.history", capability: "process.exec", want: true},
 		{operation: "session.export", capability: "process.exec", want: true},
-		{operation: "user.list", capability: "local-agent", want: true},
-		{operation: "user.inspect", args: []string{"9007199254740993"}, capability: "local-agent", want: true},
+		{operation: "user.show", capability: "local-agent", want: true},
 		{operation: "thread.status", capability: "local-agent", want: true},
-		{operation: "user.list", capability: "process.exec", want: true},
-		{operation: "user.inspect", args: []string{"9007199254740993"}, capability: "process.exec", want: true},
+		{operation: "user.show", capability: "process.exec", want: true},
 		{operation: "thread.status", capability: "process.exec", want: true},
-		{operation: "user.list", capability: "exec", want: false},
+		{operation: "user.show", capability: "exec", want: false},
 		{operation: "thread.status", capability: "exec", want: false},
 		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "/tmp"}},
 		{operation: "env.cp", capability: "exec", args: []string{"status", "9007199254740993"}},

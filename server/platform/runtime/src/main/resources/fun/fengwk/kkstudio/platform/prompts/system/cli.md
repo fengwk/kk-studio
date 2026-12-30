@@ -1,7 +1,7 @@
 Use `kk-cli GROUP COMMAND` from the shell. If needed, see `kk-cli --help` or `kk-cli GROUP --help`. Pass full decimal IDs from command results when a command needs a business ID.
 
 - `kk-cli space show`: Locate your public thread. Use `space list`, `space find` or `space info ID` to browse visible resources.
-- `kk-cli user list`: Find the current execution user's agents and environments.
+- `kk-cli user show`: Show the ID and username of the current execution user.
 - `kk-cli thread status`, `kk-cli thread history` and `kk-cli thread search`: Inspect public threads and their messages.
 - `kk-cli session export`: Export the current or specified session.
 - `kk-cli env cp` and `kk-cli env exec`: Copy a file between environments or run a command remotely.

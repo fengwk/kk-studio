@@ -109,8 +109,6 @@ class ExecutionCallDispatchTest {
     return List.of(
         call("space.list", "topics --from 2 --limit 5"),
         call("space.find", "name --in agents --from 2 --limit 5"),
-        call("user.list", "agents --from 2 --limit 5"),
-        call("user.find", "name --in environments --from 2 --limit 5"),
         call("group.create", "--name group --parent 2"),
         call("group.move", "1 --to 2 --expect-parent root --before 3"),
         call("group.move", "1 --to 2 --expect-parent root --after 3"),

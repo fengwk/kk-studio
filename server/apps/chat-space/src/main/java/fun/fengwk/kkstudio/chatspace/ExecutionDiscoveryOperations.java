@@ -32,56 +32,41 @@ class ExecutionDiscoveryOperations {
 
   @Bean
   Operation executionSpaceShow(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("space.show", false, Action.SHOW, discovery, json);
+    return new DiscoveryOperation("space.show", Action.SHOW, discovery, json);
   }
 
   @Bean
   Operation executionSpaceList(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("space.list", false, Action.LIST, discovery, json);
+    return new DiscoveryOperation("space.list", Action.LIST, discovery, json);
   }
 
   @Bean
   Operation executionSpaceInfo(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("space.info", false, Action.INFO, discovery, json);
+    return new DiscoveryOperation("space.info", Action.INFO, discovery, json);
   }
 
   @Bean
   Operation executionSpaceFind(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("space.find", false, Action.FIND, discovery, json);
+    return new DiscoveryOperation("space.find", Action.FIND, discovery, json);
   }
 
   @Bean
-  Operation executionUserInfo(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("user.info", true, Action.INFO, discovery, json);
-  }
-
-  @Bean
-  Operation executionUserList(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("user.list", true, Action.LIST, discovery, json);
-  }
-
-  @Bean
-  Operation executionUserInspect(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("user.inspect", true, Action.INSPECT, discovery, json);
-  }
-
-  @Bean
-  Operation executionUserFind(ExecutionDiscovery discovery) {
-    return new DiscoveryOperation("user.find", true, Action.FIND, discovery, json);
+  Operation executionUserShow(ExecutionDiscovery discovery) {
+    return new DiscoveryOperation("user.show", Action.ACCOUNT, discovery, json);
   }
 
   private record DiscoveryOperation(
-      String name, boolean personal, Action action, ExecutionDiscovery discovery, ObjectMapper json)
+      String name, Action action, ExecutionDiscovery discovery, ObjectMapper json)
       implements Operation {
     @Override
     public ExecutionResult execute(ExecutionRequest input) {
       Request request;
       try {
-        request = ExecutionDiscoveryArgs.request(action, personal, input.args());
+        request = ExecutionDiscoveryArgs.request(action, input.args());
       } catch (IllegalArgumentException invalid) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
       }
-      var result = discovery.read(input.execution(), personal, request);
+      var result = discovery.read(input.execution(), request);
       return switch (result) {
         case Rejected.FORBIDDEN -> ExecutionOperations.failure(
             ExecutionErrorCode.EXECUTION_FORBIDDEN);
