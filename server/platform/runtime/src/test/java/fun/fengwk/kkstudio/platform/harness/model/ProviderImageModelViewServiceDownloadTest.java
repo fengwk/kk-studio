@@ -295,6 +295,9 @@ class ProviderImageModelViewServiceDownloadTest {
       assertEquals(0, gets.get());
       verifyNoInteractions(uploads, repository);
     }
+    assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(execution)).close();
+    assertEquals(0, gets.get());
+    verifyNoInteractions(uploads, repository);
     when(repository.getImageModelView(SOURCE, ImageInputTier.P720))
         .thenReturn(
             null,
@@ -302,6 +305,7 @@ class ProviderImageModelViewServiceDownloadTest {
                 SOURCE, ImageInputTier.P720, CANDIDATE, 2000, 1000, 1280, 640));
     for (int attempt = 0; attempt < 2; attempt++) {
       try (var admitted = assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(execution))) {
+        admitted.prepare();
         assertEquals(1, gets.get(), "warm preparation must not repeat the cold GET");
       }
     }

@@ -7,8 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -311,12 +317,14 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
   void closeDuringAdmissionReleasesTheSlotWithoutRunning() {
     Fixture fixture = fixture();
     fixture.gateway.beforeReturn = execution -> fixture.processor.close();
-    fixture.gateway.queueControlled();
+    var admitted = spy(new ControlledRun());
+    fixture.gateway.queue(admitted);
 
     assertEquals(
         ProcessResult.LOST_OWNERSHIP,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
 
+    verify(admitted, never()).prepare();
     assertTrue(fixture.gateway.runs.get(fixture.invocationId).closedWithoutRun.get());
     assertEquals(0, fixture.gateway.runCalls.get());
     assertFalse(fixture.processor.hasActiveExecution());
@@ -968,17 +976,27 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     assertNull(work(fixtureA.store, new WorkTarget(BuiltinWorkType.MODEL, fixtureA.invocationId)));
   }
 
-  @Test
-  void revokedAfterPlanningNeverCallsGateway() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void revocationBeforeAdmissionOrDuringPreparationPreventsRunning(boolean duringPreparation) {
     Fixture fixture = fixture();
-    fixture.gateway.queueControlled();
+    AtomicBoolean revoked = new AtomicBoolean(!duringPreparation);
+    var admitted = spy(new ControlledRun());
+    doAnswer(
+            call -> {
+              revoked.set(true);
+              return null;
+            })
+        .when(admitted)
+        .prepare();
+    fixture.gateway.queue(admitted);
     try (var processor =
         new ModelProcessor(
             fixture.store,
             fixture.gateway,
             fixture.sink,
             new ModelProcessorConfig(
-                identity -> true,
+                identity -> revoked.get(),
                 () -> LEASE_CONFIG,
                 () -> NO_RETRY,
                 () -> FALLBACK_DELAY,
@@ -992,8 +1010,12 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             TestExecutionLifecycle.create(fixture.store, fixture.clock))) {
       assertEquals(
           ProcessResult.TERMINATED, processor.process(claim(fixture.store, fixture.invocationId)));
-      assertEquals(0, fixture.gateway.admitCalls);
+      assertEquals(duringPreparation ? 1 : 0, fixture.gateway.admitCalls);
       assertEquals(0, fixture.gateway.runCalls.get());
+      assertEquals(0, model(fixture.store, fixture.invocationId).attempt());
+      if (duringPreparation) {
+        verify(admitted).close();
+      }
     }
   }
 

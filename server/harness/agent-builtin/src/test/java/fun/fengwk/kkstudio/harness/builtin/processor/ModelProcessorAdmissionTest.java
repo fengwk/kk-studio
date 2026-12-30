@@ -12,7 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -109,7 +113,8 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
   @Test
   void admissionStartedMarksRunningAndKeepsLocalExecution() {
     Fixture fixture = fixture();
-    fixture.gateway.queueControlled();
+    var admitted = spy(new ControlledRun());
+    fixture.gateway.queue(admitted);
 
     assertEquals(
         ProcessResult.STARTED,
@@ -127,6 +132,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
     assertEquals(fixture.requestSpec.providerType(), execution.providerType());
     assertEquals(materialized(fixture), execution.request());
     assertFalse(fixture.gateway.controlled(fixture.invocationId).interrupted.get());
+    verify(admitted).prepare();
     assertTrue(fixture.processor.hasActiveExecution());
     Work modelWork =
         work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, fixture.invocationId));
@@ -492,6 +498,50 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                       null));
           return null;
         });
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"invalid", "transient", "cancel", "lost"})
+  void preparationStopsBeforeRunning(String scenario) {
+    Fixture fixture = fixture();
+    var admitted = mock(ModelGateway.Admitted.class);
+    fixture.gateway.queue(admitted);
+    doAnswer(
+            call -> {
+              switch (scenario) {
+                case "invalid" -> throw new IllegalArgumentException("invalid image");
+                case "transient" -> throw new IllegalStateException("storage unavailable");
+                case "cancel" -> fixture.processor.cancel(fixture.invocationId);
+                case "lost" -> deleteModelWork(fixture);
+                default -> throw new AssertionError();
+              }
+              return null;
+            })
+        .when(admitted)
+        .prepare();
+    var result = fixture.processor.process(claim(fixture.store, fixture.invocationId));
+    var model = model(fixture.store, fixture.invocationId);
+    assertEquals(0, model.attempt());
+    assertNull(model.requestedAt());
+    assertFalse(fixture.processor.hasActiveExecution());
+    verify(admitted).prepare();
+    verify(admitted).close();
+    verifyNoMoreInteractions(admitted);
+    var target = new WorkTarget(BuiltinWorkType.MODEL, fixture.invocationId);
+    if (scenario.equals("invalid")) {
+      assertEquals(ProcessResult.TERMINATED, result);
+      assertEquals(ModelInvocationStatus.FAILED, model.status());
+      assertEquals(ProviderErrorKind.INVALID_REQUEST, model.error().kind());
+      assertNull(work(fixture.store, target));
+    } else {
+      assertEquals(ModelInvocationStatus.READY, model.status());
+      if (scenario.equals("lost")) {
+        assertEquals(ProcessResult.LOST_OWNERSHIP, result);
+      } else {
+        assertEquals(ProcessResult.RESCHEDULED, result);
+        assertEquals(NOW.plus(FALLBACK_DELAY), work(fixture.store, target).availableAt());
+      }
+    }
   }
 
   /** Busy：肯定未发出请求，invocation 保持 READY 且不写 Thread，按 retryAfter reschedule，attempt 不变。 */

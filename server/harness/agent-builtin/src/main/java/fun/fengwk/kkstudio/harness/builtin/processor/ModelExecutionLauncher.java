@@ -223,7 +223,7 @@ final class ModelExecutionLauncher {
           ? ProcessResult.TERMINATED
           : ProcessResult.LOST_OWNERSHIP;
       case ModelGateway.Admitted admitted -> runAdmitted(
-          execution, claim, admitted, ticket, admitFailureDelay);
+          execution, claim, dispatched, turnIdentity, admitted, ticket, admitFailureDelay);
     };
   }
 
@@ -253,15 +253,49 @@ final class ModelExecutionLauncher {
 
   private record MaterializedRequest(ProviderRequest request, TurnIdentity turnIdentity) {}
 
-  /** 先持久化 RUNNING（陈旧启动围栏），再把阻塞运行与终态提交交给执行线程。 */
+  /** 持位准备完成后才持久化 RUNNING（陈旧启动围栏），再把阻塞运行与终态提交交给执行线程。 */
   private ProcessResult runAdmitted(
       ModelExecution execution,
       ClaimedWork claim,
+      ModelClaimPreparer.Result.Dispatched dispatched,
+      TurnIdentity turnIdentity,
       ModelGateway.Admitted admitted,
       ClaimAdmissionGuard.Ticket<ModelExecution> ticket,
       Duration admitFailureDelay) {
     if (execution.abandoned() || ticket.isSuperseded()) {
       // close / cancel / supersede 在准入期间获胜：尚未登记执行，只释放一次名额。
+      closeAdmitted(admitted);
+      return abortStart(claim, admitFailureDelay);
+    }
+    try {
+      admitted.prepare();
+      if (!execution.abandoned() && !ticket.isSuperseded() && config.revoked().test(turnIdentity)) {
+        throw new IllegalArgumentException("Turn authorization revoked");
+      }
+    } catch (RuntimeException | Error failure) {
+      closeAdmitted(admitted);
+      if (failure instanceof Error fatal) {
+        throw fatal;
+      }
+      if (execution.abandoned() || ticket.isSuperseded()) {
+        return abortStart(claim, admitFailureDelay);
+      }
+      if (failure instanceof IllegalArgumentException invalid) {
+        return rejectBeforeStart(
+            claim,
+            dispatched,
+            invalid,
+            new ModelInvocationError(
+                ProviderErrorKind.INVALID_REQUEST,
+                messageOrClass(invalid, "cannot prepare provider request")));
+      }
+      log.warn(
+          "model gateway preparation failed for invocation {}: {}",
+          claim.target().id(),
+          ProcessorExceptions.describe(failure));
+      return abortStart(claim, admitFailureDelay);
+    }
+    if (execution.abandoned() || ticket.isSuperseded()) {
       closeAdmitted(admitted);
       return abortStart(claim, admitFailureDelay);
     }
