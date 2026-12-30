@@ -49,7 +49,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Stop 在 TOOL_ACTIVE 上：每个 sibling 按自身状态收敛（WAITING_APPROVAL/READY 转 CANCELLED， RUNNING 转
@@ -78,7 +77,7 @@ class HarnessRuntimeStopToolTest {
   void statusMatrixConvergesEverySiblingByItsOwnStatus() {
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         seedModelFreeToolBaseline(store, 7);
-    List<UUID> ids = baseline.toolIds();
+    List<Long> ids = baseline.toolIds();
     // Stop 前捕获每个 sibling 的 durable call id：ToolResult Entry 必须以 invocation-backed 方式挂载同一个 call。
     List<String> toolCallIds = ids.stream().map(id -> toolCallId(store, id)).toList();
     inTransaction(
@@ -99,14 +98,14 @@ class HarnessRuntimeStopToolTest {
     markRunningTool(store, ids.get(6));
     retryReadyTool(store, ids.get(6));
     seedThreadWork(store, baseline.threadId());
-    for (UUID id : ids) {
+    for (Long id : ids) {
       seedToolWork(store, id);
     }
 
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
     assertStopped(result);
     assertEquals(0, targetReceipt(result).cancelledCommandCount());
     assertEquals(2L, result.thread().version());
@@ -157,7 +156,7 @@ class HarnessRuntimeStopToolTest {
     }
 
     // 每个 sibling Tool 行已被 Stop 物理删除。
-    for (UUID id : ids) {
+    for (Long id : ids) {
       assertTrue(store.transaction(tx -> tx.tools().find(id)).isEmpty());
     }
 
@@ -167,7 +166,7 @@ class HarnessRuntimeStopToolTest {
             .transaction(
                 tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, baseline.threadId())))
             .isPresent());
-    for (UUID id : ids) {
+    for (Long id : ids) {
       assertFalse(
           store
               .transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.TOOL, id)))
@@ -179,7 +178,7 @@ class HarnessRuntimeStopToolTest {
   void stoppingParentPersistsRunningTaskToolAsCancelled() {
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         seedModelFreeToolBaseline(store, 1, "task");
-    UUID invocationId = baseline.toolIds().getFirst();
+    Long invocationId = baseline.toolIds().getFirst();
     approveTool(store, invocationId);
     markRunningTool(store, invocationId);
 
@@ -189,7 +188,7 @@ class HarnessRuntimeStopToolTest {
                 runtime,
                 new StopCommand(
                     baseline.threadId(),
-                    TestIds.id(1),
+                    TestIds.key(1),
                     runtime.getThreadSnapshot(baseline.threadId()).thread().version())));
     EntryPath path =
         store.transaction(
@@ -219,7 +218,7 @@ class HarnessRuntimeStopToolTest {
                     baseline.threadId(),
                     baseline.toolId(),
                     ToolApprovalDecision.ALLOWED,
-                    TestIds.id(1),
+                    TestIds.key(1),
                     null)));
     assertEquals(ToolInvocationStatus.READY, approved.status());
     assertEquals(ToolApprovalDecision.ALLOWED, approved.approval().decision());
@@ -231,7 +230,7 @@ class HarnessRuntimeStopToolTest {
                 runtime,
                 new StopCommand(
                     baseline.threadId(),
-                    TestIds.id(2),
+                    TestIds.key(2),
                     store
                         .transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow())
                         .version())));
@@ -275,7 +274,7 @@ class HarnessRuntimeStopToolTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
     assertStopped(result);
     ThreadState stored =
         store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
@@ -309,7 +308,7 @@ class HarnessRuntimeStopToolTest {
   }
 
   /** Stop 前读取 ToolInvocation 的 durable call id：ToolResult Entry 必须挂载同一个 call。 */
-  private static String toolCallId(InMemoryHarnessStore store, UUID toolId) {
+  private static String toolCallId(InMemoryHarnessStore store, Long toolId) {
     return store.transaction(tx -> tx.tools().find(toolId).orElseThrow()).call().id();
   }
 

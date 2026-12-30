@@ -36,37 +36,34 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** {@link CompactionHistory} 共享历史投影的所有权与 continuation 边界测试。 */
 class CompactionHistoryTest {
 
-  private static final UUID SESSION_ID = id(100);
-  private static final UUID THREAD_ID = id(101);
-  private static final UUID ROOT_ID = id(1);
-  private static final UUID TURN_START_ID = id(2);
-  private static final UUID USER_ID = id(3);
-  private static final UUID ASSISTANT_ID = id(4);
-  private static final UUID TURN_END_ID = id(5);
-  private static final UUID COMPACTION_START_ID = id(6);
+  private static final Long SESSION_ID = id(100);
+  private static final Long THREAD_ID = id(101);
+  private static final Long ROOT_ID = id(1);
+  private static final Long TURN_START_ID = id(2);
+  private static final Long USER_ID = id(3);
+  private static final Long ASSISTANT_ID = id(4);
+  private static final Long TURN_END_ID = id(5);
+  private static final Long COMPACTION_START_ID = id(6);
   private static final Instant NOW = Instant.parse("2026-09-05T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          new ExecutionSelection("fake", "{}"));
+      new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
 
   @Test
   void closedTurnNavigationAndTurnResultFollowThePath() {
-    UUID compactionResultId = id(7);
-    UUID compactionEndId = id(8);
-    UUID continuationStartId = id(9);
-    UUID continuationAssistantId = id(10);
-    UUID continuationEndId = id(11);
+    Long compactionResultId = id(7);
+    Long compactionEndId = id(8);
+    Long continuationStartId = id(9);
+    Long continuationAssistantId = id(10);
+    Long continuationEndId = id(11);
     EntryPath path =
         new EntryPath(
             List.of(
@@ -226,10 +223,10 @@ class CompactionHistoryTest {
               message(ASSISTANT_ID, USER_ID, AgentMessageRole.ASSISTANT, "answer"),
               turnEnd(TURN_END_ID, ASSISTANT_ID, TURN_START_ID, false)));
     }
-    UUID compactionResultId = id(40);
-    UUID compactionEndId = id(41);
-    UUID continuationStartId = id(42);
-    UUID continuationAssistantId = id(43);
+    Long compactionResultId = id(40);
+    Long compactionEndId = id(41);
+    Long continuationStartId = id(42);
+    Long continuationAssistantId = id(43);
     return new EntryPath(
         List.of(
             root(),
@@ -249,7 +246,7 @@ class CompactionHistoryTest {
   }
 
   private static Entry compactionStartEntry(
-      UUID entryId, UUID parentId, UUID ownerThreadId, CompactionTrigger trigger) {
+      Long entryId, Long parentId, Long ownerThreadId, CompactionTrigger trigger) {
     return entry(
         entryId,
         parentId,
@@ -258,7 +255,7 @@ class CompactionHistoryTest {
   }
 
   private static Entry compactionEnd(
-      UUID entryId, UUID parentId, UUID compactionStartId, boolean continueModel) {
+      Long entryId, Long parentId, Long compactionStartId, boolean continueModel) {
     return entry(
         entryId,
         parentId,
@@ -266,7 +263,7 @@ class CompactionHistoryTest {
   }
 
   private static Entry turnEnd(
-      UUID entryId, UUID parentId, UUID turnStartId, boolean continueModel) {
+      Long entryId, Long parentId, Long turnStartId, boolean continueModel) {
     return entry(
         entryId,
         parentId,
@@ -283,7 +280,7 @@ class CompactionHistoryTest {
     return entry(ROOT_ID, null, new RootPayload(SETTINGS));
   }
 
-  private static Entry message(UUID entryId, UUID parentId, AgentMessageRole role, String text) {
+  private static Entry message(Long entryId, Long parentId, AgentMessageRole role, String text) {
     return entry(
         entryId,
         parentId,
@@ -298,7 +295,7 @@ class CompactionHistoryTest {
         GenerationStopReason.COMPLETE, new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L));
   }
 
-  private static Entry entry(UUID entryId, UUID parentId, EntryPayload payload) {
+  private static Entry entry(Long entryId, Long parentId, EntryPayload payload) {
     return new Entry(entryId, SESSION_ID, parentId, payload, NOW);
   }
 }

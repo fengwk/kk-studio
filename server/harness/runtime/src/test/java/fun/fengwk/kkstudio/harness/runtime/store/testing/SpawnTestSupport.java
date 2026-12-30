@@ -82,7 +82,8 @@ public final class SpawnTestSupport {
             ticket.maxTurns(),
             null,
             "Agent execution",
-            null);
+            null,
+            TestIds.id(100_000L + (ticket.invocationId())));
     Long parentHead =
         ticket.parentHeadEntryId() != null
             ? ticket.parentHeadEntryId()

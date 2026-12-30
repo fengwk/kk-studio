@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.UUID;
 
 /** Thread 快照只投影当前 head 路径，Session 全量 Entry 保留在存储中；Session 线程查询只返回用户线程。 */
 class HarnessRuntimeSessionEntriesTest {
@@ -42,26 +41,26 @@ class HarnessRuntimeSessionEntriesTest {
   @Test
   void snapshotStaysOnActivePathWhileInactiveSiblingsRemainStored() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID activeTurnStartId =
+    Long activeTurnStartId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(turnStartEntry(id, baseline.sessionId(), baseline.rootEntryId(), T1));
               return id;
             });
-    UUID inactiveTurnStartId =
+    Long inactiveTurnStartId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(turnStartEntry(id, baseline.sessionId(), baseline.rootEntryId(), T1));
               return id;
             });
-    UUID activeUserId =
+    Long activeUserId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(userMessageEntry(id, baseline.sessionId(), activeTurnStartId, T2));
               return id;
@@ -95,7 +94,7 @@ class HarnessRuntimeSessionEntriesTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     store.transaction(
         tx -> {
-          UUID subagentId = tx.nextId();
+          Long subagentId = tx.nextId();
           tx.threads()
               .insert(
                   new ThreadState(

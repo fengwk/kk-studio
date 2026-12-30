@@ -8,8 +8,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 
-import java.util.UUID;
-
 /** Shared image-input-tier requirement on locked Driver state. */
 class LockedDriverStateTest {
 
@@ -34,12 +32,12 @@ class LockedDriverStateTest {
       }
 
       @Override
-      public UUID requestHeadEntryId() {
+      public Long requestHeadEntryId() {
         return null;
       }
 
       @Override
-      public UUID resultEntryId() {
+      public Long resultEntryId() {
         return null;
       }
 

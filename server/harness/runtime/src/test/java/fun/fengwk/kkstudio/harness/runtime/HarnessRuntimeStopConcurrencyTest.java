@@ -31,7 +31,6 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -49,8 +48,8 @@ class HarnessRuntimeStopConcurrencyTest {
     // 停止使用推进后的版本，取消回调读取到的必须是已提交的 STOPPED 状态。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedModelFreeToolBaseline(store);
-    UUID threadId = baseline.threadId();
-    List<UUID> cancelled = new ArrayList<>();
+    Long threadId = baseline.threadId();
+    List<Long> cancelled = new ArrayList<>();
     List<ThreadState> observedByCanceller = new ArrayList<>();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
@@ -84,7 +83,7 @@ class HarnessRuntimeStopConcurrencyTest {
     // 不存在的根不创建 Thread，也不抛出 NOT_FOUND。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntime runtime = runtime(store);
-    UUID missing = TestIds.id(99);
+    Long missing = TestIds.id(99);
 
     runtime.stopRoot(missing);
 
@@ -96,10 +95,10 @@ class HarnessRuntimeStopConcurrencyTest {
     // 子线程不能通过仅限执行根的入口停止。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var root = seedBaseline(store);
-    UUID childId =
+    Long childId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       new ThreadState(
@@ -139,7 +138,7 @@ class HarnessRuntimeStopConcurrencyTest {
     StopResult stopped =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 2)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 2)));
 
     assertStopped(stopped);
     // stopTools 在同一事务删除 tool 行；后续 decision replay 因找不到 durable row 而业务冲突拒绝。
@@ -161,7 +160,7 @@ class HarnessRuntimeStopConcurrencyTest {
     setWaitingApproval(store, baseline);
 
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
     DomainException error =
         assertThrows(
             DomainException.class,
@@ -192,7 +191,7 @@ class HarnessRuntimeStopConcurrencyTest {
                   () ->
                       runtime.stopTurn(
                           TurnControlCommands.stop(
-                              runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)))));
+                              runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)))));
       Future<Attempt> approval =
           pool.submit(
               attempt(
@@ -235,7 +234,7 @@ class HarnessRuntimeStopConcurrencyTest {
 
   private static ToolApprovalCommand allow(HarnessRuntimeTestSupport.ToolBaseline baseline) {
     return new ToolApprovalCommand(
-        baseline.threadId(), baseline.toolId(), ToolApprovalDecision.ALLOWED, TestIds.id(1), null);
+        baseline.threadId(), baseline.toolId(), ToolApprovalDecision.ALLOWED, TestIds.key(1), null);
   }
 
   private static Callable<Attempt> attempt(CyclicBarrier barrier, Callable<?> action) {

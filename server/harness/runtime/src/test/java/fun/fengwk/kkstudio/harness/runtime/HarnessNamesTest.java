@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.UUID;
 
 /** Session 与 Thread 名称规则。 */
 class HarnessNamesTest {
@@ -29,8 +28,8 @@ class HarnessNamesTest {
 
   @Test
   void createSessionUsesNormalizedCallerNameAndMainThreadName() {
-    UUID sessionId = TestIds.id(101);
-    UUID threadId = TestIds.id(102);
+    Long sessionId = TestIds.id(101);
+    Long threadId = TestIds.id(102);
     runtime.createSession(
         sessionId,
         threadId,

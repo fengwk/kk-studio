@@ -17,8 +17,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 /** ToolBinding 的 definition/environment 契约与不变式。 */
 class ToolBindingTest {
 
-  private static final EnvironmentId ENV_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV_ID = EnvironmentId.parse("901");
 
   /** 测试意图：验证三种 EnvironmentSupport 级别与其允许的环境路由形态均能正确构造。 */
   @Test

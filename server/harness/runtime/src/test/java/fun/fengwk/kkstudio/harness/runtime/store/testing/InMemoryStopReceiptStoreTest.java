@@ -119,7 +119,7 @@ class InMemoryStopReceiptStoreTest {
                               List.of(),
                               JobCancelReason.USER,
                               baseline.threadId(),
-                              requestId)));
+                              TestIds.id(9001))));
               return stopId;
             });
 

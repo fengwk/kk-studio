@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -22,11 +23,11 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** 后台 Shell 取消/完成竞争、UNKNOWN 取消意图保留与结果回执唤醒语义。 */
 class ShellJobCancelSemanticsTest {
@@ -37,7 +38,7 @@ class ShellJobCancelSemanticsTest {
   void cancelledUnknownKeepsUnknownAndCancelIntentWithoutWakingMainAgent() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedTurnBaseline(store);
-    UUID jobId = UUID.randomUUID();
+    Long jobId = TestIds.id(25001L);
     store.transaction(
         tx -> {
           tx.threads().lockTree(baseline.threadId());
@@ -69,7 +70,7 @@ class ShellJobCancelSemanticsTest {
     // 完成先记录：之后的取消意图不再改写结果，且只交付一次回执。
     InMemoryHarnessStore finishStore = new InMemoryHarnessStore();
     var finishFirst = seedTurnBaseline(finishStore);
-    UUID firstJob = UUID.randomUUID();
+    Long firstJob = TestIds.id(25002L);
     finishStore.transaction(
         tx -> {
           tx.threads().lockTree(finishFirst.threadId());
@@ -93,7 +94,7 @@ class ShellJobCancelSemanticsTest {
     // 取消先记录：迟到完成不能改写成成功；结果只交付一次且不唤醒。
     InMemoryHarnessStore cancelStore = new InMemoryHarnessStore();
     var cancelFirst = seedTurnBaseline(cancelStore);
-    UUID secondJob = UUID.randomUUID();
+    Long secondJob = TestIds.id(25003L);
     cancelStore.transaction(
         tx -> {
           tx.threads().lockTree(cancelFirst.threadId());
@@ -119,12 +120,12 @@ class ShellJobCancelSemanticsTest {
     assertFalse(ThreadKind.SUBAGENT.wakesModelFor(notification));
   }
 
-  private static ShellJob newShellJob(UUID id, UUID threadId, UUID turnStartId) {
+  private static ShellJob newShellJob(Long id, Long threadId, Long turnStartId) {
     return new ShellJob(
         id,
         threadId,
         turnStartId,
-        EnvironmentId.of(UUID.randomUUID()),
+        EnvironmentId.of(TestIds.id(25004L)),
         "call-1",
         "Build",
         "{\"command\":\"echo ok\"}",
@@ -139,16 +140,19 @@ class ShellJobCancelSemanticsTest {
         NOW.plusSeconds(60));
   }
 
-  private static ShellJob load(HarnessStore.Transaction tx, UUID jobId) {
+  private static ShellJob load(HarnessStore.Transaction tx, Long jobId) {
     return tx.shellJobs().lockForUpdate(jobId).orElseThrow();
   }
 
-  private static ThreadCommand commandFor(HarnessStore.Transaction tx, UUID threadId, UUID jobId) {
-    return tx.commands().findByIdempotencyKey(threadId, jobId).orElseThrow();
+  private static ThreadCommand commandFor(HarnessStore.Transaction tx, Long threadId, Long jobId) {
+    return tx.commands()
+        .findByIdempotencyKey(
+            threadId, CommandKeyKind.JOB_RESULT, CommandKeyKind.JOB_RESULT.forInvocation(jobId))
+        .orElseThrow();
   }
 
   private static List<ThreadCommand> resultCommands(
-      InMemoryHarnessStore store, UUID threadId, UUID jobId) {
+      InMemoryHarnessStore store, Long threadId, Long jobId) {
     return store.transaction(
         tx ->
             tx.commands().listQueued(threadId).stream()
@@ -157,7 +161,7 @@ class ShellJobCancelSemanticsTest {
   }
 
   private static List<JobReceipt> resultReceipts(
-      InMemoryHarnessStore store, UUID threadId, UUID jobId) {
+      InMemoryHarnessStore store, Long threadId, Long jobId) {
     return resultCommands(store, threadId, jobId).stream()
         .map(ShellJobCancelSemanticsTest::notificationOf)
         .map(NotificationPayload::job)

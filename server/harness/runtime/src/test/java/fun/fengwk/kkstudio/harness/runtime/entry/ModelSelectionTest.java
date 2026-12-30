@@ -13,8 +13,8 @@ class ModelSelectionTest {
 
   @Test
   void keepsCanonicalReferences() {
-    String modelRef = "00000000-0000-0000-0000-000000000002";
-    String groupRef = "00000000-0000-0000-0000-000000000003";
+    Long modelRef = 2L;
+    Long groupRef = 3L;
     ModelSelection selection = ModelSelection.model(modelRef, "default");
     assertEquals(modelRef, selection.modelRef());
     assertEquals("default", selection.variant());
@@ -27,10 +27,9 @@ class ModelSelectionTest {
   @Test
   void rejectsInvalidReferences() {
     assertThrows(NullPointerException.class, () -> new ModelSelection(null, "variant"));
-    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(" ", "variant"));
-    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(" model", "variant"));
-    assertThrows(IllegalArgumentException.class, () -> new ModelSelection("model", "variant "));
-    assertThrows(
-        IllegalArgumentException.class, () -> new ModelSelection("p".repeat(129), "variant"));
+    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(0L, "variant"));
+    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(-1L, "variant"));
+    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(2L, "variant "));
+    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(null, "variant"));
   }
 }

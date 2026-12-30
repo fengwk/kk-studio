@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 
 import java.io.BufferedReader;
@@ -44,8 +45,8 @@ class SigkillRecoveryTest {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setClock(CLOCK);
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    UUID executionId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = TestIds.id(25001L);
+    Long invocationId = TestIds.id(25002L);
     UUID ownerLeaseToken = UUID.randomUUID();
     ExecutionIdentity identity =
         ExecutionExitFixtures.localIdentity(
