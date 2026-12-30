@@ -149,6 +149,10 @@ jobs:
         uses: ./.github/actions/repository-script-tests
         env:
           GO_BIN: go
+      - name: Verify Compose waits for App health
+        run: |
+          docker pull node:24.21.0-bookworm-slim
+          node --test deploy/local/test-wait.mjs
 
   # Daemon 静态构建、跨平台测试与安装脚本门禁由可复用工作流提供。
   daemon_ci:
@@ -366,6 +370,13 @@ jobs:
             -Dtest=WebApplicationStartupSubprocessTest \
             -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true \
             "-Dkkstudio.startup.test.jar=${APP_JAR}"
+      - name: Verify incomplete IDE distributions are rejected in an isolated tree
+        run: |
+          set -euo pipefail
+          probe=$(mktemp -d "$RUNNER_TEMP/distribution-probe.XXXXXXXX")
+          trap 'rm -rf -- "$probe"' EXIT
+          git archive HEAD | tar -x -C "$probe"
+          node --test "$probe/server/web/src/test/distribution.test.mjs"
       - name: Stage the verified distribution artifact
         if: github.event_name != 'pull_request'
         # 只把已验收的 Fat JAR 与版本/提交/摘要清单放进 artifact；
