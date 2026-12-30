@@ -145,8 +145,8 @@ func (s *Store) replace(ctx context.Context, d record) (fileID, error) {
 			return fileID{}, err
 		}
 		temp = explicit
-		if _, text, err := security(temp); err != nil || text != acl {
-			return fileID{}, errors.Join(ErrUnsafeSave, err)
+		if err := verifyWindowsStage(temp, sd, acl); err != nil {
+			return fileID{}, err
 		}
 	}
 	if _, err := temp.Write(d.Draft); err != nil {
@@ -198,6 +198,32 @@ func (s *Store) replace(ctx context.Context, d record) (fileID, error) {
 	return published.id, nil
 }
 
+// CreateFile can assign different inheritance flags even with an explicit descriptor.
+// Apply a protected DACL only on the new, still empty sibling. The entire descriptor
+// must match before the first byte is written, including owner, group and protection.
+func verifyWindowsStage(stage *os.File, target *windows.SECURITY_DESCRIPTOR, expected string) error {
+	_, actual, err := security(stage)
+	if err != nil || actual == expected {
+		return err
+	}
+	flags, _, err := target.Control()
+	if err != nil || flags&windows.SE_DACL_PROTECTED == 0 {
+		return errors.Join(ErrUnsafeSave, err)
+	}
+	acl, _, err := target.DACL()
+	if err != nil || acl == nil {
+		return errors.Join(ErrUnsafeSave, err)
+	}
+	const info = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	if err := windows.SetSecurityInfo(windows.Handle(stage.Fd()), windows.SE_FILE_OBJECT, info, nil, nil, acl, nil); err != nil {
+		return errors.Join(ErrUnsafeSave, err)
+	}
+	if _, actual, err := security(stage); err != nil || actual != expected {
+		return errors.Join(ErrUnsafeSave, err)
+	}
+	return nil
+}
+
 func createWindowsStage(parent string, sd *windows.SECURITY_DESCRIPTOR) (*os.File, error) {
 	name, err := stageName()
 	if err != nil {
@@ -209,10 +235,18 @@ func createWindowsStage(parent string, sd *windows.SECURITY_DESCRIPTOR) (*os.Fil
 		return nil, err
 	}
 	var sa *windows.SecurityAttributes
+	access := uint32(windows.GENERIC_READ | windows.GENERIC_WRITE)
 	if sd != nil {
+		flags, _, err := sd.Control()
+		if err != nil {
+			return nil, errors.Join(ErrUnsafeSave, err)
+		}
+		if flags&windows.SE_DACL_PROTECTED != 0 {
+			access |= windows.WRITE_DAC
+		}
 		sa = &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
 	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, shareDocument, sa, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	h, err := windows.CreateFile(p, access, shareDocument, sa, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return nil, err
 	}

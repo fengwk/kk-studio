@@ -3,7 +3,6 @@ package documentstore
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,17 +46,6 @@ func TestWindowsSavePreservesProtectedDACL(t *testing.T) {
 	target, before := readSecurity()
 	d := update(t, s, open(t, s, path), "\xef\xbb\xbfchanged\r\n", []byte{1})
 	saved, err := s.Save(t.Context(), path, d.Revision)
-	if errors.Is(err, ErrUnsafeSave) {
-		// Distinguish descriptor creation from other refusals without retrying the save.
-		stage := must(t, func() (*os.File, error) { return createWindowsStage(filepath.Dir(path), target) })
-		defer stage.Close()
-		_, text, readErr := security(stage)
-		requireError(t, readErr, nil)
-		if text != before {
-			t.Fatal("explicit staging descriptor differs from target")
-		}
-		t.Fatal("unsafe save despite matching staging descriptor")
-	}
 	requireError(t, err, nil)
 	if saved.Dirty || saved.Checkpoint != nil || saved.Revision <= d.Revision || !bytes.Equal(saved.Base, d.Draft) {
 		t.Fatal("save did not advance base")
@@ -67,6 +55,15 @@ func TestWindowsSavePreservesProtectedDACL(t *testing.T) {
 	}
 	if after := open(t, restart(t, s, dir), path); after.Dirty || !bytes.Equal(after.Base, d.Draft) {
 		t.Fatal("save not recovered")
+	}
+
+	// A successful DACL operation is not enough if the full descriptor differs.
+	stage := must(t, func() (*os.File, error) { return createWindowsStage(filepath.Dir(path), target) })
+	defer stage.Close()
+	requireError(t, verifyWindowsStage(stage, target, before), nil)
+	requireError(t, verifyWindowsStage(stage, target, "different"), ErrUnsafeSave)
+	if info := must(t, stage.Stat); info.Size() != 0 {
+		t.Fatal("descriptor checks must precede content writes")
 	}
 }
 

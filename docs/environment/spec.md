@@ -134,6 +134,8 @@ Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，�
 
 草稿按卡片和规范绝对文件路径存于 `<card>/ide/documents/`，状态存储上限 64 MiB。文件须为普通 UTF-8（可含 BOM，正文不含 BOM，保存保留），原始字节至多 2 MiB；私有 Daemon 数据目录不可访问。`open` 建立订阅，`list` 列脏文件，`close` 仅取消订阅。`edit` 提交基准 `revision`、UTF-16 半开区间编辑和改后全文，校验一致并持久化后才应答和通知其他订阅者。`save` 要求精确 `revision`；`revert` 还需 `disk` 返回的原始字节 SHA-256。基准过期或磁盘变化返回 `STALE` / `DISK_CHANGED`，不静默覆盖；无法确认提交时返回 `UNCERTAIN`。`revision` 为正十进制版本，不是业务 ID。
 
+Windows 保存使用 NTFS 同目录暂存文件。写入正文前，Daemon 必须读回并核对暂存文件和目标文件的安全描述符。目标使用受保护的 DACL 时，必要时仅在新建的空暂存文件上显式设置该 DACL。权限不足或复核不一致时拒绝保存，不改原文件权限。
+
 ## 开发与跨语言验证
 
 本机需安装 Go `1.27.4`。`check-generated.sh` 逐字节比对生成的 Go 文件，包括版本头。`PATH` 中的工具须与 Daemon CI 一致：[`protoc` 36.1](../../.github/actions/protoc/action.yml)（生成文件头为 `v7.36.1`）和 [`protoc-gen-go` v1.36.12](../../.github/workflows/daemon-ci.yml)。Java 构建使用的 `protoc` 版本由 Maven 单独指定。
