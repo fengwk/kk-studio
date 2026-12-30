@@ -398,9 +398,9 @@ func Materialize(result json.RawMessage, write func(content []byte, suffix strin
 		}
 		return result, nil
 	}
-	var failed bool
+	var failed *bool
 	rawError, exists := envelope["error"]
-	if !exists || json.Unmarshal(rawError, &failed) != nil {
+	if !exists || json.Unmarshal(rawError, &failed) != nil || failed == nil {
 		return nil, errors.New("invalid tool error field")
 	}
 	if write == nil {
@@ -411,7 +411,7 @@ func Materialize(result json.RawMessage, write func(content []byte, suffix strin
 		return nil, errors.New("tool result has no contents")
 	}
 	var contents []json.RawMessage
-	if json.Unmarshal(contentsRaw, &contents) != nil {
+	if json.Unmarshal(contentsRaw, &contents) != nil || contents == nil {
 		return nil, errors.New("invalid tool result contents")
 	}
 	// Validate the entire batch before reserving any Temp space.

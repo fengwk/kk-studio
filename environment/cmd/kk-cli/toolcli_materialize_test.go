@@ -30,7 +30,7 @@ func TestMaterializeToolResultRollsBackOnlyUndeliveredFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			const item = `{"type":"binary","data":"YQ==","mimeType":"image/png"}`
-			old, err := materializeToolResult(t.Context(), storage, cwd, json.RawMessage(`{"contents":[`+item+`],"error":true}`))
+			old, err := materializeToolResult(t.Context(), storage, cwd, json.RawMessage(`{"contents":[`+item+`],"error":true}`), false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestMaterializeToolResultRollsBackOnlyUndeliveredFiles(t *testing.T) {
 					cancel()
 				}
 			}}
-			out, err := materializeToolResult(observed, storage, cwd, json.RawMessage(`{"contents":[`+item+`,`+item+`],"error":false}`))
+			out, err := materializeToolResult(observed, storage, cwd, json.RawMessage(`{"contents":[`+item+`,`+item+`],"error":false}`), false, nil)
 			if err == nil || out != nil || writes != 2 || firstID == "" {
 				t.Fatalf("out=%s err=%v writes=%d first=%s", out, err, writes, firstID)
 			}

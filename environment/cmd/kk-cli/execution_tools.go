@@ -98,18 +98,29 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 		if err != nil || request.Operation != executionipc.MCPCall {
 			return result, err
 		}
-		if personalMCP(request.Args[0]) {
-			result, err = downloadPluginResult(ctx, networks, storage, identity.CWD, result)
-			if err != nil {
-				return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil
-			}
-		}
-		return materializeToolResult(ctx, storage, identity.CWD, result)
+		return materializeToolResult(ctx, storage, identity.CWD, result, personalMCP(request.Args[0]), networks)
 	}
 }
 
-func materializeToolResult(ctx context.Context, storage *temp.Manager, dir string, result json.RawMessage) (json.RawMessage, error) {
-	var pending []func(bool) error
+type toolDeliveries []func(bool) error
+
+func materializeToolResult(ctx context.Context, storage *temp.Manager, dir string, result json.RawMessage, personal bool, networks *networkRuntimeStore) (json.RawMessage, error) {
+	var pending toolDeliveries
+	delivered := false
+	defer func() {
+		for _, finish := range pending {
+			if cleanupErr := finish(delivered); cleanupErr != nil {
+				slog.Warn("Undelivered tool result cleanup failed", "error", cleanupErr)
+			}
+		}
+	}()
+	if personal {
+		var err error
+		result, err = pending.downloadPluginResult(ctx, networks, storage, dir, result)
+		if err != nil {
+			return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil
+		}
+	}
 	out, err := toolcli.Materialize(result, func(data []byte, suffix string) (path string, err error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -129,11 +140,6 @@ func materializeToolResult(ctx context.Context, storage *temp.Manager, dir strin
 		pending = append(pending, finish)
 		return filepath.Join(dir, receipt.RelativePath), nil
 	})
-	delivered := err == nil
-	for _, finish := range pending {
-		if cleanupErr := finish(delivered); cleanupErr != nil {
-			slog.Warn("Undelivered tool result cleanup failed", "error", cleanupErr)
-		}
-	}
+	delivered = err == nil
 	return out, err
 }

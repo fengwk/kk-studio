@@ -12,12 +12,13 @@ import (
 // Writer owns one live reservation. Writes may not exceed the reserved size.
 // The entry remains protected until Close or successful publication.
 type Writer struct {
-	mu      sync.Mutex
-	manager *Manager
-	entry   *entry
-	file    *os.File
-	size    int64
-	sealed  bool
+	mu              sync.Mutex
+	manager         *Manager
+	entry           *entry
+	file            *os.File
+	size            int64
+	sealed          bool
+	pendingDelivery bool
 }
 
 // ID can be retained before publication to look up a lost receipt.
@@ -154,6 +155,13 @@ func (w *Writer) publish(size int64, digest [sha256.Size]byte, pending bool) (Re
 		e.Receipt = nil
 		return Receipt{}, errors.Join(err, m.save(e))
 	}
+	return w.confirmLinked(root, staged, pending)
+}
+
+// confirmLinked runs with both writer and manager locked after the final link is installed.
+func (w *Writer) confirmLinked(root *os.Root, staged os.FileInfo, pending bool) (Receipt, error) {
+	m, e := w.manager, w.entry
+	w.pendingDelivery = pending
 	final, err := regular(root, e.Name)
 	if err != nil {
 		return Receipt{}, err
@@ -169,14 +177,15 @@ func (w *Writer) publish(size int64, digest [sha256.Size]byte, pending bool) (Re
 	if pending {
 		e.holds++
 	}
-	if err := removeFile(root, part); err != nil {
+	if err := removeFile(root, e.Name+".part"); err != nil {
 		slog.Warn("Published Temp staging name could not be removed", "entryId", e.ID, "error", err)
 	}
-	return receipt, nil
+	return *e.Receipt, nil
 }
 
 // Close aborts an unpublished write. If the final link was installed before
-// an error committing the receipt, it reconciles rather than deleting it.
+// an error committing the receipt, reconcile first. Only ordinary publications
+// can be delivered by recovering their receipt without a batch callback.
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -195,7 +204,7 @@ func (w *Writer) Close() error {
 	if recoveryErr := m.reconcile(e); recoveryErr != nil {
 		return errors.Join(err, recoveryErr)
 	}
-	if !e.Published {
+	if !e.Published || w.pendingDelivery {
 		return errors.Join(err, m.remove(e))
 	}
 	return err

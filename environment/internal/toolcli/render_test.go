@@ -148,6 +148,16 @@ func TestMaterializeValidatesBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestMaterializeRejectsNullBeforeWrites(t *testing.T) {
+	for _, input := range []string{`{"contents":[{"type":"binary","data":"AA==","mimeType":"image/png"}],"error":null}`, `{"contents":null,"error":false}`} {
+		writes := 0
+		out, err := Materialize(json.RawMessage(input), func([]byte, string) (string, error) { writes++; return "path", nil })
+		if err == nil || out != nil || writes != 0 {
+			t.Errorf("%s: result=%s err=%v writes=%d", input, out, err, writes)
+		}
+	}
+}
+
 func TestMaterializePreservesIssueAndRejectsInvalidContent(t *testing.T) {
 	issue := json.RawMessage(`{"issue":"Plugin tool not found"}`)
 	preserved, err := Materialize(issue, nil)

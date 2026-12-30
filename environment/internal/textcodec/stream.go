@@ -13,16 +13,37 @@ type Reader struct {
 	source runeSource
 }
 
+// Peek consumes a short read's error. Replay it once, after the buffered
+// bytes, even when a second probe follows the BOM probe.
+type probeSource struct {
+	io.Reader
+	pending error
+}
+
+func (s *probeSource) Read(p []byte) (int, error) {
+	if err := s.pending; err != nil {
+		s.pending = nil
+		return 0, err
+	}
+	return s.Reader.Read(p)
+}
+
 // NewReader probes the document's byte order mark and declaration and returns a decoder for it. A
 // declared legacy encoding is decoded as a whole file before any text is served.
 func NewReader(path string, source io.Reader) (*Reader, error) {
-	buffered := bufio.NewReaderSize(source, binaryProbeBytes+192)
-	prefix, _ := buffered.Peek(len(bomUTF32LE))
+	input := &probeSource{Reader: source}
+	buffered := bufio.NewReaderSize(input, binaryProbeBytes+192)
+	peek := func(n int) []byte {
+		data, err := buffered.Peek(n)
+		input.pending = err
+		return data
+	}
+	prefix := peek(len(bomUTF32LE))
 	if enc, ok := bomEncoding(prefix); ok {
 		if _, err := buffered.Discard(len(bomPrefix(enc))); err != nil {
 			return nil, err
 		}
-		body, _ := buffered.Peek(binaryProbeBytes)
+		body := peek(binaryProbeBytes)
 		if enc.Name == "UTF-8" {
 			if checkBinaryWindow(body, 0) {
 				return nil, ErrBinary
@@ -34,7 +55,7 @@ func NewReader(path string, source io.Reader) (*Reader, error) {
 		}
 		return &Reader{enc: enc, source: newWideSource(buffered, enc)}, nil
 	}
-	prefix, _ = buffered.Peek(binaryProbeBytes)
+	prefix = peek(binaryProbeBytes)
 	if checkBinaryWindow(prefix, 0) {
 		return nil, ErrBinary
 	}
