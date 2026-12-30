@@ -59,16 +59,6 @@ class DaemonGrantRegistryTest {
     registry.close();
   }
 
-  private void runScheduledRenewal() {
-    try {
-      var renewal = DaemonGrantRegistry.class.getDeclaredMethod("renewPresentEntries");
-      renewal.setAccessible(true);
-      renewal.invoke(registry);
-    } catch (ReflectiveOperationException error) {
-      throw new AssertionError("scheduled renewal failed", error);
-    }
-  }
-
   @Test
   void streamGrantIsNotAdmittedUntilAckAndImpliedConnectionGrantIsAdded() {
     bind();
@@ -396,14 +386,14 @@ class DaemonGrantRegistryTest {
     result.toCompletableFuture().join();
     sent.clear();
 
-    runScheduledRenewal();
+    registry.renewPresentEntries();
 
     GrantUpdate renewal = sent.getFirst().getGrantUpdate();
     assertEquals(2, renewal.getGrantsCount());
     acknowledge(renewal.getSequence());
     registry.setHolderPresent(owner, false);
     sent.clear();
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertTrue(sent.isEmpty());
 
     awaitNoEntries();
@@ -441,7 +431,7 @@ class DaemonGrantRegistryTest {
   void lateRenewalAckCannotRestoreTimedOutRevoke() {
     var timers = captureTimeouts();
     admit(grant("exec", "removed", new byte[] {1}));
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     registry.revoke(environmentId, instanceId, entry -> true);
     timers.get(1).run();
     timers.get(2).run();
@@ -459,11 +449,11 @@ class DaemonGrantRegistryTest {
     registry.setHolderPresent(owner, false);
     acknowledge(1);
     first.toCompletableFuture().join();
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(1, sent.size());
 
     registry.setHolderPresent(owner, true);
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     registry.setHolderPresent(owner, false);
     acknowledge(2);
     registry.resend(environmentId, instanceId, sender);
@@ -482,7 +472,7 @@ class DaemonGrantRegistryTest {
     registry.setHolderPresent(other, false);
     registry.resend(environmentId, instanceId, sender);
     acknowledge(3);
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(
         List.of(grant("", "", key), live), sent.getLast().getGrantUpdate().getGrantsList());
   }
@@ -498,7 +488,7 @@ class DaemonGrantRegistryTest {
     admit(live);
     var replacement = new DaemonGrantRegistry.Owner(owner.userId(), null, UUID.randomUUID());
     registry.upsert(environmentId, instanceId, replacement, next);
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(
         List.of(grant("", "", key), live), sent.getLast().getGrantUpdate().getGrantsList());
     acknowledge(3);
@@ -507,7 +497,7 @@ class DaemonGrantRegistryTest {
         registry.find(environmentId, instanceId, entry -> entry.grant().equals(next)).isPresent());
 
     registry.revoke(environmentId, instanceId, entry -> entry.grant().equals(next));
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(
         List.of(grant("", "", key), live), sent.getLast().getGrantUpdate().getGrantsList());
     acknowledge(5);
@@ -521,7 +511,7 @@ class DaemonGrantRegistryTest {
     Grant stream = grant("exec", "again", new byte[] {1});
     admit(stream);
     registry.revoke(environmentId, instanceId, entry -> true);
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(2, sent.size());
     var result = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
     assertFalse(result.isDone());
@@ -529,7 +519,7 @@ class DaemonGrantRegistryTest {
     acknowledge(2);
     acknowledge(3);
     result.join();
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(2, sent.getLast().getGrantUpdate().getGrantsCount());
     assertEquals(4, sent.size());
   }
@@ -579,7 +569,7 @@ class DaemonGrantRegistryTest {
     assertEquals(2, sent.size());
     acknowledge(1);
     acknowledge(2);
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(3, sent.size());
     assertTrue(sent.getLast().getGrantUpdate().getGrantsList().contains(next));
   }
@@ -755,7 +745,7 @@ class DaemonGrantRegistryTest {
     while (instanceStateCount() != 0) {
       assertTrue(System.nanoTime() < deadline, "ended owner tombstone did not expire");
       Thread.sleep(10);
-      runScheduledRenewal();
+      registry.renewPresentEntries();
     }
   }
 
@@ -938,6 +928,52 @@ class DaemonGrantRegistryTest {
   }
 
   @Test
+  void lateDisableFailureKeepsReconfirmedGrant() throws Exception {
+    registry.close();
+    List<Runnable> timeouts = new ArrayList<>();
+    registry =
+        new DaemonGrantRegistry(Duration.ofSeconds(10), Duration.ofMinutes(10), 120, timeouts::add);
+    bind();
+    Grant stream = grant("file", "a".repeat(60), new byte[] {1});
+    admit(stream);
+    var release = new CompletableFuture<Void>();
+    var entered = new CountDownLatch(1);
+    // Hold result delivery, not the ordered application of ACKs.
+    var held =
+        registry
+            .upsert(environmentId, instanceId, owner, grant("file", "b".repeat(60), new byte[] {2}))
+            .thenRun(
+                () -> {
+                  entered.countDown();
+                  release.join();
+                });
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    try {
+      assertTrue(entered.await(2, TimeUnit.SECONDS));
+      sent.clear();
+      timeouts.clear();
+      registry.disableUser(owner.userId());
+      assertEquals(2, sent.size());
+      timeouts.getFirst().run();
+      acknowledgeAll(sent);
+      assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+      registry.enableUser(owner.userId());
+      var fresh = registry.upsert(environmentId, instanceId, owner, stream);
+      acknowledge(sent.getLast().getGrantUpdate().getSequence());
+      release.complete(null);
+      held.toCompletableFuture().join();
+      fresh.toCompletableFuture().join();
+      assertEquals(2, registry.entries(environmentId, instanceId).size());
+      assertTrue(
+          registry
+              .find(environmentId, instanceId, entry -> entry.grant().equals(stream))
+              .isPresent());
+    } finally {
+      release.complete(null);
+    }
+  }
+
+  @Test
   void disabledUserIsRemovedLocallyWhenDaemonCannotQueueRevocation() throws InterruptedException {
     bind();
     byte[] subjectKey = new byte[] {6};
@@ -1035,7 +1071,7 @@ class DaemonGrantRegistryTest {
             .anyMatch(entry -> entry.grant().equals(ended)));
     int beforeRenewal = sent.size();
 
-    runScheduledRenewal();
+    registry.renewPresentEntries();
 
     var renewed =
         sent.subList(beforeRenewal, sent.size()).stream()
@@ -1132,7 +1168,7 @@ class DaemonGrantRegistryTest {
     assertTrue(registry.entries(environmentId, instanceId).isEmpty());
     assertTrue(presentOwners().isEmpty());
     int beforeRenewal = sent.size();
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(beforeRenewal, sent.size());
 
     acknowledge(revocation.getSequence());
@@ -1172,7 +1208,7 @@ class DaemonGrantRegistryTest {
         entries.stream().anyMatch(entry -> entry.grant().getKey().getStreamType().isEmpty()));
 
     int beforeRenewal = sent.size();
-    runScheduledRenewal();
+    registry.renewPresentEntries();
     assertEquals(beforeRenewal + 1, sent.size());
     GrantUpdate renewal = sent.getLast().getGrantUpdate();
     assertEquals(2, renewal.getGrantsCount());

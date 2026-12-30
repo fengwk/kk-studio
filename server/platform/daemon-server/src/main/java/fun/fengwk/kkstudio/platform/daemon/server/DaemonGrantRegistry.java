@@ -357,17 +357,21 @@ public final class DaemonGrantRegistry implements AutoCloseable {
               return;
             }
             pruneExpired(state);
-            revokeLocked(
-                    key.environmentId(),
-                    state,
-                    entry -> userId.equals(entry.owner().userId()),
-                    false)
-                .whenComplete(
-                    (ignored, failure) -> {
-                      if (failure != null) {
-                        forgetUserEntries(state, userId);
-                      }
-                    });
+            List<Entry> removed =
+                selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()), false);
+            if (state.sender != null) {
+              sendAggregate(state, key.environmentId(), removed, false);
+              // Queued revocations hide their keys until ACK, timeout or detach handles cleanup.
+              // Only rejected entries need local cleanup under this lock.
+              removed =
+                  removed.stream()
+                      .filter(entry -> currentEntry(state, entry.grant().getKey()) == entry)
+                      .toList();
+            }
+            if (!removed.isEmpty()) {
+              removed.forEach(state::remove);
+              notifyRevocationListeners(removed);
+            }
           } finally {
             state.lock.unlock();
           }
@@ -377,20 +381,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   /** Allow new grants after the account is explicitly enabled again. */
   public void enableUser(Long userId) {
     disabledUsers.remove(Objects.requireNonNull(userId, "userId"));
-  }
-
-  private void forgetUserEntries(InstanceState state, Long userId) {
-    state.lock.lock();
-    try {
-      List<Entry> removed =
-          selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()), false);
-      removed.forEach(state::remove);
-      if (!removed.isEmpty()) {
-        notifyRevocationListeners(removed);
-      }
-    } finally {
-      state.lock.unlock();
-    }
   }
 
   private CompletionStage<Void> revokeLocked(
