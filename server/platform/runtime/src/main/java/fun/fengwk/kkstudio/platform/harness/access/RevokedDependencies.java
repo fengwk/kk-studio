@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.access;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,14 +16,11 @@ public record RevokedDependencies(
     @Nullable Long member,
     List<Long> agentAssets,
     List<Long> environmentAssets,
-    @Nullable Long shareOwner,
-    List<Long> agentShares,
-    List<Long> environmentShares,
+    @Nullable DirectShareRevoked share,
     List<SpaceAccess.Delegation> edges) {
 
   public static RevokedDependencies account(Long user, List<Long> environments) {
-    return new RevokedDependencies(
-        user, null, null, List.of(), environments, null, List.of(), List.of(), List.of());
+    return new RevokedDependencies(user, null, null, List.of(), environments, null, List.of());
   }
 
   public static RevokedDependencies asset(boolean environment, Long asset) {
@@ -32,19 +31,22 @@ public record RevokedDependencies(
         environment ? List.of() : List.of(asset),
         environment ? List.of(asset) : List.of(),
         null,
-        List.of(),
-        List.of(),
         List.of());
   }
 
-  public static RevokedDependencies space(
-      Long space,
-      @Nullable Long member,
-      Long shareOwner,
-      List<Long> agents,
-      List<Long> environments) {
+  public static RevokedDependencies space(Long space, Long member) {
+    return new RevokedDependencies(null, space, member, List.of(), List.of(), null, List.of());
+  }
+
+  public static RevokedDependencies share(DirectShareRevoked event) {
     return new RevokedDependencies(
-        null, space, member, List.of(), List.of(), shareOwner, agents, environments, List.of());
+        null,
+        null,
+        null,
+        event.type() == AssetType.AGENT ? List.of(event.assetId()) : List.of(),
+        event.type() == AssetType.ENVIRONMENT ? List.of(event.assetId()) : List.of(),
+        event,
+        List.of());
   }
 
   public static RevokedDependencies delegation(Long owner, Long parent, List<Long> children) {
@@ -55,16 +57,28 @@ public record RevokedDependencies(
         List.of(),
         List.of(),
         null,
-        List.of(),
-        List.of(),
         children.stream().map(child -> new SpaceAccess.Delegation(owner, parent, child)).toList());
   }
 
-  public @Nullable Long actor() {
-    return account != null ? account : member;
+  private boolean recipient(TurnIdentity identity) {
+    return share != null
+        && identity.actorId().equals(share.userId())
+        && !identity.actorId().equals(share.ownerId());
   }
 
   public boolean matches(TurnIdentity identity) {
+    if (share != null) {
+      if (!recipient(identity)) {
+        return false;
+      }
+      return switch (share.type()) {
+        case AGENT -> identity.agent().ownerId().equals(share.ownerId())
+            && HarnessTurnAuthorization.rootAgentId(identity).equals(share.assetId());
+        case ENVIRONMENT -> identity.placement() != null
+            && identity.placement().environmentOwnerId().equals(share.ownerId())
+            && identity.placement().environmentId().equals(share.assetId());
+      };
+    }
     if (identity.actorId().equals(account)
         || identity.agent().ownerId().equals(account)
         || chainAgentIds(identity).stream().anyMatch(agentAssets::contains)
@@ -75,48 +89,12 @@ public record RevokedDependencies(
     if (space != null && identity.actorId().equals(member) && space.equals(identity.spaceId())) {
       return true;
     }
-    if (!edges.isEmpty()) {
-      var identityEdges = HarnessTurnAuthorization.delegationEdges(identity);
-      if (identityEdges.stream().anyMatch(edges::contains)) {
-        return true;
-      }
-    }
-    if (space == null || !space.equals(identity.spaceId())) {
-      return false;
-    }
-    return matchesShare(
-            HarnessTurnAuthorization.rootAgentId(identity),
-            identity.agent().ownerId(),
-            identity.actorId(),
-            agentShares)
-        || matchesEnvironmentShare(identity);
+    return !edges.isEmpty()
+        && HarnessTurnAuthorization.delegationEdges(identity).stream().anyMatch(edges::contains);
   }
 
-  /** The share mutation supplies the immutable asset owner, not necessarily the frozen Actor. */
   public boolean matchesRemoteEnvironment(TurnIdentity identity, Long environmentId) {
-    return environmentAssets.contains(environmentId)
-        || (environmentShares.contains(environmentId)
-            && !identity.actorId().equals(shareOwner)
-            && space != null
-            && space.equals(identity.spaceId()));
-  }
-
-  private boolean matchesShare(Long assetId, Long ownerId, Long actorId, List<Long> ids) {
-    return !ids.isEmpty()
-        && shareOwner != null
-        && ownerId.equals(shareOwner)
-        && !ownerId.equals(actorId)
-        && ids.contains(assetId);
-  }
-
-  private boolean matchesEnvironmentShare(TurnIdentity identity) {
-    var placement = identity.placement();
-    return placement != null
-        && matchesShare(
-            placement.environmentId(),
-            placement.environmentOwnerId(),
-            identity.actorId(),
-            environmentShares);
+    return environmentAssets.contains(environmentId) && (share == null || recipient(identity));
   }
 
   private static List<Long> chainAgentIds(TurnIdentity identity) {

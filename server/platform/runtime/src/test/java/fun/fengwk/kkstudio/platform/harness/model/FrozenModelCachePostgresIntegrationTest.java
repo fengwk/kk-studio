@@ -37,8 +37,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKey;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Member;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.HarnessPostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
@@ -105,8 +104,8 @@ class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestS
             new DriverRegistry(new BuiltinAgentDriver(resolver, mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     // The Platform test host supplies the ChatSpace relation port, not the ChatSpace application.
-    var member = new GrantKey(GrantKind.MEMBER, SPACE, ownerUserId);
-    when(relations.grants(Set.of(member))).thenReturn(Set.of(member));
+    var member = new Member(SPACE, ownerUserId);
+    when(relations.memberships(Set.of(member))).thenReturn(Set.of(member));
     EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);
     ModelRequestSpec frozen =
         store.transaction(
@@ -166,7 +165,7 @@ class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestS
         new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
 
     // A frozen model configuration does not confer permission to plan another call.
-    when(relations.grants(Set.of(member))).thenReturn(Set.of());
+    when(relations.memberships(Set.of(member))).thenReturn(Set.of());
     var denied = store.transaction(tx -> resolver.resolve(nextThread, nextSession, nextPath, null));
     assertEquals(
         "Turn authorization revoked",

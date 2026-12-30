@@ -154,17 +154,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .single())
           .isEqualTo(RegistrationTokens.hash(oldToken));
       EnvironmentBindCodeDTO code = service.issueBindCode(owner, id, created.getVersion());
-      Long spaceId = TestIds.next();
-      jdbc.sql("insert into space(id, title) values (:id, 'space')").param("id", spaceId).update();
-      jdbc.sql("insert into space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
-          .param("space", spaceId)
-          .param("owner", owner)
-          .update();
-      jdbc.sql(
-              "insert into space_environment(space_id, environment_id, shared_by_user_id) values (:space, :environment, :owner)")
-          .param("space", spaceId)
-          .param("environment", id.value())
-          .param("owner", owner)
+      jdbc.sql("insert into environment_share(environment_id,user_id) values (?, ?)")
+          .params(id.value(), createOwner("borrower"))
           .update();
       jdbc.sql(
               "insert into durable_work(target_kind, target_id, available_at, wake_version, route_key) values ('TEST', :target, current_timestamp, 1, :environment)")
@@ -199,7 +190,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .single())
           .isEqualTo(RegistrationTokens.hash(code.getCode()));
       assertThat(
-              jdbc.sql("select count(*) from space_environment where environment_id = :id")
+              jdbc.sql("select count(*) from environment_share where environment_id = :id")
                   .param("id", id.value())
                   .query(Long.class)
                   .single())

@@ -130,27 +130,6 @@ public class AgentAccessQuery {
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
-  /**
-   * Cross-session collaboration permission for an enabled owner acting as themselves; never an
-   * internal subagent edge.
-   */
-  public boolean allowsDelegation(Long actorId, Long agentId) {
-    return jdbcClient
-        .sql(
-            """
-            select exists (
-              select 1 from agent a
-              join user_account u on u.id = a.owner_user_id
-              where a.id = :agentId and a.owner_user_id = :actorId
-                and u.disabled_at is null and a.deleted_at is null and 'COLLABORATE' = any(a.cli_permissions)
-            )
-            """)
-        .param("agentId", Objects.requireNonNull(agentId, "agentId"))
-        .param("actorId", Objects.requireNonNull(actorId, "actorId"))
-        .query(Boolean.class)
-        .single();
-  }
-
   public record Edge(Long parent, Long child) {}
 
   public Set<Edge> delegations(Set<Edge> edges) {

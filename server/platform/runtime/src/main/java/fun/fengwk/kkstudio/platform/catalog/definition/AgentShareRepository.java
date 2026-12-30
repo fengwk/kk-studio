@@ -17,10 +17,10 @@ import java.util.Set;
 public class AgentShareRepository implements DirectShareRepository {
   private static final String GRANTS =
       """
-      select a.id from agent a join agent_share s on s.agent_id = a.id
+      select a.id, s.user_id from agent a join agent_share s on s.agent_id = a.id
       join user_account o on o.id = a.owner_user_id and o.disabled_at is null
       join user_account u on u.id = s.user_id and u.disabled_at is null
-      where s.user_id = ? and a.deleted_at is null
+      where a.deleted_at is null
       """;
   private final JdbcClient jdbc;
 
@@ -68,26 +68,43 @@ public class AgentShareRepository implements DirectShareRepository {
   }
 
   @Override
+  public Set<Grant> currentGrants(Set<Grant> requested) {
+    if (requested.isEmpty()) {
+      return Set.of();
+    }
+    var pairs = List.copyOf(requested);
+    return jdbc.sql(GRANTS + " and (s.user_id,a.id) in (select * from unnest(?, ?))")
+        .params(
+            new SqlArrayValue("bigint", pairs.stream().map(Grant::userId).toArray()),
+            new SqlArrayValue("bigint", pairs.stream().map(Grant::assetId).toArray()))
+        .query((rs, row) -> new Grant(rs.getLong(2), rs.getLong(1)))
+        .set();
+  }
+
+  @Override
   public Set<Long> currentGrants(Long userId, Set<Long> ids) {
     if (ids.isEmpty()) {
       return Set.of();
     }
-    return jdbc.sql(GRANTS + " and a.id = any(?)")
+    return jdbc.sql(GRANTS + " and s.user_id = ? and a.id = any(?)")
         .params(userId, new SqlArrayValue("bigint", ids.toArray()))
-        .query(Long.class)
+        .query((rs, row) -> rs.getLong(1))
         .set();
   }
 
   @Override
   public List<Long> borrowedIds(Long userId) {
-    return jdbc.sql(GRANTS + " order by a.id").param(userId).query(Long.class).list();
+    return jdbc.sql(GRANTS + " and s.user_id = ? order by a.id")
+        .param(userId)
+        .query((rs, row) -> rs.getLong(1))
+        .list();
   }
 
   @Override
   public boolean lockGrant(Long userId, Long id) {
-    return jdbc.sql(GRANTS + " and a.id = ? for share of s")
+    return jdbc.sql(GRANTS + " and s.user_id = ? and a.id = ? for share of s")
         .params(userId, id)
-        .query(Long.class)
+        .query((rs, row) -> rs.getLong(1))
         .optional()
         .isPresent();
   }

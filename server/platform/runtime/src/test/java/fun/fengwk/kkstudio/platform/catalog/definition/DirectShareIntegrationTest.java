@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.DirectShareRepository.Grant;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
@@ -147,6 +148,11 @@ class DirectShareIntegrationTest {
           assertThat(agents.borrowedIds(2L)).containsExactly(11L);
           assertThat(environments.borrowedIds(2L)).containsExactly(10L);
           assertThat(agents.borrowedIds(1L)).isEmpty();
+          var pairs = Set.of(new Grant(2L, 11L), new Grant(3L, 11L), new Grant(3L, 10L));
+          assertThat(agents.currentGrants(pairs)).containsExactly(new Grant(2L, 11L));
+          assertThat(environments.currentGrants(pairs)).isEmpty();
+          assertThat(environments.currentGrants(Set.of(new Grant(2L, 10L))))
+              .containsExactly(new Grant(2L, 10L));
           assertThat(agents.lockGrant(3L, 11L)).isFalse();
           assertThat(environments.lockGrant(1L, 10L)).isFalse();
           assertThat(agents.lockGrant(2L, 11L)).isTrue();

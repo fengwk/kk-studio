@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.DirectShareRepository.Grant;
 import fun.fengwk.kkstudio.platform.account.dto.ShareRecipientDTO;
 import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
@@ -71,6 +72,10 @@ public abstract class DirectShareService {
   /** Direct grants only, excluding owned assets, deleted assets and disabled participants. */
   public Set<Long> currentGrants(Long userId, Set<Long> ids) {
     return repository.currentGrants(userId, ids);
+  }
+
+  public Set<Grant> currentGrants(Set<Grant> requested) {
+    return repository.currentGrants(requested);
   }
 
   public List<Long> borrowedIds(Long userId) {

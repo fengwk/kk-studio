@@ -9,9 +9,12 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
+import fun.fengwk.kkstudio.platform.account.DirectShareService;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionGrants.Check;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
@@ -24,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /** Composes product relations and platform asset facts; no Studio role grants space access. */
@@ -44,18 +48,41 @@ public class SpaceAccess {
   private final JdbcClient jdbc;
   private final EnvironmentAccessQuery environments;
   private final AgentAccessQuery agents;
+  private final EnvironmentShareService environmentShares;
+  private final AgentShareService agentShares;
 
   public SpaceAccess(
       SpaceRelations relations,
       StudioUserLock users,
       JdbcClient jdbc,
       EnvironmentAccessQuery environments,
-      AgentAccessQuery agents) {
+      AgentAccessQuery agents,
+      EnvironmentShareService environmentShares,
+      AgentShareService agentShares) {
+    this.environmentShares = environmentShares;
+    this.agentShares = agentShares;
     this.relations = relations;
     this.users = users;
     this.jdbc = jdbc;
     this.environments = environments;
     this.agents = agents;
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public boolean canUseEnvironment(Long userId, Long environmentId) {
+    return canUseEnv(userId, environmentId, null);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockEnvironmentUse(Long userId, Long environmentId) {
+    lockUse(userId, null, List.of(new Asset(AssetKind.ENVIRONMENT, environmentId)), false);
+  }
+
+  private DirectShareService shares(Asset asset) {
+    return switch (asset.kind()) {
+      case ENVIRONMENT -> environmentShares;
+      case AGENT -> agentShares;
+    };
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -65,7 +92,7 @@ public class SpaceAccess {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public boolean canUploadTemp(Long actor, Long environment, Long space) {
-    return relations.isActive(space) && canUseEnv(actor, environment, space);
+    return canUseEnv(actor, environment, space);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -79,7 +106,7 @@ public class SpaceAccess {
 
   /** Advisory counterpart to lockUse, evaluated within the caller's read snapshot. */
   Optional<Qualification> readQualification(Long actor, Asset asset, @Nullable Long space) {
-    if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
+    if (!enabled(actor) || (space != null && !relations.membership(space, actor))) {
       return Optional.empty();
     }
     return find(asset)
@@ -90,7 +117,7 @@ public class SpaceAccess {
               if (actor.equals(owner)) {
                 return Optional.of(new Qualification(asset, owner, Source.OWNED));
               }
-              return space != null && relations.shared(space, asset.kind(), asset.id(), owner)
+              return shares(asset).currentGrants(actor, Set.of(asset.id())).contains(asset.id())
                   ? Optional.of(new Qualification(asset, owner, Source.SHARED))
                   : Optional.empty();
             });
@@ -103,7 +130,7 @@ public class SpaceAccess {
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public List<Qualification> lockUse(
       Long actor, @Nullable Long space, Collection<Asset> assets, boolean exclusiveSpace) {
-    return lockUse(actor, space, assets, exclusiveSpace, List.of(), null, false);
+    return lockUse(actor, space, assets, exclusiveSpace, List.of(), null);
   }
 
   /** Also guards the frozen delegation edges of a parent turn, after their assets. */
@@ -114,18 +141,7 @@ public class SpaceAccess {
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations) {
-    return lockUse(actor, space, assets, exclusiveSpace, delegations, null, false);
-  }
-
-  /** Allows stopping an already-active execution even after its space was archived. */
-  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  List<Qualification> lockUseAllowingArchived(
-      Long actor,
-      @Nullable Long space,
-      Collection<Asset> assets,
-      boolean exclusiveSpace,
-      List<Delegation> delegations) {
-    return lockUse(actor, space, assets, exclusiveSpace, delegations, null, true);
+    return lockUse(actor, space, assets, exclusiveSpace, delegations, null);
   }
 
   /** Locks both memberships before target assets and the source placement. */
@@ -138,8 +154,7 @@ public class SpaceAccess {
         List.of(new Asset(AssetKind.ENVIRONMENT, targetEnvironment)),
         true,
         List.of(),
-        sourceSpace,
-        false);
+        sourceSpace);
     relations.lockPlacement(sourceSpace, sourceSession).orElseThrow(SpaceAccess::notFound);
   }
 
@@ -149,9 +164,8 @@ public class SpaceAccess {
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations,
-      @Nullable Long sourceSpace,
-      boolean allowArchivedSpace) {
-    if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
+      @Nullable Long sourceSpace) {
+    if (!enabled(actor) || (space != null && !relations.membership(space, actor))) {
       throw notFound();
     }
     var ordered = new LinkedHashMap<Asset, Long>();
@@ -176,12 +190,8 @@ public class SpaceAccess {
     var spaces =
         Stream.of(space, sourceSpace).filter(id -> id != null).distinct().sorted().toList();
     for (Long id : spaces) {
-      var membership =
-          relations
-              .lockMembership(id, actor, exclusiveSpace && id.equals(space))
-              .orElseThrow(SpaceAccess::notFound);
-      if (!allowArchivedSpace && id.equals(space) && membership.archived()) {
-        throw spaceArchived();
+      if (!relations.lockMembership(id, actor, exclusiveSpace && id.equals(space))) {
+        throw notFound();
       }
     }
     var qualifications = new ArrayList<Qualification>();
@@ -219,9 +229,7 @@ public class SpaceAccess {
     // All asset rows precede all share rows, including when both Environment and Agent are used.
     for (var qualification : qualifications) {
       var asset = qualification.asset();
-      if (qualification.source() == Source.SHARED
-          && (space == null
-              || !relations.lockShare(space, asset.kind(), asset.id(), qualification.ownerId()))) {
+      if (qualification.source() == Source.SHARED && !shares(asset).lockGrant(actor, asset.id())) {
         throw notFound();
       }
     }
@@ -247,7 +255,9 @@ public class SpaceAccess {
       throw notFound();
     }
     var discovered = relations.placement(session).orElseThrow(SpaceAccess::notFound);
-    relations.lockMembership(discovered.spaceId(), actor, false).orElseThrow(SpaceAccess::notFound);
+    if (!relations.lockMembership(discovered.spaceId(), actor, false)) {
+      throw notFound();
+    }
     return relations
         .lockPlacement(discovered.spaceId(), session)
         .orElseThrow(SpaceAccess::notFound);
@@ -265,7 +275,8 @@ public class SpaceAccess {
   }
 
   public ExecutionGrants executionGrants(Collection<Check> checks) {
-    return new ExecutionGrants(checks, relations, users, environments, agents);
+    return new ExecutionGrants(
+        checks, relations, users, environments, agents, environmentShares, agentShares);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -278,13 +289,9 @@ public class SpaceAccess {
     return executionGrants(List.of(check)).revoked(check);
   }
 
-  public static DomainException spaceArchived() {
-    return DomainException.conflict("SPACE_ARCHIVED", "Archived ChatSpace is read-only");
-  }
-
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public boolean isMember(Long actor, Long space) {
-    return enabled(actor) && relations.membership(space, actor).isPresent();
+    return enabled(actor) && relations.membership(space, actor);
   }
 
   private boolean enabled(Long user) {

@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.Set;
 
 public interface DirectShareRepository {
+  record Grant(Long userId, Long assetId) {}
+
+  Set<Grant> currentGrants(Set<Grant> requested);
+
   Long lockAsset(Long id);
 
   List<ShareRecipientDTO> list(Long id);

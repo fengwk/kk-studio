@@ -7,13 +7,17 @@ import static org.mockito.Mockito.when;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.platform.account.DirectShareRepository.Grant;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -26,17 +30,34 @@ public final class EligibilityFixture {
 
   static SpaceAccess access(JdbcClient client, AgentAccessQuery agents, Set<Long> revoked) {
     var relations = mock(SpaceRelations.class);
-    when(relations.grants(anySet()))
+    when(relations.memberships(anySet()))
         .thenAnswer(
             invocation -> {
-              Set<SpaceRelations.GrantKey> keys = invocation.getArgument(0);
+              Set<SpaceRelations.Member> keys = invocation.getArgument(0);
               return keys.stream()
-                  .filter(key -> !revoked.contains(key.subject()))
+                  .filter(key -> !revoked.contains(key.user()))
                   .collect(Collectors.toSet());
             });
-
+    var environmentShares = mock(EnvironmentShareService.class);
+    var agentShares = mock(AgentShareService.class);
+    for (var service : List.of(environmentShares, agentShares)) {
+      when(service.currentGrants(anySet()))
+          .thenAnswer(
+              invocation -> {
+                Set<Grant> keys = invocation.getArgument(0);
+                return keys.stream()
+                    .filter(key -> !revoked.contains(key.assetId()))
+                    .collect(Collectors.toSet());
+              });
+    }
     return new SpaceAccess(
-        relations, new StudioUserLock(client), client, new EnvironmentAccessQuery(client), agents);
+        relations,
+        new StudioUserLock(client),
+        client,
+        new EnvironmentAccessQuery(client),
+        agents,
+        environmentShares,
+        agentShares);
   }
 
   static AgentAccessQuery builtinAgents(Long agentOwner) {

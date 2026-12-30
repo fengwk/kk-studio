@@ -25,7 +25,9 @@ import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
@@ -110,8 +112,11 @@ public class PlatformTestApplication {
       StudioUserLock users,
       JdbcClient jdbc,
       EnvironmentAccessQuery environments,
-      AgentAccessQuery agents) {
-    return new SpaceAccess(relations, users, jdbc, environments, agents);
+      AgentAccessQuery agents,
+      EnvironmentShareService environmentShares,
+      AgentShareService agentShares) {
+    return new SpaceAccess(
+        relations, users, jdbc, environments, agents, environmentShares, agentShares);
   }
 
   @Bean

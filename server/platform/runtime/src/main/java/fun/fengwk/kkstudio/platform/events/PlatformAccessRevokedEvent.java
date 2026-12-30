@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.events;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.List;
 import java.util.Objects;
 
@@ -22,17 +20,12 @@ public sealed interface PlatformAccessRevokedEvent {
     }
   }
 
-  record AssetUnavailable(AssetType type, Long assetId, Long ownerId, List<Long> sharedSpaceIds)
+  record AssetUnavailable(AssetType type, Long assetId, Long ownerId)
       implements PlatformAccessRevokedEvent {
     public AssetUnavailable {
       Objects.requireNonNull(type, "type");
       Objects.requireNonNull(assetId, "assetId");
       Objects.requireNonNull(ownerId, "ownerId");
-      sharedSpaceIds = List.copyOf(Objects.requireNonNull(sharedSpaceIds, "sharedSpaceIds"));
-    }
-
-    public AssetUnavailable(AssetType type, Long assetId, Long ownerId) {
-      this(type, assetId, ownerId, List.of());
     }
   }
 
@@ -46,18 +39,11 @@ public sealed interface PlatformAccessRevokedEvent {
     }
   }
 
-  record ScopeAccessChanged(
-      Long scopeId,
-      @Nullable Long removedMemberId,
-      @Nullable Long assetOwnerId,
-      List<Long> revokedAgentIds,
-      List<Long> revokedEnvironmentIds)
+  record ScopeAccessChanged(Long scopeId, Long removedMemberId)
       implements PlatformAccessRevokedEvent {
     public ScopeAccessChanged {
       Objects.requireNonNull(scopeId, "scopeId");
-      revokedAgentIds = List.copyOf(Objects.requireNonNull(revokedAgentIds, "revokedAgentIds"));
-      revokedEnvironmentIds =
-          List.copyOf(Objects.requireNonNull(revokedEnvironmentIds, "revokedEnvironmentIds"));
+      Objects.requireNonNull(removedMemberId, "removedMemberId");
     }
   }
 }

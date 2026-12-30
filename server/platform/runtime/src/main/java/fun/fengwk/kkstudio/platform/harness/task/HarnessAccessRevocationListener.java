@@ -6,6 +6,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
@@ -40,11 +41,18 @@ public class HarnessAccessRevocationListener {
   @Order(40)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onAccessRevoked(PlatformAccessRevokedEvent event) {
-    dispatcher.submit("Harness.onAccessRevoked", () -> stopRevoked(event));
+    dispatcher.submit(
+        "Harness.onAccessRevoked", () -> stopRevoked(executions.dependenciesFor(event)));
   }
 
-  private void stopRevoked(PlatformAccessRevokedEvent event) {
-    RevokedDependencies dependencies = executions.dependenciesFor(event);
+  @Order(40)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  public void onShareRevoked(DirectShareRevoked event) {
+    dispatcher.submit(
+        "Harness.onShareRevoked", () -> stopRevoked(RevokedDependencies.share(event)));
+  }
+
+  private void stopRevoked(RevokedDependencies dependencies) {
     Selection selection = executions.select(dependencies);
     if (!selection.roots().isEmpty()) {
       harness.stopRevokedTurns(

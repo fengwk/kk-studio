@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentReferenceResolver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
-import fun.fengwk.kkstudio.platform.catalog.definition.SharedAssetUsageQuery;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
@@ -118,7 +117,6 @@ final class ConfigSyncFixtures {
           new AgentConfigValidator(
               new HarnessCatalog(List.of()), noPlugins(new HarnessCatalog(List.of()))),
           mock(AgentAccessQuery.class),
-          mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
           mock(EnvironmentRegistry.class),
           mock(ApplicationEventPublisher.class),

@@ -103,7 +103,6 @@ class AgentServicePostgresIntegrationTest {
             new AgentConfigValidator(
                 new HarnessCatalog(List.of()), noPlugins(new HarnessCatalog(List.of()))),
             new AgentAccessQuery(jdbcClient),
-            mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
             new EnvironmentRegistry(
                 jdbcClient,
@@ -994,14 +993,15 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
-  void crossSessionDelegationDefaultsOffAndIsLimitedToEnabledOwnerAndLiveAgent() {
-    var access = new AgentAccessQuery(jdbcClient);
+  void collaborationRequiresLiveAgentEnabledAccountsAndEffectivePermission() {
+    var access = new AgentShareService(new AgentShareRepository(jdbcClient), null, null, null);
     AgentCreateDTO input = local("cross-session", "claude", null, List.of());
     var created = service.createAgent(owner, input);
     assertThat(created.getCliPermissions()).containsExactly("READ");
-    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+    assertThat(access.effectiveCliPermissions(owner, created.getId()))
+        .doesNotContain("COLLABORATE");
 
-    // A database insert omitting the column receives the default-off value.
+    // A database insert omitting the column receives the READ default.
     Long rawId = TestIds.next();
     jdbcClient
         .sql(
@@ -1017,7 +1017,7 @@ class AgentServicePostgresIntegrationTest {
                 .query(Boolean.class)
                 .single())
         .isTrue();
-    assertThat(access.allowsDelegation(owner, rawId)).isFalse();
+    assertThat(access.effectiveCliPermissions(owner, rawId)).doesNotContain("COLLABORATE");
 
     AgentUpdateDTO enable = new AgentUpdateDTO();
     enable.setExpectedVersion(created.getVersion());
@@ -1029,10 +1029,11 @@ class AgentServicePostgresIntegrationTest {
     assertThat(enabled.getCliPermissions()).containsExactly("COLLABORATE");
     assertThat(repository.getById(owner, created.getId()).cliPermissions())
         .containsExactly("COLLABORATE");
-    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
-    assertThat(access.allowsDelegation(otherOwner, created.getId())).isFalse();
+    assertThat(access.effectiveCliPermissions(owner, created.getId())).contains("COLLABORATE");
+    assertThat(access.effectiveCliPermissions(otherOwner, created.getId()))
+        .doesNotContain("COLLABORATE");
 
-    // Non-owners cannot enable or alter the flag through the owner-scoped catalog writer.
+    // Non-owners cannot alter permissions through the owner-scoped catalog writer.
     AgentUpdateDTO foreignUpdate = new AgentUpdateDTO();
     foreignUpdate.setExpectedVersion(enabled.getVersion());
     foreignUpdate.setDriver("local");
@@ -1045,7 +1046,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(repository.getById(owner, created.getId()).cliPermissions())
         .containsExactly("COLLABORATE");
 
-    // Internal subagent edges neither enable nor inherit the cross-session switch.
+    // Internal subagent edges do not propagate CLI permissions.
     Long modelId = insertBuiltinModel();
     AgentCreateDTO parentInput = new AgentCreateDTO();
     parentInput.setName("subagent-parent");
@@ -1054,25 +1055,27 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setSubagentIds(List.of(created.getId()));
     var parent = service.createAgent(owner, parentInput);
     assertThat(parent.getCliPermissions()).containsExactly("READ");
-    assertThat(access.allowsDelegation(owner, parent.getId())).isFalse();
-    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+    assertThat(access.effectiveCliPermissions(owner, parent.getId())).doesNotContain("COLLABORATE");
+    assertThat(access.effectiveCliPermissions(owner, created.getId())).contains("COLLABORATE");
 
     jdbcClient
         .sql("update user_account set disabled_at=statement_timestamp() where id=:id")
         .param("id", owner)
         .update();
-    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+    assertThat(access.effectiveCliPermissions(owner, created.getId()))
+        .doesNotContain("COLLABORATE");
     jdbcClient
         .sql("update user_account set disabled_at=null where id=:id")
         .param("id", owner)
         .update();
-    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+    assertThat(access.effectiveCliPermissions(owner, created.getId())).contains("COLLABORATE");
 
     jdbcClient
         .sql("update agent set deleted_at=statement_timestamp(),version=version+1 where id=:id")
         .param("id", created.getId())
         .update();
-    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+    assertThat(access.effectiveCliPermissions(owner, created.getId()))
+        .doesNotContain("COLLABORATE");
   }
 
   private Long insertBuiltinModel() {

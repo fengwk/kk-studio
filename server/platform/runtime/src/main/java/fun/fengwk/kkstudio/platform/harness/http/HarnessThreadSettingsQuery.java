@@ -9,13 +9,13 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess.Target;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionResourceInputs;
 
@@ -27,19 +27,19 @@ public class HarnessThreadSettingsQuery {
   private static final int OPTIONS_LIMIT = 100;
   private final HarnessThreadService threads;
   private final SpaceAccess access;
-  private final SpaceRelations relations;
+  private final AgentShareService shares;
   private final ModelService models;
   private final JdbcClient jdbc;
 
   public HarnessThreadSettingsQuery(
       HarnessThreadService threads,
       SpaceAccess access,
-      SpaceRelations relations,
+      AgentShareService shares,
       ModelService models,
       JdbcClient jdbc) {
     this.threads = threads;
     this.access = access;
-    this.relations = relations;
+    this.shares = shares;
     this.models = models;
     this.jdbc = jdbc;
   }
@@ -116,9 +116,6 @@ public class HarnessThreadSettingsQuery {
 
   private @Nullable String selectionUnavailable(
       Target target, Long environmentId, ThreadRuntimeStatus status) {
-    if (!relations.isActive(target.space())) {
-      return "SPACE_ARCHIVED";
-    }
     if (status != ThreadRuntimeStatus.IDLE) {
       return "THREAD_BUSY";
     }
@@ -146,9 +143,7 @@ public class HarnessThreadSettingsQuery {
         order by name, id limit :limit
         """)
         .param("actor", target.actor())
-        .param(
-            "shared",
-            new SqlArrayValue("bigint", relations.sharedAgentIdsInSpace(target.space()).toArray()))
+        .param("shared", new SqlArrayValue("bigint", shares.borrowedIds(target.actor()).toArray()))
         .param("environment", environmentId)
         .param("limit", OPTIONS_LIMIT + 1)
         .query(AgentOption.class)
