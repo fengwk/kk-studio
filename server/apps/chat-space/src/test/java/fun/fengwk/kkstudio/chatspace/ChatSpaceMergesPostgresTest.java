@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +48,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -371,6 +373,47 @@ class ChatSpaceMergesPostgresTest {
         new ChatSpaceMergeStore(jdbc),
         new WorkspaceMergeRuntimeQuery(jdbc),
         ChatSpaceTestIds::nextId);
+  }
+
+  @Test
+  void executionRevokedAfterMergeLockPreventsAdmission() {
+    var workspaces = mock(ChatSpaceWorkspaces.class);
+    var service = new ExecutionWorkspaces(workspaces, nodeA);
+    Long executionId = ChatSpaceTestIds.nextId();
+    var execution =
+        new Execution(
+            ChatSpaceTestIds.nextId(),
+            actor,
+            sessionId,
+            sessionId,
+            sourceId,
+            spaceId,
+            environmentId,
+            "/managed/source",
+            agentId);
+    when(workspaces.validExecutionScope(execution, executionId))
+        .thenReturn(true)
+        .thenAnswer(
+            call -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              assertEquals(
+                  "read committed",
+                  jdbc.sql("show transaction_isolation").query(String.class).single());
+              return false;
+            });
+    var failure =
+        assertThrows(
+            DomainException.class,
+            () ->
+                service.merge(
+                    execution, executionId, targetId, UUID.randomUUID(), request("merge")));
+    assertEquals("EXECUTION_FORBIDDEN", failure.reason());
+    var checks = inOrder(workspaces, authorization);
+    checks.verify(workspaces).validExecutionScope(execution, executionId);
+    checks.verify(authorization).lockStart(actor, targetId, agentId, spaceId);
+    checks.verify(workspaces).validExecutionScope(execution, executionId);
+    assertEquals(0, occupancyRowsForSpace());
+    assertTrue(nodeA.claim().isEmpty());
   }
 
   @Test

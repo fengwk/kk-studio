@@ -458,7 +458,9 @@ class ChatSpaceWorkspacesTest {
   @Test
   void cliConfirmationBindsAllRootsAndIsSpentBeforeUnknownHostResult() {
     var json = new ObjectMapper();
-    var operation = new WorkspaceRebuildOperation(service, json);
+    var operation =
+        new WorkspaceRebuildOperation(
+            new ExecutionWorkspaces(service, mock(ChatSpaceMerges.class)), json);
     var execution =
         new Execution(executionId, ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
     var active = activeInSpace(executionId, SPACE);

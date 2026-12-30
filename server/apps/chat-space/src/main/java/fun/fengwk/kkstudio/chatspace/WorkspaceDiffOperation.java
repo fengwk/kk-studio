@@ -6,7 +6,6 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
@@ -15,15 +14,13 @@ import java.util.List;
 /** workspace.diff [THREAD_ID] --from ENTRY --to ENTRY; from/to are historical turn-end nodes. */
 @Component
 class WorkspaceDiffOperation implements ExecutionOperations.Operation {
-  private final ChatSpaceWorkspaces workspaces;
+  private final ExecutionWorkspaces workspaces;
   private final ObjectMapper json;
 
-  WorkspaceDiffOperation(ChatSpaceWorkspaces workspaces, ObjectMapper json) {
+  WorkspaceDiffOperation(ExecutionWorkspaces workspaces, ObjectMapper json) {
     this.workspaces = workspaces;
     this.json = json;
   }
-
-  record Response(String fromCommit, String toCommit, List<Change> changes) {}
 
   @Override
   public String name() {
@@ -42,24 +39,11 @@ class WorkspaceDiffOperation implements ExecutionOperations.Operation {
     if (parsed == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    if (!workspaces.validExecutionScope(execution, executionId)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    var target = workspaces.findForExecution(execution, parsed.thread());
-    if (target == null) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    if (!workspaces.hasTurnEndsOnPath(target, parsed.from(), parsed.to())) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
-    }
-    String fromCommit = workspaces.commitFor(target, parsed.from()).orElse(null);
-    String toCommit = workspaces.commitFor(target, parsed.to()).orElse(null);
-    if (fromCommit == null || toCommit == null) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
-    }
     try {
-      List<Change> changes = workspaces.diffCommits(target, fromCommit, toCommit);
-      return ExecutionOperations.success(json, new Response(fromCommit, toCommit, changes));
+      return workspaces
+          .diff(execution, executionId, parsed.thread(), parsed.from(), parsed.to())
+          .map(result -> ExecutionOperations.success(json, result))
+          .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE));
     } catch (DomainException failure) {
       return ExecutionOperations.businessFailure(failure, args);
     }

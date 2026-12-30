@@ -12,10 +12,10 @@ import java.util.List;
 
 @Component
 class WorkspaceRebuildOperation implements ExecutionOperations.Operation {
-  private final ChatSpaceWorkspaces workspaces;
+  private final ExecutionWorkspaces workspaces;
   private final ObjectMapper json;
 
-  WorkspaceRebuildOperation(ChatSpaceWorkspaces workspaces, ObjectMapper json) {
+  WorkspaceRebuildOperation(ExecutionWorkspaces workspaces, ObjectMapper json) {
     this.workspaces = workspaces;
     this.json = json;
   }
@@ -37,22 +37,12 @@ class WorkspaceRebuildOperation implements ExecutionOperations.Operation {
     if (command == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    if (!workspaces.validExecutionScope(execution, executionId)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    Runnable authorize = () -> workspaces.requireExecutionScope(execution, executionId);
-    if (command.confirmation() == null) {
-      return ExecutionOperations.success(
-          json,
-          workspaces.preview(execution.actor(), execution.space(), command.thread(), authorize));
-    }
-    return ExecutionOperations.success(
-        json,
-        workspaces.rebuild(
-            execution.actor(),
-            execution.space(),
-            command.thread(),
-            command.confirmation(),
-            authorize));
+    var result =
+        command.confirmation() == null
+            ? workspaces.preview(execution, executionId, command.thread())
+            : workspaces.rebuild(execution, executionId, command.thread(), command.confirmation());
+    return result
+        .map(value -> ExecutionOperations.success(json, value))
+        .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
   }
 }

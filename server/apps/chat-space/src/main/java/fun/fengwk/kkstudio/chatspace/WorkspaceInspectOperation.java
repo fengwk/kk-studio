@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.chatspace;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -13,10 +14,10 @@ import java.util.List;
 /** workspace.inspect [THREAD_ID] */
 @Component
 class WorkspaceInspectOperation implements ExecutionOperations.Operation {
-  private final ChatSpaceWorkspaces workspaces;
+  private final ExecutionWorkspaces workspaces;
   private final ObjectMapper json;
 
-  WorkspaceInspectOperation(ChatSpaceWorkspaces workspaces, ObjectMapper json) {
+  WorkspaceInspectOperation(ExecutionWorkspaces workspaces, ObjectMapper json) {
     this.workspaces = workspaces;
     this.json = json;
   }
@@ -38,14 +39,11 @@ class WorkspaceInspectOperation implements ExecutionOperations.Operation {
     if (threadId == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    if (!workspaces.validExecutionScope(execution, executionId)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    try {
+      return ExecutionOperations.success(
+          json, workspaces.inspect(execution, executionId, threadId));
+    } catch (DomainException failure) {
+      return ExecutionOperations.businessFailure(failure, args);
     }
-    var target = workspaces.findForExecution(execution, threadId);
-    if (target == null) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    return ExecutionOperations.success(
-        json, workspaces.statusOf(target, execution.actor(), execution.space()));
   }
 }
