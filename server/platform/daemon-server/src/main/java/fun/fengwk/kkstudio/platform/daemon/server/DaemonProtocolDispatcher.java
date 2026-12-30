@@ -369,7 +369,7 @@ final class DaemonProtocolDispatcher {
                             + " is uncertain.")));
         reclaim.add(() -> transferCoordinator.releaseAllTransfers(active, ticketService));
       }
-      callbacks.enqueue(reclaim);
+      callbacks.enqueueReclaim(reclaim);
     }
     session.close();
     drainCallbacks(callbacks);
