@@ -631,18 +631,19 @@ class EntryPathTest {
   @Test
   void nativeLaunchAndTerminalFactsOnlyAppearBetweenModelTurns() {
     Entry root = root(settings(904L));
+    var launchSettings = settings(53L);
     var identity =
         new TurnIdentity(
             id(50L),
             id(51L),
             id(52L),
-            new TurnIdentity.AgentRef(id(53L), id(51L), "local"),
+            new TurnIdentity.AgentRef(launchSettings.agentId(), id(51L), "local"),
             null,
             List.of(),
             1L);
     var launch =
         new NativeLaunchPayload(
-            identity, settings(914L), OWNER_THREAD_ID, List.of(AgentMessage.user("input")));
+            identity, launchSettings, OWNER_THREAD_ID, List.of(AgentMessage.user("input")));
     Entry launchEntry = new Entry(id(2L), SESSION_ID, root.id(), launch, time(id(2L)));
     var terminal =
         new NativeTerminalPayload(
