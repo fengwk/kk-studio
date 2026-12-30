@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -156,6 +157,11 @@ class ProviderResponseJsonCodecTest {
   /** Provider block 的顺序与协议原生字段随 invocation response codec 无损往返。 */
   @Test
   void roundTripsOrderedBlocksAndProviderNativeFields() {
+    ObjectNode nativeFields =
+        NODES
+            .objectNode()
+            .put("score", new BigDecimal("0.1234567890123456789012345"))
+            .put("tiny", new BigDecimal("1E-400"));
     ProviderBlockData blockData =
         new ProviderBlockData(
             ProviderReplayFormat.ANTHROPIC_MESSAGES,
@@ -163,7 +169,7 @@ class ProviderResponseJsonCodecTest {
             "thinking-signature",
             null,
             null,
-            NODES.objectNode());
+            nativeFields);
     ProviderResponse response =
         new ProviderResponse(
             List.of(
@@ -182,7 +188,7 @@ class ProviderResponseJsonCodecTest {
     assertEquals(
         ProviderReplayFormat.ANTHROPIC_MESSAGES, decodedThinking.providerBlockData().protocol());
     assertEquals("thinking-signature", decodedThinking.providerBlockData().signature());
-    assertTrue(decodedThinking.providerBlockData().nativeFields().isEmpty());
+    assertEquals(nativeFields, decodedThinking.providerBlockData().nativeFields());
     assertEquals("answer", ((ProviderTextBlock) decoded.blocks().get(1)).text());
   }
 
