@@ -77,6 +77,30 @@ class StopTreeCollectorTest {
   }
 
   @Test
+  void crossSessionLocksIncludeOnlySubtreeAndImmediateParent() {
+    var root = seedBaseline(store);
+    var parent = insertSubagent(root.threadId(), root.threadId());
+    var target = insertSubagent(parent.threadId(), root.threadId());
+    var child = insertSubagent(target.threadId(), root.threadId());
+    insertSubagent(parent.threadId(), root.threadId()); // 目标的兄弟不参与停止或交付
+
+    var tree =
+        store.transaction(
+            tx -> {
+              tx.threads().lockTree(root.threadId());
+              return StopTreeCollector.collect(
+                  tx, new StopCommand(target.threadId(), key(47L), 0L));
+            });
+
+    assertEquals(
+        List.of(target.threadId(), child.threadId()),
+        tree.candidates().stream().map(candidate -> candidate.thread().id()).toList());
+    assertEquals(List.of(parent.threadId(), target.threadId(), child.threadId()), tree.threadIds());
+    assertEquals(
+        List.of(parent.sessionId(), target.sessionId(), child.sessionId()), tree.sessionIds());
+  }
+
+  @Test
   void rootTargetDoesNotAddAParentLock() {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
 
@@ -127,6 +151,19 @@ class StopTreeCollectorTest {
         .filter(candidate -> candidate.thread().id().equals(threadId))
         .findFirst()
         .orElseThrow();
+  }
+
+  private HarnessRuntimeTestSupport.Baseline insertSubagent(Long parentId, Long rootId) {
+    Long sessionId = store.nextId();
+    Long headId = store.nextId();
+    store.transaction(
+        tx -> {
+          tx.sessions().insert(HarnessRuntimeTestSupport.session(sessionId));
+          tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(headId, sessionId));
+          return null;
+        });
+    Long threadId = insertChild(parentId, rootId, sessionId, headId);
+    return new HarnessRuntimeTestSupport.Baseline(sessionId, headId, threadId);
   }
 
   private Long insertChild(
