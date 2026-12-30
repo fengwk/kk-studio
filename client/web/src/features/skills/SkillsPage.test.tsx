@@ -15,7 +15,7 @@ const coder = { id: 'agent-coder', name: 'Coder' }
 const writer = { id: 'agent-writer', name: 'Writer' }
 
 let repositories: SkillRepositoryDTO[]
-let preview: () => Response
+let preview: (signal: AbortSignal) => Response | Promise<Response>
 let save: (body: SkillRepositorySaveRequestDTO) => Response
 const previews: unknown[] = []
 const saves: SkillRepositorySaveRequestDTO[] = []
@@ -52,8 +52,9 @@ beforeEach(() => {
     if (path === ROUTE && init?.method === 'GET') return Response.json(repositories)
     const body = JSON.parse(String(init?.body))
     if (path === `${ROUTE}/preview`) {
+      if (!init?.signal) throw new Error('Preview request must be abortable')
       previews.push(body)
-      return preview()
+      return preview(init.signal)
     }
     if (path === ROUTE) {
       saves.push(body)
@@ -106,6 +107,35 @@ it('adds selected skills from a private repository without keeping the token', a
   const cached = [...client.getQueryCache().getAll(), ...client.getMutationCache().getAll()].map(entry => entry.state)
   expect(JSON.stringify(cached)).not.toContain('fixture-token')
   expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('fixture-token')
+})
+
+it('keeps the draft and preview until the user confirms discard, then aborts the preview', async () => {
+  const user = userEvent.setup()
+  let previewSignal: AbortSignal | undefined
+  preview = signal => new Promise((_, reject) => {
+    previewSignal = signal
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+  renderPage()
+  await user.click(await screen.findByRole('button', { name: '添加仓库' }))
+  const editor = screen.getByRole('dialog', { name: '添加仓库' })
+  const address = within(editor).getByLabelText(/仓库地址/)
+  await user.type(address, 'https://example.test/acme/skills')
+  await user.click(within(editor).getByRole('button', { name: '预览' }))
+  expect(previewSignal?.aborted).toBe(false)
+
+  const cancel = within(editor).getByRole('button', { name: '取消' })
+  await user.click(cancel)
+  const confirmation = () => within(screen.getByRole('alertdialog', { name: '放弃未保存的修改？' }))
+  await user.click(confirmation().getByRole('button', { name: '继续编辑' }))
+  expect(address).toHaveValue('https://example.test/acme/skills')
+  expect(previewSignal?.aborted).toBe(false)
+
+  await user.click(cancel)
+  await user.click(confirmation().getByRole('button', { name: '放弃修改' }))
+  expect(editor).not.toBeInTheDocument()
+  expect(previewSignal?.aborted).toBe(true)
+  expect(saves).toEqual([])
 })
 
 it('checks a saved repository and updates it only after the removed skills are confirmed', async () => {
