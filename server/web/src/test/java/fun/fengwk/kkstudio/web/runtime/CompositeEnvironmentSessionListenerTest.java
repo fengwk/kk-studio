@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 意图：验证 compositeEnvironmentSessionListener 在 READY 事件上唤醒 HarnessWorkDispatcher 并对账远端退出；
@@ -73,11 +74,13 @@ class CompositeEnvironmentSessionListenerTest {
   }
 
   @Test
-  void remoteExitReconcileExecutorCreatesVirtualThreadExecutor() {
+  void remoteExitReconcileExecutorCreatesVirtualThreadExecutor() throws Exception {
     ExecutorService executor = new HarnessEnvironmentConfiguration().remoteExitReconcileExecutor();
     try {
       assertNotNull(executor);
       assertFalse(executor.isShutdown());
+      assertTrue(
+          executor.submit(() -> Thread.currentThread().isVirtual()).get(5, TimeUnit.SECONDS));
     } finally {
       executor.shutdownNow();
     }

@@ -261,8 +261,15 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       assertEquals("", firstPlan.getFreshSessionPrefix());
       assertFalse(firstPlan.getAppendSystemPrompt().contains("Turn preparation fixture"));
 
-      Long secondTurn = submitIdle(created.threadId(), agent, "second turn");
+      String input = "second \"turn\" \\ path\nnext line";
+      Long secondTurn = submitIdle(created.threadId(), agent, input);
       awaitConfirmedExit(secondTurn);
+      assertEquals(
+          input,
+          jdbc.queryForObject(
+              "select e.payload #>> '{message,contents,0,text}' from harness_entry e join harness_thread t on t.session_id=e.session_id where t.id=? and e.payload #>> '{message,role}'='USER' order by e.id desc limit 1",
+              String.class,
+              created.threadId()));
       var resumed = localClients.plans.get(secondTurn);
       assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
       assertEquals(firstPlan.getAppendSystemPrompt(), resumed.getAppendSystemPrompt());

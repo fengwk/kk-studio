@@ -284,8 +284,12 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .POST(
                     HttpRequest.BodyPublishers.ofString(
-                        "{\"expectedHeadEntryId\":\"%s\",\"agentId\":\"%s\",\"modelOverride\":%s,\"contents\":[{\"type\":\"TEXT\",\"text\":\"%s\"}]}"
-                            .formatted(currentHead, agent, override, text)))
+                        json.writeValueAsString(
+                            Map.of(
+                                "expectedHeadEntryId", currentHead.toString(),
+                                "agentId", agent.toString(),
+                                "modelOverride", json.readTree(override),
+                                "contents", List.of(Map.of("type", "TEXT", "text", text))))))
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
