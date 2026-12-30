@@ -22,7 +22,7 @@ import java.util.Map;
 
 /** One browser origin alternates between two independently initialized Studio deployments. */
 @EnabledIfSystemProperty(named = "kk-studio.it.ide.studio-ui", matches = "true")
-class ChatSpaceDeploymentIsolationAcceptanceTest extends IsolatedDeploymentTestSupport {
+class ChatSpaceDeploymentIsolationAcceptanceTest extends StudioNodeTestSupport {
   private static final long SPACE = 50L;
   private static final String TITLE = "Sidebar isolation";
 

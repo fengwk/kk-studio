@@ -30,7 +30,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /** Two Studio deployments share one local card store, not an Environment identity. */
-class DaemonCardDeploymentIsolationIntegrationTest extends IsolatedDeploymentTestSupport {
+class DaemonCardDeploymentIsolationIntegrationTest extends StudioNodeTestSupport {
   private static final EnvironmentId ID = EnvironmentId.of(9_007_199_254_740_993L);
   private static final String NAME = "shared-worker";
 

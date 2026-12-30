@@ -25,6 +25,8 @@
 | 成员分别接 A、B，所有者在 A 撤销成员资格 | 撤权前比较两种角色的垃圾箱入口和 HTTP 权限；撤权后所有者再写 | 只有所有者能查看垃圾箱，成员请求返回 `403 CHAT_SPACE_OWNER_REQUIRED`。两条成员会话均移除目录并提示失权，读树返回 `404 RESOURCE_NOT_FOUND`。收到不带资源 ID 的列表变更提示后，核对两边未收到后续私有改名帧 |
 | [部署隔离](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceDeploymentIsolationAcceptanceTest.java)：两套数据库、不同部署 ID、相同用户号和空间号 | 同一 Chromium 上下文、同一源，A → B → A → B。每次关闭页面并断开旧连接、清除登录 Cookie，保留站点存储，使用目标部署新登录。通过键盘向不同方向调整侧栏 | 每次核对 `/api/auth/deployment` 与 `/api/auth/me`。B 首次不继承 A 的宽度，两次返回均还原各自保存的宽度。不同域名、预写期望缓存或复用另一部署的登录令牌均不构成证据 |
 
+**同一宿主的双部署卡片**：[Daemon 卡片隔离](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/DaemonCardDeploymentIsolationIntegrationTest.java)使用同一个临时用户目录和卡片根目录。两个部署各自签发绑定码，真实 `kk-cli daemon bind` 通过标准输入兑换。两张卡片同名同号，裸名、裸号必须报告歧义，完整选择器分别通过检查。先启动 B，只有 B 可用；再启动 A，两端同时 READY 且实例 ID 不同。停 A 后，B 必须在原代次成功探测新建目录，不能只检查缓存的 READY 状态。
+
 ## 同键并发、准备与执行授权
 
 [跨节点宿主准备](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/cluster/EnvironmentHostPreparationCrossNodeIntegrationTest.java)使用两套 Web 实例、共享库和真实 Daemon。定向执行：

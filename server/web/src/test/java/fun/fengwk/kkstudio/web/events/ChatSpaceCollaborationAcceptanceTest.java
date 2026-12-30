@@ -11,7 +11,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
@@ -29,8 +28,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Two independent Studio nodes, one shared directory and three isolated browser sessions. */
 @EnabledIfSystemProperty(named = "kk-studio.it.ide.studio-ui", matches = "true")
-@TestPropertySource(properties = "server.address=127.0.0.1")
-class ChatSpaceCollaborationAcceptanceTest extends DirectoryPeerTestSupport {
+class ChatSpaceCollaborationAcceptanceTest extends StudioNodeTestSupport {
   @LocalServerPort private int port;
 
   @Autowired

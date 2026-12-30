@@ -53,7 +53,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** PostgreSQL-backed directory projection and WebSocket delivery. */
-class ChatSpaceTreeProjectionPostgresIntegrationTest extends DirectoryPeerTestSupport {
+class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSupport {
   private static final String BASE = "/api/chat-spaces";
   private static final String ORIGIN = "http://localhost";
   private static final String TREE = "chat-space-tree";
