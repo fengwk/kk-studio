@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -17,7 +18,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 class ChatSpaceTreeProjectionTest {
   @Test
@@ -25,19 +25,19 @@ class ChatSpaceTreeProjectionTest {
     var directory = mock(ChatSpaceDirectory.class);
     var harness = mock(HarnessPlacementQuery.class);
     var workspaces = mock(ChatSpaceThreadWorkspaces.class);
-    var actor = UUID.randomUUID();
-    var space = UUID.randomUUID();
-    var group = UUID.randomUUID();
-    var environment = UUID.randomUUID();
-    var creator = UUID.randomUUID();
-    var firstManaged = UUID.randomUUID();
-    var secondManaged = UUID.randomUUID();
-    var shared = UUID.randomUUID();
-    var firstRoot = UUID.randomUUID();
-    var firstBranch = UUID.randomUUID();
-    var secondRoot = UUID.randomUUID();
-    var secondBranch = UUID.randomUUID();
-    var sharedBranch = UUID.randomUUID();
+    var actor = nextId();
+    var space = nextId();
+    var group = nextId();
+    var environment = nextId();
+    var creator = nextId();
+    var firstManaged = nextId();
+    var secondManaged = nextId();
+    var shared = nextId();
+    var firstRoot = nextId();
+    var firstBranch = nextId();
+    var secondRoot = nextId();
+    var secondBranch = nextId();
+    var sharedBranch = nextId();
     when(directory.list(actor, space))
         .thenReturn(
             new ChatSpaceDirectory.Directory(

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -41,7 +42,9 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -191,6 +194,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         WorkspaceMergeRuntimeQuery.class,
         SessionDeletionOrchestrator.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
+    context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
@@ -215,7 +219,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
     harnessStore =
         new PostgresqlBuiltinHarnessStore(
-            dataSource, transactionManager, UUID::randomUUID, mock(NotificationBus.class));
+            dataSource, transactionManager, ChatSpaceTestIds::nextId, mock(NotificationBus.class));
     harness =
         new HarnessRuntime(
             harnessStore,
@@ -287,8 +291,8 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
   @Test
   void postgresRowLocksMutuallyExcludeMergeOccupancyAndGuardedAdmission() throws Exception {
-    UUID thread = UUID.randomUUID();
-    seedHarnessRoot(UUID.randomUUID(), UUID.randomUUID(), thread, UUID.randomUUID());
+    Long thread = nextId();
+    seedHarnessRoot(nextId(), nextId(), thread, nextId());
     ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
       CountDownLatch mergeLocked = new CountDownLatch(1);
@@ -318,8 +322,8 @@ class ChatSpaceOperationAdmissionPostgresTest {
           assertInstanceOf(DomainException.class, write.get(10, TimeUnit.SECONDS));
       assertEquals(OCCUPANCY_REASON, rejected.reason());
 
-      UUID second = UUID.randomUUID();
-      seedHarnessRoot(UUID.randomUUID(), UUID.randomUUID(), second, UUID.randomUUID());
+      Long second = nextId();
+      seedHarnessRoot(nextId(), nextId(), second, nextId());
       CountDownLatch checked = new CountDownLatch(1);
       CountDownLatch releaseAdmission = new CountDownLatch(1);
       guard.onCheck =
@@ -360,7 +364,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
   @Test
   void unauthorizedActorIsRejectedBeforeOccupancyCheckOnOccupiedThread() {
     Fixture f = fixture("authz");
-    UUID outsider = user("guard-outsider");
+    Long outsider = user("guard-outsider");
     guard.occupied.add(f.threadId());
 
     DomainException outsiderError =
@@ -380,16 +384,11 @@ class ChatSpaceOperationAdmissionPostgresTest {
         assertThrows(
             DomainException.class,
             () ->
-                forks()
-                    .create(
-                        outsider,
-                        f.spaceId(),
-                        UUID.randomUUID(),
-                        forkRequest(f, UUID.randomUUID())));
+                forks().create(outsider, f.spaceId(), UUID.randomUUID(), forkRequest(f, nextId())));
     assertEquals(DomainErrorCode.NOT_FOUND, forkError.code());
     assertEquals(0, guard.calls.get());
 
-    UUID member = user("guard-member");
+    Long member = user("guard-member");
     spaces.putMember(f.actor(), f.spaceId(), member, Role.MEMBER);
     DomainException unsharedAgentError =
         assertThrows(
@@ -418,7 +417,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
     assertNotNull(startReceipt);
 
     UUID appendKey = UUID.randomUUID();
-    UUID controlId = UUID.fromString(startReceipt.controlId());
+    Long controlId = DecimalLongs.parsePositive(startReceipt.controlId(), "controlId");
     HarnessTurnReceiptDTO appendReceipt =
         turns.submit(
             f.threadId().toString(),
@@ -499,7 +498,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
   @Test
   void occupiedSourceBlocksBranchAndForkWhileAllowingAcceptedBranchReplay() {
     Fixture f = fixture("branch");
-    UUID turnEndId = appendTurnEnd(f);
+    Long turnEndId = appendTurnEnd(f);
     UUID branchKey = UUID.randomUUID();
     var request =
         new ChatSpaceBranchCreateDTO(
@@ -686,11 +685,11 @@ class ChatSpaceOperationAdmissionPostgresTest {
     return context.getBean(ChatSpaceSchedules.class);
   }
 
-  private static StudioPrincipal principal(UUID actor) {
+  private static StudioPrincipal principal(Long actor) {
     return new StudioPrincipal(actor, StudioRole.USER);
   }
 
-  private static ChatSpaceForks.Request forkRequest(Fixture f, UUID cut) {
+  private static ChatSpaceForks.Request forkRequest(Fixture f, Long cut) {
     return new ChatSpaceForks.Request(
         f.sessionId(),
         f.threadId(),
@@ -702,14 +701,14 @@ class ChatSpaceOperationAdmissionPostgresTest {
         null);
   }
 
-  private void lockThreadRows(List<UUID> ids) {
+  private void lockThreadRows(List<Long> ids) {
     jdbc.sql("select id from harness_thread where id in (:ids) order by id for update")
         .param("ids", ids)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  private void assertHeldByAnotherConnection(UUID threadId) {
+  private void assertHeldByAnotherConnection(Long threadId) {
     try (Connection connection =
             DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
@@ -750,23 +749,23 @@ class ChatSpaceOperationAdmissionPostgresTest {
   }
 
   private record Fixture(
-      UUID actor,
-      UUID spaceId,
-      UUID environmentId,
-      UUID sessionId,
-      UUID threadId,
-      UUID headId,
-      UUID agentId) {}
+      Long actor,
+      Long spaceId,
+      Long environmentId,
+      Long sessionId,
+      Long threadId,
+      Long headId,
+      Long agentId) {}
 
   private Fixture fixture(String name) {
-    UUID actor = user(name + "-owner");
-    UUID spaceId = spaces.create(actor, name + "-space").id();
-    UUID environmentId = environment(actor);
-    UUID agentId = agent(actor);
-    UUID sessionId = UUID.randomUUID();
-    UUID headId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    var settings = new BranchSettings(agentId, BuiltinExecution.of(UUID.randomUUID(), null));
+    Long actor = user(name + "-owner");
+    Long spaceId = spaces.create(actor, name + "-space").id();
+    Long environmentId = environment(actor);
+    Long agentId = agent(actor);
+    Long sessionId = nextId();
+    Long headId = nextId();
+    Long threadId = nextId();
+    var settings = new BranchSettings(agentId, BuiltinExecution.of(nextId(), null));
     seedHarnessRoot(sessionId, headId, threadId, settings);
     jdbc.sql(
             """
@@ -792,7 +791,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         List.of(new HarnessUserMessageContentDTO.TextDTO(text)));
   }
 
-  private static HarnessTurnSubmissionDTO appendDto(UUID controlId, String text) {
+  private static HarnessTurnSubmissionDTO appendDto(Long controlId, String text) {
     return new HarnessTurnSubmissionDTO(
         null,
         null,
@@ -801,14 +800,14 @@ class ChatSpaceOperationAdmissionPostgresTest {
         List.of(new HarnessUserMessageContentDTO.TextDTO(text)));
   }
 
-  private long commandCount(UUID threadId) {
+  private long commandCount(Long threadId) {
     return jdbc.sql("select count(*) from harness_thread_command where thread_id = :thread")
         .param("thread", threadId)
         .query(Long.class)
         .single();
   }
 
-  private long publicThreadCount(UUID sessionId) {
+  private long publicThreadCount(Long sessionId) {
     return jdbc.sql(
             "select count(*) from harness_thread where session_id = :session and parent_thread_id is null")
         .param("session", sessionId)
@@ -816,7 +815,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         .single();
   }
 
-  private boolean placementExists(UUID sessionId) {
+  private boolean placementExists(Long sessionId) {
     return jdbc.sql("select 1 from chat_space_session where session_id = :session")
         .param("session", sessionId)
         .query(Integer.class)
@@ -849,11 +848,11 @@ class ChatSpaceOperationAdmissionPostgresTest {
     return preparation;
   }
 
-  private AgentRuntime runtimeAgent(UUID agentId) {
-    UUID owner =
+  private AgentRuntime runtimeAgent(Long agentId) {
+    Long owner =
         jdbc.sql("select owner_user_id from agent where id = :id")
             .param("id", agentId)
-            .query(UUID.class)
+            .query(Long.class)
             .single();
     Agent agent =
         Agent.builder()
@@ -866,60 +865,60 @@ class ChatSpaceOperationAdmissionPostgresTest {
     return new AgentRuntime(agent, null, null, List.of(), null);
   }
 
-  private UUID user(String prefix) {
-    UUID id = UUID.randomUUID();
+  private Long user(String prefix) {
+    Long id = nextId();
     jdbc.sql(
             "insert into studio_user(id,username,password_hash,role) values (:id,:username,'x','USER')")
         .param("id", id)
-        .param("username", prefix + "-" + id.toString().substring(0, 8))
+        .param("username", prefix.substring(0, Math.min(prefix.length(), 15)) + "-" + id)
         .update();
     return id;
   }
 
-  private UUID environment(UUID owner) {
-    UUID id = UUID.randomUUID();
+  private Long environment(Long owner) {
+    Long id = nextId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values (:id,:owner,:name,'{}'::jsonb)")
         .param("id", id)
         .param("owner", owner)
-        .param("name", "env-" + id.toString().substring(0, 8))
+        .param("name", "env-" + id)
         .update();
     return id;
   }
 
-  private UUID agent(UUID owner) {
-    UUID providerId = UUID.randomUUID();
+  private Long agent(Long owner) {
+    Long providerId = nextId();
     jdbc.sql(
             "insert into provider (id, owner_user_id, name, kind) values (:id, :owner, 'provider', 'openai')")
         .param("id", providerId)
         .param("owner", owner)
         .update();
-    UUID modelId = UUID.randomUUID();
+    Long modelId = nextId();
     jdbc.sql(
             "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values (:id, :owner, :name, 'MODEL', :provider, 'wire', :config::jsonb)")
         .param("id", modelId)
         .param("owner", owner)
-        .param("name", "model-" + modelId.toString().substring(0, 8))
+        .param("name", "model-" + modelId)
         .param("provider", providerId)
         .param("config", MODEL_CONFIG)
         .update();
-    UUID id = UUID.randomUUID();
+    Long id = nextId();
     jdbc.sql(
             "insert into agent(id,owner_user_id,name,driver,default_model_id) values (:id,:owner,:name,'builtin',:model)")
         .param("id", id)
         .param("owner", owner)
         .param("model", modelId)
-        .param("name", "agent-" + id.toString().substring(0, 8))
+        .param("name", "agent-" + id)
         .update();
     return id;
   }
 
-  private UUID appendTurnEnd(Fixture f) {
-    UUID startId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
-    UUID assistantId = UUID.randomUUID();
-    UUID endId = UUID.randomUUID();
-    var settings = new BranchSettings(f.agentId(), BuiltinExecution.of(UUID.randomUUID(), null));
+  private Long appendTurnEnd(Fixture f) {
+    Long startId = nextId();
+    Long userId = nextId();
+    Long assistantId = nextId();
+    Long endId = nextId();
+    var settings = new BranchSettings(f.agentId(), BuiltinExecution.of(nextId(), null));
     harnessStore.transaction(
         storeTx -> {
           var source = storeTx.threads().lock(f.threadId()).orElseThrow();
@@ -973,16 +972,16 @@ class ChatSpaceOperationAdmissionPostgresTest {
     return endId;
   }
 
-  private void seedHarnessRoot(UUID sessionId, UUID headId, UUID threadId, UUID agentId) {
+  private void seedHarnessRoot(Long sessionId, Long headId, Long threadId, Long agentId) {
     seedHarnessRoot(
         sessionId,
         headId,
         threadId,
-        new BranchSettings(agentId, BuiltinExecution.of(UUID.randomUUID(), null)));
+        new BranchSettings(agentId, BuiltinExecution.of(nextId(), null)));
   }
 
   private void seedHarnessRoot(
-      UUID sessionId, UUID headId, UUID threadId, BranchSettings settings) {
+      Long sessionId, Long headId, Long threadId, BranchSettings settings) {
     harnessStore.transaction(
         storeTx -> {
           Instant now = storeTx.now();
@@ -1039,12 +1038,12 @@ class ChatSpaceOperationAdmissionPostgresTest {
   }
 
   private static final class RecordingGuard implements ThreadOperationGuard {
-    private final Set<UUID> occupied = ConcurrentHashMap.newKeySet();
+    private final Set<Long> occupied = ConcurrentHashMap.newKeySet();
     private final AtomicInteger calls = new AtomicInteger();
-    private volatile Consumer<UUID> onCheck = ignored -> {};
+    private volatile Consumer<Long> onCheck = ignored -> {};
 
     @Override
-    public void requireFree(UUID threadId) {
+    public void requireFree(Long threadId) {
       calls.incrementAndGet();
       onCheck.accept(threadId);
       if (occupied.contains(threadId)) {
