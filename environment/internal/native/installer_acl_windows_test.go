@@ -22,7 +22,10 @@ func TestWindowsInstallerACLAndProgramSnapshot(t *testing.T) {
 		t.Fatalf("Windows installer sandbox: %v\n%s", err, output)
 	}
 	card := filepath.Join(sandbox, "card")
-	state := filepath.Join(card, "daemon.json")
+	if err := verifyPrivateDirectory(filepath.Join(card, "go-directory")); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(card, ".work", "managed-live")
 	for _, data := range []string{"initial synthetic state", "replacement synthetic state"} {
 		if err := writePrivateFile(state, []byte(data)); err != nil {
 			t.Fatalf("write private state in installer-created directory: %v", err)

@@ -7,12 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 type windowsJobProtocolAPI interface {
@@ -89,7 +90,13 @@ func runWindowsJobProtocolWithAPI(stateDir string, job windows.Handle, process w
 		publishQuietly(stateDir, errorFile, "helper-windows-failure")
 		return shutdownWindowsJobWithAPI(stateDir, job, api)
 	}
-	processDone := waitWindowsCommandExit(process, api)
+	stopWait := make(chan struct{})
+	processDone, waiterDone := waitWindowsCommandExit(process.Process, api, stopWait)
+	// Join the waiter before the earlier defer closes the process handle.
+	defer func() {
+		close(stopWait)
+		<-waiterDone
+	}()
 	select {
 	case waitErr := <-processDone:
 		if waitErr != nil {
@@ -142,11 +149,20 @@ func awaitWindowsPermit(stateDir string, ownerInput io.Reader) (<-chan struct{},
 	}
 }
 
-func waitWindowsCommandExit(process windows.ProcessInformation, api windowsJobProtocolAPI) <-chan error {
+func waitWindowsCommandExit(process windows.Handle, api windowsJobProtocolAPI, stop <-chan struct{}) (<-chan error, <-chan struct{}) {
 	processDone := make(chan error, 1)
+	waiterDone := make(chan struct{})
 	go func() {
+		defer close(waiterDone)
+		ticker := time.NewTicker(windowsExitPoll)
+		defer ticker.Stop()
 		for {
-			status, err := api.WaitForSingleObject(process.Process, 0)
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			status, err := api.WaitForSingleObject(process, 0)
 			if err != nil {
 				processDone <- err
 				return
@@ -159,10 +175,14 @@ func waitWindowsCommandExit(process windows.ProcessInformation, api windowsJobPr
 				processDone <- fmt.Errorf("unexpected command wait status: %#x", status)
 				return
 			}
-			time.Sleep(windowsExitPoll)
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+			}
 		}
 	}()
-	return processDone
+	return processDone, waiterDone
 }
 
 func publishWindowsExitReport(stateDir string, code uint32) error {

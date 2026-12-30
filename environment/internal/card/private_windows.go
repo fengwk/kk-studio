@@ -1,10 +1,10 @@
 package card
 
 import (
-	"fmt"
 	"os"
 	"unsafe"
 
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	"golang.org/x/sys/windows"
 )
 
@@ -42,60 +42,10 @@ func openCardFileForRead(path string) (*os.File, error) {
 }
 
 func verifyPrivate(path string, directory bool) error {
-	st, err := os.Lstat(path)
-	if err != nil {
-		return err
+	if directory {
+		return native.VerifyPrivateDirectory(path)
 	}
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	attrs, err := windows.GetFileAttributes(name)
-	if err != nil {
-		return err
-	}
-	if attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || (directory && !st.IsDir()) || (!directory && !st.Mode().IsRegular()) {
-		return fmt.Errorf("unexpected file type or reparse point: %s", path)
-	}
-	ok, err := ownerOnly(path)
-	if err != nil {
-		return fmt.Errorf("check owner-only ACL for %s: %w", path, err)
-	}
-	if !ok {
-		return fmt.Errorf("expected a protected owner-only ACL: %s", path)
-	}
-	return nil
-}
-
-func ownerOnly(path string) (bool, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return false, err
-	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return false, err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
-		return false, err
-	}
-	control, _, err := sd.Control()
-	if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
-		return false, err
-	}
-	acl, _, err := sd.DACL()
-	if err != nil || acl == nil || acl.AceCount != 1 {
-		return false, err
-	}
-	var ace *windows.ACCESS_ALLOWED_ACE
-	if err := windows.GetAce(acl, 0, &ace); err != nil {
-		return false, err
-	}
-	const fileAllAccess = 0x001f01ff
-	sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-	return ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && ace.Header.AceFlags == 0 &&
-		ace.Mask == fileAllAccess && sid.Equals(owner), nil
+	return native.VerifyPrivateFile(path)
 }
 
 func publishDirectory(from, to string) error {

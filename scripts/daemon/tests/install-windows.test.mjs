@@ -334,6 +334,7 @@ describe('Windows installer security: card isolation, credentials and task owner
       'exit code $($unpack.ExitCode)',
     ])
     assertIncludesNone(body, ['-Arguments @("-xzf", $archive', '-Arguments @("-xzf", $script:'])
+    assertInOrder(body, 'exit code $($unpack.ExitCode)', 'Assert-BoundedManagedProgram -Path $lib', 'return $lib')
   })
 })
 
