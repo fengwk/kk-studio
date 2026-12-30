@@ -437,6 +437,77 @@ class EnvironmentDaemonServerTest {
     assertEquals(0, newChannel.countOf(MessageType.EXECUTION_RESULT));
   }
 
+  @Test
+  void saturatedExecutionQueueIsSharedAcrossEnvironmentsButDoesNotBlockHeartbeat()
+      throws Exception {
+    CountDownLatch workersEntered = new CountDownLatch(4);
+    CountDownLatch releaseWorkers = new CountDownLatch(1);
+    CountDownLatch queuedReplies = new CountDownLatch(64);
+    Fixture fixture =
+        new Fixture(
+            Runnable::run,
+            Clock.systemUTC(),
+            (environmentId, call) -> {
+              if (ENVIRONMENT_ID.equals(environmentId)) {
+                workersEntered.countDown();
+                try {
+                  if (!releaseWorkers.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("handler was not released");
+                  }
+                } catch (InterruptedException error) {
+                  Thread.currentThread().interrupt();
+                  throw new IllegalStateException(error);
+                }
+              }
+              return ExecutionResult.newBuilder().setResultJson("{}").build();
+            });
+    try {
+      var busy = fixture.connectReady("execution-queue-busy");
+      var other =
+          fixture.connectReady(
+              OTHER_ENVIRONMENT_ID, "execution-queue-other", OTHER_INSTANCE_ID, OTHER_TOKEN);
+      for (int i = 1; i <= 4; i++) {
+        fixture.receive(busy, executionCallEnvelope(new UUID(0L, i).toString()));
+      }
+      assertTrue(workersEntered.await(5, TimeUnit.SECONDS));
+
+      for (int i = 5; i <= 68; i++) {
+        fixture.receive(other, executionCallForOtherEnvironment(i));
+      }
+      assertEquals(0, other.countOf(MessageType.EXECUTION_RESULT));
+      fixture.receive(other, executionCallForOtherEnvironment(69));
+      assertEquals(1, other.countOf(MessageType.EXECUTION_RESULT));
+      assertEquals(new UUID(0L, 69L).toString(), other.lastEnvelope().getInvocationId());
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+          other.lastEnvelope().getExecutionResult().getErrorCode());
+
+      fixture.receive(
+          other,
+          heartbeatEnvelope(
+              OTHER_ENVIRONMENT_ID, 2L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+      assertEquals(2L, fixture.server.runtimeStatus(OTHER_ENVIRONMENT_ID).orElseThrow().revision());
+      assertEquals(0, busy.countOf(MessageType.EXECUTION_RESULT));
+      assertEquals(1, other.countOf(MessageType.EXECUTION_RESULT));
+
+      other.afterOffer = queuedReplies::countDown;
+      releaseWorkers.countDown();
+      assertTrue(queuedReplies.await(5, TimeUnit.SECONDS));
+      assertEquals(
+          64,
+          other.envelopes().stream().filter(r -> r.getExecutionResult().hasResultJson()).count());
+    } finally {
+      releaseWorkers.countDown();
+      fixture.server.drain();
+    }
+  }
+
+  private static Envelope executionCallForOtherEnvironment(int sequence) {
+    return executionCallEnvelope(new UUID(0L, sequence).toString()).toBuilder()
+        .setEnvironmentId(OTHER_ENVIRONMENT_ID.value())
+        .build();
+  }
+
   private static Envelope executionCallEnvelope(String invocationId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.EXECUTION_CALL)
