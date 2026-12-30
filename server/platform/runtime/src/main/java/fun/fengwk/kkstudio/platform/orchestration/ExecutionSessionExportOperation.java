@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -12,7 +11,6 @@ import fun.fengwk.kkstudio.platform.harness.history.HistoryTempMaterializer.Sect
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Exports fixed-at-start visible user Thread heads as Markdown in the execution's managed Temp. */
 @Component
@@ -35,11 +33,11 @@ class ExecutionSessionExportOperation implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(Execution execution, List<String> args) {
-    UUID sessionId;
+    Long sessionId;
     if (args.isEmpty()) {
       sessionId = execution.rootSession();
     } else if (args.size() == 1) {
-      sessionId = Uuids.parseCanonicalOrNull(args.getFirst());
+      sessionId = ExecutionOperations.parseId(args.getFirst());
       if (sessionId == null) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
       }

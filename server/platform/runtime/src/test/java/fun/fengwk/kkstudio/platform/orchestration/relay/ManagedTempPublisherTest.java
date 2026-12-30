@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -24,9 +25,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -45,12 +48,13 @@ import java.util.concurrent.TimeUnit;
 class ManagedTempPublisherTest {
   @Test
   void streamsContentToManagedTempUsingExecutionPlacementAndHostReceipt() throws Exception {
-    UUID environment = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
+    Long environment = nextId();
+    Long actor = nextId();
+    Long space = nextId();
+    Long sessionId = nextId();
     UUID entryId = UUID.randomUUID();
-    UUID rootThreadId = UUID.randomUUID();
+    Long receiptId = nextId();
+    Long rootThreadId = nextId();
     TempExecutionTarget execution =
         new TempExecutionTarget(actor, space, sessionId, rootThreadId, environment, "/work");
     byte[] content = "actual managed Temp content".getBytes(StandardCharsets.UTF_8);
@@ -91,11 +95,7 @@ class ManagedTempPublisherTest {
     ByteArrayOutputStream encodedReceipt = new ByteArrayOutputStream();
     MuxMessages.write(
         encodedReceipt,
-        FileReply.newBuilder()
-            .setStatus("COMPLETE")
-            .setReceiptId(entryId.toString())
-            .build()
-            .toByteArray(),
+        FileReply.newBuilder().setStatus("COMPLETE").setReceiptId(receiptId).build().toByteArray(),
         4096);
     when(file.input()).thenReturn(new ByteArrayInputStream(encodedReceipt.toByteArray()));
 
@@ -107,11 +107,23 @@ class ManagedTempPublisherTest {
                       eq(carrier), any(PrivateKey.class), any(byte[].class), any(byte[].class)))
           .thenReturn(session);
 
-      ManagedTempPublisher publisher =
-          new ManagedTempPublisher(
-              fileGrants, local, mock(RelayNodeClient.class), nodes, keys, timers);
       String sha256 =
           HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+      var authorization = mock(TempRelayAuthorization.class);
+      when(authorization.authorizeRead(actor, space, receiptId))
+          .thenReturn(
+              new Reference(
+                  entryId,
+                  environment,
+                  "/work",
+                  ".kk-studio/temp/" + environment + "/" + entryId + "/result.bin",
+                  "result.bin",
+                  "application/octet-stream",
+                  content.length,
+                  sha256));
+      ManagedTempPublisher publisher =
+          new ManagedTempPublisher(
+              fileGrants, local, mock(RelayNodeClient.class), nodes, keys, timers, authorization);
       Publication publication =
           publisher.publish(
               execution,

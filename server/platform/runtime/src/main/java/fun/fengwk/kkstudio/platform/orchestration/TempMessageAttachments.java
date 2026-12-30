@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 /** Admission-only replacement of receipt proofs, ordered by receipt ID before locking rows. */
@@ -19,10 +18,10 @@ final class TempMessageAttachments {
   static AgentMessage consume(
       TempUploadReceiptService store,
       AgentMessage message,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       Supplier<Binding> target) {
-    var resolved = new TreeMap<UUID, TempFileMessageContent>();
+    var resolved = new TreeMap<Long, TempFileMessageContent>();
     for (var content : message.contents()) {
       if (content instanceof TempReceiptMessageContent receipt) {
         if (resolved.containsKey(receipt.receiptId())) {
@@ -39,7 +38,7 @@ final class TempMessageAttachments {
       throw DomainException.validation(
           "contents", "Temp attachments require a locked Environment placement");
     }
-    UUID rootThreadId = binding.targetThreadId() == null ? threadId : binding.targetThreadId();
+    Long rootThreadId = binding.targetThreadId() == null ? threadId : binding.targetThreadId();
     resolved.replaceAll(
         (id, unused) -> {
           var ref = store.consume(id, binding, sessionId, rootThreadId);

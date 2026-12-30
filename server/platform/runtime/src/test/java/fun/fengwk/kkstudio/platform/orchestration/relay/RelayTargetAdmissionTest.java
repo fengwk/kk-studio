@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -56,10 +57,10 @@ import java.util.function.Predicate;
 class RelayTargetAdmissionTest {
   @Test
   void admitsAUserOnlyWhenTheTargetRegistryHasItsConnectionGrant() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
-    UUID ownerId = UUID.randomUUID();
+    Long userId = nextId();
+    Long ownerId = nextId();
     Daemon target =
         new Daemon(
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -70,7 +71,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(userId, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(userId, nextId(), UUID.randomUUID()),
             grant);
     var registry = mock(DaemonGrantRegistry.class);
     var revocation = new AtomicReference<Consumer<DaemonGrantRegistry.Entry>>();
@@ -120,10 +121,10 @@ class RelayTargetAdmissionTest {
 
   @Test
   void refusesUnregisteredUsersButAllowsRelayToAndFromRelayOnlyEnvironments() throws Exception {
-    UUID targetId = UUID.randomUUID();
-    UUID sourceId = UUID.randomUUID();
+    Long targetId = nextId();
+    Long sourceId = nextId();
     UUID instanceId = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
+    Long actor = nextId();
     Daemon target =
         new Daemon(
             targetId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -132,7 +133,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(targetId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])).build())
@@ -152,7 +153,7 @@ class RelayTargetAdmissionTest {
     targetEnvironment.setRelayOnly(true);
     when(environments.getById(targetId)).thenReturn(targetEnvironment);
     Environment sourceEnvironment = new Environment();
-    sourceEnvironment.setOwnerUserId(UUID.randomUUID());
+    sourceEnvironment.setOwnerUserId(nextId());
     sourceEnvironment.setRelayOnly(true);
     when(environments.getById(sourceId)).thenReturn(sourceEnvironment);
     var grants = mock(RelayGrants.class);
@@ -167,7 +168,7 @@ class RelayTargetAdmissionTest {
 
     var unknownUser =
         targetService.openAcknowledged(
-            new RelayTarget.RelayAdmission(targetId, instanceId, UUID.randomUUID(), null, null));
+            new RelayTarget.RelayAdmission(targetId, instanceId, nextId(), null, null));
     byte[] wrongKey = new byte[32];
     wrongKey[0] = 1;
     var unregisteredBrowserKey =
@@ -177,11 +178,7 @@ class RelayTargetAdmissionTest {
     var wrongRegisteredBrowserUser =
         targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(
-                targetId,
-                instanceId,
-                UUID.randomUUID(),
-                null,
-                RelayTypes.encodePublicKey(new byte[32])));
+                targetId, instanceId, nextId(), null, RelayTypes.encodePublicKey(new byte[32])));
     var nonOwnerDaemon =
         targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(
@@ -201,9 +198,9 @@ class RelayTargetAdmissionTest {
 
   @Test
   void registryAdmissionRequiresAnAvailableOwnerAndGrantActor() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
+    Long actor = nextId();
     byte[] subjectKey = new byte[32];
     String encodedKey = RelayTypes.encodePublicKey(subjectKey);
     Daemon target =
@@ -217,7 +214,7 @@ class RelayTargetAdmissionTest {
             new DaemonGrantRegistry.Entry(
                 new EnvironmentId(environmentId),
                 instanceId.toString(),
-                new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
+                new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
                 Grant.newBuilder()
                     .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(subjectKey)))
                     .build()));
@@ -266,7 +263,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(null, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(null, nextId(), UUID.randomUUID()),
             entry.get().grant()));
     assertEquals(
         RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
@@ -275,13 +272,13 @@ class RelayTargetAdmissionTest {
         relayTarget
             .openAcknowledged(
                 new RelayTarget.RelayAdmission(
-                    environmentId, instanceId, UUID.randomUUID(), null, encodedKey))
+                    environmentId, instanceId, nextId(), null, encodedKey))
             .failure());
     entry.set(
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder()
@@ -295,9 +292,9 @@ class RelayTargetAdmissionTest {
 
   @Test
   void closesStreamIfGrantIsRevokedDuringTargetOpen() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
+    Long actor = nextId();
     Daemon target =
         new Daemon(
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -309,7 +306,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
             connectionGrant);
     var registry = mock(DaemonGrantRegistry.class);
     var lookupCount = new AtomicInteger();
@@ -341,9 +338,9 @@ class RelayTargetAdmissionTest {
 
   @Test
   void relayOnlyTargetAllowsARegisteredGrantActor() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
+    Long actor = nextId();
     Daemon target =
         new Daemon(
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -352,7 +349,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])).build())
@@ -376,7 +373,7 @@ class RelayTargetAdmissionTest {
 
     var environments = mock(EnvironmentRepository.class);
     Environment targetEnvironment = new Environment();
-    targetEnvironment.setOwnerUserId(UUID.randomUUID());
+    targetEnvironment.setOwnerUserId(nextId());
     targetEnvironment.setRelayOnly(true);
     when(environments.getById(environmentId)).thenReturn(targetEnvironment);
     var grants = mock(RelayGrants.class);
@@ -411,10 +408,7 @@ class RelayTargetAdmissionTest {
         .get()
         .accept(
             new DaemonGrantRegistry.Entry(
-                new EnvironmentId(UUID.randomUUID()),
-                instanceId.toString(),
-                entry.owner(),
-                wrongKey));
+                new EnvironmentId(nextId()), instanceId.toString(), entry.owner(), wrongKey));
     verify(stream, never()).close();
     doReturn(Optional.empty()).when(registry).find(any(), any(), any());
     revocation.get().accept(entry);
@@ -423,11 +417,11 @@ class RelayTargetAdmissionTest {
 
   @Test
   void registersPublicationsOnlyForCurrentDaemonsAndMapsRegistrationFailuresToDeclines() {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID operationId = UUID.randomUUID();
     UUID entryId = UUID.randomUUID();
-    UUID receiptId = UUID.randomUUID();
+    Long receiptId = nextId();
     Daemon daemon =
         new Daemon(
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -462,7 +456,7 @@ class RelayTargetAdmissionTest {
 
   @Test
   void streamGrantRevocationRetainsRelayUntilItsConnectionGrantIsRevoked() throws Exception {
-    UUID userId = UUID.randomUUID();
+    Long userId = nextId();
     var fixture = new RevocationFixture(userId);
     byte[] subjectKey = new byte[32];
     var connectionGrant = fixture.entry(subjectKey, "");
@@ -488,7 +482,7 @@ class RelayTargetAdmissionTest {
 
   @Test
   void revokingOneOfUsersBrowserConnectionGrantsRetainsAuthorizedRelay() throws Exception {
-    UUID userId = UUID.randomUUID();
+    Long userId = nextId();
     var fixture = new RevocationFixture(userId);
     byte[] firstKey = new byte[32];
     byte[] secondKey = new byte[32];
@@ -577,9 +571,9 @@ class RelayTargetAdmissionTest {
   }
 
   private static final class RevocationFixture {
-    private final UUID environmentId = UUID.randomUUID();
+    private final Long environmentId = nextId();
     private final UUID instanceId = UUID.randomUUID();
-    private final UUID userId;
+    private final Long userId;
     private final Daemon target =
         new Daemon(
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -593,7 +587,7 @@ class RelayTargetAdmissionTest {
     private final MuxStream stream = mock(MuxStream.class);
     private final RelayTarget relayTarget;
 
-    private RevocationFixture(UUID userId) throws Exception {
+    private RevocationFixture(Long userId) throws Exception {
       this.userId = userId;
       doAnswer(
               invocation -> {
@@ -647,7 +641,7 @@ class RelayTargetAdmissionTest {
       return new DaemonGrantRegistry.Entry(
           new EnvironmentId(environmentId),
           instanceId.toString(),
-          new DaemonGrantRegistry.Owner(userId, UUID.randomUUID(), UUID.randomUUID()),
+          new DaemonGrantRegistry.Owner(userId, nextId(), UUID.randomUUID()),
           Grant.newBuilder().setKey(key).build());
     }
 
@@ -660,7 +654,7 @@ class RelayTargetAdmissionTest {
       return new RelayTarget.RelayAdmission(environmentId, instanceId, userId, null, null);
     }
 
-    private RelayTarget.AdmissionResult open(UUID sourceUserId) throws Exception {
+    private RelayTarget.AdmissionResult open(Long sourceUserId) throws Exception {
       return relayTarget.openAcknowledged(
           new RelayTarget.RelayAdmission(environmentId, instanceId, sourceUserId, null, null));
     }
@@ -687,7 +681,7 @@ class RelayTargetAdmissionTest {
 
   @Test
   void refusesAChangedInstanceBeforeOpeningTheTargetStream() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     var grants = mock(RelayGrants.class);
     when(grants.readyDaemon(environmentId))
@@ -707,8 +701,7 @@ class RelayTargetAdmissionTest {
 
     var result =
         relayTarget.openAcknowledged(
-            new RelayTarget.RelayAdmission(
-                environmentId, instanceId, UUID.randomUUID(), null, null));
+            new RelayTarget.RelayAdmission(environmentId, instanceId, nextId(), null, null));
 
     assertEquals(RelayTarget.AdmissionFailure.TARGET_CHANGED, result.failure());
     verify(connections, never()).openRelay(any());

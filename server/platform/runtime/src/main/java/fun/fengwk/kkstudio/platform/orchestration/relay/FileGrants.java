@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -50,37 +51,37 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 public final class FileGrants {
   public record Result(
-      UUID environmentId, String daemonInstanceId, String daemonPublicKey, P2p p2p) {}
+      Long environmentId, String daemonInstanceId, String daemonPublicKey, P2p p2p) {}
 
   public record P2p(List<String> stunUrls) {}
 
   public record Request(
-      UUID environmentId,
+      Long environmentId,
       UUID operationId,
       String cwd,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       UUID createKey,
-      UUID receiptId) {}
+      Long receiptId) {}
 
-  private record FileTarget(UUID environmentId, UUID managedEntryId) {}
+  private record FileTarget(Long environmentId, UUID managedEntryId) {}
 
   private record FileKey(EnvironmentId environmentId, String instanceId, GrantKey grant) {}
 
-  private record HolderKey(UUID userId, UUID loginSessionId, UUID holderId) {}
+  private record HolderKey(Long userId, Long loginSessionId, UUID holderId) {}
 
   private record HolderRoute(EnvironmentId environmentId, String instanceId, UUID nodeInstanceId) {}
 
   public record HolderRequest(
-      UUID environmentId,
+      Long environmentId,
       String daemonInstanceId,
-      UUID userId,
-      UUID loginSessionId,
+      Long userId,
+      Long loginSessionId,
       UUID holderId) {}
 
   private record Metadata(
       HolderKey connection,
-      UUID spaceId,
+      Long spaceId,
       Daemon daemon,
       Request request,
       DaemonGrantRegistry.Owner owner,
@@ -92,10 +93,10 @@ public final class FileGrants {
   }
 
   public record IssueRequest(
-      UUID userId,
-      UUID loginSessionId,
+      Long userId,
+      Long loginSessionId,
       UUID holderId,
-      UUID spaceId,
+      Long spaceId,
       String publicKey,
       Request request) {}
 
@@ -120,7 +121,7 @@ public final class FileGrants {
   private final Map<HolderKey, Set<HolderRoute>> holderRoutes = new ConcurrentHashMap<>();
   private final ScheduledExecutorService lifecycleWorker;
   private boolean recheckQueued;
-  private UUID pendingEnvironment;
+  private Long pendingEnvironment;
   private final Map<DaemonGrantRegistry, Boolean> observedRegistries = new ConcurrentHashMap<>();
   private final ReentrantLock lock = new ReentrantLock();
   // 让元数据写入与注册表的在场状态保持一致；持有期间不等待 Daemon 确认。
@@ -206,7 +207,7 @@ public final class FileGrants {
   }
 
   public Result issueSource(
-      UUID userId, UUID holderId, UUID space, String publicKey, Request request) {
+      Long userId, UUID holderId, Long space, String publicKey, Request request) {
     Objects.requireNonNull(request, "request");
     return issueInternal(
         new BrowserSource(userId, holderId),
@@ -219,9 +220,9 @@ public final class FileGrants {
 
   public Result issue(
       BrowserSource source,
-      UUID loginSessionId,
-      UUID space,
-      UUID requestedEnvironment,
+      Long loginSessionId,
+      Long space,
+      Long requestedEnvironment,
       String publicKey,
       Request request) {
     if (loginSessionId == null) {
@@ -232,9 +233,9 @@ public final class FileGrants {
 
   private Result issueInternal(
       BrowserSource source,
-      UUID loginSessionId,
-      UUID space,
-      UUID requestedEnvironment,
+      Long loginSessionId,
+      Long space,
+      Long requestedEnvironment,
       String publicKey,
       Request request) {
     Objects.requireNonNull(source, "source");
@@ -250,7 +251,7 @@ public final class FileGrants {
             ? null
             : holderRoutes.computeIfAbsent(connection, ignored -> ConcurrentHashMap.newKeySet());
     FileTarget fileTarget = resolveTarget(source.userId(), space, requestedEnvironment, request);
-    UUID environmentId = fileTarget.environmentId();
+    Long environmentId = fileTarget.environmentId();
     ClusterOwnerRoute ownerRoute =
         clusterNodes
             .route(new EnvironmentId(environmentId))
@@ -316,7 +317,7 @@ public final class FileGrants {
   }
 
   private Result issueOnOwner(IssueRequest request, FileTarget fileTarget) {
-    UUID environmentId = fileTarget.environmentId();
+    Long environmentId = fileTarget.environmentId();
     ClusterOwnerRoute ownerRoute =
         clusterNodes
             .route(new EnvironmentId(environmentId))
@@ -443,7 +444,7 @@ public final class FileGrants {
   }
 
   private FileTarget resolveTarget(
-      UUID userId, UUID space, UUID requestedEnvironment, Request request) {
+      Long userId, Long space, Long requestedEnvironment, Request request) {
     if (request.receiptId() == null) {
       if (requestedEnvironment == null || !requestedEnvironment.equals(request.environmentId())) {
         throw DomainException.validation("environmentId", "Upload target is required");
@@ -600,7 +601,7 @@ public final class FileGrants {
     runRecheck(null, true);
   }
 
-  private void runRecheck(UUID environment, boolean periodic) {
+  private void runRecheck(Long environment, boolean periodic) {
     try {
       if (periodic) {
         expireDormantHolders();
@@ -612,16 +613,16 @@ public final class FileGrants {
   }
 
   private void recheckArchived(String payload) {
-    UUID environmentId;
+    Long environmentId;
     try {
-      environmentId = UUID.fromString(payload);
+      environmentId = DecimalLongs.parsePositive(payload, "id");
     } catch (IllegalArgumentException invalid) {
       environmentId = null;
     }
     requestRecheck(environmentId);
   }
 
-  private void requestRecheck(UUID environment) {
+  private void requestRecheck(Long environment) {
     lock.lock();
     try {
       if (lifecycleWorker.isShutdown()) {
@@ -638,7 +639,7 @@ public final class FileGrants {
       recheckQueued = true;
       lifecycleWorker.execute(
           () -> {
-            UUID requestedEnvironment;
+            Long requestedEnvironment;
             lock.lock();
             try {
               requestedEnvironment = pendingEnvironment;
@@ -655,7 +656,7 @@ public final class FileGrants {
     }
   }
 
-  private void recheckAll(UUID archivedEnvironment, boolean activeOnly) {
+  private void recheckAll(Long archivedEnvironment, boolean activeOnly) {
     for (var entry : metadata.entrySet()) {
       if (lifecycleWorker.isShutdown()) {
         return;
@@ -732,7 +733,7 @@ public final class FileGrants {
         && "TEMP_RELAY_DENIED".equals(domain.reason());
   }
 
-  private UploadGrant recheckAccess(UUID userId, UUID space, Daemon target, Request request) {
+  private UploadGrant recheckAccess(Long userId, Long space, Daemon target, Request request) {
     if (request.receiptId() != null) {
       resolveTarget(userId, space, target.environmentId(), request);
       return null;
@@ -740,7 +741,7 @@ public final class FileGrants {
     return authorizeUpload(userId, space, target, request);
   }
 
-  private UploadGrant authorizeUpload(UUID userId, UUID space, Daemon target, Request request) {
+  private UploadGrant authorizeUpload(Long userId, Long space, Daemon target, Request request) {
     String creationKeyHash =
         request.createKey() == null
             ? null
@@ -756,7 +757,7 @@ public final class FileGrants {
         request.operationId());
   }
 
-  public void holderDisconnected(BrowserSource source, UUID loginSessionId) {
+  public void holderDisconnected(BrowserSource source, Long loginSessionId) {
     HolderKey key = new HolderKey(source.userId(), loginSessionId, source.connectionId());
     Set<HolderRoute> routes = holderRoutes.remove(key);
     if (routes == null) {

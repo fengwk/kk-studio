@@ -10,8 +10,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 
-import java.util.UUID;
-
 /** Probes the authorized Fork destination and returns its host evidence for final admission. */
 @Component
 public final class SessionDirectoryProbe {
@@ -21,7 +19,7 @@ public final class SessionDirectoryProbe {
     this.queries = queries;
   }
 
-  public HostStamp requireDirectory(UUID environmentId, String cwd) {
+  public HostStamp requireDirectory(Long environmentId, String cwd) {
     if (cwd == null
         || (!DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.LINUX)
             && !DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
