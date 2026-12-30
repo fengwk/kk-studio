@@ -1210,6 +1210,22 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void realCliManagedWorkspaceReadsSavedCheckpointsAndDiff(@TempDir Path temp) throws Exception {
+    managedWorkspaceScenario().checkpointsAndDiff(temp);
+  }
+
+  @Test
+  void realCliManagedSessionForkCopiesOnlyHistoryThroughTheCut(@TempDir Path temp)
+      throws Exception {
+    managedWorkspaceScenario().fork(temp);
+  }
+
+  private RealManagedWorkspaceScenario managedWorkspaceScenario() {
+    return new RealManagedWorkspaceScenario(
+        this, accounts, chatSpaces, jdbc, store, defaultAgentId());
+  }
+
+  @Test
   void realCliSessionExportPublishesOnlyVisibleHistoryAndRejectsCrossSpace(@TempDir Path temp)
       throws Exception {
     StudioAccountService.Login admin = accounts.login("kkstudio", PASSWORD);
