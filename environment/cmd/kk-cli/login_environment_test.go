@@ -79,8 +79,12 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	t.Setenv("PATH", bin)
 	setLoginTestProfile(t, `export PATH=`)
 	resolved, ok := lsp.NewExecutableResolver(lsp.ResolverOptions{Path: appliedPath}).Resolve(tool)
-	if !ok || resolved != filepath.Join(bin, tool) {
-		t.Fatalf("login executable = %q", resolved)
+	want, err := filepath.EvalSymlinks(filepath.Join(bin, tool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || resolved != want {
+		t.Fatalf("login executable = %q, want %q", resolved, want)
 	}
 	next, err := prepare(t.Context(), candidate, &previous)
 	if err != nil {
