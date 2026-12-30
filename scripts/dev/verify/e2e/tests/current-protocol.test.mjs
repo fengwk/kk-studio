@@ -166,8 +166,7 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
       assert.equal(body.defaultModelId, '107')
       assert.equal(body.variant, realModel.variant)
       assert.deepEqual(body.tools, ['read'])
-      assert.deepEqual(body.skillIds, [])
-      assert.equal(body.useProjectSkills, false)
+      assert.deepEqual(body.cliPermissions, ['READ'])
       assert.deepEqual(body.subagentIds, [])
       assert.deepEqual(body.launchArgs, [])
       assert.ok(!Object.hasOwn(body, 'execution'))
@@ -226,16 +225,16 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
           name: 'main', version: '0', executionControl: 'RUNNABLE', status: 'IDLE', yoloEnabled: false,
         } } }
       }
-      if (route === '/api/chat-spaces/112/tree') return { status: 200, json: { groups: [], sessions: [{ id: '113' }] } }
+      if (route === '/api/chat-spaces') return { status: 200, json: [{ id: '112', title: 'fixture', version: '1' }] }
+      if (route === '/api/chat-spaces/112/tree') return { status: 200, json: { groups: [], sessions: [{ id: '113', title: 's', threads: [{ id: '114', title: 'main' }] }] } }
       if (method === 'DELETE') { deleted.push(route); return { status: 204 } }
-      if (route.endsWith('/delete-confirmation')) return { status: 200, json: { confirmation: cid() } }
       if (method === 'GET' && route === '/api/platform/agents') return { json: [agent] }
       assert.equal(`${method} ${route}`, 'POST /api/platform/agents')
       agent = { id: '108', name: body.name, version: '3' }
       // Null properties are omitted, so a builtin Agent has no environment or Local fields.
       return {
         status: 201,
-        json: { ...body, id: '108', sharedSpaceCount: 0, version: '0', createdAt: 0, updatedAt: 0, ...extra },
+        json: { ...body, id: '108', version: '0', createdAt: 0, updatedAt: 0, ...extra },
       }
     },
   })
@@ -243,7 +242,7 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
   deleted.length = 0
   await assert.rejects(run({}, true), error => error === primary)
   assert.deepEqual(diagnostics, ['tool-read-turn-failure.json', 'tool-read-turn-failure.txt'])
-  assert.deepEqual(deleted, ['/api/chat-spaces/112/sessions/113?expectedGroupId=root', '/api/chat-spaces/112/trash/113', '/api/platform/agents/108?expectedVersion=3'])
+  assert.deepEqual(deleted, ['/api/chat-spaces/112/threads/114', '/api/chat-spaces/112', '/api/platform/agents/108?expectedVersion=3'])
   for (const extra of [{ archived: false }, { environmentId: environment.id }, { skills: [] }]) {
     deleted.length = 0
     await assert.rejects(run(extra), /AgentDTO fields must be/)
@@ -351,7 +350,6 @@ async function runImageFixture(t, failure) {
   const headEntryId = '118'
   const invocationId = '119'
   const fileToken = cid()
-  const confirmation = cid()
   const modelId = '120'
   const agentId = '121'
 
@@ -368,7 +366,7 @@ async function runImageFixture(t, failure) {
   let approved = false
   let turnStarted = false
   let createdSession = false
-  let trashed = false
+  let branchDeleted = false
   let mockToolCallArgs = null
   let mockFinalChunk = null
   const notFoundChecks = []
@@ -405,17 +403,9 @@ async function runImageFixture(t, failure) {
     if (method === 'GET' && route === '/api/platform/agents') {
       return { status: 200, json: createdAgent ? [{ id: agentId, name: createdAgent.name, version: '1' }] : [] }
     }
-    if (method === 'DELETE' && route === `/api/chat-spaces/${spaceId}/sessions/${heldSessionId}?expectedGroupId=root`) {
-      trashed = true
-      return { status: 204 }
-    }
-    const trashPath = `/api/chat-spaces/${spaceId}/trash/${heldSessionId}`
-    if (method === 'POST' && route === `${trashPath}/delete-confirmation`) {
-      assert.ok(trashed)
-      return { status: 200, json: { confirmation } }
-    }
-    if (method === 'DELETE' && route === trashPath) {
-      assert.equal(headers['Trash-Confirmation'], confirmation)
+    if (method === 'DELETE' && route === `/api/chat-spaces/${spaceId}/threads/${heldThreadId}`) {
+      assert.deepEqual(body, { confirmation: 's/main', lastBranch: true })
+      branchDeleted = true
       return { status: 204 }
     }
     if (method === 'DELETE' && route.startsWith('/api/platform/')) {
@@ -439,7 +429,7 @@ async function runImageFixture(t, failure) {
       return { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId } }
     }
     if (method === 'GET' && route === `/api/chat-spaces/${spaceId}/tree`) {
-      return { status: 200, json: { groups: [], sessions: createdSession && !trashed ? [{ id: heldSessionId }] : [] } }
+      return { status: 200, json: { groups: [], sessions: createdSession && !branchDeleted ? [{ id: heldSessionId, title: 's', threads: [{ id: heldThreadId, title: 'main' }] }] : [] } }
     }
     if (method === 'POST' && route === `/api/harness/threads/${heldThreadId}/turns`) {
       // Exercise the live local OpenAI SSE mock registered by the case.
@@ -602,7 +592,7 @@ async function runImageFixture(t, failure) {
   const run = getCase('session.tool_read_image_sign_and_stream').run(ctx)
   if (failure !== 'none') {
     await assert.rejects(run, error => failure === 'png' ? error.code === 'ERR_FS_EISDIR' : error === primary)
-    assert.ok(trashed)
+    assert.ok(branchDeleted)
     assert.deepEqual(cleanup, ['agents', 'models', 'providers', 'settings'])
     await assert.rejects(fetch(createdProvider.baseUrl), /fetch failed/)
     return

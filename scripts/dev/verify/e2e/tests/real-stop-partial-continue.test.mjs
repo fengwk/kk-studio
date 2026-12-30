@@ -104,7 +104,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
   let sessionId = id()
   let threadId = id()
   const rootEntryId = id()
-  const confirmation = randomUUID()
   const artifacts = []
   const deleted = []
   const snapshots = []
@@ -233,10 +232,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (method === 'PUT' && (url === `/api/chat-spaces/${spaceId}/agents/${agentId}`
-        || url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`)) {
-        return { status: 204, json: null }
-      }
       if (url === '/api/chat-spaces' && method === 'POST') {
         return { status: 201, json: { id: spaceId, title: options.body.title } }
       }
@@ -309,16 +304,11 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           json: { sessionId, threadId, controlId: activeControlId, commandSequence: sequence },
         }
       }
-      if (method === 'DELETE' && url === `/api/chat-spaces/${spaceId}/trash/${sessionId}`) {
-        assert.equal(options.headers['Trash-Confirmation'], confirmation)
-        deleted.push(url)
-        return { status: 204, json: null }
-      }
       throw new Error(`Unexpected mock request: ${method} ${url}`)
     },
     async call(method, url, body) {
       if (method === 'DELETE' && [
-        `/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedGroupId=root`,
+        `/api/chat-spaces/${spaceId}/threads/${threadId}`,
         `/api/platform/agents/${agentId}?expectedVersion=0`,
       ].includes(url)) {
         deleted.push(url)
@@ -334,18 +324,15 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         }
       }
       if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) {
-        return { status: 200, json: { groups: [], sessions: [{ id: sessionId }] } }
-      }
-      if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/trash/${sessionId}/delete-confirmation`) {
-        return { status: 200, json: { confirmation } }
+        return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
       }
       if (method === 'GET' && url === '/api/chat-spaces') {
-        return { status: 200, json: [{ id: spaceId, version: '3', archivedAt: null }] }
+        return { status: 200, json: [{ id: spaceId, version: '3', title: 'fixture' }] }
       }
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/archive`) {
-        assert.equal(body.expectedVersion, '3')
-        assert.equal(body.archived, true)
-        return { status: 200, json: { id: spaceId, version: '4' } }
+      if (method === 'DELETE' && url === `/api/chat-spaces/${spaceId}`) {
+        assert.deepEqual(body, { name: 'fixture', expectedVersion: '3' })
+        deleted.push(url)
+        return { status: 204, json: null }
       }
       if (method === 'GET' && url === '/api/platform/providers') {
         return {
@@ -378,9 +365,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           defaultModelId: modelId,
           variant: MODEL.variant,
           tools: [],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         })

@@ -227,18 +227,18 @@ registerCase({
 })
 
 registerCase({
-  id: 'config_sync.agent_missing_skill',
+  id: 'config_sync.environment_missing_skill_package',
   level: 'L1',
-  title: 'Config Sync Agent 缺少技能时保留 Agent',
-  docs: 'POST /api/me/config-sync/check-import 与 /import：Agent 的 skills 按技能名称记录；技能库中没有的名称逐个列入 skipped，未授权的 import 不写入，allowPartial=true 导入 Agent 并去掉缺少的技能，useProjectSkills 保留',
+  title: 'Config Sync 缺少技能包时跳过关联环境',
+  docs: 'POST /api/me/config-sync/check-import 与 /import：环境按技能包名称记录引用，缺包环境逐个列入 skipped，未授权不写入，allowPartial=true 导入独立环境和 Agent 并保留 CLI 权限',
   async run(ctx) {
     const owner = await ctx.createUser()
     const suffix = cid().slice(0, 8)
     const envName = `e2e-sync-skill-env-${suffix}`
     const agentName = `e2e-sync-skill-agent-${suffix}`
     const key = `${envName}/${agentName}`
-    const missingSkills = ['e2e-missing-review', 'E2E Missing Helper']
-    const skipped = missingSkills.map((name) => ({ kind: 'agents', name: key, reason: `missing skill: ${name}` }))
+    const missingNames = [`missing-review-${suffix}`, `missing-helper-${suffix}`]
+    const skipped = missingNames.map(name => ({ kind: 'environments', name, reason: 'missing MCP server or skill package' }))
     const yaml = JSON.stringify({
       format: USER_FORMAT,
       agents: [{
@@ -248,10 +248,12 @@ registerCase({
         environmentName: envName,
         runtime: 'claude',
         launchArgs: [],
-        skills: missingSkills,
-        useProjectSkills: true,
+        cliPermissions: ['COLLABORATE'],
       }],
-      environments: [{ name: envName, note: 'portable E2E card', daemonConfig: {} }],
+      environments: [
+        { name: envName, note: 'portable E2E card', daemonConfig: {} },
+        ...missingNames.map((name, index) => ({ name, daemonConfig: {}, skillPackageNames: [`missing-${index}`] })),
+      ],
     })
     const agentList = async () => (await owner.call('GET', '/api/platform/agents')).json
 
@@ -259,7 +261,7 @@ registerCase({
       const { json: check } = await owner.call('POST', `${USER_SYNC}/check-import`, { yaml })
       assertImportCheck(check)
       assert(check.created.some((item) => item.kind === 'agents' && item.name === key),
-        'an Agent with missing skills must still be importable')
+        'an independent Agent must still be importable')
       assert.deepEqual(check.skipped, skipped)
 
       await expectHttpError(
@@ -271,18 +273,17 @@ registerCase({
 
       const { json: result } = await owner.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: true })
       assert(result.imported.some((item) => item.kind === 'agents' && item.name === key),
-        'the Agent must be imported without its missing skills')
+        'the Agent must be imported with its own environment')
       assert.deepEqual(result.skipped, skipped)
       const imported = (await agentList()).find((agent) => agent.name === agentName)
       assert(imported, 'imported Agent must exist')
       assertEntityId(imported.id, 'imported Agent.id')
-      assert.deepEqual(imported.skillIds, [])
-      assert.equal(imported.useProjectSkills, true)
-
+      assert.deepEqual(imported.cliPermissions, ['COLLABORATE'])
+      const { json: environments } = await owner.call('GET', '/api/platform/environments')
+      assert(!environments.some(item => missingNames.includes(item.name)), 'invalid environments must be skipped')
       const { json: exported } = await owner.call('POST', `${USER_SYNC}/export`, { items: [ref('agents', key)] })
-      assert(/^\s*skills:\s*\[\s*\]\s*$/m.test(exported.yaml), 'exported Agent must record skills by name')
-      assert(/^\s*useProjectSkills:\s*true\s*$/m.test(exported.yaml), 'exported Agent must keep useProjectSkills')
-      assert(!exported.yaml.includes('skillIds'), 'skill IDs must not enter YAML')
+      assert(/^\s*cliPermissions:\s*-\s*COLLABORATE\s*$/m.test(exported.yaml), 'export must keep CLI permissions')
+      assert(!/^(?:\s*)(?:skills|skillIds|useProjectSkills):/m.test(exported.yaml), 'no Agent skill selection')
     } finally {
       await deleteAgentFixture(owner, agentName)
       const { json: environments } = await owner.call('GET', '/api/platform/environments')

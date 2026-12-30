@@ -13,7 +13,7 @@ test('seed case reads the flat Agent contract and checks its decimal Model refer
   const agent = {
     id: id(10), name: 'default-assistant', description: 'fixture', systemPrompt: 'prompt',
     driver: 'builtin', defaultModelId: id(12), variant: 'high',
-    tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
+    tools: [], cliPermissions: ['READ'], subagentIds: [], launchArgs: [],
     version: '0', createdAt: 0, updatedAt: 0,
   }
   const providers = Object.entries({
@@ -83,9 +83,7 @@ function requestSummaryFixture() {
   let active = false
   let stopped = false
   let memberAdded = false
-  let trashed = false
   let sessionTitle
-  const confirmation = '00000000-0000-4000-8000-000000000001'
   const handle = async (method, path, body, headers, actorId) => {
     requests.push({ method, path, body, headers, actorId })
     const pathname = new URL(path, 'http://fixture.local').pathname
@@ -132,17 +130,11 @@ function requestSummaryFixture() {
       return { status: 200, json: null }
     }
     if (method === 'POST' && pathname === '/api/chat-spaces') {
-      space = { id: id(1), title: body.title, version: '0', archivedAt: null }
+      space = { id: id(1), title: body.title, version: '0' }
       return { status: 200, json: { ...space } }
     }
-    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/agents/${agent?.id}`) {
-      return { status: 200, json: null }
-    }
-    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/environments/${env.id}`) {
-      return { status: 200, json: null }
-    }
     if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/members/${otherUserId}`) {
-      assert.deepEqual(body, { role: 'MEMBER' })
+      assert.equal(body, undefined)
       memberAdded = true
       return { status: 200, json: null }
     }
@@ -262,27 +254,11 @@ function requestSummaryFixture() {
       throw problemError(404, 'not_found', 'Thread not found', pathname, 'RESOURCE_NOT_FOUND')
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
-      return { status: 200, json: { groups: [], sessions: session && !trashed ? [{ id: session.sessionId, groupId: null }] : [] } }
+      return { status: 200, json: { groups: [], sessions: session ? [{ id: session.sessionId, title: sessionTitle, threads: [{ id: session.threadId, title: 'main' }] }] : [] } }
     }
-    if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/sessions/${session?.sessionId}`) {
+    if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/threads/${session?.threadId}`) {
       assert.equal(actorId, ownerId)
-      assert.equal(path, `${pathname}?expectedGroupId=root`)
-      trashed = true
-      return { status: 204, json: null }
-    }
-    const trash = `/api/chat-spaces/${space?.id}/trash/${session?.sessionId}`
-    if (method === 'POST' && pathname === `${trash}/delete-confirmation`) {
-      assert.equal(actorId, ownerId)
-      assert.ok(trashed)
-      return { status: 200, json: {
-        confirmation,
-        sessions: [{ id: session.sessionId, title: sessionTitle }],
-        threads: [{ id: thread.threadId, sessionId: session.sessionId, rootId: thread.threadId, headId: id(56) }],
-      } }
-    }
-    if (method === 'DELETE' && pathname === trash) {
-      assert.equal(actorId, ownerId)
-      assert.equal(headers['Trash-Confirmation'], confirmation)
+      assert.deepEqual(body, { confirmation: `${sessionTitle}/main`, lastBranch: true })
       session = null
       return { status: 204, json: null }
     }
@@ -332,7 +308,7 @@ test('request summary case executes owner-scoped idle/in-progress snapshots with
   assert.equal(state.provider, null)
   assert.equal(state.model, null)
   assert.equal(state.agent, null)
-  assert.equal(state.session, null, 'cleanup must permanently delete its fixture from Trash')
+  assert.equal(state.session, null, 'cleanup must delete the last fixture branch')
   const summaryReads = fake.requests.filter(
     (request) => request.method === 'GET' && request.path.endsWith('/request-summary'),
   )

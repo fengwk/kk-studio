@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -30,10 +29,7 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
   let agentRecord = null
   let mockProvider = null
   let entryId = 200
-  let trashed = false
-  const confirmation = randomUUID()
-  const sessionPath = `/api/chat-spaces/${spaceId}/sessions/${sessionId}`
-  const trashPath = `/api/chat-spaces/${spaceId}/trash/${sessionId}`
+  let branchDeleted = false
   const server = createServer(async (request, response) => {
     try {
       const { url, method } = request
@@ -96,10 +92,8 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
       if (url === '/api/platform/agents' && method === 'GET') return json(agentRecord ? [agentRecord] : [])
       if (url === '/api/chat-spaces' && method === 'POST') {
         const chatSpace = await body()
-        return json({ id: spaceId, title: chatSpace.title, version: '0', archivedAt: null })
+        return json({ id: spaceId, title: chatSpace.title, version: '0' })
       }
-      if (url === `/api/chat-spaces/${spaceId}/agents/${agentId}` && method === 'PUT') return json(null)
-      if (url === `/api/chat-spaces/${spaceId}/environments/${environmentId}` && method === 'PUT') return json(null)
       if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
         const { contents, agentId: requestAgentId, environmentId: requestEnvironmentId, cwd, title } = await body()
         assert.equal(requestAgentId, agentId)
@@ -108,7 +102,7 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
         assert.match(title, new RegExp(`^e2e-space-${model.idSuffix}-[a-f0-9]{8}$`))
         assert.deepEqual(contents.length, 1)
         if (failSession) return echo()
-        trashed = false
+        branchDeleted = false
         const text = contents[0].text
         const entry = (entryType, payload) => ({ entryId: String(++entryId), sessionId, entryType, payload, usageCost: null })
         entries = [
@@ -135,24 +129,20 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
         return response.end(await upstream.text())
       }
       if (url === `/api/chat-spaces/${spaceId}/tree`) {
-        return json({ groups: [], sessions: entries && !trashed ? [{ id: sessionId }] : [] })
+        return json({ groups: [], sessions: entries && !branchDeleted ? [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] : [] })
       }
-      if (url === `${sessionPath}?expectedGroupId=root` && method === 'DELETE') {
-        trashed = true
-        return response.writeHead(204).end()
-      }
-      if (url === `${trashPath}/delete-confirmation` && method === 'POST') {
-        assert.ok(trashed)
-        return json({ confirmation })
-      }
-      if (url === trashPath && method === 'DELETE') {
-        assert.equal(request.headers['trash-confirmation'], confirmation)
+      if (url === `/api/chat-spaces/${spaceId}/threads/${threadId}` && method === 'DELETE') {
+        assert.deepEqual(await body(), { confirmation: 's/main', lastBranch: true })
+        branchDeleted = true
         return response.writeHead(204).end()
       }
       if (url === '/api/chat-spaces' && method === 'GET') {
-        return json([{ id: spaceId, version: '1', archivedAt: null }])
+        return json([{ id: spaceId, version: '1', title: 'fixture' }])
       }
-      if (url === `/api/chat-spaces/${spaceId}/archive` && method === 'PUT') return json({ id: spaceId, version: '2', archivedAt: 1 })
+      if (url === `/api/chat-spaces/${spaceId}` && method === 'DELETE') {
+        assert.deepEqual(await body(), { name: 'fixture', expectedVersion: '1' })
+        return response.writeHead(204).end()
+      }
       if (method === 'DELETE' && url === `/api/platform/agents/${agentId}?expectedVersion=0`) {
         response.writeHead(204).end()
         return
@@ -192,13 +182,13 @@ function assertResults(directory, id, summary, report) {
   assert.equal(markdown.includes('quoted'), false)
 }
 
-test('failed session POST archives the newly owned space without masking failure', async t => {
+test('failed session POST deletes the newly owned space without masking failure', async t => {
   const { directory, baseUrl, requests, errors } = await fixture(t, { failSession: true })
   const result = await run('run-matrix.mjs', ['--base-url', baseUrl, '--only', apiCase, '--report-root', directory])
   assert.equal(result.code, 1)
   assert.match(result.stderr, /quoted/)
   assert.deepEqual(errors, [])
-  assert.deepEqual(requests.filter(r => r.endsWith('/archive')), ['PUT /api/chat-spaces/101/archive'])
+  assert.deepEqual(requests.filter(r => r === 'DELETE /api/chat-spaces/101'), ['DELETE /api/chat-spaces/101'])
 })
 
 for (const [id, expected] of [

@@ -164,7 +164,7 @@ test('real selection narrows API inventory and uses the same model in UI, preser
 })
 
 /** Agent creation rejects a body that omits any of these non-null fields. */
-const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs']
+const requiredAgentFields = ['name', 'driver', 'tools', 'cliPermissions', 'subagentIds', 'launchArgs']
 
 test('every real case sends all required Agent fields', async () => {
   const stopBeforeExecution = new Error('fixture stops after agent creation')
@@ -248,7 +248,6 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
       if (route === '/api/platform/environments') {
         return { status: 200, json: [{ id: envId, name: 'tool-e2e', status: 'READY', statusExpiresAt: null }] }
       }
-      if (method === 'PUT' && route.startsWith(`/api/chat-spaces/${spaceId}/`)) return { status: 204, json: null }
       if (method === 'POST' && route === `/api/chat-spaces/${spaceId}/sessions`) {
         sessionBody = body
         const pngs = readdirSync(directory).filter((name) => name.endsWith('.png'))
@@ -256,8 +255,8 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
         writtenPngSize = readFileSync(path.join(directory, pngs[0])).length
         return { status: 200, json: { sessionId, threadId } }
       }
-      if (route === `/api/chat-spaces/${spaceId}/tree`) return { status: 200, json: { groups: [], sessions: [] } }
-      if (route === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
+      if (route === `/api/chat-spaces/${spaceId}/tree`) return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
+      if (route === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', title: 'fixture' }] }
       if (method === 'DELETE') return { status: 204, json: null }
       if (method === 'PUT' && route === `/api/harness/threads/${threadId}/tool-invocations/${invId}/approval`) {
         assert.equal(body.controlId, controlId)
@@ -347,8 +346,7 @@ test('shared branch, stop and task use the UI-selected model when creating their
         assert.equal(body.defaultModelId, modelId)
         assert.equal(body.variant, selected.variant)
         assert.deepEqual(body.tools, [])
-        assert.deepEqual(body.skillIds, [])
-        assert.equal(body.useProjectSkills, false)
+        assert.deepEqual(body.cliPermissions, ['READ'])
         assert.ok(Array.isArray(body.subagentIds))
         if (id !== 'real.stop_partial_continue') {
           assert.ok(!Object.hasOwn(body, 'execution'))

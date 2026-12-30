@@ -1,77 +1,47 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { archiveChatSpace, deleteChatSpaceSession } from '../lib/harness.mjs'
-import { cid } from '../lib/http.mjs'
+import { deleteChatSpace, deleteChatSpaceSession } from '../lib/harness.mjs'
 import * as uiSmoke from '../ui-smoke.mjs'
 
-test('deleteChatSpaceSession removes from the observed group and confirms permanent deletion', async () => {
-  const spaceId = '101'
-  const sessionId = '102'
-  const groupId = '9007199254740993'
-  const confirmation = cid()
-  const base = `/api/chat-spaces/${spaceId}`
-  const trash = `${base}/trash/${sessionId}`
-  for (const [group, expectedGroup] of [[{}, 'root'], [{ groupId }, groupId]]) {
-    const calls = []
-    await deleteChatSpaceSession({
-      async call(method, path) {
-        calls.push([method, path])
-        if (method === 'GET') return { status: 200, json: { groups: [], sessions: [{ id: sessionId, ...group }] } }
-        if (method === 'POST') return { status: 200, json: { confirmation } }
-        return { status: 204 }
-      },
-      async request(path, options) {
-        calls.push([options.method, path, options.headers])
-        return { status: 204 }
-      },
-    }, spaceId, sessionId)
-    assert.deepEqual(calls, [
-      ['GET', `${base}/tree`],
-      ['DELETE', `${base}/sessions/${sessionId}?expectedGroupId=${expectedGroup}`],
-      ['POST', `${trash}/delete-confirmation`],
-      ['DELETE', trash, { 'Trash-Confirmation': confirmation }],
-    ])
-  }
+test('branch cleanup confirms names, exact IDs and last-branch scope in order', async () => {
+  const calls = []
+  const session = { id: '102', title: 'session', threads: [{ id: '9007199254740993', title: 'main' }, { id: '104', title: 'other' }] }
+  await deleteChatSpaceSession({ async call(method, path, body) {
+    calls.push([method, path, body])
+    if (method === 'GET') return { status: 200, json: { groups: [], sessions: [session] } }
+    return { status: 204 }
+  } }, '101', '102')
+  assert.deepEqual(calls, [
+    ['GET', '/api/chat-spaces/101/tree', undefined],
+    ['DELETE', '/api/chat-spaces/101/threads/9007199254740993', { confirmation: 'session/main', lastBranch: false }],
+    ['DELETE', '/api/chat-spaces/101/threads/104', { confirmation: 'session/other', lastBranch: true }],
+  ])
 })
 
-test('deleteChatSpaceSession surfaces rejection and never retries or deletes without a valid confirmation', async () => {
-  const spaceId = '101'
-  const sessionId = '102'
-  for (const [failure, methods, error] of [
-    ['remove', ['GET', 'DELETE'], /remove session failed: HTTP 409/],
-    ['preview', ['GET', 'DELETE', 'POST'], /prepare trash delete failed: HTTP 409/],
-    ['token', ['GET', 'DELETE', 'POST'], /canonical UUID trash confirmation/],
-    ['delete', ['GET', 'DELETE', 'POST', 'DELETE'], /delete trash session failed: HTTP 409/],
+test('branch cleanup never retries a rejected deletion or invents missing confirmation data', async () => {
+  for (const [title, threads, error, deletes] of [
+    ['', [{ id: '1', title: 'x' }], /named session/, 0],
+    ['s', [], /public branches/, 0],
+    ['s', [{ id: '1' }], /named branch/, 0],
+    ['s', [{ id: '1', title: 'x' }, { id: '2', title: 'y' }], /409/, 1],
   ]) {
-    const calls = []
-    const ctx = {
-      async call(method) {
-        calls.push(method)
-        if (method === 'GET') return { status: 200, json: { groups: [], sessions: [{ id: sessionId }] } }
-        if (method === 'DELETE') return { status: failure === 'remove' ? 409 : 204 }
-        return { status: failure === 'preview' ? 409 : 200, json: { confirmation: failure === 'token' ? '1' : cid() } }
-      },
-      async request(_path, { method }) {
-        calls.push(method)
-        return { status: 409 }
-      },
-    }
-    await assert.rejects(deleteChatSpaceSession(ctx, spaceId, sessionId), error)
-    assert.deepEqual(calls, methods)
+    let attempts = 0
+    await assert.rejects(deleteChatSpaceSession({ async call(method) {
+      if (method === 'GET') return { status: 200, json: { groups: [], sessions: [{ id: '102', title, threads }] } }
+      attempts++
+      return { status: 409 }
+    } }, '101', '102'), error)
+    assert.equal(attempts, deletes)
   }
 })
 
-test('archiveChatSpace rejects non-2xx archive responses', async () => {
-  // Archiving an active space must verify the PUT succeeded.
-  const spaceId = '101'
-  const ctx = {
-    async call(method) {
-      if (method === 'GET') return { status: 200, json: [{ id: spaceId, version: '3', archivedAt: null }] }
-      return { status: 409, json: { reason: 'SPACE_CONFLICT' } }
-    },
-  }
-  await assert.rejects(archiveChatSpace(ctx, spaceId), /409/)
+test('space deletion uses the observed title and version and surfaces rejection', async () => {
+  await assert.rejects(deleteChatSpace({ async call(method, path, body) {
+    if (method === 'GET') return { status: 200, json: [{ id: '101', title: 'Space', version: '3' }] }
+    assert.deepEqual([method, path, body], ['DELETE', '/api/chat-spaces/101', { name: 'Space', expectedVersion: '3' }])
+    return { status: 409 }
+  } }, '101'), /409/)
 })
 
 test('runWithCleanup reports cleanup failures and fails an otherwise successful body', async () => {

@@ -110,13 +110,11 @@ test('Model pricing fixture uses current rules and date plans, and distinguishes
   assert.equal(rows.get('valid.unpriced').build().pricing, null)
 })
 
-/** The Server's checks of the two Agent skill fields for an owner with an empty skill library. */
-function rejectedSkills({ skillIds, useProjectSkills }) {
-  if (skillIds == null) return 'skillIds is required'
-  if (typeof useProjectSkills !== 'boolean') return 'useProjectSkills is required'
-  for (const id of skillIds) assert.match(id, /^[1-9][0-9]{0,18}$/)
-  if (new Set(skillIds).size !== skillIds.length) return 'skillIds must not contain duplicates'
-  return skillIds.length > 0 ? 'skill reference is unavailable' : null
+function rejectedPermissions({ cliPermissions = ['READ'] }) {
+  if (new Set(cliPermissions).size !== cliPermissions.length
+    || cliPermissions.some(value => !['READ', 'COLLABORATE'].includes(value))) {
+    return 'cliPermissions must contain distinct supported permissions'
+  }
 }
 
 test('agent matrix consumes resource and list bodies for setup and cleanup', async () => {
@@ -144,16 +142,16 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         return { status: 201, json: { id: modelId, name: 'model', version: '2' } }
       }
       if (method === 'POST' && path === '/api/platform/agents') {
-        const { name, driver, defaultModelId, variant, tools, skillIds, useProjectSkills, subagentIds } = body
+        const { name, driver, defaultModelId, variant, tools, cliPermissions = ['READ'], subagentIds } = body
         assert.equal(defaultModelId, modelId)
         assert.deepEqual(body.launchArgs, [])
         assert.ok(!('config' in body) && !('execution' in body) && !('skills' in body))
-        const skillError = rejectedSkills(body)
-        if (skillError) {
-          rejections.push(skillError)
-          throw new HttpError(400, JSON.stringify({ code: 'validation', detail: skillError }), path)
+        const permissionError = rejectedPermissions(body)
+        if (permissionError) {
+          rejections.push(permissionError)
+          throw new HttpError(400, JSON.stringify({ code: 'validation', detail: permissionError }), path)
         }
-        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skillIds, useProjectSkills, subagentIds, version: '3' }
+        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, cliPermissions, subagentIds, version: '3' }
         if (failRoundTrip) {
           agent.id = failedId
           agent.variant = 'unexpected'
@@ -182,8 +180,8 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   await run('matrix.agent.setup_model', ctx)
   await run('config.agent.valid.empty_lists', ctx)
   deletedAgents.clear()
-  await run('config.agent.valid.project_skills', ctx)
-  for (const id of ['missing_skill_ids', 'missing_use_project_skills', 'duplicate_skill', 'unknown_skill']) {
+  await run('config.agent.valid.write_only', ctx)
+  for (const id of ['blank_cli', 'lowercase_cli', 'preset_cli', 'duplicate_cli', 'unknown_cli']) {
     await run(`config.agent.invalid.${id}`, ctx)
   }
   failRoundTrip = true
@@ -193,12 +191,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   await run('matrix.agent.teardown_model', ctx)
   assert.equal(deletedAgents.has(leftoverId), false)
   assert.equal(archives.length, 0)
-  assert.deepEqual(rejections, [
-    'skillIds is required',
-    'useProjectSkills is required',
-    'skillIds must not contain duplicates',
-    'skill reference is unavailable',
-  ])
+  assert.deepEqual(rejections, Array(5).fill('cliPermissions must contain distinct supported permissions'))
   assert.deepEqual(deletes, [
     `/api/platform/agents/${createdId}?expectedVersion=3`,
     `/api/platform/agents/${createdId}?expectedVersion=3`,

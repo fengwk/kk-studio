@@ -167,9 +167,7 @@ export async function createStubCatalog({ jsonCall }) {
     defaultModelId: canonicalId(model?.id, 'modelId'),
     variant: 'default',
     tools: [],
-    skillIds: [],
-    useProjectSkills: false,
-    allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     launchArgs: [],
   })
@@ -276,7 +274,7 @@ async function listChatSpaces({ jsonCall }) {
   assert.ok(Array.isArray(spaces), JSON.stringify(spaces))
   for (const space of spaces) {
     canonicalId(space.id, 'spaceId')
-    if (space.defaultForUserId != null) canonicalId(space.defaultForUserId, 'defaultForUserId')
+    canonicalId(space.ownerUserId, 'ownerUserId')
   }
   return spaces
 }
@@ -296,8 +294,8 @@ export async function verifyOfflineIdentity(client) {
   canonicalId(identity.id, 'userId')
   const deployment = await jsonCall('GET', '/api/auth/deployment')
   canonicalUuid(deployment?.deploymentId, 'deploymentId')
-  const defaults = await listChatSpaces(client)
-  assert.ok(defaults.some((space) => space.defaultForUserId === identity.id), JSON.stringify(defaults))
+  const initialSpaces = await listChatSpaces(client)
+  assert.ok(initialSpaces.some((space) => space.ownerUserId === identity.id), JSON.stringify(initialSpaces))
 }
 
 /** Only the Compose mock aliases used by this run may receive private outbound requests. */

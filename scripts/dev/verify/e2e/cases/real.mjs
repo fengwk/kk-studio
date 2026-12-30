@@ -11,7 +11,7 @@ import {
 } from '../lib/http.mjs'
 import {
   approveToolInvocation,
-  archiveChatSpace,
+  deleteChatSpace,
   assertChatSpaceSessionPlacement,
   assertRootYoloEnabled,
   canonicalUuid,
@@ -510,12 +510,8 @@ export function sanitizeArtifact(data) {
 
 async function cleanupChatSpaceSession(ctx, spaceId, sessionId) {
   if (!spaceId) return
-  try {
-    if (sessionId) await deleteChatSpaceSession(ctx, spaceId, sessionId)
-  } catch {
-    // Best-effort cleanup must not replace the case result.
-  }
-  await archiveChatSpace(ctx, spaceId).catch(() => undefined)
+  if (sessionId) await deleteChatSpaceSession(ctx, spaceId, sessionId)
+  await deleteChatSpace(ctx, spaceId)
 }
 
 function realWorkspaceRoot() {
@@ -602,9 +598,7 @@ for (const def of REAL_MODEL_DEFINITIONS) {
           defaultModelId: resolved.model.id,
           variant: resolved.variant,
           tools: [],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         })
@@ -797,9 +791,7 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
         defaultModelId: resolved.model.id,
         variant,
         tools: [],
-        skillIds: [],
-        useProjectSkills: false,
-        allowDelegation: false,
+        cliPermissions: ['READ'],
         subagentIds: [],
         launchArgs: [],
       })
@@ -926,9 +918,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           defaultModelId: model.id,
           variant,
           tools: [],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         })).json
@@ -995,9 +985,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           defaultModelId: model.id,
           variant,
           tools: ['read'],
-          skillIds: [],
-          useProjectSkills: false,
-          allowDelegation: false,
+          cliPermissions: ['READ'],
           subagentIds: [],
           launchArgs: [],
         })).json
@@ -1084,9 +1072,7 @@ registerCase({
             defaultModelId: model.model.id,
             variant: model.variant,
             tools: [],
-            skillIds: [],
-            useProjectSkills: false,
-            allowDelegation: false,
+            cliPermissions: ['READ'],
             subagentIds: [],
             launchArgs: [],
           })
@@ -1105,9 +1091,7 @@ registerCase({
             defaultModelId: model.model.id,
             variant: model.variant,
             tools: ['task'],
-            skillIds: [],
-            useProjectSkills: false,
-            allowDelegation: false,
+            cliPermissions: ['READ'],
             subagentIds: [childAgent.id],
             launchArgs: [],
           })
@@ -1248,9 +1232,7 @@ registerCase({
         defaultModelId: selectedModel.model.id,
         variant: selectedModel.variant,
         tools: [],
-        skillIds: [],
-        useProjectSkills: false,
-        allowDelegation: false,
+        cliPermissions: ['READ'],
         subagentIds: [],
         launchArgs: [],
       })
@@ -1483,9 +1465,7 @@ registerCase({
         defaultModelId: selectedModel.model.id,
         variant: selectedModel.variant,
         tools: [],
-        skillIds: [],
-        useProjectSkills: false,
-        allowDelegation: false,
+        cliPermissions: ['READ'],
         subagentIds: [],
         launchArgs: [],
       })
@@ -1690,9 +1670,7 @@ registerCase({
       defaultModelId: model.model.id,
       variant: model.variant,
       tools: ['read'],
-      skillIds: [],
-      useProjectSkills: false,
-      allowDelegation: false,
+      cliPermissions: ['READ'],
       subagentIds: [],
       launchArgs: [],
     })
@@ -1706,8 +1684,8 @@ registerCase({
       assertExactFields(
         toolAgent,
         [
-          'id', 'name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs',
-          'sharedSpaceCount', 'version', 'createdAt', 'updatedAt',
+          'id', 'name', 'driver', 'tools', 'cliPermissions', 'subagentIds', 'launchArgs',
+          'version', 'createdAt', 'updatedAt',
           ...['description', 'systemPrompt', 'defaultModelId', 'variant', 'runtime', 'model', 'effort', 'nativeAgent']
             .filter((key) => Object.hasOwn(toolAgent, key)),
         ],
@@ -1715,10 +1693,9 @@ registerCase({
       )
       assert(
         JSON.stringify(toolAgent.tools) === JSON.stringify(['read'])
-          && JSON.stringify(toolAgent.skillIds) === JSON.stringify([])
-          && toolAgent.useProjectSkills === false
+          && toolAgent.cliPermissions.join() === 'READ'
           && JSON.stringify(toolAgent.subagentIds) === JSON.stringify([]),
-        `temporary tool Agent must include tools=[read], skillIds=[], useProjectSkills=false, subagentIds=[]: ${safeDiagnosticJson(toolAgent)}`,
+        `temporary tool Agent must include tools=[read], cliPermissions=[READ], subagentIds=[]: ${safeDiagnosticJson(toolAgent)}`,
       )
       const envRoot = realWorkspaceRoot()
       // 文件工具只接受目标 Daemon 上的绝对 path，不携带 workdir。

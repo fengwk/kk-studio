@@ -46,7 +46,7 @@ test('offline identity checks authenticate the numeric user separately from the 
   const requests = []
   const space = { id: '2', title: 'offline-smoke' }
   const identity = { id: LARGE_ID, username: 'kkstudio', role: 'ADMIN' }
-  const defaults = [{ id: '1', title: 'My ChatSpace', defaultForUserId: identity.id }]
+  const initialSpaces = [{ id: '1', title: 'My ChatSpace', ownerUserId: identity.id }]
   const session = `studio_session=${randomUUID()}`
   const server = createServer(async (request, response) => {
     const chunks = []
@@ -62,7 +62,7 @@ test('offline identity checks authenticate the numeric user separately from the 
       'POST /api/chat-spaces': space,
       'GET /api/auth/me': identity,
       'GET /api/auth/deployment': { deploymentId: UUID },
-      'GET /api/chat-spaces': defaults,
+      'GET /api/chat-spaces': initialSpaces,
     }[`${method} ${url}`]
     if (!data) return response.writeHead(404).end()
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
@@ -297,9 +297,7 @@ test('test intent: the stub catalog uses the unified SecretUpdate credential and
     defaultModelId: modelId,
     variant: 'default',
     tools: [],
-    skillIds: [],
-    useProjectSkills: false,
-    allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     launchArgs: [],
   })

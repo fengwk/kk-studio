@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { createChatSpace } from '../lib/harness.mjs'
-import { cid } from '../lib/http.mjs'
 import { REAL_MODEL_DEFINITIONS } from '../lib/real-models.mjs'
 import { getCase } from '../run-matrix.mjs'
 
@@ -34,10 +33,8 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
   let requestCount = 0
   let snapshotReads = 0
   let agentRecord = null
-  let trashed = false
-  const confirmation = cid()
+  let branchDeleted = false
   const spacePath = `/api/chat-spaces/${spaceId}`
-  const trashPath = () => `${spacePath}/trash/${thread?.sessionId}`
   const response = (json, status = 200) => ({ status, json })
   const entry = (entryType, payload) => ({
     entryId: nextId(), sessionId: thread.sessionId, entryType, payload, usageCost: null,
@@ -55,16 +52,8 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (method === 'DELETE' && url === trashPath()) {
-        assert.ok(trashed)
-        assert.deepEqual(options.headers, { 'Trash-Confirmation': confirmation })
-        deleted.push(url)
-        return response(null, 204)
-      }
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) return response(null, 204)
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) return response(null, 204)
       if (method === 'POST' && url === '/api/chat-spaces') {
-        return response({ id: spaceId, title: options.body.title, version: '0', archivedAt: null })
+        return response({ id: spaceId, title: options.body.title, version: '0' })
       }
       if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/sessions`) {
         assert.deepEqual(Object.keys(options.body), ['title', 'groupId', 'environmentId', 'workspaceMode', 'cwd', 'agentId', 'contents'])
@@ -124,31 +113,27 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
       throw new Error(`Unexpected mock request: ${method} ${url}`)
     },
     async call(method, url, body) {
-      if (method === 'DELETE' && url === `${spacePath}/sessions/${thread?.sessionId}?expectedGroupId=root`) {
-        trashed = true
+      if (method === 'DELETE' && url === `${spacePath}/threads/${thread?.threadId}`) {
+        assert.deepEqual(body, { confirmation: 's/main', lastBranch: true })
+        branchDeleted = true
         deleted.push(url)
         return response(null, 204)
-      }
-      if (method === 'POST' && url === `${trashPath()}/delete-confirmation`) {
-        assert.ok(trashed)
-        return response({ confirmation })
       }
       if (method === 'DELETE' && url === `/api/platform/agents/${agentId}?expectedVersion=0`) {
         deleted.push(url)
         return response(null, 204)
       }
       if (method === 'GET' && url === `${spacePath}/tree`) {
-        return response({ groups: [], sessions: thread && !trashed ? [{ id: thread.sessionId }] : [] })
+        return response({ groups: [], sessions: thread && !branchDeleted ? [{ id: thread.sessionId, title: 's', threads: [{ id: thread.threadId, title: 'main' }] }] : [] })
       }
       if (method === 'GET' && url === '/api/chat-spaces') {
-        return response([{ id: spaceId, title: 'fixture', version: '3', archivedAt: null }])
+        return response([{ id: spaceId, title: 'fixture', version: '3' }])
       }
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/archive`) {
-        assert.deepEqual(body, { archived: true, expectedVersion: '3' })
-        return response({ id: spaceId, version: '4', archivedAt: 1 })
+      if (method === 'DELETE' && url === spacePath) {
+        assert.deepEqual(body, { name: 'fixture', expectedVersion: '3' })
+        deleted.push(url)
+        return response(null, 204)
       }
-      if (method === 'PUT' && url.startsWith(`/api/chat-spaces/${spaceId}/agents/`)) return response(null)
-      if (method === 'PUT' && url.startsWith(`/api/chat-spaces/${spaceId}/environments/`)) return response(null)
       if (url === '/api/platform/providers') {
         return response([{ name: def.providerName, providerType: def.providerType,
           credential: { configured: true }, baseUrl: 'https://mock.invalid' }])

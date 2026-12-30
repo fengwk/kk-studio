@@ -10,7 +10,7 @@ const CASE_IDS = [
   'config_sync.inventory_contract',
   'config_sync.provider_roundtrip_same_name',
   'config_sync.import_precheck_and_partial_confirmation',
-  'config_sync.agent_missing_skill',
+  'config_sync.environment_missing_skill_package',
   'config_sync.environment_identity_and_token',
   'config_sync.config_hard_invalid_precheck',
   'config_sync.system_settings_separate_admin_contract',
@@ -47,8 +47,8 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
   assert.match(partial, /credentialsRequired/)
   assert.match(partial, /allowPartial=true/)
 
-  const missingSkill = getCase('config_sync.agent_missing_skill').docs
-  assert.match(missingSkill, /按技能名称记录/)
+  const missingSkill = getCase('config_sync.environment_missing_skill_package').docs
+  assert.match(missingSkill, /按技能包名称记录/)
   assert.match(missingSkill, /allowPartial=true/)
 
   const environment = getCase('config_sync.environment_identity_and_token').docs
@@ -82,30 +82,30 @@ async function runMissingSkillCase({ dropAgent = false, reportSkipped = true } =
       if (path.endsWith('/export')) {
         assert.deepEqual(body.items, [{ kind: 'agents', name: `${environment.name}/${agent.name}` }])
         return {
-          json: { yaml: `format: kk-studio-user-config-v1\nagents:\n- name: ${agent.name}\n  skills: []\n  useProjectSkills: true\n` },
+          json: { yaml: `format: kk-studio-user-config-v1\nagents:\n- name: ${agent.name}\n  cliPermissions:\n  - COLLABORATE\n` },
         }
       }
-      const { agents: [entry], environments: [card] } = JSON.parse(body.yaml)
-      assert.ok(!('skillIds' in entry), 'YAML records skills by name')
+      const { agents: [entry], environments: [card, ...invalid] } = JSON.parse(body.yaml)
+      assert.ok(!('skills' in entry) && invalid.every(env => env.skillPackageNames.length === 1))
       const key = `${entry.environmentName}/${entry.name}`
       const refs = [{ kind: 'environments', name: card.name }, ...(dropAgent ? [] : [{ kind: 'agents', name: key }])]
       const skipped = reportSkipped
-        ? entry.skills.map((name) => ({ kind: 'agents', name: key, reason: `missing skill: ${name}` }))
+        ? invalid.map(({ name }) => ({ kind: 'environments', name, reason: 'missing MCP server or skill package' }))
         : []
       if (path.endsWith('/check-import')) {
         return { json: { created: refs, conflicts: [], skipped, credentialsRequired: [] } }
       }
       if (!body.allowPartial) throw new HttpError(400, JSON.stringify({ code: 'validation' }), path)
-      agent = { id: agentId, name: entry.name, skillIds: [], useProjectSkills: entry.useProjectSkills, allowDelegation: entry.allowDelegation, version: '0' }
+      agent = { id: agentId, name: entry.name, cliPermissions: entry.cliPermissions, version: '0' }
       environment = { id: environmentId, name: card.name, version: '0' }
       return { json: { imported: refs, skipped, credentialsRequired: [] } }
     },
   }
-  await getCase('config_sync.agent_missing_skill').run({ createUser: async () => owner })
+  await getCase('config_sync.environment_missing_skill_package').run({ createUser: async () => owner })
   return deletes
 }
 
-test('missing skill case requires the kept Agent and every missing skill name in the report', async () => {
+test('missing skill case requires the kept Agent and every skipped environment in the report', async () => {
   assert.deepEqual(await runMissingSkillCase(), [
     '/api/platform/agents/9007199254740993?expectedVersion=0',
     '/api/platform/environments/9007199254740994?expectedVersion=0',
