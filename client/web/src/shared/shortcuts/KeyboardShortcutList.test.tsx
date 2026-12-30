@@ -1,8 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { KeyboardShortcutList } from '@/shared/shortcuts/KeyboardShortcutList'
-import { SHORTCUT_CATALOG, SHORTCUT_SCOPE_ORDER } from '@/shared/shortcuts/shortcut-catalog'
-import { setLocale } from '@/shared/i18n'
+import { SHORTCUT_CATALOG, SHORTCUT_SCOPE_ORDER, SHORTCUT_SCOPE_TITLE_KEYS } from '@/shared/shortcuts/shortcut-catalog'
+import { setLocale, translate } from '@/shared/i18n'
 
 describe('KeyboardShortcutList', () => {
   it('groups the single fact source by scope in the frozen order', () => {
@@ -21,13 +21,25 @@ describe('KeyboardShortcutList', () => {
   it('renders every row with keys, label and description resolved from i18n', () => {
     setLocale('en-US')
     render(<KeyboardShortcutList />)
-    const rows = screen.getAllByRole('listitem').filter((item) => item.matches('.shortcut-row'))
-    expect(rows.length).toBe(SHORTCUT_CATALOG.length)
-    for (const definition of SHORTCUT_CATALOG) {
-      const row = rows.find((item) => item.querySelector('.shortcut-keys')?.textContent === definition.keys)!
-      expect(row.querySelector('.shortcut-label')?.textContent).not.toMatch(/⟦missing/)
-      expect(row.querySelector('.shortcut-description')?.textContent).not.toMatch(/⟦missing/)
-      expect(row.querySelector('.shortcut-keys')?.textContent).toBe(definition.keys)
+    const groups = screen.getAllByRole('listitem').filter((item) => item.matches('.shortcut-group'))
+    expect(groups).toHaveLength(SHORTCUT_SCOPE_ORDER.length)
+    for (const [index, scope] of SHORTCUT_SCOPE_ORDER.entries()) {
+      const group = within(groups[index]!)
+      expect(group.getByRole('heading').textContent).toBe(translate(SHORTCUT_SCOPE_TITLE_KEYS[scope]))
+      // Esc 和方向键跨组重复，必须按组内行序核对，不能按键面查找首项。
+      const rows = group.getAllByRole('listitem')
+      const definitions = SHORTCUT_CATALOG.filter((item) => item.scope === scope)
+      expect(rows).toHaveLength(definitions.length)
+      for (const [position, definition] of definitions.entries()) {
+        const row = rows[position]!
+        const label = row.querySelector('.shortcut-label')?.textContent
+        const description = row.querySelector('.shortcut-description')?.textContent
+        expect(label).not.toMatch(/⟦missing/)
+        expect(description).not.toMatch(/⟦missing/)
+        expect(label).toBe(translate(definition.labelKey))
+        expect(description).toBe(translate(definition.descriptionKey))
+        expect(row.querySelector('.shortcut-keys')?.textContent).toBe(definition.keys)
+      }
     }
   })
 
