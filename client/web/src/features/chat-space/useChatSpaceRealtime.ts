@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { isNotFoundError } from '@/shared/api/client'
+import { ApiError, isNotFoundError } from '@/shared/api/client'
 import { useApplicationEvents } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import type { ChatSpaceTreeDelta, ChatSpaceTreeSnapshot } from '@/platform/app-events/chat-space-protocol'
@@ -72,7 +72,7 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
       }
     }, error => {
       if (snapshotRecoveryRef.current !== recovery) return
-      if (isNotFoundError(error)) reportAccessLost()
+      if (isNotFoundError(error) || (error instanceof ApiError && (error.status === 401 || error.status === 403))) reportAccessLost()
       else {
         void clearTree()
         setRecoveryStatus('failed')
