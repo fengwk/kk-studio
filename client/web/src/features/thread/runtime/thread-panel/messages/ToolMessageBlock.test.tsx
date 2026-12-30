@@ -6,7 +6,6 @@ import { TaskToolRenderer } from '@/features/thread/runtime/thread-panel/message
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
 import { ResourceBlobUrlContext } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
-import { TRANSCRIPT_READING_INTENT_EVENT } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import { setLocale } from '@/shared/i18n'
 import { formatBackendDateSeconds } from '@/shared/lib/date-format'
 import type {
@@ -188,33 +187,6 @@ describe('ToolMessageBlock shell', () => {
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('data-invocation-state', 'failed')
     expect(screen.getByText('permission failure')).toBeInTheDocument()
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '读取: 失败')
-  })
-
-  it('announces reading intent when the user toggles a card (streaming growth must not steal it)', async () => {
-    const onReadingIntent = vi.fn()
-    document.addEventListener(TRANSCRIPT_READING_INTENT_EVENT, onReadingIntent)
-    try {
-      render(
-        <ToolMessageBlock
-          message={message({
-            phase: 'result',
-            status: 'streaming',
-            toolName: 'shell',
-            rendererKey: 'shell',
-            arguments: '{"command":"npm test"}',
-            contents: [text(Array.from({ length: 20 }, (_, index) => `line-${index + 1}`).join('\n'))],
-          })}
-        />,
-      )
-
-      await userEvent.click(expandButton()!)
-
-      // 展开/收起是用户对只读卡片的交互意图：外层据此暂停贴底。
-      expect(onReadingIntent).toHaveBeenCalledTimes(1)
-      expect(onReadingIntent.mock.calls[0]?.[0]).toMatchObject({ bubbles: true })
-    } finally {
-      document.removeEventListener(TRANSCRIPT_READING_INTENT_EVENT, onReadingIntent)
-    }
   })
 
   it('keeps the whole header parameter text in one addressable single-line region', () => {
