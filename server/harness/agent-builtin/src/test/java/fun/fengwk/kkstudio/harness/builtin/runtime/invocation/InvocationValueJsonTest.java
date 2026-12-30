@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptFailure;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
+import fun.fengwk.kkstudio.harness.codec.InvocationValuesJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -34,7 +35,7 @@ import java.util.UUID;
  */
 class InvocationValueJsonTest {
 
-  private static final StrictJson JSON = StrictJson.standard();
+  private static final StrictJson JSON = InvocationValuesJson.JSON;
 
   @Test
   void toolCallKeepsArgumentsAsJsonObjectText() {
@@ -159,6 +160,8 @@ class InvocationValueJsonTest {
         List.of(failure), JSON.readList(json, ModelAttemptFailure.class, "modelAttemptFailures"));
     for (String invalid :
         new String[] {
+          json.replace("\"102\"", "102"),
+          json.replace("\"102\"", "\"0102\""),
           json.replace("\"TRANSIENT\"", "\"OVERFLOW\""),
           json.replace("\"TRANSIENT\"", "\"CANCELLED\""),
           json.replace("2026-01-01T00:00:02.123Z", "2025-12-31T23:59:59.123Z"),

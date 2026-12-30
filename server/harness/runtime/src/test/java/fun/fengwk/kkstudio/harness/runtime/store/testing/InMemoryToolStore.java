@@ -112,8 +112,7 @@ final class InMemoryToolStore implements ToolStore {
   public List<PendingToolInvocationRow> listPending(
       Instant afterCreatedAt, Long afterId, int limit) {
     tx.checkOpen();
-    Objects.requireNonNull(afterCreatedAt, "afterCreatedAt");
-    Objects.requireNonNull(afterId, "afterId");
+    requirePageCursor(afterCreatedAt, afterId);
     if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive");
     }
@@ -123,7 +122,7 @@ final class InMemoryToolStore implements ToolStore {
           && invocation.status() != ToolInvocationStatus.WAITING_APPROVAL) {
         continue;
       }
-      if (!isAfterCursor(invocation, afterCreatedAt, afterId)) {
+      if (afterId != null && !isAfterCursor(invocation, afterCreatedAt, afterId)) {
         continue;
       }
       ThreadState thread = state.threads.get(invocation.threadId());
@@ -137,6 +136,12 @@ final class InMemoryToolStore implements ToolStore {
         Comparator.comparing((PendingToolInvocationRow row) -> row.invocation().createdAt())
             .thenComparing(row -> row.invocation().id()));
     return List.copyOf(rows.size() > limit ? rows.subList(0, limit) : rows);
+  }
+
+  private static void requirePageCursor(Instant time, Long id) {
+    if ((time == null) != (id == null) || (id != null && id <= 0)) {
+      throw new IllegalArgumentException("cursor requires both timestamp and positive ID");
+    }
   }
 
   private static boolean isAfterCursor(
@@ -153,8 +158,7 @@ final class InMemoryToolStore implements ToolStore {
       Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
     tx.checkOpen();
     Instant now = tx.now();
-    Objects.requireNonNull(afterRepresentativeCreatedAt, "afterRepresentativeCreatedAt");
-    Objects.requireNonNull(afterRepresentativeInvocationId, "afterRepresentativeInvocationId");
+    requirePageCursor(afterRepresentativeCreatedAt, afterRepresentativeInvocationId);
     if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive");
     }
@@ -189,8 +193,9 @@ final class InMemoryToolStore implements ToolStore {
     List<PendingEnvironmentWait> rows = new ArrayList<>(groups.size());
     for (Map.Entry<EnvironmentWaitGroupKey, EnvironmentWaitAccumulator> group : groups.entrySet()) {
       PendingEnvironmentWait row = group.getValue().toWait(group.getKey());
-      if (isAfterRepresentativeCursor(
-          row, afterRepresentativeCreatedAt, afterRepresentativeInvocationId)) {
+      if (afterRepresentativeInvocationId == null
+          || isAfterRepresentativeCursor(
+              row, afterRepresentativeCreatedAt, afterRepresentativeInvocationId)) {
         rows.add(row);
       }
     }

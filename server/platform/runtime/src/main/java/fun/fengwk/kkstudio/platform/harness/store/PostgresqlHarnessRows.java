@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.codec.InvocationValuesJson;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
@@ -48,7 +49,7 @@ final class PostgresqlHarnessRows {
   static final ToolApprovalJsonCodec TOOL_APPROVALS = new ToolApprovalJsonCodec();
 
   /** wire 与领域 record 一致的列（tool call、checkpoint、错误、失败审计、输入回执）直接严格绑定。 */
-  static final StrictJson JSON = StrictJson.standard();
+  static final StrictJson JSON = InvocationValuesJson.JSON;
 
   static final RowMapper<Session> SESSION =
       (resultSet, rowNumber) ->

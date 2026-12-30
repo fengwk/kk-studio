@@ -1100,7 +1100,7 @@ class DaemonGrantRegistryTest {
     assertTrue(registry.entries(environmentId, instanceId).isEmpty());
 
     DaemonGrantRegistry.Owner unused =
-        new DaemonGrantRegistry.Owner(51546L, 7001L, UUID.randomUUID());
+        new DaemonGrantRegistry.Owner(51546L, new UUID(0, 7001), UUID.randomUUID());
     registry.endExecutionOwner(environmentId, instanceId, unused).toCompletableFuture().join();
   }
 

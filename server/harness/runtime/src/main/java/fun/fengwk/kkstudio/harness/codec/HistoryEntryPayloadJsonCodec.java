@@ -14,7 +14,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -461,7 +460,7 @@ public final class HistoryEntryPayloadJsonCodec {
     if (metadata.inputReceipt() == null) {
       node.putNull("inputReceipt");
     } else {
-      node.set("inputReceipt", StrictJson.standard().tree(metadata.inputReceipt()));
+      node.set("inputReceipt", InvocationValuesJson.JSON.tree(metadata.inputReceipt()));
     }
     if (metadata.invocationId() == null) {
       node.putNull("invocationId");
@@ -803,8 +802,8 @@ public final class HistoryEntryPayloadJsonCodec {
             ToolResultReason.class, node, "reason", "toolResultMetadata.reason"),
         node.get("inputReceipt") == null || node.get("inputReceipt").isNull()
             ? null
-            : StrictJson.standard()
-                .read(node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"));
+            : InvocationValuesJson.JSON.read(
+                node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"));
   }
 
   // ---------- 通用工具方法 ----------

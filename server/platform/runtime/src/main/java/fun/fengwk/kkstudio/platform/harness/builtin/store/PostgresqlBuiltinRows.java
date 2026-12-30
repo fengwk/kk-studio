@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
+import fun.fengwk.kkstudio.harness.codec.InvocationValuesJson;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderResponseJsonCodec;
 
@@ -24,7 +25,7 @@ final class PostgresqlBuiltinRows {
 
   static final ModelRequestSpecJsonCodec MODEL_REQUESTS = new ModelRequestSpecJsonCodec();
   static final ProviderResponseJsonCodec MODEL_RESULTS = new ProviderResponseJsonCodec();
-  static final StrictJson JSON = StrictJson.standard();
+  static final StrictJson JSON = InvocationValuesJson.JSON;
 
   static final RowMapper<ModelInvocation> MODEL_INVOCATION =
       (resultSet, rowNumber) ->

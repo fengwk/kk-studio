@@ -383,6 +383,11 @@ class HistoryEntryPayloadJsonCodecTest {
             "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\",\"actorId\":\"77\""));
     assertTrue(encoded.contains("\"invocationId\":\"31\""));
     assertEquals(payload, CODEC.decode(EntryType.MESSAGE, encoded));
+    for (String invalid : List.of("77", "\"077\"", "\"0\"", "\"9223372036854775808\"")) {
+      String malformed = encoded.replace("\"actorId\":\"77\"", "\"actorId\":" + invalid);
+      assertThrows(
+          IllegalArgumentException.class, () -> CODEC.decode(EntryType.MESSAGE, malformed));
+    }
     // 没有回执的元数据仍然编码为显式 null，并保持往返。
     MessagePayload withoutReceipt =
         new MessagePayload(
