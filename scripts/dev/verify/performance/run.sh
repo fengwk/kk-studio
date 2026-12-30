@@ -12,6 +12,7 @@ source "$SCRIPT_DIR/../../lib/repo-root.sh"
 resolve_repo_root "$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 COMPOSE_FILE="$REPO_ROOT/deploy/test/compose.yaml"
+PROJECT_NAME=${OFFLINE_TEST_PROJECT_NAME-kk-studio-offline-test}
 APP_IMAGE=${OFFLINE_TEST_APP_IMAGE:-kk-studio-app:performance-baseline}
 DURATION_SECONDS=10
 REPORT_ROOT="$REPO_ROOT/reports/performance"
@@ -116,6 +117,7 @@ done
 
 command -v node >/dev/null 2>&1 || die "node is required"
 stack_require_docker
+stack_require_empty_project "$PROJECT_NAME"
 
 cd "$REPO_ROOT"
 validate_report_root
@@ -130,7 +132,7 @@ export PERFORMANCE_IMAGE="$APP_IMAGE"
 export PERFORMANCE_SKIP_BUILD="$SKIP_BUILD"
 
 export COMPOSE_PROFILES=offline-test
-COMPOSE=(docker compose --project-name kk-studio-offline-test -f "$COMPOSE_FILE")
+COMPOSE=(docker compose --project-name "$PROJECT_NAME" -f "$COMPOSE_FILE")
 
 cleanup() {
   local status=$?
@@ -150,14 +152,10 @@ on_signal() {
   exit 130
 }
 
-trap cleanup EXIT
 trap on_signal INT TERM
 
 printf '\n==> Validating isolated compose configuration\n'
 stack_config_quiet --profile app
-
-printf '\n==> Resetting isolated performance stack\n'
-stack_down true --profile app
 
 if [[ "$SKIP_BUILD" != "true" ]]; then
   BUILD_HTTP_PROXY=${OFFLINE_TEST_BUILD_HTTP_PROXY:-${HTTP_PROXY:-${http_proxy:-}}}
@@ -187,6 +185,9 @@ else
   docker image inspect "$APP_IMAGE" >/dev/null 2>&1 || die "application image not found for --skip-build: $APP_IMAGE"
 fi
 
+# 镜像准备期间项目可能已被占用，确认仍为空才接管清理。
+stack_require_empty_project "$PROJECT_NAME"
+trap cleanup EXIT
 printf '\n==> Starting isolated PostgreSQL/MinIO/mock/app stack\n'
 stack_up_wait --profile app
 

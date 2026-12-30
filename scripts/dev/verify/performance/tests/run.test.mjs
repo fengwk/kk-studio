@@ -65,7 +65,49 @@ test('a non-loopback proxy keeps the default build network', () => {
   assert.doesNotMatch(`${run.result.stdout}\n${run.result.stderr}`, /45682/)
 })
 
-function runEntrypoint(extraEnvironment) {
+test('performance rejects existing or unverifiable projects before build, diagnostics and cleanup', () => {
+  for (const [env, args, project, error] of [
+    [{ OCCUPIED: 'ps' }, [], 'kk-studio-offline-test', /already has resources/],
+    [{ OFFLINE_TEST_PROJECT_NAME: 'qa-perf', OCCUPIED: 'volume' }, ['--skip-build'], 'qa-perf', /already has resources/],
+    [{ OFFLINE_TEST_PROJECT_NAME: 'qa-perf', FAIL_QUERY: 'network' }, [], 'qa-perf', /cannot check Compose project networks/],
+  ]) {
+    const { result, dockerLog } = runEntrypoint(env, args)
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, error)
+    assert.doesNotMatch(result.stdout + result.stderr, /private-|Cleaning|diagnostics/)
+    assert.deepEqual(dockerLog.trim().split('\n'), [
+      'compose version',
+      ...['ps -aq', 'volume ls -q', 'network ls -q'].map((cmd) => `${cmd} --filter label=com.docker.compose.project=${project}`),
+    ])
+  }
+})
+
+test('performance rejects a project claimed during build without starting or cleaning it', () => {
+  const { result, dockerLog } = runEntrypoint({ CLAIM_DURING_BUILD: '1' })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /already has resources/)
+  assert.match(dockerLog, /build-network=.*\nps -aq /)
+  assert.doesNotMatch(dockerLog, /compose .* (up|logs|down) /)
+})
+
+test('performance --skip-build cleans only its selected project after success or runner failure', () => {
+  for (const status of [0, 1]) {
+    const { result, dockerLog } = runEntrypoint({
+      OFFLINE_TEST_PROJECT_NAME: 'qa-perf', RUNNER_STATUS: String(status),
+    }, ['--skip-build'])
+    assert.equal(result.status, status)
+    assert.doesNotMatch(dockerLog, /build-network=|kk-studio-offline-test/)
+    assert.match(dockerLog, /image inspect kk-studio-app:performance-entrypoint-test/)
+    const compose = dockerLog.trim().split('\n').filter((line) => line.startsWith('compose --project-name'))
+    assert.ok(compose.every((line) => line.startsWith('compose --project-name qa-perf ')))
+    assert.ok(compose.some((line) => line.endsWith('--profile app up -d --wait --no-build')))
+    assert.equal(compose.some((line) => line.includes(' logs ')), status !== 0)
+    assert.equal(compose.filter((line) => line.includes(' down ')).length, 1)
+    assert.match(compose.at(-1), /--profile app down --volumes --remove-orphans$/)
+  }
+})
+
+function runEntrypoint(extraEnvironment, args = []) {
   const root = mkdtempSync(path.join(tmpdir(), 'kk-studio-performance-entrypoint-'))
   const bin = path.join(root, 'bin')
   const dockerLog = path.join(root, 'docker.log')
@@ -74,35 +116,18 @@ function runEntrypoint(extraEnvironment) {
   writeFakeTools(bin, dockerLog)
 
   const environment = {
-    ...process.env,
+    HOME: root,
+    TMPDIR: root,
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
     FAKE_DOCKER_LOG: dockerLog,
     OFFLINE_TEST_APP_IMAGE: 'kk-studio-app:performance-entrypoint-test',
     ...extraEnvironment,
   }
-  for (const variable of [
-    'HTTP_PROXY',
-    'HTTPS_PROXY',
-    'http_proxy',
-    'https_proxy',
-    'NO_PROXY',
-    'no_proxy',
-    'OFFLINE_TEST_BUILD_HTTP_PROXY',
-    'OFFLINE_TEST_BUILD_HTTPS_PROXY',
-    'OFFLINE_TEST_BUILD_NO_PROXY',
-  ]) {
-    if (!(variable in extraEnvironment)) {
-      delete environment[variable]
-    }
-  }
-  if (!('OFFLINE_TEST_BUILD_NETWORK' in extraEnvironment)) {
-    delete environment.OFFLINE_TEST_BUILD_NETWORK
-  }
 
   try {
     const result = spawnSync(
       'bash',
-      [SCRIPT, '--duration-seconds', '1', '--report-root', reportRoot],
+      [SCRIPT, '--duration-seconds', '1', '--report-root', reportRoot, ...args],
       {
         cwd: REPO_ROOT,
         encoding: 'utf8',
@@ -121,7 +146,7 @@ function runEntrypoint(extraEnvironment) {
 function writeFakeTools(bin, dockerLog) {
   writeFileSync(
     path.join(bin, 'node'),
-    '#!/usr/bin/env bash\nexit 0\n',
+    '#!/usr/bin/env bash\nif [[ "$1" == */runner.mjs ]]; then exit "${RUNNER_STATUS:-0}"; fi\n',
     { mode: 0o755 },
   )
   const docker = path.join(bin, 'docker')
@@ -129,9 +154,19 @@ function writeFakeTools(bin, dockerLog) {
     docker,
     `#!/usr/bin/env bash
 set -eu
-if [[ "\${1:-}" == "compose" ]]; then
-  printf 'compose %s\\n' "$*" >>"\${FAKE_DOCKER_LOG}"
+if [[ "$1" == ps || "$1" == volume || "$1" == network ]]; then
+  printf '%s\\n' "$*" >>"$FAKE_DOCKER_LOG"
+  if [[ "$1" == "\${FAIL_QUERY:-}" ]]; then
+    echo private-query-error >&2
+    exit 71
+  fi
+  if [[ "$1" == "\${OCCUPIED:-}" || ( "$1" == volume && -e "$FAKE_DOCKER_LOG.claimed" ) ]]; then
+    echo private-resource-name
+  fi
+elif [[ "$1" == compose || "$1" == image ]]; then
+  printf '%s\\n' "$*" >>"$FAKE_DOCKER_LOG"
 elif [[ "\${1:-}" == "build" ]]; then
+  if [[ -n "\${CLAIM_DURING_BUILD:-}" ]]; then touch "$FAKE_DOCKER_LOG.claimed"; fi
   network=
   while (($#)); do
     if [[ "$1" == "--network" ]]; then
