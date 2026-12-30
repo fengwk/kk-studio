@@ -9,6 +9,26 @@ import (
 	"testing"
 )
 
+func unboundInstallerEnv(env []string) []string {
+	// An empty entry is still present to Windows PowerShell's Env: provider.
+	return slices.DeleteFunc(env, func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(key, "KK_STUDIO_BIND_CODE")
+	})
+}
+
+func TestWindowsInstallerUnboundEnvironment(t *testing.T) {
+	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	for _, entry := range []string{"Kk_Studio_Bind_Code=fixture", "kK_sTuDiO_bInD_cOdE="} {
+		cmd := exec.Command(powershell, "-NoProfile", "-NonInteractive", "-Command",
+			`if ((Test-Path Env:KK_STUDIO_BIND_CODE) -or $env:KK_STUDIO_BIND_CODE_OTHER -cne 'fixture') { exit 1 }`)
+		cmd.Env = unboundInstallerEnv([]string{entry, "KK_STUDIO_BIND_CODE_OTHER=fixture"})
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("unbound PowerShell environment (empty=%t): %v", strings.HasSuffix(entry, "="), err)
+		}
+	}
+}
+
 func TestWindowsInstallerACLAndProgramSnapshot(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", "..", "scripts", "daemon"))
 	if err != nil {
@@ -18,12 +38,7 @@ func TestWindowsInstallerACLAndProgramSnapshot(t *testing.T) {
 	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	args := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
 		filepath.Join(root, "tests", "install-windows-acl.ps1"), filepath.Join(root, "install.ps1"), sandbox}
-	// An empty entry is still present to Windows PowerShell's Env: provider.
-	// Test an unbound install with the key entirely absent in both child processes.
-	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
-		key, _, _ := strings.Cut(entry, "=")
-		return strings.EqualFold(key, "KK_STUDIO_BIND_CODE")
-	})
+	env := unboundInstallerEnv(os.Environ())
 	cmd := exec.Command(powershell, args...)
 	cmd.Env = env
 	if output, err := cmd.CombinedOutput(); err != nil {

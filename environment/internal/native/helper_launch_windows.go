@@ -37,25 +37,28 @@ func createWindowsHelperPipesWithAPI(api windowsPipeAPI) (*windowsHelperPipes, e
 		return nil, err
 	}
 	pipes.ownerFile, pipes.owner = ownerFile, ownerChild
+	pipes.childHandles = append(pipes.childHandles, ownerChild)
 	inputFile, inputChild, err := windowsPipeWithAPI(true, api)
 	if err != nil {
-		pipes.close()
+		pipes.closeWithAPI(api)
 		return nil, err
 	}
 	pipes.inputFile, pipes.commandInput = inputFile, inputChild
+	pipes.childHandles = append(pipes.childHandles, inputChild)
 	outputFile, outputChild, err := windowsPipeWithAPI(false, api)
 	if err != nil {
-		pipes.close()
+		pipes.closeWithAPI(api)
 		return nil, err
 	}
 	pipes.outputFile, pipes.output = outputFile, outputChild
+	pipes.childHandles = append(pipes.childHandles, outputChild)
 	errorFile, errorChild, err := windowsPipeWithAPI(false, api)
 	if err != nil {
-		pipes.close()
+		pipes.closeWithAPI(api)
 		return nil, err
 	}
 	pipes.errorFile, pipes.errorOutput = errorFile, errorChild
-	pipes.childHandles = []windows.Handle{ownerChild, inputChild, outputChild, errorChild}
+	pipes.childHandles = append(pipes.childHandles, errorChild)
 	return pipes, nil
 }
 
@@ -109,10 +112,14 @@ func windowsPipeWithAPI(parentWrites bool, api windowsPipeAPI) (*os.File, window
 }
 
 func (p *windowsHelperPipes) closeChildHandles() error {
+	return p.closeChildHandlesWithAPI(nativeWindowsPipeAPI{})
+}
+
+func (p *windowsHelperPipes) closeChildHandlesWithAPI(api windowsPipeAPI) error {
 	var failures []error
 	open := make([]windows.Handle, 0, len(p.childHandles))
 	for _, handle := range p.childHandles {
-		if err := windows.CloseHandle(handle); err != nil {
+		if err := api.CloseHandle(handle); err != nil {
 			failures = append(failures, err)
 			open = append(open, handle)
 		}
@@ -122,7 +129,11 @@ func (p *windowsHelperPipes) closeChildHandles() error {
 }
 
 func (p *windowsHelperPipes) close() {
-	_ = p.closeChildHandles()
+	p.closeWithAPI(nativeWindowsPipeAPI{})
+}
+
+func (p *windowsHelperPipes) closeWithAPI(api windowsPipeAPI) {
+	_ = p.closeChildHandlesWithAPI(api)
 	for _, file := range []*os.File{p.ownerFile, p.inputFile, p.outputFile, p.errorFile} {
 		if file != nil {
 			_ = file.Close()

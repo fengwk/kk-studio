@@ -18,6 +18,9 @@ type failingWindowsPipeAPI struct {
 	setErr      error
 	wrapFile    bool
 	files       []*os.File
+	pairs       [][2]windows.Handle
+	closed      map[windows.Handle]int
+	closeErr    error
 }
 
 func (api *failingWindowsPipeAPI) CreatePipe(readHandle, writeHandle *windows.Handle, attributes *windows.SecurityAttributes, size uint32) error {
@@ -25,7 +28,24 @@ func (api *failingWindowsPipeAPI) CreatePipe(readHandle, writeHandle *windows.Ha
 	if api.createCount == api.failCreate {
 		return errors.New("injected pipe creation failure")
 	}
-	return api.nativeWindowsPipeAPI.CreatePipe(readHandle, writeHandle, attributes, size)
+	if err := api.nativeWindowsPipeAPI.CreatePipe(readHandle, writeHandle, attributes, size); err != nil {
+		return err
+	}
+	api.pairs = append(api.pairs, [2]windows.Handle{*readHandle, *writeHandle})
+	return nil
+}
+
+func (api *failingWindowsPipeAPI) CloseHandle(handle windows.Handle) error {
+	if api.closed == nil {
+		api.closed = make(map[windows.Handle]int)
+	}
+	api.closed[handle]++
+	if api.closed[handle] > 1 {
+		return errors.New("duplicate handle close")
+	}
+	err := api.nativeWindowsPipeAPI.CloseHandle(handle)
+	api.closeErr = errors.Join(api.closeErr, err)
+	return err
 }
 
 func (api *failingWindowsPipeAPI) SetHandleInformation(handle windows.Handle, mask, flags uint32) error {
@@ -52,12 +72,22 @@ func TestWindowsHelperPipes_PartialCreationFailures(t *testing.T) {
 		t.Run(strconv.Itoa(failAt), func(t *testing.T) {
 			api := &failingWindowsPipeAPI{failCreate: failAt, wrapFile: true}
 			pipes, err := createWindowsHelperPipesWithAPI(api)
-			if pipes != nil || err == nil {
-				t.Fatalf("pipe creation result = %#v, %v", pipes, err)
+			if pipes != nil || err == nil || api.closeErr != nil {
+				t.Fatalf("pipe creation result = %#v, %v, close error = %v", pipes, err, api.closeErr)
 			}
-			for _, file := range api.files {
-				if _, err := file.Stat(); err == nil {
-					t.Fatalf("previous pipe endpoint %q remains open", file.Name())
+			if len(api.files) != failAt-1 || len(api.closed) != failAt-1 {
+				t.Fatalf("wrapped parents = %d, closed children = %d, want %d each", len(api.files), len(api.closed), failAt-1)
+			}
+			for i, file := range api.files {
+				if windows.Handle(file.Fd()) != windows.InvalidHandle {
+					t.Fatalf("parent %d remains open", i)
+				}
+				child := api.pairs[i][0]
+				if i >= 2 { // Output pipes inherit the write end.
+					child = api.pairs[i][1]
+				}
+				if api.closed[child] != 1 {
+					t.Fatalf("pipe %d: child closed %d times", i, api.closed[child])
 				}
 			}
 		})
@@ -77,6 +107,14 @@ func TestWindowsPipe_ClosesBothHandlesAfterConfigurationOrWrappingFailure(t *tes
 			file, child, err := windowsPipeWithAPI(true, test.api)
 			if file != nil || child != 0 || err == nil {
 				t.Fatalf("pipe result = %v, %d, %v", file, child, err)
+			}
+			if len(test.api.pairs) != 1 || len(test.api.closed) != 2 || test.api.closeErr != nil {
+				t.Fatalf("created %v, closed %v, error %v", test.api.pairs, test.api.closed, test.api.closeErr)
+			}
+			for _, handle := range test.api.pairs[0] {
+				if test.api.closed[handle] != 1 {
+					t.Fatalf("handle %v closed %d times", handle, test.api.closed[handle])
+				}
 			}
 		})
 	}
