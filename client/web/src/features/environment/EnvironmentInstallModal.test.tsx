@@ -139,6 +139,28 @@ describe('EnvironmentInstallModal', () => {
     }
   })
 
+  it('rechecks the deadline before a pending inline copy can fall back', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 })
+    try {
+      const expiresAt = Date.now() + 1000
+      vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'first-code', expiresAt })
+      open()
+      await act(async () => { copyInstall().click() })
+      let finish!: (copied: boolean) => void
+      vi.mocked(copyTextToClipboard).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      vi.setSystemTime(expiresAt - 1)
+      await act(async () => { screen.getByRole('button', { name: '复制命令' }).click() })
+      const shouldFallback = vi.mocked(copyTextToClipboard).mock.calls[1]?.[1]?.shouldFallback
+      expect(shouldFallback?.()).toBe(true)
+      // 只拨墙钟，不执行撤下命令的定时器。
+      vi.setSystemTime(expiresAt)
+      expect(shouldFallback?.()).toBe(false)
+      await act(async () => { finish(false) })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('retires the command at the issued deadline until explicit reissue', async () => {
     vi.useFakeTimers({ now: 1_800_000_000_000 })
     try {

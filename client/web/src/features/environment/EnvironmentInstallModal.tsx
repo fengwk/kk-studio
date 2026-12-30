@@ -213,6 +213,7 @@ export function EnvironmentInstallModal({
               <textarea aria-label={commandLabel} readOnly rows={5} value={installCommand.text} />
               <CopyTextButton
                 source={installCommand.text}
+                shouldFallback={() => Date.now() < installCommand.expiresAt}
                 label={t('ai.environment.install.copyCommand')}
                 copiedLabel={t('shared.copied')}
                 failedLabel={t('ai.environment.install.clipboardFailed')}
