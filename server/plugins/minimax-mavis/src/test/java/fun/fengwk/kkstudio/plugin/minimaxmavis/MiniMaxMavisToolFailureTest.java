@@ -38,6 +38,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -322,7 +324,7 @@ class MiniMaxMavisToolFailureTest {
                       Thread.currentThread().interrupt();
                     }
                   });
-      awaitBlocked(caller);
+      awaitBlocked(cache, caller);
       credentials.revoke();
     } finally {
       cache.lock.unlock();
@@ -332,6 +334,39 @@ class MiniMaxMavisToolFailureTest {
     assertTrue(result.get().error());
     assertTrue(resultText(result.get()).startsWith("MAVIS_CREDENTIAL_REAUTH_REQUIRED"));
     assertTrue(transport.requests().isEmpty());
+  }
+
+  @Test
+  void cancelsWhileWaitingForCatalogBeforeResolvingCredentials() throws Exception {
+    SequencedCredentialAccess credentials = new SequencedCredentialAccess(snapshot(), snapshot());
+    MavisClient client = new MavisClient(transport);
+    MiniMaxMavisCapabilityCache cache = new MiniMaxMavisCapabilityCache(client);
+    Semaphore singlePermit = new Semaphore(1);
+    PluginTool tool =
+        new MiniMaxMavisTool(
+            MavisCapability.WEB_SEARCH,
+            MavisToolDefinitions.load(MavisCapability.WEB_SEARCH),
+            credentials,
+            client,
+            cache,
+            new MiniMaxMavisResourceAccess(gateway),
+            singlePermit);
+    var call = new FutureTask<>(() -> execute(tool, "cancel-cache", "{\"query\":\"test\"}", null));
+
+    cache.lock.lock();
+    try {
+      Thread caller = Thread.ofVirtual().start(call);
+      awaitBlocked(cache, caller);
+      caller.interrupt();
+      // 缓存锁仍被占用，取消不能取决于持锁线程何时完成 I/O。
+      var canceled = assertThrows(ExecutionException.class, () -> call.get(5, TimeUnit.SECONDS));
+      assertInstanceOf(InterruptedException.class, canceled.getCause());
+      assertEquals(0, credentials.resolveCount());
+      assertTrue(transport.requests().isEmpty());
+      assertEquals(1, singlePermit.availablePermits());
+    } finally {
+      cache.lock.unlock();
+    }
   }
 
   @Test
@@ -943,9 +978,9 @@ class MiniMaxMavisToolFailureTest {
         new MiniMaxMavisCredentialPayload(token, CLIENT_UUID).toJson());
   }
 
-  private static void awaitBlocked(Thread worker) {
+  private static void awaitBlocked(MiniMaxMavisCapabilityCache cache, Thread worker) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    while (worker.getState() != Thread.State.WAITING) {
+    while (!cache.lock.hasQueuedThread(worker)) {
       if (System.nanoTime() > deadline) {
         fail("worker thread did not block on capability cache lock");
       }
