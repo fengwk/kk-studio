@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 )
 
 type remoteExitError struct {
@@ -21,6 +22,9 @@ func (e *remoteExitError) Error() string {
 
 func streamEnvExec(ctx context.Context, request executionipc.ExecRequest, stdout, stderr io.Writer) error {
 	result, err := executionipc.CallExec(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv), request, stdout, stderr)
+	if result.OperationID != "" && !id.Valid(result.OperationID) {
+		return errors.New("invalid remote operation ID; command outcome is unknown")
+	}
 	if err == nil {
 		switch result.Status {
 		case executionipc.ExecExited, executionipc.ExecTerminated:
