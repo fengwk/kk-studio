@@ -1,6 +1,6 @@
 # L3 Harness 平台适配规格
 
-实现或排查 `/api/harness` 请求时，用本规格核对请求字段、执行权限与失败条件。后台执行还须遵守下列事务锁序、任务分发、技能同步和数据传输限制。
+排查一次发送，先用[接纳条件](#回合接纳与控制权限)核对身份和请求键，再以回执中的分支和命令序号跟踪[命令终态](#命令终态与停止回执)。已接纳但看不到进度时，先查[分支快照与待办](#快照执行树与待办投影)，确认仍有正在运行的尝试后再请求[追帧](#流式追帧准入)。
 
 ## 持久化表与锁阶梯
 
@@ -32,14 +32,57 @@
 
 退出证据与跨环境操作通过外键保留所引用的环境行；删除环境时若仍被引用，沿用软删除路径，不删除执行退出证据。`EXEC` 的源环境与回执环境必须不同，此跨表约束在登记时校验。
 
+### 提交后动作与锁释放
+
+[PostgreSQL 存储适配](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlHarnessStore.java)的写回调使用 `REQUIRED`、`READ_COMMITTED`。同一外层物理事务中，先后进入的 Store 写回调共享锁记录；结束一次回调不重置锁序。提交前运行工作区检查点钩子并重新抛出已记录的数据库失败。
+
+`afterCommit` 必须在 Store 事务回调内登记，否则抛 `IllegalStateException`。动作按登记顺序执行，回滚不执行。区分两个时点：
+
+- Store 自己开启事务：提交成功并清理回调上下文后、`transaction` 返回前执行。
+- 加入 Spring 外层事务：等外层真正提交，在 Spring `afterCommit` 中以 `NOT_SUPPORTED` 挂起原连接和锁记录。动作再进入 Store 写事务时，必须重新取得物理锁，写入独立提交，不借用已提交事务的锁。
+
+### 命令终态与停止回执
+
+命令身份是 `(threadId, sequence)`，幂等约束是 `(threadId, keyKind, idempotencyKey)`。同一条排队命令能否先被应用，再由停止操作改成取消？
+
+```mermaid
+---
+title: 命令终态
+---
+flowchart TD
+  Q[排队 · 保留载荷] -->|写入应用条目| A[已应用 · 清空载荷]
+  Q -->|停止取消| C[已取消 · 保留载荷]
+```
+
+两条路径互斥，终态只允许精确重放。已应用（`APPLIED`）固定 `appliedEntryId`；已取消（`CANCELLED`）固定成对的 `stopRequestId` 和 `cancelledAt`，即使取消时间相同也不得换绑另一次停止。
+
+[命令批量更新](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlCommandStore.java)先去除完全相同的更新，再按分支 ID、序号升序检查整批，全部通过才开始写入：
+
+1. 同一身份有不同更新时抛 `IllegalArgumentException`，包括同批改绑停止请求。整批均未写入，不是最后一条覆盖前一条。
+2. 命令必须存在且已持有分支与命令锁。创建与取消时间须为毫秒精度。类型、键种类、幂等键、请求摘要、创建时间、提交人不可改，除应用时清空外载荷不变。
+3. `QUEUED` 更新只能进入上述两种终态。首次应用的条目必须属于同一会话；通知要求通知内容完全相同，其他命令要求条目具有执行身份且归本分支所有。
+
+停止请求的根是本次停止的目标分支，不一定是整棵执行树的根。写回执前须锁定涉及的分支，整组必须包含目标自身且请求 ID 匹配，不能越出目标子树或重复 `(threadId, stopRequestId)`。逐条核对取消命令总数以及可恢复输入的序号、幂等键和类型；若提供停止边界条目，也要校验该条目。整组通过才插入。只有 `USER_MESSAGE` 退回草稿，正文以命令表保存的载荷为准。
+
+[停止回执读取](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlStopReceiptStore.java)先按 `(rootThreadId, rootStopRequestId)` 取本次停止的回执集合，再将每条回执的 `(threadId, stopRequestId)` **成对**批查取消命令，按分支、序号排序并按原键分组。不同分支可以使用相同 UUID，不能只按 UUID 查或把两列独立组合。
+
 ## 历史条目批写与按会话删除
 
-`EntryStore` 的复制写入与整会话删除在单个事务内完成，PostgreSQL 实现遵守以下规则：
+[历史条目存储](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlEntryStore.java)按会话翻页与按分支读取增量使用不同的游标规则。`loadPageBySession` 要求 `limit > 0`，首屏游标为空，续页先将本会话内的 `afterEntryId` 换成 `sequence`，只取序号更大的条目，按序号升序返回。游标不属于该会话时报错，不像分支快照那样回退全量。
 
-- **Fork 批写（`insertForkEntries(rootEntryId, entries)`）**：`rootEntryId` 必须是已写入目标 Session 的 `ROOT`，`entries` 为不含该 ROOT 的连续复制链。写入前以已读取的根节点加 `entries` 构造一次 `EntryPath`，校验同 Session、唯一 ROOT、父链连续、ID 不重复以及回合起止与 `TURN_END` 匹配；校验失败抛 `IllegalArgumentException`，不执行 INSERT。空列表不执行 INSERT。逐节点累计从 ROOT 起算的 `path_turn_count` 与 `path_tool_call_count`，每批 **256** 行批量插入 `harness_entry`。任一批次发生主键、外键或其他完整性冲突时映射为完整性异常并回滚整个事务。事务内路径缓存只写根路径与复制链末端（head）完整路径，后续单节点追加复用末端路径。
-- **按会话删除 Entry（`delete(sessionId)`）**：先驱逐当前事务中属于该根 Session 的路径缓存项，再执行单条 `delete from harness_entry where session_id = ?` 删除该 Session 全部分支的 Entry 并返回删除行数。自引用外键 `fk_harness_entry_parent` 为 `ON DELETE NO ACTION`，由 PostgreSQL 在语句结束时检查。调用方须先清理引用这些 Entry 的外部行（Thread `head_entry_id`、命令、工具调用、模型调用与 Join 等）。`SessionDeletion` 在删除关联数据、删除 Thread 族行（Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行）并释放引用后，按 Session 顺序逐个先删 Entry 再删 `harness_session`。若仍有外部行引用导致外键冲突，语句失败并回滚事务内全部先前变更；其他 Session 的 Entry 不被删除。
+复制写入与整会话删除各在单个事务内完成：
 
-## 技能库与同步
+**Fork 批写（`insertForkEntries(rootEntryId, entries)`）**：`rootEntryId` 必须是已写入目标 Session 的 `ROOT`，`entries` 为不含该 ROOT 的连续复制链。写入前以已读取的根节点加 `entries` 构造一次 `EntryPath`，校验同 Session、唯一 ROOT、父链连续、ID 不重复以及回合起止与 `TURN_END` 匹配；校验失败抛 `IllegalArgumentException`，不执行 INSERT。空列表不执行 INSERT。
+
+逐节点累计从 ROOT 起算的 `path_turn_count` 与 `path_tool_call_count`，每批 **256** 行批量插入 `harness_entry`。任一批次发生主键、外键或其他完整性冲突时映射为完整性异常并回滚整个事务。事务内路径缓存只写根路径与复制链末端（head）完整路径，后续单节点追加复用末端路径。
+
+**按会话删除 Entry（`delete(sessionId)`）**：先驱逐当前事务中属于该根 Session 的路径缓存项，再执行单条 `delete from harness_entry where session_id = ?` 删除该 Session 全部分支的 Entry 并返回删除行数。自引用外键 `fk_harness_entry_parent` 为 `ON DELETE NO ACTION`，由 PostgreSQL 在语句结束时检查。调用方须先清理引用这些 Entry 的外部行（Thread `head_entry_id`、命令、工具调用、模型调用与 Join 等）。
+
+`SessionDeletion` 在删除关联数据、删除 Thread 族行（Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行）并释放引用后，按 Session 顺序逐个先删 Entry 再删 `harness_session`。若仍有外部行引用导致外键冲突，语句失败并回滚事务内全部先前变更；其他 Session 的 Entry 不被删除。
+
+## 执行准备与任务分发
+
+### 技能库与同步
 
 `/api/platform/skill-repositories` 只管理登录用户的技能库。`GET` 按地址列出仓库及技能；令牌只返回 `configured`。`POST /preview` 接收 `repositoryId`、`repository`、`branch`、`accessToken`。新增必填地址（`owner/repo`、HTTPS 或 SSH 形式，统一为 HTTPS），分支缺省或为空取默认分支，令牌可省略或 SET。已有仓库按 ID 读取，地址不可改，分支缺省或为空沿用现值，令牌也可 SET 或 CLEAR。预览返回提交、已有版本、各路径的状态（`AVAILABLE`、`UNCHANGED`、`CHANGED`、`REMOVED`）和引用 Agent。
 
@@ -48,13 +91,16 @@
 - 每个节点有 4 个仓库读取名额，全部占用时新请求立即返回 503 `SKILL_SOURCE_BUSY`。每次读取占用一个名额，直至读取退出且已提交的 DNS 查询结束（成功或失败）。
 - 下载限制 64 MiB，展开最多 128 MiB、4096 个文件、12 层目录、128 个技能。每个技能最多 512 个文件和 16 MiB，`SKILL.md` 最多 64 KiB。临时目录在读取结束时删除。
 - 在事务外读取并暂存变化的包。写事务锁所有者技能库、复核版本，按 ID 先锁相关 Agent 再锁待删技能，重读引用后写入。Agent 创建和更新要求 `skillIds`（同所有者、无重复、最多 128 项）和 `useProjectSkills`，写入时先锁 Agent 再锁技能。名称按用户区分大小写唯一。
-- 环境同步由连接所在节点执行，不在数据库事务内等待网络。Daemon 获得环境锁并发来清单后，Server 在同一只读快照中计算可保留集合：环境所有者以及共享该环境的未归档空间成员各自未删除 Agent 勾选的技能，加上环境所有者所在未归档空间里被共享的未删除 Agent 及其可委派子 Agent（传递闭包）勾选的技能；停用账号的技能不保留。必需 ID 失权报 `SKILL_NOT_ALLOWED`；安装失败报 `SKILL_INSTALL_FAILED`，不启动本轮。只读清单限时 30 秒，同步限时 180 秒，跨节点调用各多留 30 秒。超时报 `SKILL_SYNC_TIMEOUT`，不自动重放。
 
-## 本地 Agent 的目标与技能
+**同步到宿主。** 环境同步由连接所在节点执行，不在数据库事务内等待网络。Daemon 获得环境锁并发来清单后，Server 在同一只读快照中计算可保留集合：环境所有者以及共享该环境的未归档空间成员各自未删除 Agent 勾选的技能，加上环境所有者所在未归档空间里被共享的未删除 Agent 及其可委派子 Agent（传递闭包）勾选的技能；停用账号的技能不保留。
+
+必需 ID 失权报 `SKILL_NOT_ALLOWED`；安装失败报 `SKILL_INSTALL_FAILED`，不启动本轮。只读清单限时 30 秒，同步限时 180 秒，跨节点调用各多留 30 秒。超时报 `SKILL_SYNC_TIMEOUT`，不自动重放。
+
+### 本地 Agent 的目标与技能
 
 创建空会话、保存排期及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。有选中技能或启用项目技能时，在指定环境与目录请求 `skillsOnly=true`，把按返回顺序渲染的追加文本和运行时能力写入准备结果；准备结果随回合保存在 `local_thread_binding`，首轮运行中即可读取能力，配置指纹变化时不续接或压缩旧会话。线程快照只在当前或最近一次自有回合由 Local 执行时返回这些能力。另选的模型不写入准备结果，由 Local 驱动在生成计划时应用，因此发消息和压缩得到相同的配置指纹。`append_system_prompt` 独立于用户输入和历史交接，仅变更技能正文且清单字节相同时不因该变化重开会话。
 
-## `WorkTargetType` 锁序与职责
+### `WorkTargetType` 锁序与职责
 
 | `WorkTargetType` | 归属 | 环境亲和 | 锁 `rank` | 职责 |
 | --- | --- | --- | --- | --- |
@@ -66,16 +112,30 @@
 | `LOCAL_EXECUTION` | `harness-agent-local` | 必须 | `30` | 向目标 Daemon 发起单次 `START`、订阅流式记录、对账控制与进程退出 |
 | `WS_CHECKPOINT` | `platform/runtime` | 否 | `1000` | 以回合结束 Entry 为目标，采集托管工作区检查点；延后登记的 Work 排在业务 Work 锁之后 |
 
-## 网关、实时流与授权参数
+## 资源读取与跨节点推送
 
 | 子域 | 精确限额与契约 |
 | --- | --- |
-| **模型图片物化** | 支持 `720P` / `1080P` / `ORIGINAL` 档位；单文件原始字节 ≤ **100 MiB**；单请求累计 data URI 字符数（含 MIME 前缀与 Base64 载荷）≤ **160 MiB** |
+| **模型图片物化** | 支持 `720P` / `1080P` / `ORIGINAL` 档位；单文件原始字节 ≤ **100 MiB**；单请求累计 data URI 字符数（含 MIME 前缀与 Base64 载荷）≤ **167772160 个字符** |
 | **受管文件窗口读** | `TextReadWindow` 单次读取 `resource://files/<uuid>` ≤ **2000 行**且正文 ≤ **51200** 个 UTF-8 字节，自动判定二进制 |
-| **跨节点实时缓冲** | 载荷 UTF-8 > **7900 字节**时暂存产生节点缓冲（单事件 ≤ **2 MiB**、总计 ≤ **64 MiB**、TTL **30 秒**），发紧凑 `REFERENCE` 经 `NodeRpc` 回拉，失败退化为 `RESYNC`。每个接收节点最多同时处理 **32** 个对话分支的回拉，另可排队 **1024** 个分支；队列满时拒绝新分支的回拉（`RESOLVER_REJECTED`），仅对该分支触发 `RESYNC`。 |
+| **跨节点实时缓冲** | 载荷 UTF-8 > **7900 字节**时暂存产生节点缓冲（单事件 ≤ **2 MiB**、最多 **256** 条、总计 ≤ **64 MiB**、有效期 **30 秒**），发紧凑 `REFERENCE` 经 `NodeRpc` 回拉，失败退化为 `RESYNC`。每个接收节点最多同时处理 **32** 个对话分支的回拉，另可排队 **1024** 个分支；队列满时拒绝新分支的回拉（`RESOLVER_REJECTED`），仅对该分支触发 `RESYNC`。 |
 | **Relay / P2P 授权** | Connection grant 与 `file` / `exec` / `ide-data` stream grant 租期 **10 分钟**，每 **60 秒**续期 |
 
 受管资源读取在同一个短只读事务中先校验会话持有关系，再查询 Blob 元数据并确认其为 `ACTIVE`。文本分支在该事务结束后读取 S3 对象流，临时引用的增加与释放各用独立短事务。媒体分支只返回引用，不读取对象内容。
+
+### 模型内联读取与中断
+
+[内联读取器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/ProviderInlineBlobReader.java)按 Blob ID、媒体类型和字节数合并可缓存的并发读取。默认缓存单项权重上限 **8 MiB**，总权重 **100 MiB**；超过单项权重的读不缓存。命中缓存或复用已下载字节仍须满足本次内联预算。
+
+下载默认共用 **2** 个许可。取得许可后为存储读取设置 **30 秒**期限，成功、失败或超时均释放许可。等待许可或同键结果时被中断，恢复中断标记并抛 `IllegalStateException`，不取消其他调用方在做的读取。共享读取失败时先移除缓存项，再把原失败交给等待者，下一次调用可重新读取。
+
+### 实时消息积压与订阅关闭
+
+- **跨节点回拉。** [实时总线](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeBus.java)忽略本机产生的通知。引用回拉期间，同分支后续通知按到达顺序排队。入队前已有 **256** 条时保留队首，以 `LANE_OVERFLOW` 的 `RESYNC` 替换其余积压，再加入新通知。引用过期、内容不属于目标分支或回拉失败时只通知该分支重读；无法解码通知时要求本机所有订阅重读。
+- **向浏览器投递。** [Web 订阅方](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/ClientEventSubscriptions.java)对过大的分支或树快照改发 `snapshot-ref`。成功入队或同一分支投影的重复提示被合并，算作接受投递；发送队列满触发 `BACKPRESSURE`，已关闭或投递失败返回未接受，不推进该订阅游标。接受投递不证明浏览器已收到。
+- **解绑。** [事件源](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/PostgresqlRealtimeEventSource.java)关闭单个订阅时先禁止新回调。在同一事件源的回调内解绑自己或其他订阅，不等在途回调，避免两个背压处理互相等待。回调外关闭则等待该订阅在途回调结束；等待被中断仍完成等待，随后恢复中断标记。
+
+## 执行与数据流授权
 
 ### 执行资格与授权代次
 
@@ -99,6 +159,7 @@
 1. 源事务提交后，匹配的监听器按技能刷新（`@Order(10)`）、ChatSpace（`20`）、Harness（`40`）的顺序分别安排本机任务，技能刷新独立执行。Harness 在独立短事务中处理撤权，提交后发出取消信号，不等待真实退出。
 2. `kk-studio.harness.runtime.workers-enabled=true` 时，Server 启动定期复核，首次延迟 1 秒，每轮结束 1 秒后取下一页，按根 ID 轮转，每页至多 32 个执行根。候选来自 `THREAD` 任务、未应用输入、活跃模型调用、未结束 Local 回合、未结算工具、后台任务或 Join，以及未标记失权的 `UNCONFIRMED` 执行和 `ABANDONED` 远端执行。
 3. 每页在一个 `REPEATABLE_READ` 只读事务内批量核对身份与授权，不锁定正常执行根。事件与定期复核都从分支头定位正在执行、等待继续或已排队的回合，不遍历历史回合。尚未退出的执行按登记时关联的起点节点核对，不能用分支当前回合替代。
+4. [定期复核](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/HarnessExecutionEligibilitySweep.java)读取页面失败时不移动游标。逐根处理前发现中断即返回，否则先推进游标再检查是否可疑；单根复核失败记录告警并继续。完整处理不足 32 项的一页后才从头轮转。
 
 ### 流级授权复核
 
@@ -109,7 +170,7 @@
 
 ## `/api/harness` HTTP 端点
 
-请求校验见[请求转换器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessRuntimeRequestMapper.java)，客户端字段类型见生成的 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)。
+请求校验见[请求转换器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessRuntimeRequestMapper.java)，响应字段以[快照定义](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto/HarnessThreadSnapshotDTO.java)与[响应映射](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/response/HarnessRuntimeResponseMapper.java)为准。
 
 | 分类 | 端点（前缀 `/api/harness`） | 用途 |
 | --- | --- | --- |
@@ -152,13 +213,19 @@
 | 类型 | 字段与约束 |
 | --- | --- |
 | `TEXT` | 非空白 `text` |
-| `ATTACHMENT` | 数字 `uploadId`，可带 `imageTier` |
+| `ATTACHMENT` | 正十进制字符串 `uploadId`，可带 `imageTier` |
 | `RESOURCE` | UUID `fileToken`、非空白 `name`，可带 `preview` 和 `imageTier`；不是 Blob ID |
-| `TEMP_ATTACHMENT` | 数字 `receiptId`；不接受宿主路径或 `managedEntryId` 代替 |
+| `TEMP_ATTACHMENT` | 正十进制字符串 `receiptId`；不接受宿主路径或 `managedEntryId` 代替 |
 
-`imageTier` 取 `P720`、`P1080` 或 `ORIGINAL`，图片缺省使用系统设置 `media.imageTier`；真实 MIME 非图片时不保留档位。正式文件 URI 为 `resource://files/<fileToken>`。浏览器用 `/api/harness/files?fileToken=…` 读取（可附 `download=true`），实际开始传输前再次核对原登录和文件凭据。执行内读取仍按会话持有关系授权，不以 URL 中的凭据替代执行资格。
+[`imageTier`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto/HarnessImageInputTier.java) 的 JSON 值为 `720P`、`1080P` 或 `ORIGINAL`，不传 Java 枚举名 `P720`、`P1080`，图片缺省使用系统设置 `media.imageTier`；真实 MIME 非图片时不保留档位。正式文件 URI 为 `resource://files/<fileToken>`。浏览器用 `/api/harness/files?fileToken=…` 读取（可附 `download=true`），实际开始传输前再次核对原登录和文件凭据。执行内读取仍按会话持有关系授权，不以 URL 中的凭据替代执行资格。
 
-`GET`／`POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 查询／创建归档，返回 `{archived}`；`GET` 同一路径加 `/download` 下载。查询和下载核对会话可见性，只按会话与回执查归档，不接受任意 Blob ID。已有归档不需要重新读取宿主；首次归档要求回执、放置环境与实际目录一致，`MANAGED` 按消费回执的执行根查实际工作区。传输在事务外，提交时重验放置并锁定回执，在同一事务保留 Session 的 Blob 引用并登记归档。宿主回执过期不删除归档。
+### 临时附件消费与归档
+
+[回执存储](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/TempUploadReceiptRepository.java)只认 `expires_at > statement_timestamp()`，相等即过期。清理已消费及未消费的过期行时，按过期时间、ID 升序，每批最多 **16** 条，跳过已锁行，不访问宿主或对象存储。
+
+[消费服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/TempUploadReceiptService.java)先锁有效回执，再核对发送绑定（不匹配报 403 `TEMP_RECEIPT_BINDING_MISMATCH`），再检查是否已消费（409 `TEMP_RECEIPT_CONSUMED`）。更新消费记录时重新判断有效期；锁不到有效记录或条件更新未命中均报 404 `TEMP_RECEIPT_UNAVAILABLE`。读取已授权快照时若行仍在但已过期，报 404 `TEMP_RECEIPT_EXPIRED`。
+
+`GET`／`POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 查询／创建归档，返回 `{archived}`；`GET` 同一路径加 `/download` 下载。查询和下载核对会话可见性，只按会话与回执查归档，不接受任意 Blob ID。已有归档不需要重新读取宿主；首次归档要求回执、放置环境与实际目录一致，`MANAGED` 按消费回执的执行根查实际工作区。传输在事务外，提交时重验放置并锁定回执，锁后再次查询有效期，消费会话不符报 403 `TEMP_ARCHIVE_SCOPE`。校验通过后在同一事务保留 Session 的 Blob 引用并登记归档。宿主回执过期不删除归档。
 
 ### 人工交互
 
@@ -169,9 +236,11 @@
 | Local 问题 | 必传 UUID `requestId`、原生 `questionId` 和 `answer`，按当前原生运行处理。每回合至多 32 个回答请求，答案规范化后至多 16 KiB |
 | Local 审批 | 必传 UUID `decisionId`、`decision`（`ALLOW`／`DENY`）；拒绝可带 `reason`，最多 1024 字符且不含 NUL，允许时不使用该字段。成功返回 204 |
 
+[Local 回答校验](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/LocalInteractionService.java)区分 `answer.kind`：`answered` 要求非空对象 `answers`，按题目 ID 匹配，拒绝重复题号的问卷和秘密答案；`declined` 只允许 `kind`，即使已接收的问卷中有重复题号也可无值拒答。
+
 ### 其他冲突原因
 
-以下 `reason` 随 HTTP `409` 返回；异步执行中发生时，写入对应回合或工具结果。
+除表后说明的不可用错误外，以下 `reason` 随 HTTP `409` 返回；异步执行中发生时，写入对应回合或工具结果。
 
 | 场景 | `reason` | 含义 |
 | --- | --- | --- |
@@ -201,17 +270,33 @@
 
 `TEMP_PUBLISH_UNAVAILABLE` 和 `TEMP_ARCHIVE_UNAVAILABLE` 因连接或 I/O 故障触发时，错误代码为 `unavailable`，其余为 `conflict`。
 
+## 查询执行进度
+
 ### 快照、执行树与待办投影
 
 分支快照的持久化版本只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag（模型检查点可在 `thread.version` 不变时推进）。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
 
-**线程快照事务与锁。** `GET /threads/{threadId}`（含 `afterEntryId`）在只读 `REPEATABLE READ` 事务内先执行无锁可见性校验，再在同一事务读取快照。可见性失败返回 404 且不读取 Runtime；可见性判定与快照共享同一数据库快照，并发撤权或删除 Session 提交后不会混入旧权限与新数据。
+**线程快照事务与锁。** `GET /api/harness/threads/{threadId}`（含 `afterEntryId`）在只读 `REPEATABLE READ` 事务内先执行无锁可见性校验，再在同一事务读取快照。可见性失败返回 404 且不读取 Runtime；可见性判定与快照共享同一数据库快照，并发撤权或删除 Session 提交后不会混入旧权限与新数据。
 
-多游标 `getSnapshots` 同样在只读 `REPEATABLE READ` 事务内执行，按输入顺序返回等长列表，空游标列表返回空列表。游标为 `null` 时返回完整历史，祖先游标返回其后 Entry，等于当前 `headEntryId` 时返回空切片，未知或非祖先游标回退为完整历史。同一事务内的多份快照共享 Thread、排队命令、Entry 当前状态、无锁 Driver 状态、generation、Tool 同批调用、Join 与退出事实，仅 Entry 切片按游标分别加载并缓存。全程不锁 Thread、命令、Driver 私有行或 Tool 行，不等待并发写事务的行锁，可返回并发提交前的完整旧态。费用、模型目录、环境名称与环境等待投影在快照事务外计算，不属于该一致性切面。
+`afterEntryId` 只裁剪 `entries`。判断能否追加看响应 `baseEntryId`，不要根据条目数量猜测。
 
-**控制命令回读。** 手动压缩、切换免审批与停止在写事务提交后，改用只读 `REPEATABLE READ` 事务先做可见性校验再用 `getCurrentThreadSnapshot` 回读当前状态。回读以当前 `headEntryId` 为游标，`entrySlice.entries` 恒为空，不加载完整历史链；费用和目录名称仍在回读事务外计算。
+| 请求游标 | 响应 `baseEntryId` | 返回的历史 |
+| --- | --- | --- |
+| 未指定、未知或不在当前路径 | `null` | 完整路径，替换旧历史 |
+| 当前分支头的祖先 | 请求游标 | 该条目之后的增量 |
+| 当前 `headEntryId` | 请求游标 | 空数组，仍要更新排队命令、输出、工具和退出状态 |
 
-`GET /api/harness/interactions` 返回 `{items, nextCursor, freshnessAt}`，不返回总数。`items` 按 `(createdAt, id)` 升序，`limit` 默认 **50**、范围 **1..100**；每个来源从请求游标之后读取，收集到 `limit + 1` 条可见项即停止读取该来源。`nextCursor` 非空表示读取时还有下一页，原样回传后继续翻页。
+多游标 `getSnapshots` 同样在只读 `REPEATABLE READ` 事务内执行，按输入顺序返回等长列表，空游标列表返回空列表。同一事务内的多份快照共享 Thread、排队命令、Entry 当前状态、无锁 Driver 状态、generation、Tool 同批调用、Join 与退出事实，仅 Entry 切片按游标分别加载并缓存。全程不锁 Thread、命令、Driver 私有行或 Tool 行，不等待并发写事务的行锁，可返回并发提交前的完整旧态。费用、模型目录、环境名称与环境等待投影在快照事务外计算，不属于该一致性切面。
+
+**控制命令回读。** 手动压缩、切换免审批与停止在写事务提交后，改用只读 `REPEATABLE READ` 事务先做可见性校验再用 `getCurrentThreadSnapshot` 回读当前状态。回读以当前 `headEntryId` 为游标，`entrySlice.entries` 恒为空，不加载完整历史链；费用和目录名称仍在回读事务外计算。停止响应中的回执来自停止操作，分支状态来自提交后的回读，允许同一分支版本已推进，不接受其他分支或更早版本。
+
+### 待办分页
+
+`GET /api/harness/interactions` 返回 `{items, nextCursor, freshnessAt}`，不返回总数。[待办查询](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction/InteractionQueryService.java)在只读 `REPEATABLE_READ` 事务内按以下顺序处理：
+
+1. `limit` 默认 **50**，范围 **1..100**。若指定 `rootThreadId`，先检查可见性（不可见报 404），再检查是否执行根（不是则参数错误）。过滤同时作用于待办和环境刷新时间。
+2. `cursor` 缺省或空白从头开始，非空须为 `<非负 epoch 毫秒>:<正十进制 ID>`。从游标之后分别扫描人工交互、Local 问题、Local 审批和环境等待，每批 **200** 条，每个来源收集到 `limit + 1` 条可见项即停止读取该来源。
+3. 按 `(createdAt, id)` 升序合并取前 `limit` 条。仅当还有可见项时，用本页最后一条的键生成 `nextCursor`，续页原样传回。不可见的尾项不产生游标；`freshnessAt` 是环境状态刷新提示，不是翻页位置。
 
 ### 流式追帧准入
 
@@ -241,6 +326,14 @@ Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所�
 - **目录与回收站。** 普通目录不暴露回收站会话。目录分组和会话改名／移动使用名称、父级和排序参照等实际条件，不传目录版本。回收站列表、恢复和永久删除要求空间 Owner；永久删除还须先预览范围并取得对应的确认凭据，不能用工具批准替代。Thread 控制的版本条件独立于目录。
 - **错误与重试。** CLI 用结构化结果表达接纳或失败。看到 `HEAD_CHANGED` 先重新读取 `thread status`；看到 `UNKNOWN` 先查原请求回执或当前状态，不以新键盲目重发。等价请求用原键重放，参数改动应先确认原动作结果。
 
+### 历史翻页与会话导出
+
+`thread.history` 缺省查询来源执行根。目标必须是同空间可见的公开根，指定其他目标仍要检查来源根。历史读取使用只读 `REPEATABLE_READ` 事务，超时 **5 秒**。`--limit` 默认 **20**、范围 **1..100**；`--from` 排除锚点向更早处读取，`--around` 取含锚点的窗口，两者互斥。摘要每项最多 **160** 字符，详情 **2048**，窗口模式还按最坏 JSON 转义开销缩短正文。
+
+[分页响应](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ExecutionThreadPage.java)按 **32 KiB** 预算预留 **512 字节**外层开销。历史沿分支路径从旧到新展示，续查使用 `nextFrom` 而非显示末项。受字节预算截断时 `omitted=BYTE_LIMIT`；扫描预算（**20000**，另读一条判定）耗尽时返回空页、无续查键且 `omitted=SCAN_LIMIT`；未耗尽但锚点无效则拒绝访问。
+
+`session.export` 默认导出来源根会话。[导出服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/SessionExportService.java)先核对执行并固定会话历史，再生成 Markdown。上传前和读到文件末尾时都复核执行与会话可见性；成功返回宿主 Temp 文件的 `path`。
+
 ### 异步委派与回执
 
 `thread.send`、`thread.branch` 等派发操作先在宿主 I/O 前检查源执行及目标范围。来源必须是有委派许可的活动公开根，目标限同空间公开根；直接派发不能指向来源自身，已被派发的控制目标也不能再向外派发。接纳事务按来源 `controlId` 串行复核幂等键、请求内容、目标、权限和配额，每次来源执行最多登记 8 项，同时活跃目标最多 4 个，分别以 `DELEGATION_LIMIT_EXCEEDED`、`DELEGATION_CONCURRENCY_EXCEEDED` 拒绝。派发登记与目标命令接纳同事务提交。内部 `task` 子 Agent 由执行树 Join 编排，没有模型步数软预算。
@@ -260,7 +353,7 @@ Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所�
 
 HTTP 快照与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响。
 
-模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结 Agent 所有者时为 `null`。历史请求预览只支持有请求元数据的 Builtin 助手消息或压缩结果；返回 `recordedAt`、`modelName`、`sourceHeadEntryId` 和 `messages`。不支持的 Entry 返回 409 `REQUEST_PREVIEW_UNAVAILABLE`，无权查看返回 403 `REQUEST_PREVIEW_PRIVATE`。两个端点都不物化 Provider 请求，不返回提示词、工具清单、子 Agent 配置或冻结请求正文，也不会重发外部调用。
+[请求摘要查询](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/query/RequestSummaryService.java)在只读 `REPEATABLE_READ` 事务内先核对当前分支或历史会话可见性，再读取对应路径。模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结 Agent 所有者时为 `null`。历史请求预览只支持有请求元数据的 Builtin 助手消息或压缩结果；返回 `recordedAt`、`modelName`、`sourceHeadEntryId` 和 `messages`。不支持的 Entry 返回 409 `REQUEST_PREVIEW_UNAVAILABLE`，无权查看返回 403 `REQUEST_PREVIEW_PRIVATE`。两个端点都不物化 Provider 请求，不返回提示词、工具清单、子 Agent 配置或冻结请求正文，也不会重发外部调用。
 
 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结回合身份核对所有者，无权或无法确定所有者返回 403 `SYSTEM_SECTION_PRIVATE`：
 
@@ -283,7 +376,10 @@ Builtin 的 `2-harness` 仅在声明 Shell 时嵌入 CLI 指引；`8-environment
 
 ## 测试入口
 
-定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的相关平台子包（`harness`、`interaction`、`orchestration`、`temp`、`catalog` 等）。
+- 接纳与重放：[提交服务测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionServiceTest.java)检查跳过重复准备与占用拒绝；[命令存储契约](../../../server/harness/runtime/src/test/java/fun/fengwk/kkstudio/harness/runtime/store/testing/HarnessStoreCommandContract.java)检查同批冲突后全部仍排队。
+- 提交与停止：[锁记录测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlHarnessLockLedgerTest.java)验证回调重新加锁并独立落库；[停止回执测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlStopReceiptTest.java)验证禁止改绑、跨分支 UUID 碰撞与子树范围。
+- 查询与交互：[待办测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/interaction/InteractionQueryServiceTest.java)覆盖不可见尾项、续页与刷新范围；[Local 回答测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/local/LocalInteractionServiceTest.java)区分重复题号的作答和拒答。
+- 中断与收尾：[内联读取测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/model/ProviderInlineBlobReaderTest.java)覆盖等待者中断、原失败传播与许可归还；[订阅并发测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/realtime/PostgresqlRealtimeEventSourceConcurrencyTest.java)覆盖背压回调交叉关闭及外部关闭等待。
 
 ## 参考文档
 
