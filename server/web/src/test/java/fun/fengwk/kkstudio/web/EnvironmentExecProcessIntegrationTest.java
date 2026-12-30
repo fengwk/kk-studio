@@ -1311,6 +1311,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
+  @Test
+  void realCliThreadControlsRespectExecutionIdentity(@TempDir Path temp) throws Exception {
+    new RealThreadControlScenario(
+            store, runtime, jdbc, accounts, chatSpaces, shellJobProcessor, nodeInstanceId)
+        .verify(temp, this::openRealCli);
+  }
+
   // A model reaches language servers through kk-cli in its shell.
   @Test
   void shellQueriesTheConfiguredLanguageServer(@TempDir Path temp) throws Exception {
