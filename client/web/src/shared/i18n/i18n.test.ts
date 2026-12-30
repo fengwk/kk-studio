@@ -1,4 +1,4 @@
-import { CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES, EXECUTION_EXIT_KIND_VALUES, type JobStatus } from '@/shared/api/generated/contracts'
+import { CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES, CONFIG_SYNC_KIND_VALUES, EXECUTION_EXIT_KIND_VALUES, type JobStatus } from '@/shared/api/generated/contracts'
 import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -188,7 +188,9 @@ const dynamicKeys = new Set([
   ...['missingBounds', 'nonIntegerBounds', 'boundsTooLarge'].map(value => `ai.catalog.form.pricingRange.${value}`),
   ...["pricingOverlapTokens", "pricingDuplicateTier", "pricingOverlapTime"].map(value => `ai.catalog.form.${value}`),
   ...["schedules"].map(value => `chatSpace.${value}`),
-  ...["agents", "models", "providers"].map(value => `settings.sync.kind.${value}`),
+  ...CONFIG_SYNC_KIND_VALUES.map(value => `settings.sync.kind.${value}`),
+  ...['READ', 'COLLABORATE', 'ORGANIZE', 'MANAGE_AGENT', 'MANAGE_SCHEDULE', 'MANAGE_RESOURCE', 'SHARE', 'DELETE']
+    .map(value => `ai.catalog.permission.${value}`),
   ...["agents", "models", "providers"].map(value => `settings.sections.${value}`),
   ...["REACHABLE", "UNREACHABLE", "NOT_CHECKED", "INDETERMINATE"].map(value => `plugins.connectionCheck.reachability.${value}`),
   ...["ACCEPTED", "REJECTED", "UNAVAILABLE", "NOT_CHECKED"].map(value => `plugins.connectionCheck.authentication.${value}`),
