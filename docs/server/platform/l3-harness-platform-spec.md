@@ -232,7 +232,9 @@
 
 ## 执行期 CLI 与共用服务
 
-`ExecutionCall` 的 `operation` 是 `group.command`，`args` 先放可选主体，再放 `--name`／`value` 对；`--json` 由本地 CLI 处理。Server 从已认证的 Daemon 核对 `executionId`、`controlId`、`cwd` 与源环境，以当次执行的实际账号和空间授权。业务写入在事务内复核实际执行与目标；不可见、失权或目标不匹配时不回退到其他身份或空间。Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所有权限。
+`ExecutionCall.operation` 是 `group.command`。普通业务命令的 `args` 先放可选主体，再放 `--name`／`value` 对；`--json` 由本地 CLI 处理。Server 从已认证的 Daemon 核对正数 `executionId`、`controlId`、`cwd` 与源环境，以当次执行的实际账号和空间授权。普通操作只有一个调用入口，接收已核实的执行身份、执行号、参数、可选调用标识和文件传输信息，以及重新查询同一执行的授权检查。仅 `mcp.call` 接受 `PluginTransfer`。`env.exec` 和 `env.cp` 的 `not-started` 回执单独核对来源环境、执行号、控制号及原操作，不要求原执行依然活跃；它不能携带文件传输信息，也不能签发新的操作。
+
+Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所有权限。业务写入在事务内复核实际执行与目标；不可见、失权或目标不匹配时不回退到其他身份或空间。目录与排期写入先核实执行，在业务事务中完成操作和结果编码，提交前用独立的只读 `REPEATABLE_READ` 快照再核实来源执行。编码失败或最终复核未通过都回滚业务变更。
 
 - **Thread 控制。** `thread.settings`、`thread.jobs` 面向空间内可见的公开执行根。`thread.yolo` 只允许关闭并核对分支版本；CLI 不能启用。`thread.jobs` 最多返回 100 条，超出时 `truncated=true`。原生 Job 不给可提交的取消 ID；`thread.cancel-job` 只接收 KK Job 的数字 ID 与精确的活动 `controlId`，并在写事务中重验。
 - **代办交互。** `thread.interactions` 只列当前执行可代办的待办。`thread.approve`／`deny`／`answer`／`decline` 使用目标公开根、数字 `--interaction` 和 UUID `--key`。来源与目标必须属于同一空间和同一发起人，且 Agent 和 `controlId` 均不同。写事务同时重验来源与目标，在真正的子 Thread／原生运行上应用决定；只接受仍有效的请求或已有持久凭据的精确重放。Shell 审批不代替这项授权。
