@@ -36,6 +36,14 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+export function waitForApprovalRequest(approvalPromise) {
+  let timer
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('child thread approval request timed out')), 10_000)
+  })
+  return Promise.race([approvalPromise, deadline]).finally(() => clearTimeout(timer))
+}
+
 export async function runChatSpaceContractMatrix(ui) {
   const {
     apiCtx,
@@ -784,12 +792,7 @@ export async function runChatSpaceContractMatrix(ui) {
             )
 
             await approval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).click()
-            const { target: approvalTarget, method: approvalMethod, body: approvalBody } = await Promise.race([
-              approvalPromise,
-              sleep(10_000).then(() => {
-                throw new Error('child thread approval request timed out')
-              }),
-            ])
+            const { target: approvalTarget, method: approvalMethod, body: approvalBody } = await waitForApprovalRequest(approvalPromise)
             assert(
               approvalMethod === 'PUT'
               && approvalTarget === `/api/harness/threads/${childThreadId}/tool-invocations/${invocationId}/approval`,

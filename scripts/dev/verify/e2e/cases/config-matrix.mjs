@@ -1,11 +1,10 @@
-import { assert, expectHttpError, cid } from '../lib/http.mjs'
+import { assert, canonicalId, expectHttpError, cid } from '../lib/http.mjs'
 import {
   agentConfigMatrix,
   baseModelConfig,
   encodePathTail,
   modelConfigMatrix,
   providerCreateBody,
-  deleteAgentFixture,
 } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
@@ -137,6 +136,7 @@ registerCase({
   title: 'Agent 配置矩阵前置：创建临时 Model',
   docs: '基于 seed provider 或新建 provider 建一个合法 model',
   async run(ctx) {
+    ctx.vars.agentMatrixIds = new Set()
     const { json: pCreate } = await ctx.call(
       'POST',
       '/api/platform/providers',
@@ -164,6 +164,17 @@ registerCase({
   },
 })
 
+async function cleanupMatrixAgents(ctx, ids) {
+  if (!ids.size) return
+  const { json } = await ctx.call('GET', '/api/platform/agents')
+  assert(Array.isArray(json), 'Agent list must be an array during cleanup')
+  for (const agent of json) {
+    if (!ids.has(agent.id)) continue
+    await ctx.call('DELETE', `/api/platform/agents/${agent.id}?expectedVersion=${encodeURIComponent(agent.version)}`)
+    ctx.vars.agentMatrixIds.delete(agent.id)
+  }
+}
+
 for (const row of agentConfigMatrix()) {
   registerCase({
     id: `config.agent.${row.id}`,
@@ -187,8 +198,13 @@ for (const row of agentConfigMatrix()) {
         launchArgs: [],
         ...row.build(),
       }
+      const create = async () => {
+        const result = await ctx.call('POST', '/api/platform/agents', body)
+        ctx.vars.agentMatrixIds.add(canonicalId(result.json?.id, 'agent.id'))
+        return result
+      }
       if (row.ok) {
-        const { status, json } = await ctx.call('POST', '/api/platform/agents', body)
+        const { status, json } = await create()
         assert([200, 201].includes(status), `status ${status} ${JSON.stringify(json)}`)
         const agent = json
         assert(agent?.name, JSON.stringify(json))
@@ -204,9 +220,9 @@ for (const row of agentConfigMatrix()) {
         )
         if (typeof row.assertCreated === 'function') row.assertCreated(agent)
         ctx.writeArtifact(`agent-${row.id}.json`, JSON.stringify(agent, null, 2))
-        await deleteAgentFixture(ctx, agent.name)
+        await cleanupMatrixAgents(ctx, new Set([agent.id]))
       } else {
-        const err = await expectHttpError(() => ctx.call('POST', '/api/platform/agents', body), {
+        const err = await expectHttpError(create, {
           status: row.expectStatus || 400,
           code: row.expectCode,
           messageIncludes: row.messageIncludes,
@@ -221,17 +237,9 @@ registerCase({
   id: 'matrix.agent.teardown_model',
   level: 'L1',
   title: 'Agent 配置矩阵收尾：删除临时 Model/Provider',
-  docs: '清理 matrix.agent.setup_model 资源；Agent 清扫按当前 version 先归档再硬删除，并清扫残留 e2e/ag- agent',
+  docs: '按当前 version 删除本轮残留 Agent，再清理 matrix.agent.setup_model 资源',
   async run(ctx) {
-    // Remove leftover matrix Agents first; deletion errors must not be mistaken for successful cleanup.
-    const { json } = await ctx.call('GET', '/api/platform/agents')
-    const agents = Array.isArray(json) ? json : []
-    for (const agent of agents) {
-      const name = String(agent.name || '')
-      if (name.startsWith('ag-') || name.startsWith('e2e-agent-') || name.startsWith('t-[')) {
-        await deleteAgentFixture(ctx, name)
-      }
-    }
+    if (ctx.vars.agentMatrixIds) await cleanupMatrixAgents(ctx, ctx.vars.agentMatrixIds)
     if (sharedModelRefForAgent) {
       await ctx.call(
         'DELETE',

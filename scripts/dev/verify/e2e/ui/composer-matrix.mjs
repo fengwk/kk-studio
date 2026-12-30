@@ -45,6 +45,11 @@ const TINY_VIDEO = readFileSync(
   path.join(REPO_ROOT, 'scripts/dev/verify/e2e/ui/fixtures/tiny.mp4'),
 )
 
+export function isAttachmentNameEllipsized(element) {
+  return element.scrollWidth > element.clientWidth
+    && element.ownerDocument.defaultView.getComputedStyle(element).textOverflow === 'ellipsis'
+}
+
 export async function runComposerMatrix(ui) {
   const {
     apiCtx,
@@ -629,7 +634,7 @@ export async function runComposerMatrix(ui) {
             `attachment card width is not fixed at 200px: ${JSON.stringify(imageBox)}`,
           )
           const imageNameOverflow = await imageItem.locator('.attachment-reference-name').evaluate(
-            (element) => element.scrollWidth > element.clientWidth,
+            isAttachmentNameEllipsized,
           )
           assert(
             imageNameOverflow,
@@ -1036,28 +1041,25 @@ async function createChatSpaceHoldingQueueFixture(
     if (!idle) {
       // Start the fixture's first turn only after the controlled Provider observer is armed.
       const initialHead = await getThreadSnapshot(apiCtx, state.threadId)
-      const bootstrapHold = mock.waitForRequest(state.bootstrapMessage)
-      await submitTurn(apiCtx, state.threadId, {
+      const [bootstrapHold] = await mock.submitAndHold(state.bootstrapMessage, () => submitTurn(apiCtx, state.threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: initialHead.thread.headEntryId,
         agentId: state.agent.id,
         contents: [{ type: 'TEXT', text: state.bootstrapMessage }],
-      })
-      mock.release(await bootstrapHold, `Bootstrap reply ${suffix}`)
+      }))
+      mock.release(bootstrapHold, `Bootstrap reply ${suffix}`)
       await waitForQuiescentThread(apiCtx, state.threadId, {
         timeoutMs: 60_000,
         intervalMs: 100,
       })
 
       const idleSnapshot = await getThreadSnapshot(apiCtx, state.threadId)
-      const historicalHold = mock.waitForRequest(historicalMessage)
-      const historicalTurn = await submitTurn(apiCtx, state.threadId, {
+      const [, historicalTurn] = await mock.submitAndHold(historicalMessage, () => submitTurn(apiCtx, state.threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: idleSnapshot.thread.headEntryId,
         agentId: state.agent.id,
         contents: [{ type: 'TEXT', text: historicalMessage }],
-      })
-      await historicalHold
+      }))
 
       if (queuedMessages.length > 0) {
         await waitForChatSpaceActiveModel(apiCtx, state.threadId)
@@ -1103,14 +1105,12 @@ async function createTwoChatSpaceHoldingFixture(apiCtx, { title, firstMessage, s
 
     const startHeldTurn = async (threadId, message) => {
       const snapshot = await getThreadSnapshot(apiCtx, threadId)
-      const heldRequest = fixture.mock.waitForRequest(message)
-      const receipt = await submitTurn(apiCtx, threadId, {
+      const [, receipt] = await fixture.mock.submitAndHold(message, () => submitTurn(apiCtx, threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: snapshot.thread.headEntryId,
         agentId: fixture.agent.id,
         contents: [{ type: 'TEXT', text: message }],
-      })
-      await heldRequest
+      }))
       return receipt.controlId
     }
     fixture.firstControlId = await startHeldTurn(fixture.threadId, firstMessage)
@@ -1205,7 +1205,19 @@ async function createChatSpaceDurableHistoryFixture(
   }
 }
 
-class HoldingOpenAiMock {
+export class HoldingOpenAiMock {
+  async submitAndHold(message, submit) {
+    const controller = new AbortController()
+    const held = this.waitForRequest(message, 15_000, controller.signal)
+    const submission = Promise.resolve().then(submit)
+    try {
+      return await Promise.all([held, submission])
+    } finally {
+      controller.abort()
+      await Promise.allSettled([held, submission])
+    }
+  }
+
   constructor() {
     this.responses = new Map()
     this.events = new EventEmitter()
@@ -1240,8 +1252,9 @@ class HoldingOpenAiMock {
     return `${this.base}${suffix}`
   }
 
-  async waitForRequest(message, timeoutMs = 15_000) {
-    const signal = AbortSignal.timeout(timeoutMs)
+  async waitForRequest(message, timeoutMs = 15_000, cancellation) {
+    const deadline = AbortSignal.timeout(timeoutMs)
+    const signal = cancellation ? AbortSignal.any([deadline, cancellation]) : deadline
     for (;;) {
       for (const [response, held] of this.responses) {
         if (held.userText.includes(message)) return response

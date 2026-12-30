@@ -365,22 +365,22 @@ function topology(overrides = {}) {
     JAVA_TOOL_OPTIONS: '-Djavax.net.ssl.trustStore=/tls/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit',
     SPRING_APPLICATION_JSON: JSON.stringify({ 'kk-studio': { cluster: { 'internal-url': `https://daemon-ingress:${port}`, secret: 'distributed-cluster-test-only' } } }),
   })
-  const port = (published, host_ip = '127.0.0.1') => ({ ports: [{ published, host_ip }] })
+  const port = (published, target) => ({ ports: [{ published, target, host_ip: '127.0.0.1' }] })
   return {
     networks: Object.fromEntries(
       ['node-a-db', 'node-b-db', 'daemon-a', 'daemon-b', 'daemon-c', 'app-ingress-a', 'app-ingress-b', 'minio-ingress'].map((name) => [name, {}]),
     ),
     services: {
-      postgres: service(['node-a-db', 'node-b-db'], port(15433)),
-      minio: service(['node-a-db', 'node-b-db', 'minio-ingress'], port(19001)),
-      'http-mock': service(['node-a-db', 'node-b-db'], port(18090)),
+      postgres: service(['node-a-db', 'node-b-db'], port(15433, 5432)),
+      minio: service(['node-a-db', 'node-b-db', 'minio-ingress'], port(19001, 9000)),
+      'http-mock': service(['node-a-db', 'node-b-db'], port(18090, 8080)),
       'minio-init': service(['node-a-db']),
       'workspace-init': service(['daemon-a']),
-      'app-a': service(['node-a-db', 'daemon-a', 'app-ingress-a'], { ...port(18082), environment: appEnvironment(8444) }),
-      'app-b': service(['node-b-db', 'daemon-b', 'app-ingress-b'], { ...port(18083), environment: appEnvironment(8445) }),
+      'app-a': service(['node-a-db', 'daemon-a', 'app-ingress-a'], { ...port(18082, 8080), environment: appEnvironment(8444) }),
+      'app-b': service(['node-b-db', 'daemon-b', 'app-ingress-b'], { ...port(18083, 8080), environment: appEnvironment(8445) }),
       'daemon-a': service(['daemon-a'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-a', target: '/workspace' }, { type: 'bind', source: path.join(REPOSITORY_ROOT, 'deploy/distributed/z0-cli-env-exec.sh'), target: '/test/z0-cli-env-exec.sh', read_only: true }] }),
       'daemon-b': service(['daemon-b'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-b', target: '/workspace' }] }),
-      'daemon-ingress': service(['app-ingress-a', 'app-ingress-b', 'daemon-a', 'daemon-b', 'daemon-c'], { ports: [{ published: 18482, host_ip: '127.0.0.1' }, { published: 18483, host_ip: '127.0.0.1' }], volumes: [{ type: 'bind', target: '/tls/server.crt', read_only: true }, { type: 'bind', target: '/tls/server.key', read_only: true }] }),
+      'daemon-ingress': service(['app-ingress-a', 'app-ingress-b', 'daemon-a', 'daemon-b', 'daemon-c'], { ports: [{ published: 18482, target: 8446, host_ip: '127.0.0.1' }, { published: 18483, target: 8447, host_ip: '127.0.0.1' }], volumes: [{ type: 'bind', target: '/tls/server.crt', read_only: true }, { type: 'bind', target: '/tls/server.key', read_only: true }] }),
       'daemon-c': service(['daemon-c'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-c', target: '/workspace' }] }),
       ...overrides,
     },
@@ -389,6 +389,30 @@ function topology(overrides = {}) {
 
 test('test intent: a compliant topology passes validation', () => {
   validate(topology())
+})
+
+test('topology checks custom Compose publications against their exact targets', () => {
+  const env = { DISTRIBUTED_APP_A_PORT: '28082', DISTRIBUTED_APP_B_PORT: '28083',
+    DISTRIBUTED_HTTPS_A_PORT: '28482', DISTRIBUTED_HTTPS_B_PORT: '28483' }
+  const config = topology()
+  config.services['app-a'].ports[0].published = '28082'
+  config.services['app-b'].ports[0].published = '28083'
+  const ingress = config.services['daemon-ingress'].ports
+  ingress[0].published = '28482'
+  ingress[1].published = '28483'
+  validate(config, env)
+  assert.throws(() => validate(config, { ...env, DISTRIBUTED_APP_A_PORT: '28084' }), /app-a host ports/)
+  ingress.push({ ...ingress[0] })
+  assert.throws(() => validate(config, env), /daemon-ingress host ports/)
+  ingress.pop()
+  ingress[0].target = 8447
+  assert.throws(() => validate(config, env), /daemon-ingress host ports/)
+})
+
+test('topology rejects an incorrect container port with default host ports', () => {
+  const config = topology()
+  config.services['app-a'].ports[0].target = 8081
+  assert.throws(() => validate(config), /app-a host ports/)
 })
 
 test('test intent: an app joining the other node network is rejected', () => {

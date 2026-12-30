@@ -285,16 +285,7 @@ export async function withUiFixture(page, createFixture, test) {
 
 export async function waitForComposer(page, scope = page) {
   const composer = scope.getByRole('textbox', { name: UI_LABELS.composerInput })
-  await composer.waitFor({ state: 'visible', timeout: 15_000 })
-  await composer.evaluate((element) => element.getAttribute('contenteditable') === 'true').then(async (ready) => {
-    if (ready) return
-    await page.waitForFunction(
-      () => document.querySelector('[data-pane-active] .composer-editor, .composer-editor')
-        ?.getAttribute('contenteditable') === 'true',
-      undefined,
-      { timeout: 15_000 },
-    )
-  })
+  await composer.and(scope.locator('[contenteditable="true"]')).waitFor({ state: 'visible', timeout: 15_000 })
   return composer
 }
 
