@@ -72,15 +72,28 @@ else
 fi
 
 # 2) 构建或复用 Client Web 前端静态产物
+if [ -n "${FRONTEND_DIST_DIR:-}" ] && [ ! -f "$FRONTEND_DIST_DIR/index.html" ]; then
+  echo "ERROR: FRONTEND_DIST_DIR does not contain index.html: $FRONTEND_DIST_DIR" >&2
+  exit 1
+fi
+
+# --clean 会删除 Maven target；在其之外暂存本次打包的输入（包括调用方提供的 target 产物）。
+FRONTEND_STAGE=
+if [ "$CLEAN_BUILD" = "true" ]; then
+  mkdir -p "$REPO_ROOT/runtime/cache"
+  FRONTEND_STAGE=$(mktemp -d "$REPO_ROOT/runtime/cache/frontend-dist.XXXXXXXX")
+  trap 'rm -rf -- "$FRONTEND_STAGE"' EXIT
+fi
+
 if [ -z "${FRONTEND_DIST_DIR:-}" ]; then
-  FRONTEND_DIST_DIR="$REPO_ROOT/server/web/target/frontend-dist"
+  FRONTEND_DIST_DIR=${FRONTEND_STAGE:-"$REPO_ROOT/server/web/target/frontend-dist"}
   echo "==> Installing client/web dependencies"
   npm --prefix "$REPO_ROOT/client/web" ci
   echo "==> Building client/web into $FRONTEND_DIST_DIR"
   npm --prefix "$REPO_ROOT/client/web" run build -- --outDir "$FRONTEND_DIST_DIR" --emptyOutDir
-elif [ ! -f "$FRONTEND_DIST_DIR/index.html" ]; then
-  echo "ERROR: FRONTEND_DIST_DIR does not contain index.html: $FRONTEND_DIST_DIR" >&2
-  exit 1
+elif [ "$CLEAN_BUILD" = "true" ]; then
+  cp -R -- "$FRONTEND_DIST_DIR/." "$FRONTEND_STAGE"
+  FRONTEND_DIST_DIR=$FRONTEND_STAGE
 fi
 
 # 3) 打包 Server 发行 Fat JAR

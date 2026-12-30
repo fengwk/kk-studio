@@ -30,7 +30,7 @@ test('test intent: deploy/local/Dockerfile builds frontend, IDE static assets, a
   assert.match(DOCKERFILE, /-Dkk-studio\.ide\.static=\/build\/ide-static/u)
 })
 
-test('test intent: package-distribution.sh caches IDE static assets by manifest digest and forwards explicit Maven properties', () => {
+test('test intent: package-distribution.sh reuses cached IDE assets and supplies frontend inputs even after Maven clean', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'kk-package-dist-'))
   try {
     const repo = path.join(root, 'repo')
@@ -87,11 +87,18 @@ fi
       `#!/usr/bin/env bash
 set -eu
 printf 'MVN %s\\n' "$*" >> "$CALLS_LOG"
+for arg in "$@"; do
+  case "$arg" in
+    -Dkk-studio.frontend.dist=*) frontend_dist="\${arg#*=}" ;;
+    clean) rm -rf server/web/target ;;
+    package) cat "$frontend_dist/index.html" >> "$CALLS_LOG" ;;
+  esac
+done
 `,
     )
     chmodSync(path.join(bin, 'mvn'), 0o755)
 
-    const runOnce = (args = []) =>
+    const runOnce = (args = [], frontendDist = '') =>
       spawnSync('bash', [path.join(repo, 'scripts/dev/package-distribution.sh'), ...args], {
         cwd: repo,
         encoding: 'utf8',
@@ -101,6 +108,8 @@ printf 'MVN %s\\n' "$*" >> "$CALLS_LOG"
           JAVA_HOME_21: jdk,
           CALLS_LOG: log,
           KK_STUDIO_REPO_ROOT: repo,
+          FRONTEND_DIST_DIR: frontendDist,
+          IDE_STATIC_DIR: '',
         },
       })
 
@@ -121,6 +130,24 @@ printf 'MVN %s\\n' "$*" >> "$CALLS_LOG"
     const secondCalls = readFileSync(log, 'utf8')
     assert.match(secondCalls, /^NPM .* ci$/m)
     assert.match(secondCalls, /^MVN -f .*\/server\/pom\.xml -B -ntp -Pdistribution -DskipTests -pl web -am /m)
+
+    writeFileSync(log, '')
+    const clean = runOnce(['--clean'])
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr)
+    const cleanCalls = readFileSync(log, 'utf8')
+    assert.match(cleanCalls, /^MVN .* clean package$/m)
+    assert.match(cleanCalls, /^<!doctype html>$/m)
+
+    const prebuilt = path.join(repo, 'server/web/target/prebuilt-frontend')
+    mkdirSync(prebuilt, { recursive: true })
+    writeFileSync(path.join(prebuilt, 'index.html'), '<!-- prebuilt frontend -->\n')
+    writeFileSync(log, '')
+    const cleanWithPrebuilt = runOnce(['--all-modules', '--clean'], prebuilt)
+    assert.equal(cleanWithPrebuilt.status, 0, cleanWithPrebuilt.stdout + cleanWithPrebuilt.stderr)
+    const prebuiltCalls = readFileSync(log, 'utf8')
+    assert.doesNotMatch(prebuiltCalls, /^NPM /m)
+    assert.match(prebuiltCalls, /^MVN .* clean package$/m)
+    assert.match(prebuiltCalls, /^<!-- prebuilt frontend -->$/m)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
