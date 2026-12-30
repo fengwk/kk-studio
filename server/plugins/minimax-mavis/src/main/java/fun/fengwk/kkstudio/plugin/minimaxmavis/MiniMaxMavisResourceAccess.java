@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
@@ -12,6 +13,7 @@ import fun.fengwk.kkstudio.platform.plugin.resource.SessionResourceUri;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -37,6 +39,8 @@ public final class MiniMaxMavisResourceAccess {
 
   /** 单次调用最多暂存的媒体数量；超出的响应视为对协议契约的违背。 */
   private static final int MAX_STAGED_MEDIA = 10;
+
+  private static final int MAX_JSON_RESULT_BYTES = 512 * 1024;
 
   private static final String HTTPS_SCHEME = "https";
 
@@ -125,6 +129,10 @@ public final class MiniMaxMavisResourceAccess {
       return StagedOutputs.none();
     }
     JsonNode failedItems = failedItems(payload, capability);
+    if (failedItems != null) {
+      // 首次暂存前按实际交付的 JSON 投影检查预算。
+      checkedJson(failureProjection(failedItems));
+    }
     List<ResourceRef> staged = new ArrayList<>(mediaUris.size());
     for (int index = 0; index < mediaUris.size(); index++) {
       staged.add(
@@ -135,6 +143,26 @@ public final class MiniMaxMavisResourceAccess {
               beforeRequest));
     }
     return new StagedOutputs(staged, failedItems);
+  }
+
+  static ObjectNode failureProjection(JsonNode failedItems) {
+    ObjectNode failure = JsonNodeFactory.instance.objectNode();
+    failure.set("failed_items", failedItems);
+    return failure;
+  }
+
+  static String checkedJson(JsonNode payload) {
+    String json = payload.toString();
+    if (json.getBytes(StandardCharsets.UTF_8).length > MAX_JSON_RESULT_BYTES) {
+      throw new ResponseTooLargeException();
+    }
+    return json;
+  }
+
+  static final class ResponseTooLargeException extends MavisProtocolException {
+    ResponseTooLargeException() {
+      super("MiniMax Mavis response exceeds the tool result budget");
+    }
   }
 
   private static List<URI> mediaUris(JsonNode payload, MavisCapability capability) {

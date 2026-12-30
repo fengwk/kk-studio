@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
@@ -20,7 +18,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -72,9 +69,6 @@ public final class MiniMaxMavisTool implements PluginTool {
 
   /** 响应过大，无法作为结果投影。 */
   private static final String CODE_RESPONSE_TOO_LARGE = "MAVIS_RESPONSE_TOO_LARGE";
-
-  /** 结果是 JSON 内容时的 UTF-8 字节上限；超出即确定性失败，不做静默截断。 */
-  private static final int MAX_JSON_RESULT_BYTES = 512 * 1024;
 
   private final MavisCapability capability;
   private final Definition definition;
@@ -147,6 +141,8 @@ public final class MiniMaxMavisTool implements PluginTool {
     } catch (PluginResourceUnavailableException error) {
       interruptIfRequested();
       return errorResult(CODE_RESOURCE_UNAVAILABLE, error.getMessage());
+    } catch (MiniMaxMavisResourceAccess.ResponseTooLargeException error) {
+      return errorResult(CODE_RESPONSE_TOO_LARGE, error.getMessage());
     } catch (MavisException error) {
       interruptIfRequested();
       return errorResult(CODE_CALL_FAILED, error.getMessage());
@@ -234,19 +230,14 @@ public final class MiniMaxMavisTool implements PluginTool {
       contents.add(new ResourceResultContent(ref));
     }
     if (staged.failedItems() != null) {
-      ObjectNode failure = JsonNodeFactory.instance.objectNode();
-      failure.set("failed_items", staged.failedItems());
+      JsonNode failure = MiniMaxMavisResourceAccess.failureProjection(staged.failedItems());
       contents.add(new JsonResultContent(failure.toString()));
     }
     return new Result(contents, false);
   }
 
   private static Result jsonResult(JsonNode payload) {
-    String json = payload.toString();
-    if (json.getBytes(StandardCharsets.UTF_8).length > MAX_JSON_RESULT_BYTES) {
-      return errorResult(
-          CODE_RESPONSE_TOO_LARGE, "MiniMax Mavis response exceeds the tool result budget");
-    }
+    String json = MiniMaxMavisResourceAccess.checkedJson(payload);
     return new Result(List.of(new JsonResultContent(json)), false);
   }
 

@@ -143,8 +143,13 @@ public final class MavisClient {
     if (token == null || !token.isTextual() || token.textValue().isBlank()) {
       throw new MavisProtocolException(RENEWAL_CONTEXT + " response did not contain a token");
     }
-    return MavisCredential.fromJwt(
-        token.textValue().strip(), credential.region(), clock.instant(), credential.clientUuid());
+    try {
+      return MavisCredential.fromJwt(
+          token.textValue(), credential.region(), clock.instant(), credential.clientUuid());
+    } catch (MavisAuthException unusable) {
+      // 新材料不可用不能证明网关拒绝了旧凭据。
+      throw new MavisProtocolException(RENEWAL_CONTEXT + " response contained an unusable token");
+    }
   }
 
   /** 发送一次请求并完成 HTTP 状态与 JSON 顶层形状校验，不检查业务状态。 */

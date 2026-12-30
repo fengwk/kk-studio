@@ -280,6 +280,16 @@ class MavisClientTest {
         new BigDecimal("0.12345678901234567890123456789"), free.path("precise").decimalValue());
   }
 
+  @Test
+  void invokeRejectsNonzeroStatusBelowDoubleRange() {
+    RecordingTransport transport =
+        new RecordingTransport().responder("{\"base_resp\":{\"status_code\":1e-324}}");
+    assertThrows(
+        MavisBusinessException.class,
+        () -> client(transport).invoke(credential(), MavisCapability.WEB_SEARCH, json("{}")));
+    transport.onlyRequest();
+  }
+
   /** 非 object 参数或非 object 响应都不会被接受。 */
   @Test
   void invokeRequiresObjectArgumentsAndObjectResponse() {
@@ -575,14 +585,12 @@ class MavisClientTest {
             client(new RecordingTransport().responder("{\"data\":{\"token\":\" \"}}"))
                 .renew(credential()));
 
-    // 新 token 的本地时限同样被校验；不透明 token 视为认证失败。
-    assertThrows(
-        MavisAuthException.class,
-        () ->
-            client(
-                    new RecordingTransport()
-                        .responder("{\"data\":{\"token\":\"" + OPAQUE_TOKEN + "\"}}"))
-                .renew(credential()));
+    RecordingTransport unusable =
+        new RecordingTransport().responder("{\"data\":{\"token\":\"" + OPAQUE_TOKEN + "\"}}");
+    MavisProtocolException error =
+        assertThrows(MavisProtocolException.class, () -> client(unusable).renew(credential()));
+    assertFalse(error.getMessage().contains(OPAQUE_TOKEN));
+    unusable.onlyRequest();
 
     MavisTransportException transportError =
         assertThrows(
