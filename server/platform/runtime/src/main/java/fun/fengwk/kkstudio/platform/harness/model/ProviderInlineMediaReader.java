@@ -56,20 +56,10 @@ final class ProviderInlineMediaReader {
       StorageBlob blob,
       ModelInputModality modality,
       Budget budget) {
-    ProviderInlineBlobReader.Limits limits = blobReader.limits();
-    if (blob.getSizeBytes() < 0 || blob.getSizeBytes() > limits.maxBlobBytes()) {
-      throw new IllegalArgumentException(
-          "blob size "
-              + blob.getSizeBytes()
-              + " bytes is outside the allowed inline range 0.."
-              + limits.maxBlobBytes()
-              + " bytes");
-    }
     if (modality == ModelInputModality.IMAGE) {
       return image(resource, blob, budget).block();
     }
-    long required =
-        ProviderInlineBlobReader.estimatedDataUriChars(blob.getMediaType(), blob.getSizeBytes());
+    long required = blobReader.inlineChars(blob.getMediaType(), blob.getSizeBytes());
     // 先按完整 Base64 长度记账再读取；读取器校验实际长度，任一失败都会终止整个 attempt 物化。
     budget.reserve(required);
     String source =
@@ -82,11 +72,10 @@ final class ProviderInlineMediaReader {
     };
   }
 
-  /** 图片按冻结档位取得模型视图：先按视图的确定大小记账，再读取其字节；上传时已缩放的图片直接使用原字节。 */
+  /** 图片按冻结档位取得模型视图；已知大小先检查预算，冷缩放按实际产物记账。 */
   Projection image(ProviderResourceBlock resource, StorageBlob blob, Budget budget) {
     if (resource.displayWidth() != null) {
-      long required =
-          ProviderInlineBlobReader.estimatedDataUriChars(blob.getMediaType(), blob.getSizeBytes());
+      long required = blobReader.inlineChars(blob.getMediaType(), blob.getSizeBytes());
       budget.reserve(required);
       String source =
           blobReader.readDataUri(blob.getId(), blob.getMediaType(), blob.getSizeBytes(), required);
@@ -103,13 +92,26 @@ final class ProviderInlineMediaReader {
     // 未指定图片档位的媒体按系统设置的默认档位；显式档位保持冻结值。
     ImageInputTier tier =
         resource.imageTier() == null ? defaultImageTier.get() : resource.imageTier();
-    ProviderImageModelViewService.ModelView view =
-        imageModelViewService.resolve(blob.getId(), blob.getMediaType(), blob.getSizeBytes(), tier);
-    long required =
-        ProviderInlineBlobReader.estimatedDataUriChars(view.mediaType(), view.sizeBytes());
+    if (tier.isOriginal()) {
+      budget.check(blobReader.inlineChars(blob.getMediaType(), blob.getSizeBytes()));
+    } else {
+      // 缩放结果只能是非空 PNG/JPEG；未知是否缩放时只排除连最小输出都容不下的预算。
+      long originalMinimum =
+          ProviderInlineBlobReader.estimatedDataUriChars(
+              blob.getMediaType(), Math.min(blob.getSizeBytes(), 1));
+      long scaledMinimum = ProviderInlineBlobReader.estimatedDataUriChars("image/png", 1);
+      budget.check(Math.min(originalMinimum, scaledMinimum));
+    }
+    ProviderImageModelViewService.ResolvedView resolved =
+        imageModelViewService.resolveForInline(
+            blob.getId(), blob.getMediaType(), blob.getSizeBytes(), tier, blobReader, budget);
+    ProviderImageModelViewService.ModelView view = resolved.view();
+    long required = blobReader.inlineChars(view.mediaType(), view.sizeBytes());
     budget.reserve(required);
-    String source =
-        blobReader.readDataUri(view.blobId(), view.mediaType(), view.sizeBytes(), required);
+    String source = resolved.dataUri();
+    if (source == null) {
+      source = blobReader.readDataUri(view.blobId(), view.mediaType(), view.sizeBytes(), required);
+    }
     return new Projection(
         new ProviderImageBlock(view.mediaType(), source),
         new ProviderInlineBlobReader.ImageDimensions(
@@ -131,6 +133,11 @@ final class ProviderInlineMediaReader {
     }
 
     private void reserve(long chars) {
+      check(chars);
+      usedChars += chars;
+    }
+
+    void check(long chars) {
       if (chars > maxChars - usedChars) {
         throw new IllegalArgumentException(
             "request inline data URI payload must not exceed "
@@ -139,7 +146,6 @@ final class ProviderInlineMediaReader {
                 + chars
                 + " more characters");
       }
-      usedChars += chars;
     }
   }
 

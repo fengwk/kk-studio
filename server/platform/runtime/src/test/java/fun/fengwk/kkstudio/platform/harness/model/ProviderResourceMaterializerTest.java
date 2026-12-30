@@ -695,10 +695,18 @@ class ProviderResourceMaterializerTest {
     ProviderImageModelViewService modelViewService = mock(ProviderImageModelViewService.class);
     Long viewBlobId = OTHER_BLOB_ID;
     when(blobManager.getBlob(BLOB_ID)).thenReturn(activeBlob("image/png", BYTES.length));
-    when(modelViewService.resolve(BLOB_ID, "image/png", BYTES.length, ImageInputTier.P720))
+    when(modelViewService.resolveForInline(
+            eq(BLOB_ID),
+            eq("image/png"),
+            eq((long) BYTES.length),
+            eq(ImageInputTier.P720),
+            any(),
+            any()))
         .thenReturn(
-            new ProviderImageModelViewService.ModelView(
-                viewBlobId, "image/png", BYTES.length, 4000, 2000, 1280, 640, true));
+            new ProviderImageModelViewService.ResolvedView(
+                new ProviderImageModelViewService.ModelView(
+                    viewBlobId, "image/png", BYTES.length, 4000, 2000, 1280, 640, true),
+                null));
     stubContent(contentService, viewBlobId, "image/png", BYTES);
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(

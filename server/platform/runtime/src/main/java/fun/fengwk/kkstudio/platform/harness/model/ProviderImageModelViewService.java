@@ -59,48 +59,79 @@ public final class ProviderImageModelViewService {
    */
   public ModelView resolve(
       Long sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
+    return resolve(sourceBlobId, mediaType, sizeBytes, tier, null).view();
+  }
+
+  ResolvedView resolveForInline(
+      Long sourceBlobId,
+      String mediaType,
+      long sizeBytes,
+      ImageInputTier tier,
+      ProviderInlineBlobReader reader,
+      ProviderInlineMediaReader.Budget budget) {
+    return resolve(sourceBlobId, mediaType, sizeBytes, tier, new InlineRequest(reader, budget));
+  }
+
+  private ResolvedView resolve(
+      Long sourceBlobId,
+      String mediaType,
+      long sizeBytes,
+      ImageInputTier tier,
+      InlineRequest inline) {
     Objects.requireNonNull(sourceBlobId, "sourceBlobId");
     Objects.requireNonNull(mediaType, "mediaType");
     Objects.requireNonNull(tier, "tier");
     UnscaledKey key = new UnscaledKey(sourceBlobId, mediaType, sizeBytes, tier);
     ModelView unscaled = unscaledViews.getIfPresent(key);
     if (unscaled != null) {
-      return unscaled;
+      return new ResolvedView(unscaled, null);
     }
     if (!tier.isOriginal()) {
       StorageBlobRepository.ImageModelView stored =
           blobRepository.getImageModelView(sourceBlobId, tier);
       if (stored != null) {
-        return storedView(stored);
+        return new ResolvedView(storedView(stored), null);
       }
     }
 
+    // 冷路径持有原有许可直至用完字节，不在闸门外堆积已读原图或待内联的缩放产物。
+    return ProviderInlineBlobReader.withDownloadPermit(
+        ProviderInlineBlobReader.DEFAULT_DOWNLOADS, () -> createView(key, inline));
+  }
+
+  private ResolvedView createView(UnscaledKey key, InlineRequest inline) {
     ProviderImageScaler.Scaled scaled =
-        ProviderInlineBlobReader.withDownloadPermit(
-            ProviderInlineBlobReader.DEFAULT_DOWNLOADS,
-            () -> scaleSource(sourceBlobId, mediaType, sizeBytes, tier));
+        scaleSource(key.sourceBlobId(), key.mediaType(), key.sizeBytes(), key.tier());
+    long chars = 0L;
+    if (inline != null) {
+      chars = inline.reader().inlineChars(scaled.mediaType(), scaled.bytes().length);
+      inline.budget().check(chars);
+    }
     if (!scaled.resized()) {
       ModelView view =
           new ModelView(
-              sourceBlobId,
-              mediaType,
-              sizeBytes,
+              key.sourceBlobId(),
+              key.mediaType(),
+              key.sizeBytes(),
               scaled.originalWidth(),
               scaled.originalHeight(),
               scaled.width(),
               scaled.height(),
               false);
+      ResolvedView result = withLoadedBytes(view, inline, scaled.bytes(), chars);
       unscaledViews.put(key, view);
-      return view;
+      return result;
     }
 
-    String filename = filename(sourceBlobId, tier, scaled.mediaType());
+    String filename = filename(key.sourceBlobId(), key.tier(), scaled.mediaType());
     StorageUploadService.StagedUpload staged =
         uploadService.stage(
             filename, scaled.mediaType(), new ByteArrayInputStream(scaled.bytes()), maxBlobBytes);
+    ModelView view;
     try {
-      return transactionTemplate.execute(
-          status -> registerOrReuse(sourceBlobId, tier, scaled, staged));
+      view =
+          transactionTemplate.execute(
+              status -> registerOrReuse(key.sourceBlobId(), key.tier(), scaled, staged));
     } catch (RuntimeException | Error failure) {
       try {
         uploadService.delete(staged.uploadId());
@@ -109,6 +140,25 @@ public final class ProviderImageModelViewService {
       }
       throw failure;
     }
+    // 同档位可能已由另一调用登记。只有最终视图仍指向本次 stage 的同一 Blob 才能复用字节。
+    if (!view.blobId().equals(staged.blobId())
+        || !view.mediaType().equals(scaled.mediaType())
+        || view.sizeBytes() != scaled.bytes().length) {
+      return new ResolvedView(view, null);
+    }
+    return withLoadedBytes(view, inline, scaled.bytes(), chars);
+  }
+
+  private static ResolvedView withLoadedBytes(
+      ModelView view, InlineRequest inline, byte[] bytes, long chars) {
+    String dataUri =
+        inline == null
+            ? null
+            : inline
+                .reader()
+                .encodeLoadedDataUri(
+                    view.blobId(), view.mediaType(), view.sizeBytes(), chars, bytes);
+    return new ResolvedView(view, dataUri);
   }
 
   private ProviderImageScaler.Scaled scaleSource(
@@ -178,6 +228,12 @@ public final class ProviderImageModelViewService {
     String extension = "image/jpeg".equals(mediaType) ? ".jpg" : ".png";
     return IMAGE_VIEW_NAME_PREFIX + sourceBlobId + "-" + tier.wireName() + extension;
   }
+
+  private record InlineRequest(
+      ProviderInlineBlobReader reader, ProviderInlineMediaReader.Budget budget) {}
+
+  /** 仅本次物化可复用的 URI；持久及未缩放元数据缓存不保存该值。 */
+  record ResolvedView(ModelView view, String dataUri) {}
 
   private record UnscaledKey(
       Long sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {}

@@ -117,6 +117,28 @@ class ProviderInlineBlobReaderTest {
   }
 
   @Test
+  void loadedBytesStillRequireBothInlineLimitsAndTheDeclaredLength() {
+    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
+    ProviderInlineBlobReader smallReader =
+        reader(limits(builder().maxBlobBytes(BYTES.length - 1)), Ticker.systemTicker());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            smallReader.encodeLoadedDataUri(
+                BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length(), BYTES));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            reader.encodeLoadedDataUri(
+                BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length() - 1, BYTES));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            reader.encodeLoadedDataUri(
+                BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length(), new byte[1]));
+  }
+
+  @Test
   void weightBudgetBoundsRetainedEntries() {
     Long otherBlobId = 2L;
     stub(BLOB_ID, BYTES);

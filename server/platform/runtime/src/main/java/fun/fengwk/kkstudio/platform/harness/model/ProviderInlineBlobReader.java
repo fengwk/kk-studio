@@ -85,29 +85,8 @@ final class ProviderInlineBlobReader {
    */
   String readDataUri(Long blobId, String mediaType, long sizeBytes, long maxDataUriChars) {
     Objects.requireNonNull(blobId, "blobId");
-    if (maxDataUriChars <= 0L) {
-      throw new IllegalArgumentException("maxDataUriChars must be positive");
-    }
-    String safeMediaType = requireSafeMediaType(mediaType);
-    if (sizeBytes < 0L || sizeBytes > limits.maxBlobBytes()) {
-      throw new IllegalArgumentException(
-          "blob size "
-              + sizeBytes
-              + " bytes is outside the allowed inline range 0.."
-              + limits.maxBlobBytes()
-              + " bytes");
-    }
-    // 字符数是声明的确定函数：读取前就能给出精确的预算错误。
-    long exactChars = estimatedDataUriChars(safeMediaType, sizeBytes);
-    if (exactChars > maxDataUriChars) {
-      throw new IllegalArgumentException(
-          "inline data URI requires "
-              + exactChars
-              + " characters but only "
-              + maxDataUriChars
-              + " are allowed");
-    }
-    BlobKey key = new BlobKey(blobId, safeMediaType, sizeBytes);
+    long exactChars = requireInlineSize(mediaType, sizeBytes, maxDataUriChars);
+    BlobKey key = new BlobKey(blobId, mediaType, sizeBytes);
     if (accountedWeight(exactChars) > limits.maxCacheEntryWeightBytes()) {
       // 大对象不进入缓存，避免单条目挤占缓存预算；仍走同一并发闸门与同一套校验。
       return load(key);
@@ -134,9 +113,53 @@ final class ProviderInlineBlobReader {
     }
   }
 
-  /** 当前生效的读取上限；物化器在读取前据此给出显式的大小错误。 */
-  Limits limits() {
-    return limits;
+  /** 已在下载闸门内取得并核实 Blob 身份的字节，编码后可回填现有的有界缓存。 */
+  String encodeLoadedDataUri(
+      Long blobId, String mediaType, long sizeBytes, long maxDataUriChars, byte[] bytes) {
+    Objects.requireNonNull(blobId, "blobId");
+    long exactChars = requireInlineSize(mediaType, sizeBytes, maxDataUriChars);
+    if (bytes.length != sizeBytes) {
+      throw new IllegalStateException("blob content length mismatch for " + blobId);
+    }
+    String result = encode(mediaType, bytes);
+    if (accountedWeight(exactChars) <= limits.maxCacheEntryWeightBytes()) {
+      // 持有许可时不等待已有的并发加载（加载者可能正等待同一个闸门）。
+      cache
+          .asMap()
+          .putIfAbsent(
+              new BlobKey(blobId, mediaType, sizeBytes),
+              CompletableFuture.completedFuture(new ReadResult(result, null)));
+    }
+    return result;
+  }
+
+  private long requireInlineSize(String mediaType, long sizeBytes, long maxDataUriChars) {
+    if (maxDataUriChars <= 0L) {
+      throw new IllegalArgumentException("maxDataUriChars must be positive");
+    }
+    long exactChars = inlineChars(mediaType, sizeBytes);
+    if (exactChars > maxDataUriChars) {
+      throw new IllegalArgumentException(
+          "inline data URI requires "
+              + exactChars
+              + " characters but only "
+              + maxDataUriChars
+              + " are allowed");
+    }
+    return exactChars;
+  }
+
+  long inlineChars(String mediaType, long sizeBytes) {
+    String safeMediaType = requireSafeMediaType(mediaType);
+    if (sizeBytes < 0L || sizeBytes > limits.maxBlobBytes()) {
+      throw new IllegalArgumentException(
+          "blob size "
+              + sizeBytes
+              + " bytes is outside the allowed inline range 0.."
+              + limits.maxBlobBytes()
+              + " bytes");
+    }
+    return estimatedDataUriChars(safeMediaType, sizeBytes);
   }
 
   /** 测试观测点：立即执行 Caffeine 的挂起维护，让权重淘汰结果可观测。 */
@@ -151,11 +174,15 @@ final class ProviderInlineBlobReader {
           StorageBlobContent content =
               contentService.readBlobContent(
                   key.blobId(), limits.maxBlobBytes(), ReadDeadline.after(Duration.ofSeconds(30)));
-          return DATA_URI_PREFIX
-              + key.mediaType()
-              + DATA_URI_SUFFIX
-              + Base64.getEncoder().encodeToString(requireAuthoritativeBytes(key, content));
+          return encode(key.mediaType(), requireAuthoritativeBytes(key, content));
         });
+  }
+
+  private static String encode(String mediaType, byte[] bytes) {
+    return DATA_URI_PREFIX
+        + mediaType
+        + DATA_URI_SUFFIX
+        + Base64.getEncoder().encodeToString(bytes);
   }
 
   static <T> T withDownloadPermit(Semaphore downloads, Supplier<T> read) {
