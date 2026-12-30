@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
-import java.util.UUID;
-
 /** Public workspace capability, state, historical checkpoint and baseline rebuild endpoints. */
 @RestController
 public class ChatSpaceWorkspaceController {
@@ -27,13 +25,13 @@ public class ChatSpaceWorkspaceController {
 
   @GetMapping("/api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability")
   public ChatSpaceWorkspaceCapabilityDTO capability(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID environmentId) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long environmentId) {
     return workspaces.capability(actor.userId(), spaceId, environmentId);
   }
 
   @GetMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace")
   public ChatSpaceThreadWorkspaceDTO workspace(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID threadId) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
     return workspaces.workspace(actor.userId(), spaceId, threadId);
   }
 
@@ -41,8 +39,8 @@ public class ChatSpaceWorkspaceController {
   @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild")
   public ChatSpaceThreadWorkspaceDTO rebuild(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID threadId,
+      @PathVariable Long spaceId,
+      @PathVariable Long threadId,
       @RequestBody(required = false) ChatSpaceWorkspaceRebuildDTO request) {
     if (request == null || !Boolean.TRUE.equals(request.confirm())) {
       throw DomainException.validation("confirm", "Rebuild requires confirm=true");
@@ -54,9 +52,9 @@ public class ChatSpaceWorkspaceController {
       "/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/checkpoints/{turnEndEntryId}")
   public ChatSpaceWorkspaceCheckpointDTO checkpoint(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID threadId,
-      @PathVariable UUID turnEndEntryId) {
+      @PathVariable Long spaceId,
+      @PathVariable Long threadId,
+      @PathVariable Long turnEndEntryId) {
     return workspaces.checkpoint(actor.userId(), spaceId, threadId, turnEndEntryId);
   }
 }

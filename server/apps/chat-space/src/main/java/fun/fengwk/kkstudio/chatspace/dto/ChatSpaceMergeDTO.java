@@ -2,12 +2,10 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.UUID;
-
 public record ChatSpaceMergeDTO(
-    UUID id,
-    UUID sourceThreadId,
-    UUID targetThreadId,
+    Long id,
+    Long sourceThreadId,
+    Long targetThreadId,
     ChatSpaceMergeStatus status,
     @Nullable String sourceCommit,
     @Nullable String targetBefore,

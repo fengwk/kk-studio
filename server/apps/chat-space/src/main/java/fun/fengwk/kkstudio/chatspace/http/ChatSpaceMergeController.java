@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStateDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
-import java.util.UUID;
-
 /** User-initiated workspace merge status and idempotent start endpoints. */
 @RestController
 public class ChatSpaceMergeController {
@@ -27,15 +25,15 @@ public class ChatSpaceMergeController {
 
   @GetMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge")
   public ChatSpaceMergeStateDTO status(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID threadId) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
     return merges.status(actor.userId(), spaceId, threadId);
   }
 
   @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge")
   public ChatSpaceMergeDTO start(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID threadId,
+      @PathVariable Long spaceId,
+      @PathVariable Long threadId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody ChatSpaceMergeCreateDTO request) {
     return merges.start(actor.userId(), spaceId, threadId, ChatSpaceInput.uuid(key), request);

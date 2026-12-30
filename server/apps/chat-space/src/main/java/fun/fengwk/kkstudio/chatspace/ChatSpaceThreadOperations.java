@@ -7,14 +7,12 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
 
 /**
  * Persistent per-Thread operation occupancy. Rows commit before host I/O and are released later;
@@ -37,7 +35,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   /** Fails with 409 if any operation currently occupies this Thread. */
   @Override
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-  public void requireFree(UUID threadId) {
+  public void requireFree(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     boolean occupied =
         jdbc.sql("select 1 from chat_space_thread_operation where thread_id = :thread")
@@ -52,20 +50,20 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
 
   /**
    * Atomically occupies all given Threads for one operation inside the current transaction. Rows
-   * are inserted in ascending database UUID order; any conflict rolls back the whole set.
+   * are inserted in ascending database numeric order; any conflict rolls back the whole set.
    */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void acquire(UUID actor, UUID spaceId, UUID operationId, String kind, List<UUID> threads) {
+  public void acquire(Long actor, Long spaceId, Long operationId, String kind, List<Long> threads) {
     Objects.requireNonNull(actor, "actor");
     Objects.requireNonNull(spaceId, "spaceId");
     Objects.requireNonNull(operationId, "operationId");
     if (kind == null || !ALLOWED_KINDS.contains(kind) || threads == null || threads.isEmpty()) {
       throw new IllegalArgumentException("Invalid thread operation occupancy request");
     }
-    var ordered = new TreeSet<>(UuidOrder.COMPARATOR);
+    var ordered = new TreeSet<Long>();
     ordered.addAll(threads);
     try {
-      for (UUID threadId : ordered) {
+      for (Long threadId : ordered) {
         jdbc.sql(
                 """
                 insert into chat_space_thread_operation
@@ -86,7 +84,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
 
   /** Releases only the rows owned by this operation instance; returns released row count. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public int release(UUID operationId) {
+  public int release(Long operationId) {
     Objects.requireNonNull(operationId, "operationId");
     return jdbc.sql("delete from chat_space_thread_operation where operation_id = :operation")
         .param("operation", operationId)
@@ -94,7 +92,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-  public long countOwned(UUID operationId) {
+  public long countOwned(Long operationId) {
     Objects.requireNonNull(operationId, "operationId");
     return jdbc.sql(
             "select count(*) from chat_space_thread_operation where operation_id = :operation")
@@ -104,18 +102,18 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-  public UUID rebuildOperationAt(UUID threadId) {
+  public Long rebuildOperationAt(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return jdbc.sql(
             "select operation_id from chat_space_thread_operation where thread_id = :thread and kind = 'WORKSPACE_REBUILD'")
         .param("thread", threadId)
-        .query(UUID.class)
+        .query(Long.class)
         .optional()
         .orElse(null);
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public int reassign(UUID fromOperationId, UUID toOperationId) {
+  public int reassign(Long fromOperationId, Long toOperationId) {
     Objects.requireNonNull(fromOperationId, "fromOperationId");
     Objects.requireNonNull(toOperationId, "toOperationId");
     return jdbc.sql(

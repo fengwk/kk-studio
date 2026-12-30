@@ -1,76 +1,114 @@
 package fun.fengwk.kkstudio.chatspace;
 
-import org.jspecify.annotations.Nullable;
-
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
-/**
- * Strict --flag value string pairs for workspace CLI operations; unknown or duplicate flags fail.
- */
 final class WorkspaceOperationArgs {
   private WorkspaceOperationArgs() {}
 
-  record Checkpoint(UUID thread, UUID entry) {}
+  record Checkpoint(Long thread, Long entry) {}
 
-  record Diff(UUID thread, UUID from, UUID to) {}
+  record Diff(Long thread, Long from, Long to) {}
 
-  static @Nullable UUID inspect(List<String> args) {
-    if (args.size() != 2 || !"--thread".equals(args.get(0))) {
+  record Rebuild(Long thread, UUID confirmation) {}
+
+  record Merge(Long target, UUID key, ChatSpaceMergeCreateDTO request) {}
+
+  private static Long id(String value) {
+    try {
+      return DecimalLongs.parsePositive(value, "id");
+    } catch (IllegalArgumentException invalid) {
       return null;
     }
-    return Uuids.parseCanonicalOrNull(args.get(1));
   }
 
-  static @Nullable Checkpoint checkpoint(List<String> args) {
-    UUID thread = null;
-    UUID entry = null;
-    if (args.size() != 4) {
+  static Long inspect(List<String> args, Long root) {
+    return switch (args.size()) {
+      case 0 -> root;
+      case 1 -> id(args.getFirst());
+      default -> null;
+    };
+  }
+
+  static Checkpoint checkpoint(List<String> args, Long root) {
+    int offset = args.size() - 2;
+    if (offset < 0 || offset > 1 || !"--entry".equals(args.get(offset))) {
       return null;
     }
-    for (int i = 0; i < args.size(); i += 2) {
-      UUID value = Uuids.parseCanonicalOrNull(args.get(i + 1));
-      if (value == null) {
-        return null;
-      }
-      if ("--thread".equals(args.get(i)) && thread == null) {
-        thread = value;
-      } else if ("--entry".equals(args.get(i)) && entry == null) {
-        entry = value;
-      } else {
-        return null;
-      }
-    }
+    Long thread = inspect(args.subList(0, offset), root);
+    Long entry = id(args.getLast());
     return thread == null || entry == null ? null : new Checkpoint(thread, entry);
   }
 
-  static @Nullable Diff diff(List<String> args) {
-    UUID thread = null;
-    UUID from = null;
-    UUID to = null;
-    if (args.size() != 6) {
+  static Diff diff(List<String> args, Long root) {
+    int offset = args.size() - 4;
+    if (offset < 0 || offset > 1) {
       return null;
     }
+    Long thread = inspect(args.subList(0, offset), root);
+    var flags = pairs(args.subList(offset, args.size()));
+    Long from = id(flags.get("--from"));
+    Long to = id(flags.get("--to"));
+    return thread == null || from == null || to == null ? null : new Diff(thread, from, to);
+  }
+
+  static Rebuild rebuild(List<String> args) {
+    if (args.size() != 1 && args.size() != 3) {
+      return null;
+    }
+    Long thread = id(args.getFirst());
+    if (thread == null) {
+      return null;
+    }
+    if (args.size() == 1) {
+      return new Rebuild(thread, null);
+    }
+    UUID token = Uuids.parseCanonicalOrNull(args.getLast());
+    return token != null && "--confirmation".equals(args.get(1))
+        ? new Rebuild(thread, token)
+        : null;
+  }
+
+  static Merge merge(List<String> args) {
+    if (args.size() != 12) {
+      return null;
+    }
+    var flags = pairs(args);
+    if (!flags
+        .keySet()
+        .equals(Set.of("--from", "--to", "--from-head", "--to-head", "--message", "--key"))) {
+      return null;
+    }
+    Long from = id(flags.get("--from"));
+    Long to = id(flags.get("--to"));
+    Long sourceHead = id(flags.get("--from-head"));
+    Long targetHead = id(flags.get("--to-head"));
+    UUID key = Uuids.parseCanonicalOrNull(flags.get("--key"));
+    String message = flags.get("--message");
+    if (from == null
+        || to == null
+        || from.equals(to)
+        || sourceHead == null
+        || targetHead == null
+        || key == null
+        || message.isBlank()) {
+      return null;
+    }
+    return new Merge(to, key, new ChatSpaceMergeCreateDTO(from, sourceHead, targetHead, message));
+  }
+
+  private static Map<String, String> pairs(List<String> args) {
+    Map<String, String> flags = new HashMap<>();
     for (int i = 0; i < args.size(); i += 2) {
-      UUID value = Uuids.parseCanonicalOrNull(args.get(i + 1));
-      if (value == null) {
-        return null;
-      }
-      if ("--thread".equals(args.get(i)) && thread == null) {
-        thread = value;
-      } else if ("--from".equals(args.get(i)) && from == null) {
-        from = value;
-      } else if ("--to".equals(args.get(i)) && to == null) {
-        to = value;
-      } else {
-        return null;
-      }
+      flags.put(args.get(i), args.get(i + 1));
     }
-    if (thread == null || from == null || to == null) {
-      return null;
-    }
-    return new Diff(thread, from, to);
+    return flags;
   }
 }

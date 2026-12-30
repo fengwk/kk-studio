@@ -21,21 +21,21 @@ public class ChatSpaceMergeStore {
           + "agent_id, instructions, status, control_id, prepare_attempt, reason, request_hash";
 
   public record Row(
-      UUID id,
-      UUID spaceId,
-      UUID sessionId,
-      UUID actor,
-      UUID sourceThreadId,
-      UUID targetThreadId,
-      UUID sourceHeadEntryId,
-      UUID targetHeadEntryId,
+      Long id,
+      Long spaceId,
+      Long sessionId,
+      Long actor,
+      Long sourceThreadId,
+      Long targetThreadId,
+      Long sourceHeadEntryId,
+      Long targetHeadEntryId,
       @Nullable String sourceCommit,
       @Nullable String targetBefore,
       @Nullable String targetAfter,
-      UUID agentId,
+      Long agentId,
       String instructions,
       ChatSpaceMergeStatus status,
-      @Nullable UUID controlId,
+      @Nullable Long controlId,
       int prepareAttempt,
       @Nullable String reason,
       String requestHash) {}
@@ -71,21 +71,21 @@ public class ChatSpaceMergeStore {
         .update();
   }
 
-  public Optional<Row> findById(UUID id) {
+  public Optional<Row> findById(Long id) {
     return jdbc.sql("select " + COLUMNS + " from chat_space_merge where id = :id")
         .param("id", id)
         .query(ChatSpaceMergeStore::map)
         .optional();
   }
 
-  public Optional<Row> lockById(UUID id) {
+  public Optional<Row> lockById(Long id) {
     return jdbc.sql("select " + COLUMNS + " from chat_space_merge where id = :id for update")
         .param("id", id)
         .query(ChatSpaceMergeStore::map)
         .optional();
   }
 
-  public Optional<Row> findByKey(UUID spaceId, UUID key) {
+  public Optional<Row> findByKey(Long spaceId, UUID key) {
     return jdbc.sql(
             "select "
                 + COLUMNS
@@ -96,7 +96,7 @@ public class ChatSpaceMergeStore {
         .optional();
   }
 
-  public Optional<Row> findLatest(UUID spaceId, UUID sessionId, UUID threadId, boolean active) {
+  public Optional<Row> findLatest(Long spaceId, Long sessionId, Long threadId, boolean active) {
     String predicate =
         active
             ? "and status in ('PREPARING', 'EXECUTING')"
@@ -115,7 +115,7 @@ public class ChatSpaceMergeStore {
         .optional();
   }
 
-  public void setSnapshots(UUID id, String sourceCommit, String targetBefore) {
+  public void setSnapshots(Long id, String sourceCommit, String targetBefore) {
     jdbc.sql(
             """
             update chat_space_merge
@@ -129,7 +129,7 @@ public class ChatSpaceMergeStore {
         .update();
   }
 
-  public int markExecuting(UUID id, UUID controlId) {
+  public int markExecuting(Long id, Long controlId) {
     return jdbc.sql(
             """
             update chat_space_merge
@@ -141,7 +141,7 @@ public class ChatSpaceMergeStore {
         .update();
   }
 
-  public void setPrepareAttempt(UUID id, int attempt) {
+  public void setPrepareAttempt(Long id, int attempt) {
     jdbc.sql(
             """
             update chat_space_merge
@@ -153,7 +153,7 @@ public class ChatSpaceMergeStore {
         .update();
   }
 
-  public int failPreparing(UUID id, String reason) {
+  public int failPreparing(Long id, String reason) {
     return jdbc.sql(
             """
             update chat_space_merge
@@ -166,7 +166,7 @@ public class ChatSpaceMergeStore {
   }
 
   public int settleExecuting(
-      UUID id, ChatSpaceMergeStatus status, @Nullable String targetAfter, @Nullable String reason) {
+      Long id, ChatSpaceMergeStatus status, @Nullable String targetAfter, @Nullable String reason) {
     return jdbc.sql(
             """
             update chat_space_merge
@@ -181,7 +181,7 @@ public class ChatSpaceMergeStore {
         .update();
   }
 
-  public boolean hasOccupancy(UUID operationId, UUID sourceThreadId, UUID targetThreadId) {
+  public boolean hasOccupancy(Long operationId, Long sourceThreadId, Long targetThreadId) {
     long total =
         jdbc.sql("select count(*) from chat_space_thread_operation where operation_id = :operation")
             .param("operation", operationId)
@@ -204,7 +204,7 @@ public class ChatSpaceMergeStore {
   }
 
   public Optional<Previous> previous(
-      UUID sourceThreadId, UUID targetThreadId, UUID excludeMergeId) {
+      Long sourceThreadId, Long targetThreadId, Long excludeMergeId) {
     return jdbc.sql(
             """
             select source_commit, target_before, target_after, status from chat_space_merge
@@ -228,21 +228,21 @@ public class ChatSpaceMergeStore {
 
   private static Row map(ResultSet rs, int row) throws SQLException {
     return new Row(
-        rs.getObject("id", UUID.class),
-        rs.getObject("space_id", UUID.class),
-        rs.getObject("session_id", UUID.class),
-        rs.getObject("actor_user_id", UUID.class),
-        rs.getObject("source_thread_id", UUID.class),
-        rs.getObject("target_thread_id", UUID.class),
-        rs.getObject("source_head_entry_id", UUID.class),
-        rs.getObject("target_head_entry_id", UUID.class),
+        rs.getObject("id", Long.class),
+        rs.getObject("space_id", Long.class),
+        rs.getObject("session_id", Long.class),
+        rs.getObject("actor_user_id", Long.class),
+        rs.getObject("source_thread_id", Long.class),
+        rs.getObject("target_thread_id", Long.class),
+        rs.getObject("source_head_entry_id", Long.class),
+        rs.getObject("target_head_entry_id", Long.class),
         rs.getString("source_commit"),
         rs.getString("target_before"),
         rs.getString("target_after"),
-        rs.getObject("agent_id", UUID.class),
+        rs.getObject("agent_id", Long.class),
         rs.getString("instructions"),
         ChatSpaceMergeStatus.valueOf(rs.getString("status")),
-        rs.getObject("control_id", UUID.class),
+        rs.getObject("control_id", Long.class),
         rs.getInt("prepare_attempt"),
         rs.getString("reason"),
         rs.getString("request_hash"));
