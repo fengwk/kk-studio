@@ -276,6 +276,10 @@ final class ProductionDaemonFixture implements AutoCloseable {
     return dataDir.resolve("ide/recovery").resolve(viewId + ".json");
   }
 
+  Path ideDocumentStoreState() {
+    return dataDir.resolve("ide/documents/drafts.v1");
+  }
+
   private Path privateCodeServerDirectory() throws IOException {
     Path codeServer = dataDir.resolve("ide").resolve("code-server");
     ensureOwnerOnlyDirectory(dataDir.resolve("ide"));
