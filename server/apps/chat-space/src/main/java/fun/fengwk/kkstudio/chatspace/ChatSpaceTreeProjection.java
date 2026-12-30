@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Builds the actor-visible ChatSpace directory projection shared by HTTP and event delivery. */
@@ -33,7 +32,7 @@ public class ChatSpaceTreeProjection {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ChatSpaceTreeDTO project(UUID actor, UUID spaceId) {
+  public ChatSpaceTreeDTO project(Long actor, Long spaceId) {
     var raw = directory.list(actor, spaceId);
     var sessionIds = raw.sessions().stream().map(ChatSpaceDirectory.Session::id).toList();
     var sessionTitles =
@@ -46,7 +45,7 @@ public class ChatSpaceTreeProjection {
     boolean hasManaged =
         raw.sessions().stream()
             .anyMatch(session -> session.workspaceMode() == WorkspaceMode.MANAGED);
-    Map<UUID, String> managedCwds = hasManaged ? workspaces.findManagedCwds(spaceId) : Map.of();
+    Map<Long, String> managedCwds = hasManaged ? workspaces.findManagedCwds(spaceId) : Map.of();
     return new ChatSpaceTreeDTO(
         raw.groups().stream()
             .map(

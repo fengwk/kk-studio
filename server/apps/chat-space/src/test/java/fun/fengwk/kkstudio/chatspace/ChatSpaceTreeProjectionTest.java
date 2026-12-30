@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 class ChatSpaceTreeProjectionTest {
   @Test
@@ -25,19 +24,19 @@ class ChatSpaceTreeProjectionTest {
     var directory = mock(ChatSpaceDirectory.class);
     var harness = mock(HarnessPlacementQuery.class);
     var workspaces = mock(ChatSpaceThreadWorkspaces.class);
-    var actor = UUID.randomUUID();
-    var space = UUID.randomUUID();
-    var group = UUID.randomUUID();
-    var environment = UUID.randomUUID();
-    var creator = UUID.randomUUID();
-    var firstManaged = UUID.randomUUID();
-    var secondManaged = UUID.randomUUID();
-    var shared = UUID.randomUUID();
-    var firstRoot = UUID.randomUUID();
-    var firstBranch = UUID.randomUUID();
-    var secondRoot = UUID.randomUUID();
-    var secondBranch = UUID.randomUUID();
-    var sharedBranch = UUID.randomUUID();
+    var actor = ChatSpaceTestIds.nextId();
+    var space = ChatSpaceTestIds.nextId();
+    var group = ChatSpaceTestIds.nextId();
+    var environment = ChatSpaceTestIds.nextId();
+    var creator = ChatSpaceTestIds.nextId();
+    var firstManaged = ChatSpaceTestIds.nextId();
+    var secondManaged = ChatSpaceTestIds.nextId();
+    var shared = ChatSpaceTestIds.nextId();
+    var firstRoot = ChatSpaceTestIds.nextId();
+    var firstBranch = ChatSpaceTestIds.nextId();
+    var secondRoot = ChatSpaceTestIds.nextId();
+    var secondBranch = ChatSpaceTestIds.nextId();
+    var sharedBranch = ChatSpaceTestIds.nextId();
     when(directory.list(actor, space))
         .thenReturn(
             new ChatSpaceDirectory.Directory(

@@ -9,18 +9,17 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 
 import java.util.List;
-import java.util.UUID;
 
 class ChatSpaceRevocationsDelegationTest {
-  private static final UUID SPACE_ID = UUID.randomUUID();
-  private static final UUID OWNER_ID = UUID.randomUUID();
-  private static final UUID ACTOR_ID = UUID.randomUUID();
-  private static final UUID OTHER_USER_ID = UUID.randomUUID();
-  private static final UUID ROOT_AGENT_ID = UUID.randomUUID();
-  private static final UUID PARENT_AGENT_ID = UUID.randomUUID();
-  private static final UUID SUBAGENT_ID = UUID.randomUUID();
-  private static final UUID OTHER_AGENT_ID = UUID.randomUUID();
-  private static final UUID ENVIRONMENT_ID = UUID.randomUUID();
+  private static final Long SPACE_ID = ChatSpaceTestIds.nextId();
+  private static final Long OWNER_ID = ChatSpaceTestIds.nextId();
+  private static final Long ACTOR_ID = ChatSpaceTestIds.nextId();
+  private static final Long OTHER_USER_ID = ChatSpaceTestIds.nextId();
+  private static final Long ROOT_AGENT_ID = ChatSpaceTestIds.nextId();
+  private static final Long PARENT_AGENT_ID = ChatSpaceTestIds.nextId();
+  private static final Long SUBAGENT_ID = ChatSpaceTestIds.nextId();
+  private static final Long OTHER_AGENT_ID = ChatSpaceTestIds.nextId();
+  private static final Long ENVIRONMENT_ID = ChatSpaceTestIds.nextId();
 
   @Test
   void delegationRemovalMatchesOnlyFrozenOwnerParentAndSubagentEdge() {
@@ -47,16 +46,16 @@ class ChatSpaceRevocationsDelegationTest {
     var revoked = RevokedDependencies.delegation(OWNER_ID, PARENT_AGENT_ID, List.of(SUBAGENT_ID));
     var descendant =
         new TurnIdentity(
-            UUID.randomUUID(),
+            ChatSpaceTestIds.nextId(),
             ACTOR_ID,
             SPACE_ID,
-            new TurnIdentity.AgentRef(UUID.randomUUID(), OWNER_ID, "builtin"),
+            new TurnIdentity.AgentRef(ChatSpaceTestIds.nextId(), OWNER_ID, "builtin"),
             placement(OWNER_ID),
             List.of(ROOT_AGENT_ID, PARENT_AGENT_ID, SUBAGENT_ID),
             0);
     var sibling =
         new TurnIdentity(
-            UUID.randomUUID(),
+            ChatSpaceTestIds.nextId(),
             ACTOR_ID,
             SPACE_ID,
             new TurnIdentity.AgentRef(OTHER_AGENT_ID, OWNER_ID, "builtin"),
@@ -82,7 +81,7 @@ class ChatSpaceRevocationsDelegationTest {
   void sharedRevocationMatchesOnlySharedUseAndOwnedUseIsUnaffected() {
     var sharedActor =
         new TurnIdentity(
-            UUID.randomUUID(),
+            ChatSpaceTestIds.nextId(),
             OTHER_USER_ID,
             SPACE_ID,
             new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
@@ -91,7 +90,7 @@ class ChatSpaceRevocationsDelegationTest {
             0);
     var ownerActor =
         new TurnIdentity(
-            UUID.randomUUID(),
+            ChatSpaceTestIds.nextId(),
             OWNER_ID,
             SPACE_ID,
             new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
@@ -128,7 +127,7 @@ class ChatSpaceRevocationsDelegationTest {
     assertFalse(share.matchesRemoteEnvironment(identity, OTHER_AGENT_ID));
     assertFalse(
         RevokedDependencies.space(
-                UUID.randomUUID(), null, OWNER_ID, List.of(), List.of(ENVIRONMENT_ID))
+                ChatSpaceTestIds.nextId(), null, OWNER_ID, List.of(), List.of(ENVIRONMENT_ID))
             .matchesRemoteEnvironment(identity, ENVIRONMENT_ID));
   }
 
@@ -142,13 +141,14 @@ class ChatSpaceRevocationsDelegationTest {
         RevokedDependencies.space(SPACE_ID, ACTOR_ID, OWNER_ID, List.of(), List.of())
             .matches(child));
     assertFalse(
-        RevokedDependencies.space(UUID.randomUUID(), ACTOR_ID, OWNER_ID, List.of(), List.of())
+        RevokedDependencies.space(
+                ChatSpaceTestIds.nextId(), ACTOR_ID, OWNER_ID, List.of(), List.of())
             .matches(child));
   }
 
   private static TurnIdentity ownerActor() {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        ChatSpaceTestIds.nextId(),
         OWNER_ID,
         SPACE_ID,
         new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
@@ -159,7 +159,7 @@ class ChatSpaceRevocationsDelegationTest {
 
   private static TurnIdentity rootIdentity() {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        ChatSpaceTestIds.nextId(),
         ACTOR_ID,
         SPACE_ID,
         new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
@@ -170,7 +170,7 @@ class ChatSpaceRevocationsDelegationTest {
 
   private static TurnIdentity childIdentity() {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        ChatSpaceTestIds.nextId(),
         ACTOR_ID,
         SPACE_ID,
         new TurnIdentity.AgentRef(SUBAGENT_ID, OWNER_ID, "builtin"),
@@ -179,7 +179,7 @@ class ChatSpaceRevocationsDelegationTest {
         0);
   }
 
-  private static TurnIdentity.Placement placement(UUID owner) {
+  private static TurnIdentity.Placement placement(Long owner) {
     return new TurnIdentity.Placement(ENVIRONMENT_ID, owner, "/work");
   }
 }
