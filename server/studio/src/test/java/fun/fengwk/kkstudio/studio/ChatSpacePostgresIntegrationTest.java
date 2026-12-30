@@ -86,13 +86,18 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -120,6 +125,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
@@ -204,11 +210,17 @@ class ChatSpacePostgresIntegrationTest {
         SessionDeletionOrchestrator.class,
         PostCommitDispatcher.class,
         StudioUserLock.class,
+        AgentRepository.class,
+        AgentShareRepository.class,
+        AgentShareService.class,
+        EnvironmentShareRepository.class,
+        EnvironmentShareService.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
+        HarnessThreadTreeActorQuery.class,
         ChatSpaceThreadWorkspaces.class,
         WorkspaceThreadHeads.class,
         BuiltinActiveRoots.class,
@@ -1684,6 +1696,13 @@ class ChatSpacePostgresIntegrationTest {
     }
   }
 
+  private void scheduleReceipt(Long schedule, Long owner) {
+    jdbc.sql(
+            "insert into schedule_creation(schedule_id, owner_user_id, request_key, request_hash) values (?, ?, ?, ?)")
+        .params(schedule, owner, UUID.randomUUID(), "a".repeat(64))
+        .update();
+  }
+
   @Test
   void memberRemovalSuspendsScheduleWorkButKeepsRunHistory() {
     Long owner = user("revoke-owner", false);
@@ -1693,27 +1712,26 @@ class ChatSpacePostgresIntegrationTest {
     Long env = environment(departing, "revoke-env");
     Long agent = agent(departing, "revoke-agent");
     Long schedule = nextId();
+    scheduleReceipt(schedule, departing);
     jdbc.sql(
             """
-        insert into schedule (id,root_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+        insert into schedule (id,root_space_id,title,message,enabled,trigger,time_zone,
           target_kind,agent_id,environment_id,workspace_mode,cwd)
-        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'EXISTING','/work')
+        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC','NEW_SESSION',:agent,:env,'EXISTING','/work')
         """)
         .param("id", schedule)
         .param("space", space)
-        .param("owner", departing)
         .param("agent", agent)
         .param("env", env)
         .update();
     Long run = nextId();
     jdbc.sql(
             """
-        insert into schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome)
-        values (:id,:schedule,:actor,'fixture',current_timestamp,'SKIPPED')
+        insert into schedule_run (id,schedule_id,occurrence_key,scheduled_at,outcome)
+        values (:id,:schedule,'fixture',current_timestamp,'SKIPPED')
         """)
         .param("id", run)
         .param("schedule", schedule)
-        .param("actor", departing)
         .update();
     jdbc.sql(
             "insert into durable_work(target_kind,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
@@ -1776,7 +1794,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void reconcilesUnsharedSessionEnvironmentOnce() throws Exception {
+  void reconcilesDeletedSessionEnvironmentOnce() throws Exception {
     Long owner = user("session-owner", false);
     Long space = spaces.create(owner, "Session dependency").id();
     Long env = environment(owner, "session-env");
@@ -1786,13 +1804,15 @@ class ChatSpacePostgresIntegrationTest {
     seedHarnessRoot(session, nextId(), thread, branchSettings(agent));
     insertSessionPlacement(space, owner, env, session, 0);
     Long schedule = nextId();
+    scheduleReceipt(schedule, owner);
     jdbc.sql(
             """
-        insert into schedule (id,title,message,enabled,trigger,time_zone,owner_user_id,
-          target_kind,agent_id,thread_id)
-        values (:id,'schedule','message',true,'{}','UTC',:owner,'CONTINUE',:agent,:thread)
+        insert into schedule (id,title,message,enabled,trigger,time_zone,
+          target_kind,agent_id,session_id,thread_id)
+        values (:id,'schedule','message',true,'{}','UTC','CONTINUE',:agent,:session,:thread)
         """)
-        .param("owner", owner)
+        .param("id", schedule)
+        .param("session", session)
         .param("agent", agent)
         .param("thread", thread)
         .update();
@@ -1851,15 +1871,15 @@ class ChatSpacePostgresIntegrationTest {
     Long environmentSchedule = nextId();
     Long disabledSchedule = nextId();
     for (Long schedule : List.of(environmentSchedule, disabledSchedule)) {
+      scheduleReceipt(schedule, assetOwner);
       jdbc.sql(
               """
-          insert into schedule (id,root_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          insert into schedule (id,root_space_id,title,message,enabled,trigger,time_zone,
             target_kind,agent_id,environment_id,workspace_mode,cwd)
-          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,'NEW_SESSION',:agent,:env,'EXISTING','/work')
+          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC','NEW_SESSION',:agent,:env,'EXISTING','/work')
           """)
           .param("id", schedule)
           .param("space", space)
-          .param("actor", assetOwner)
           .param("agent", agent)
           .param("env", schedule.equals(environmentSchedule) ? env : actorEnvironment)
           .update();
@@ -1870,11 +1890,10 @@ class ChatSpacePostgresIntegrationTest {
     }
     Long run = nextId();
     jdbc.sql(
-            "insert into schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome)"
-                + " values (:id,:schedule,:actor,'preserved',current_timestamp,'SKIPPED')")
+            "insert into schedule_run (id,schedule_id,occurrence_key,scheduled_at,outcome)"
+                + " values (:id,:schedule,'preserved',current_timestamp,'SKIPPED')")
         .param("id", run)
         .param("schedule", environmentSchedule)
-        .param("actor", assetOwner)
         .update();
 
     var transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
@@ -2420,6 +2439,69 @@ class ChatSpacePostgresIntegrationTest {
             .single());
   }
 
+  @Test
+  void deletingOriginalManagedBranchKeepsSiblingAndSharedHistory() {
+    var f = managedFixture("multi");
+    stubBranchAcceptance();
+    Long cut = appendClosedTurn(f.sessionId(), f.threadId());
+    when(workspaceVersions.findCommit(f.sessionId(), cut)).thenReturn(Optional.of("b".repeat(40)));
+    var sibling =
+        sessionCreation.branch(
+            f.actor(),
+            f.space(),
+            f.threadId(),
+            UUID.randomUUID(),
+            new ChatSpaceBranchCreateDTO(
+                "Sibling", null, cut, f.agent(), List.of(new TextDTO("continue")), false));
+    var deletion = context.getBean(BranchDeletion.class);
+    String exact = "multi source/main";
+    assertEquals(
+        "BRANCH_SCOPE_CHANGED",
+        assertThrows(
+                DomainException.class,
+                () -> deletion.delete(f.actor(), f.space(), f.threadId(), exact, true))
+            .reason());
+    deletion.delete(f.actor(), f.space(), f.threadId(), exact, false);
+    assertTrue(hasSession(f.sessionId()));
+    var workspaces = context.getBean(ThreadWorkspaces.class);
+    assertTrue(workspaces.find(f.threadId()).isEmpty());
+    assertTrue(workspaces.find(sibling.threadId()).isPresent());
+    Long retainedCut = harnessStore().transaction(tx -> tx.entries().loadPath(cut).head().id());
+    assertEquals(cut, retainedCut);
+    assertEquals(
+        List.of(sibling.threadId()),
+        context
+            .getBean(ChatSpaceTreeProjection.class)
+            .project(f.actor(), f.space())
+            .sessions()
+            .getFirst()
+            .threads()
+            .stream()
+            .map(b -> b.id())
+            .toList());
+    assertManagedCleanup(f, false);
+  }
+
+  @Test
+  void lastManagedBranchRetainsCleanupAfterSessionDeletion() {
+    var f = managedFixture("last");
+    context
+        .getBean(BranchDeletion.class)
+        .delete(f.actor(), f.space(), f.threadId(), "last source/main", true);
+    assertFalse(hasSession(f.sessionId()));
+    assertManagedCleanup(f, true);
+  }
+
+  private void assertManagedCleanup(ManagedFixture f, boolean last) {
+    assertEquals(
+        "/managed/" + f.sessionId() + "/" + f.threadId(),
+        jdbc.sql(
+                "select cwd from space_workspace_cleanup where session_id=? and environment_id=? and thread_id=? and last_session=?")
+            .params(f.sessionId(), f.environment(), f.threadId(), last)
+            .query(String.class)
+            .single());
+  }
+
   private Long placeSession(
       Long space, Long owner, Long environment, @Nullable Long group, int position) {
     Long session = nextId();
@@ -2515,11 +2597,10 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into space_folder(id, space_id, parent_id, name, position)
-        select 100 - n, :space, :parent, 'Group ' || n, n from generate_series(0, 99) n
-        union all select :group, :space, :parent, 'Placed here', 100
+        select 100 - n, :space, null::bigint, 'Group ' || n, n from generate_series(0, 99) n
+        union all select :group, :space, null, 'Placed here', 100
         """)
         .param("space", space)
-        .param("parent", null)
         .param("group", group)
         .update();
     seedHarnessRoot(session, head, root, branchSettings(nextId()));

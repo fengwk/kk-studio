@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.PlatformAccountCreatedEvent;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.ScopeAccessChanged;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
@@ -209,6 +210,7 @@ public class ChatSpaceService {
       throw notFound();
     }
     revocations.removedMember(spaceId, member);
+    events.publishEvent(new ScopeAccessChanged(spaceId, member));
     changed(spaceId);
   }
 

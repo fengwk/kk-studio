@@ -14,9 +14,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection.Key
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads.Head;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs.Environment;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
@@ -82,10 +82,7 @@ class ChatSpaceTreeProjectionTest {
     var shares = mock(ChatSpaceShares.class);
     var roots = List.of(firstRoot, firstBranch, secondRoot, secondBranch, sharedBranch);
     when(heads.findThreads(roots))
-        .thenReturn(
-            roots.stream()
-                .map(id -> new Head(id, id + 1))
-                .toList());
+        .thenReturn(roots.stream().map(id -> new Head(id, id + 1)).toList());
     when(agents.currentAgentIds(List.of(firstRoot, firstBranch, secondRoot, secondBranch)))
         .thenReturn(Map.of(firstRoot, 1L, firstBranch, 2L, secondRoot, 3L));
     when(shares.environments(actor))
