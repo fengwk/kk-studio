@@ -1,6 +1,6 @@
 import { isRecord } from '@/shared/lib/value'
 import { inputLimits } from '@/shared/api/generated/contracts'
-import type { DaemonConfigDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentDefinitionDTO, SecretUpdate } from '@/shared/api/generated/contracts'
 import { controls, fail, hasUnknownField, nonblankText, parseAuthority, validUnicode } from '@/shared/lib/config-validation'
 export { EnvironmentConfigValidationError } from '@/shared/lib/config-validation'
 
@@ -58,6 +58,30 @@ function bashExecutable(value: unknown): string | null {
   return raw
 }
 
+export interface VariableDraft {
+  saved?: boolean
+  name: string
+  value: string | null
+}
+
+export function variablePatch(saved: Record<string, boolean>, rows: VariableDraft[]) {
+  const updates = new Map<string, SecretUpdate>()
+  const names = new Set<string>()
+  for (const [index, { name, value }] of rows.entries()) {
+    if (index >= 64 || !/^[A-Za-z_][A-Za-z0-9_]{0,255}$/.test(name) || names.has(name) ||
+        (value !== null && (!value || value.trim() !== value || /^[*•·●◦⁃\s-]+$/.test(value) ||
+          controls.test(value) || !validUnicode(value) || new TextEncoder().encode(value).length > 4096))) {
+      fail(`variables[${index}]`)
+    }
+    names.add(name)
+    if (value !== null) updates.set(name, { operation: 'SET', value })
+  }
+  for (const key of Object.keys(saved)) {
+    if (!names.has(key)) updates.set(key, { operation: 'CLEAR' })
+  }
+  return updates.size ? Object.fromEntries(updates) : undefined
+}
+
 export function builtinAgentsMdPathIssue(entry: string, previous: readonly string[]): 'format' | 'duplicate' | 'limit' | 'length' | undefined {
   if (previous.length >= 16) return 'limit'
   if (entry.length > 4096) return 'length'
@@ -83,7 +107,7 @@ function validateBuiltinAgentsMdPaths(value: unknown): string[] {
  * 返回与后端相同的完整 canonical 配置：空白代理为直连、
  * extensions 小写、markers 去空白、可选数组补空。
  */
-export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
+export function validateDaemonConfig(config: EnvironmentDefinitionDTO): EnvironmentDefinitionDTO {
   const input: unknown = config
   if (!isRecord(input) || hasUnknownField(input, configFields)) fail('daemonConfig')
   const limit = config.localAgent?.maxConcurrentSessions
@@ -94,7 +118,7 @@ export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
     bashExecutable: bashExecutable(config.bashExecutable),
     proxyUrl: proxy(config.proxyUrl),
     builtinAgentsMdPaths: validateBuiltinAgentsMdPaths(config.builtinAgentsMdPaths),
-    ...(config.localAgent !== undefined && { localAgent: config.localAgent }),
+    localAgent: config.localAgent ?? null,
   }
 }
 

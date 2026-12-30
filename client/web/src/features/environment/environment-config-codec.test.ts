@@ -5,9 +5,10 @@ import {
   validateEnvironmentName,
   validateEnvironmentNote,
 } from '@/features/environment/environment-config-codec'
-import type { DaemonConfigDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentDefinitionDTO } from '@/shared/api/generated/contracts'
 
-const config = (): DaemonConfigDTO => ({
+const config = (): EnvironmentDefinitionDTO => ({
+  localAgent: null,
   bashExecutable: "/bin/汉字 '$`",
   proxyUrl: null,
   builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
@@ -15,7 +16,7 @@ const config = (): DaemonConfigDTO => ({
 
 describe('validateDaemonConfig', () => {
   it('defaults builtin agent paths when absent, preserves an explicit empty list and order', () => {
-    expect(validateDaemonConfig({} as unknown as DaemonConfigDTO).builtinAgentsMdPaths).toEqual(['~/.agents/AGENTS.md'])
+    expect(validateDaemonConfig({} as unknown as EnvironmentDefinitionDTO).builtinAgentsMdPaths).toEqual(['~/.agents/AGENTS.md'])
     expect(validateDaemonConfig({ builtinAgentsMdPaths: [] }).builtinAgentsMdPaths).toEqual([])
     const paths = [
       '/etc/agents.md', '~/.agents/AGENTS.md', '~\\.agents\\AGENTS.md', '~',
@@ -44,7 +45,7 @@ describe('validateDaemonConfig', () => {
     [Array.from({ length: 17 }, (_, index) => `/agents-${index}`), 'daemonConfig.builtinAgentsMdPaths'],
     [[`/${'x'.repeat(4096)}`], 'daemonConfig.builtinAgentsMdPaths[0]'],
   ])('rejects invalid builtin agent paths %#', (builtinAgentsMdPaths, field) => {
-    expect(() => validateDaemonConfig({ builtinAgentsMdPaths } as unknown as DaemonConfigDTO))
+    expect(() => validateDaemonConfig({ builtinAgentsMdPaths } as unknown as EnvironmentDefinitionDTO))
       .toThrow(`Invalid ${field}`)
   })
 
@@ -60,11 +61,13 @@ describe('validateDaemonConfig', () => {
   it('normalizes proxy like the Java codec', () => {
     expect(
       validateDaemonConfig({
+        localAgent: null,
         bashExecutable: ' bash ',
         proxyUrl: 'http://127.0.0.1:7890/',
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
       }),
     ).toEqual({
+      localAgent: null,
       bashExecutable: ' bash ',
       proxyUrl: 'http://127.0.0.1:7890',
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
@@ -72,8 +75,9 @@ describe('validateDaemonConfig', () => {
   })
 
   it('preserves explicit proxy ports and host case so a canonical card is idempotent', () => {
-    const canonical = validateDaemonConfig({ proxyUrl: 'http://Proxy.Example:80', builtinAgentsMdPaths: ['~/.agents/AGENTS.md'] })
+    const canonical = validateDaemonConfig({ ...config(), bashExecutable: null, proxyUrl: 'http://Proxy.Example:80', builtinAgentsMdPaths: ['~/.agents/AGENTS.md'] })
     expect(canonical).toEqual({
+      localAgent: null,
       bashExecutable: null,
       proxyUrl: 'http://Proxy.Example:80',
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
@@ -83,8 +87,9 @@ describe('validateDaemonConfig', () => {
 
   it('treats null and blank proxy values as explicit direct and keeps bash optional', () => {
     expect(
-      validateDaemonConfig({ proxyUrl: '', builtinAgentsMdPaths: ['~/.agents/AGENTS.md'] }),
+      validateDaemonConfig({ ...config(), bashExecutable: null, proxyUrl: '', builtinAgentsMdPaths: ['~/.agents/AGENTS.md'] }),
     ).toEqual({
+      localAgent: null,
       bashExecutable: null,
       proxyUrl: null,
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
@@ -122,6 +127,7 @@ describe('validateDaemonConfig', () => {
     expect(() => validateDaemonConfig({
       ...config(), proxyUrl: `http://${'a'.repeat(2048 - 'http://:8080'.length)}x:8080`,
     })).toThrow('daemonConfig.proxyUrl')
+
     const proxyRawWithSlash = `${proxyAtLimit}/`
     expect(proxyRawWithSlash.length).toBe(2049)
     expect(validateDaemonConfig({ ...config(), proxyUrl: proxyRawWithSlash }).proxyUrl).toBe(proxyAtLimit)
@@ -129,6 +135,7 @@ describe('validateDaemonConfig', () => {
 
   it('rejects invalid top-level values without echoing them', () => {
     const cases: unknown[] = [
+      { ...config(), mcpServers: {} },
       { ...config(), extra: 'value' },
       { ...config(), studioUrl: 'https://host' },
       { ...config(), bashExecutable: 'a\nb' },
@@ -138,12 +145,11 @@ describe('validateDaemonConfig', () => {
       [],
     ]
     for (const value of cases) {
-      expect(() => validateDaemonConfig(value as DaemonConfigDTO)).toThrow(
+      expect(() => validateDaemonConfig(value as EnvironmentDefinitionDTO)).toThrow(
         /^Invalid /,
       )
     }
   })
-
 })
 
 describe('card identity and note validation', () => {
