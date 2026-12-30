@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -173,6 +174,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private static DriverManagerDataSource dataSource;
 
   private AnnotationConfigApplicationContext context;
+  private CliConfirmations observer;
   private JdbcClient jdbc;
   private final AtomicInteger definitionsRead = new AtomicInteger();
   private final List<Long> reservations = new CopyOnWriteArrayList<>();
@@ -243,7 +245,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
-    context.registerBean(CliConfirmations.class, () -> mock(CliConfirmations.class));
+    context.registerBean(
+        CliConfirmations.class,
+        () -> observer = spy(new CliConfirmations(JdbcClient.create(dataSource))));
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(
         ObjectMapper.class,
@@ -577,29 +581,30 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         delete.execute(admitted(member, remove)).getErrorCode());
-    verifyNoInteractions(confirmations);
+    verifyNoInteractions(observer);
     var preview =
         new ExecutionRequest(execution, nextId(), remove, "schedule.remove", null, () -> true);
     var action =
         new CliConfirmations.Action(
             actor, preview.executionId(), "schedule.remove", row.id(), "changed", 4L, null, null);
-    var requestId = UUID.randomUUID().toString();
-    var pending = new CliConfirmations.Pending(true, requestId, "/confirm-cli/" + requestId);
-    when(confirmations.request(action)).thenReturn(pending);
-    assertEquals(json.valueToTree(pending), json.readTree(delete.execute(preview).getResultJson()));
-    verify(confirmations, never()).consume(any(), any());
+    var pending =
+        json.readValue(delete.execute(preview).getResultJson(), CliConfirmations.Pending.class);
+    verify(observer).request(action);
+    assertEquals("/confirm-cli/" + pending.requestId(), pending.confirmationPath());
+    verify(observer, never()).consume(any(), any());
     assertNotNull(workDue(row.id()));
-    var token = UUID.randomUUID().toString();
+    var token = confirmations.approve(actor, UUID.fromString(pending.requestId()), "changed");
     var confirmed = List.of(id, "--expect-version", "4", "--confirmation", token);
     doAnswer(
             call -> {
               assertEquals(
                   TransactionDefinition.ISOLATION_READ_COMMITTED,
                   TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+              call.callRealMethod();
               throw new IllegalArgumentException();
             })
-        .doNothing()
-        .when(confirmations)
+        .doCallRealMethod()
+        .when(observer)
         .consume(action, token);
     var request =
         new ExecutionRequest(execution, preview.executionId(), confirmed, "op", null, () -> true);
@@ -607,7 +612,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, delete.execute(request).getErrorCode());
     assertNotNull(workDue(row.id()));
     delete.execute(request);
-    verify(confirmations, times(2)).consume(action, token);
+    verify(observer, times(2)).consume(action, token);
     assertTrue(schedules.list(actor).isEmpty());
     var deleted =
         JsonValues.readTree(

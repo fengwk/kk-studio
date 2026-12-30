@@ -128,9 +128,6 @@ public class ExecutionOperations implements ExecutionCallHandler {
       return invalid();
     }
     var permissions = permissions(execution);
-    if (permissions.isEmpty()) {
-      return forbidden();
-    }
     if (capabilities) {
       if (!args.isEmpty()) {
         return invalid();
@@ -146,7 +143,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
               StrictJson.standard().write(Map.of("operations", allowed), "CLI capabilities"))
           .build();
     }
-    if (!permits(permissions, name)) {
+    if (permissions.isEmpty() || !permits(permissions, name)) {
       return forbidden();
     }
     try {

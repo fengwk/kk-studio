@@ -173,9 +173,10 @@ class ExecutionOperationsTest {
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         handler.handle(source, call(TURN, "cli.capabilities", "extra")).getErrorCode());
     when(agents.effectiveCliPermissions(ACTOR, AGENT, true)).thenReturn(List.of());
+    assertEquals("{\"operations\":[]}", handler.handle(source, capabilities).getResultJson());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        handler.handle(source, capabilities).getErrorCode());
+        operations.handle(source, call(TURN, "user.show")).getErrorCode());
   }
 
   @Test
