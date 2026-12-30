@@ -573,11 +573,18 @@ record_failure() {
   txn="$envRoot/.work/managed-transaction"
   if [ -e "$txn" ] || [ -L "$txn" ]; then
     [ ! -L "$envRoot/.work" ] && [ -f "$txn" ] && [ ! -L "$txn" ] || return 0
-    # An abandoned transaction is a retained diagnostic, not an active recovery.
-    # Do not suppress the separate job record for a subsequent operation.
+    # Retained terminal history must not suppress a subsequent job's result.
     body=$(head -c 385 "$txn") || return 0
-    [[ "$body" =~ ^1\|abandoned\|[0-9A-Za-z._+-]{1,64}\|[0-9A-Za-z._+-]{1,64}\|[0-9]+\|[A-Za-z0-9-]+\|([0-9a-f-]{36})\|[0-9]+$ ]] || return 0
-    [ "${BASH_REMATCH[1]}" != "$operationId" ] || return 0
+    [[ ${#body} -lt 384 && "$body" =~ ^1\|(abandoned|committed|rolled-back)\|([0-9A-Za-z._+-]{1,64})\|([0-9A-Za-z._+-]{1,64})\|[0-9]+\|[A-Za-z0-9-]+\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\|[0-9]+$ ]] || return 0
+    [ "${BASH_REMATCH[4]}" != "$operationId" ] || return 0
+    if [ "${BASH_REMATCH[1]}" = rolled-back ]; then
+      # The rollback phase alone does not establish a terminal observation.
+      suffix="target=${BASH_REMATCH[2]} previous=${BASH_REMATCH[3]} operationId=${BASH_REMATCH[4]}"
+      result="$envRoot/.work/managed-transaction-result"
+      [ -f "$result" ] && [ ! -L "$result" ] || return 0
+      body=$(head -c 385 "$result") || return 0
+      [[ "$body" = "failed rollback online=true $suffix" || "$body" = "failed rollback online=false $suffix" ]] || return 0
+    fi
   fi
   current="$envRoot/last-operation.json"
   if [ -f "$current" ] && grep -Fq '"operationId":"'"$operationId"'"' "$current" 2>/dev/null; then return 0; fi

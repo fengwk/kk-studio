@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery.MergeCommand;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery.MergeThread;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery.PathBoundary;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery.StopBoundary;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
@@ -593,7 +594,7 @@ public class ChatSpaceMerges {
           }
           MergeCommand state = command.get();
           if (state.cancelled() && !state.applied()) {
-            PathBoundary stopBoundary =
+            StopBoundary stopBoundary =
                 state.stopRequestId() == null
                     ? null
                     : threadQuery
@@ -601,9 +602,14 @@ public class ChatSpaceMerges {
                         .orElse(null);
             String reason =
                 stopBoundary != null ? stableCode(stopBoundary.reason(), "USER_STOP") : "USER_STOP";
+            // An unapplied merge and a direct STOP are proof the merge did not change the target.
             String targetAfter =
-                checkpointAfter(
-                    locked, stopBoundary == null ? null : stopBoundary.checkpointEntryId());
+                stopBoundary != null
+                        && "STOP".equals(stopBoundary.kind())
+                        && locked.targetHeadEntryId().equals(stopBoundary.parentEntryId())
+                        && targetThread.headEntryId().equals(stopBoundary.entryId())
+                    ? locked.targetBefore()
+                    : null;
             settleInTransaction(locked, claim, ChatSpaceMergeStatus.STOPPED, targetAfter, reason);
             return;
           }
@@ -659,14 +665,10 @@ public class ChatSpaceMerges {
     work.complete(claim);
   }
 
-  private String checkpointAfter(Row locked, @Nullable Long checkpointEntryId) {
-    if (checkpointEntryId == null) {
-      return locked.targetBefore();
-    }
-    return versions
-        .findSnapshot(locked.sessionId(), checkpointEntryId)
-        .map(WorkspaceVersions.Snapshot::commitId)
-        .orElse(null);
+  private @Nullable String checkpointAfter(Row locked, @Nullable Long checkpointEntryId) {
+    return checkpointEntryId == null
+        ? null
+        : versions.findCommit(locked.sessionId(), checkpointEntryId).orElse(null);
   }
 
   private void advanceMailboxOwned(WorkClaim claim, Row seed) {

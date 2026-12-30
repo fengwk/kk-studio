@@ -188,10 +188,10 @@ Worker 在逻辑步骤已关闭但 LOCAL_EXECUTION 或 REMOTE 退出尚未确认
 处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
 
 - 发送前 Busy 确定失败；发送前 Unavailable 确定未执行，允许回到 READY，保留原 deadline 和取消意图。
-- 发送结果不确定或节点接管时只使用 `attach`，找不到原调用记 UNKNOWN，绝不重新启动。
+- 发送结果不确定或节点接管时只使用 `attach`，找不到原调用记 UNKNOWN，绝不重新启动。同一节点重新认领后，仅新租约能接替同一 Daemon 实例上已放弃交付的旧监听者；旧句柄不能移除新监听者。
 - 重新挂接时环境不可用则保持 RUNNING 并重排；重新处理时若已超过 deadline 加 **1 分钟**宽限且仍联系不上，记 UNKNOWN。持有句柄时由心跳检查同一上界。
 - 取消使用句柄的协作 `cancel`，每次心跳重新读取取消意图并可重复发送。真实终态前保持 RUNNING；已有取消意图时真实结果保存不变，任务状态记 CANCELLED。宽限结束仍缺真实终态则记 UNKNOWN，不伪造退出证明。
-- 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。
+- 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。任务仍存在且未持久化终态时不向 Daemon 确认退出，以便下一次认领能恢复远端结果。
 
 每个启用 `workers-enabled` 的节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
 

@@ -15,11 +15,25 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/flynn/noise"
+	"go.uber.org/goleak"
 )
 
 func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
+	before := goleak.IgnoreCurrent()
 	t.Run("natural", func(t *testing.T) { testPeerSessionP2PUpgrade(t, false) })
 	t.Run("relay-GOAWAY-before-publication", func(t *testing.T) { testPeerSessionP2PUpgrade(t, true) })
+	// Mux Done precedes WebRTC shutdown, which can drain queued SCTP writes
+	// for up to one second. Verify the carrier workers actually exit.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := goleak.Find(before)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
 }
 
 func testPeerSessionP2PUpgrade(t *testing.T, earlyGoAway bool) {
@@ -48,18 +62,8 @@ func testPeerSessionP2PUpgrade(t *testing.T, earlyGoAway bool) {
 		environmentID: environmentID, instanceID: instanceID, ctx: ctx, cancel: func() {}, done: make(chan struct{}), ready: make(chan struct{}),
 	}
 	close(responder.ready)
-	defer func() {
-		_ = initiator.Close()
-		if err := waitP2PTestCarriers(&initiator.p2pState); err != nil {
-			t.Errorf("initiator P2P carriers did not shut down: %v", err)
-		}
-	}()
-	defer func() {
-		_ = responder.Close()
-		if err := waitP2PTestCarriers(&responder.p2pState); err != nil {
-			t.Errorf("responder P2P carriers did not shut down: %v", err)
-		}
-	}()
+	defer initiator.Close()
+	defer responder.Close()
 	connectionGrantUpdate(t, responder, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public}}}, nil)
 	go responder.acceptPeerStreams()
 	go func() { _, _ = initiator.ReceiveManagement(ctx) }()
@@ -184,9 +188,12 @@ func testPeerSessionP2PUpgrade(t *testing.T, earlyGoAway bool) {
 			t.Fatal("caller reused the retired relay")
 		}
 	}
+	var directInitiator, directResponder *mux.Session
 	for {
 		current, route := initiator.currentPeer(responderKey.Public)
-		if route == peerP2P && current != relay {
+		remote, remoteRoute := responder.currentPeer(initiatorKey.Public)
+		if route == peerP2P && current != relay && remoteRoute == peerP2P {
+			directInitiator, directResponder = current, remote
 			if upgraded != nil && current != upgraded {
 				t.Fatalf("waiting caller did not receive the P2P session (offers=%d, relay OPENs=%d)", offers.Load(), relayOpens.Load())
 			}
@@ -211,27 +218,18 @@ func testPeerSessionP2PUpgrade(t *testing.T, earlyGoAway bool) {
 	if got := relayOpens.Load(); got != 1 {
 		t.Errorf("relay OPENs = %d, want 1", got)
 	}
-}
-
-func waitP2PTestCarriers(state *p2pState) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	for {
-		state.mu.Lock()
-		carriers := make([]<-chan struct{}, 0, len(state.carriers))
-		for done := range state.carriers {
-			carriers = append(carriers, done)
-		}
-		state.mu.Unlock()
-		if len(carriers) == 0 {
-			return nil
-		}
-		for _, done := range carriers {
-			select {
-			case <-done:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+	// Control shutdown closes both Mux owners.
+	if err := initiator.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := responder.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []*mux.Session{directInitiator, directResponder} {
+		select {
+		case <-session.Done():
+		default:
+			t.Fatal("control shutdown left a direct session open")
 		}
 	}
 }

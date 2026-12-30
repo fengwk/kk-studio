@@ -112,6 +112,11 @@ class ToolApprovalJsonCodecTest {
     ToolApproval decoded = codec.decode(json);
     assertEquals(approval, decoded);
     assertEquals(review, decoded.editReview());
+
+    var input = codec.encodeNode(approval);
+    var original = input.deepCopy();
+    assertEquals(approval, codec.decodeNode(input));
+    assertEquals(original, input, "decoding must not remove editReview from the caller's tree");
   }
 
   /** 严格 parser 设置独立于 approval 语义拒绝畸形文档。 */

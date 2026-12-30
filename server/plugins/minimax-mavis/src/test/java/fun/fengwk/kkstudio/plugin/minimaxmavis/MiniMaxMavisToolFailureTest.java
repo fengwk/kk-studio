@@ -384,6 +384,23 @@ class MiniMaxMavisToolFailureTest {
   }
 
   @Test
+  void saturatedCapacityResolvesSessionInputBeforeDecliningWithoutTransport()
+      throws InterruptedException {
+    var credentials = new SequencedCredentialAccess(snapshot());
+    PluginTool tool = tool(MavisCapability.REVERSE_IMAGE, credentials, gateway, new Semaphore(0));
+
+    PluginTool.Result result = execute(tool, "busy-resource", resourceArguments(), SESSION_ID);
+
+    assertTrue(result.error());
+    assertTrue(resultText(result).startsWith("MAVIS_CALL_FAILED"));
+    assertTrue(resultText(result).contains("could not be scheduled"));
+    assertEquals(List.of(SESSION_ID), gateway.resolvedSessionIds());
+    assertEquals(1, gateway.resolveCallCount());
+    assertEquals(0, credentials.resolveCount());
+    assertTrue(transport.requests().isEmpty());
+  }
+
+  @Test
   void oversizedJsonResponseFailsWithoutTruncation() throws InterruptedException {
     transport.setInvokeResponse(
         new MavisHttpResponse(

@@ -51,10 +51,12 @@ func TestMCPRouteKeepsSourcesAndDottedCoordinatesSeparate(t *testing.T) {
 func TestMCPArgumentParserRejectsAmbiguousInput(t *testing.T) {
 	for _, args := range [][]string{
 		{"x=1"}, {"--x", "1", "--x=2"}, {"--tool=b"},
-		{"--args", `{"x":{"y":1,"y":2}}`},
+		{"--args", `{"x":{"y":1,"y":2}}`}, {"--x", "@"}, {"--x=@"},
 	} {
-		if _, _, err := normalizeMCPParameters(args, nil, false); err == nil {
-			t.Fatalf("accepted ambiguous %q", args)
+		for _, personal := range []bool{false, true} {
+			if _, _, err := normalizeMCPParameters(args, nil, personal); err == nil {
+				t.Fatalf("accepted ambiguous %q (personal=%t)", args, personal)
+			}
 		}
 	}
 }

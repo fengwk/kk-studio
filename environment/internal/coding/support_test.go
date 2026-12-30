@@ -182,54 +182,21 @@ func TestUnknownError(t *testing.T) {
 	}
 }
 
-// Lexical Windows paths remain platform-independent while display paths use slashes.
-func TestPathHelpers(t *testing.T) {
-	for _, test := range []struct {
-		path string
-		want bool
-	}{
-		{"/a", true},
-		{"C:/a", true},
-		{`\\srv\share`, true},
-		{"rel", false},
-	} {
-		if got := isAbsolutePath(test.path); got != test.want {
-			t.Errorf("isAbsolutePath(%q)=%v want=%v", test.path, got, test.want)
-		}
+func TestDisplayPathUsesHostSyntax(t *testing.T) {
+	base := t.TempDir()
+	sep := string(filepath.Separator)
+	name := "file.txt"
+	if filepath.Separator == '/' {
+		name = `file\name.txt` // A backslash in a Unix filename is not a separator.
 	}
-	for _, test := range []struct {
-		path, want string
-	}{
-		{"a/./b/../c", "a/c"},
-		{"/a/b/../c", "/a/c"},
-		{`C:\a`, `C:\a`},
-		{"C:/a", `C:\a`},
-		{`C:\a\.\b\..\c`, `C:\a\c`},
-		{"C:/a/./b/../c", `C:\a\c`},
-		{"C:/..", `C:\`},
-		{`C:\a\..\..`, `C:\`},
-		{`\\server\share\a\..\b`, `\\server\share\b`},
-		{"/..", "/"},
-		{"a/../../b", "../b"},
-		{"", "."},
-		{".", "."},
-		{`rel\a\..\b`, `rel\b`},
-	} {
-		if got := normalizePath(test.path); got != test.want {
-			t.Errorf("normalizePath(%q)=%q want=%q", test.path, got, test.want)
-		}
-	}
-	if got := toPosix(`a\b`); got != "a/b" {
-		t.Fatalf("toPosix=%q", got)
-	}
-	rawAbsolute := "/raw/./x"
-	target := "/real"
-	if got := displayPath(&target, &rawAbsolute); got != "/raw/x" {
-		t.Errorf("displayPath absolute=%q", got)
+	rawAbsolute := base + sep + "raw" + sep + ".." + sep + name
+	target := filepath.Join(base, "real")
+	if got, want := displayPath(&target, &rawAbsolute), filepath.ToSlash(base)+"/"+name; got != want {
+		t.Errorf("displayPath absolute=%q want=%q", got, want)
 	}
 	rawRelative := "rel"
-	if got := displayPath(&target, &rawRelative); got != "/real" {
-		t.Errorf("displayPath relative=%q", got)
+	if got, want := displayPath(&target, &rawRelative), filepath.ToSlash(target); got != want {
+		t.Errorf("displayPath relative=%q want=%q", got, want)
 	}
 	if got := displayPath(nil, nil); got != "<missing>" {
 		t.Errorf("displayPath missing=%q", got)

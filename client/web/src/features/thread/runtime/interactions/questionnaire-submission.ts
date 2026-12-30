@@ -13,7 +13,7 @@ import type { Submission } from './questionnaire-types'
 interface QuestionnaireContext {
   interactionId: string
   threadId: string
-  localQuestion?: { runId: string; questionId: string }
+  localQuestion?: { runId: string; questionId: string; answerRequestId: string | null }
   queryClient: QueryClient
   applicationEvents: ApplicationEventManager
   conflictErrorText: string
@@ -37,8 +37,8 @@ async function refresh({ queryClient, applicationEvents, threadId }: Questionnai
 
 export async function reloadQuestionnaire(context: QuestionnaireContext, submission?: Submission) {
   const { interactionId, localQuestion, conflictErrorText, conflictStillPendingText, onSuccess } = context
-  if (localQuestion) {
-    // Local 只由问题投影确认拒绝，不能用工具列表判断。
+  if (localQuestion && submission?.status !== 'conflict') {
+    // 未知投递结果不能只靠回读成功解除；仍须等原请求的拒绝投影或精确重放。
     await refresh(context)
     return
   }
@@ -49,8 +49,8 @@ export async function reloadQuestionnaire(context: QuestionnaireContext, submiss
   if (outcome === 'resolved') {
     if (interactionDraftStore.finishSubmission(interactionId, submission, 'resolved')) onSuccess?.()
   } else if (outcome === 'pending') {
-    interactionDraftStore.finishSubmission(interactionId, submission, 'discard', conflictStillPendingText)
-  } else {
+    interactionDraftStore.finishSubmission(interactionId, submission, 'discard', localQuestion ? undefined : conflictStillPendingText)
+  } else if (!localQuestion) {
     interactionDraftStore.finishSubmission(interactionId, submission, 'readonly', conflictErrorText)
   }
 }
@@ -60,7 +60,7 @@ export async function submitQuestionnaireAnswer(
   request: Pick<Submission, 'id' | 'answers'>,
 ) {
   const { interactionId, threadId, localQuestion, fallbackErrorText, onSuccess } = context
-  const submission = interactionDraftStore.startSubmission(interactionId, request)
+  const submission = interactionDraftStore.startSubmission(interactionId, request, localQuestion?.answerRequestId)
   const { id: submissionId, answers } = submission
   let result: HarnessToolInputResultDTO | undefined
   try {
@@ -101,7 +101,8 @@ export async function submitQuestionnaireAnswer(
   } catch (err) {
     if (isConflictError(err)) {
       if (localQuestion) {
-        interactionDraftStore.finishSubmission(interactionId, submission, 'readonly', context.conflictErrorText)
+        if (!interactionDraftStore.finishSubmission(interactionId, submission, 'conflict', context.conflictErrorText)) return
+        return reloadQuestionnaire(context, interactionDraftStore.getDraft(interactionId)?.submission)
       }
       return reloadQuestionnaire(context, submission)
     }

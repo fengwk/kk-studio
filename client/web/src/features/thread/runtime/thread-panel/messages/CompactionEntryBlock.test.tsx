@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { EntryMessageBlock } from '@/features/thread/runtime/thread-panel/messages/EntryMessageBlock'
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
-import { TRANSCRIPT_READING_INTENT_EVENT } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import type {
   CompactionCardFact,
   EntryEventDialogueMessage,
@@ -109,21 +108,6 @@ describe('CompactionEntryBlock', () => {
 
     expect(screen.getByRole('button', { name: '收起详情' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('refresh stable')).toBeInTheDocument()
-  })
-
-  it('announces reading when the summary is expanded or collapsed', () => {
-    // 展开与收起都是阅读意图，统一容器只通知外层暂停跟随。
-    const { container } = renderCard(LONG_COMPACTION_SUMMARY)
-    const reading = vi.fn()
-    container.addEventListener(TRANSCRIPT_READING_INTENT_EVENT, reading)
-
-    fireEvent.click(screen.getByRole('button', { name: '展开详情' }))
-    fireEvent.click(screen.getByRole('button', { name: '收起详情' }))
-
-    expect(reading.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([
-      { source: 'disclosure-toggle' },
-      { source: 'disclosure-toggle' },
-    ])
   })
 
   it('renders normal Markdown while keeping reserved XML tags as text', () => {

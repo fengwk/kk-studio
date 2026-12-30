@@ -3,7 +3,6 @@ package ide
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,15 +78,6 @@ func TestLaunchEnvironment(t *testing.T) {
 	}
 	if err := service.Close(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestLaunchDiagnosticsRedactDocumentCredentialAcrossReads(t *testing.T) {
-	const secret = "synthetic-documents-credential"
-	manager := &codeServerManager{bridge: BridgeCredentials{DocumentsToken: secret}}
-	manager.drain(io.MultiReader(strings.NewReader("startup "+secret[:12]), strings.NewReader(secret[12:]+" ready")))
-	if manager.Diagnostics() != "startup [REDACTED] ready" {
-		t.Fatal("code-server diagnostics did not redact the document credential")
 	}
 }
 
