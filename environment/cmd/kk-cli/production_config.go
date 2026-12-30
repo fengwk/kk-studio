@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"maps"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 
@@ -10,7 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// capabilityConfigurationApplier deduplicates successful Studio configuration for LocalAgent and MCP
+// capabilityConfigurationApplier deduplicates successful Studio configuration for process.exec, LocalAgent and MCP
 // across control reconnects. Failed applications are not remembered, so Studio can repair them.
 // LSP has no Studio capability configuration. prepareProductionEnvironment refreshes its local
 // generation when an applied foundation configuration changes the resolved Bash or its login environment.
@@ -37,6 +39,29 @@ func (a *capabilityConfigurationApplier) apply(ctx context.Context, capability s
 	}
 	a.accepted[capability] = proto.Clone(configuration)
 	return "", ""
+}
+
+func (a *capabilityConfigurationApplier) configureProcess(ctx context.Context, _ int64, payload []byte) (string, string) {
+	var wire protocol.ProcessConfiguration
+	if err := proto.Unmarshal(payload, &wire); err != nil || len(wire.ProtoReflect().GetUnknown()) != 0 || protocol.ValidateProcessVariables(wire.Variables) != nil {
+		return "VALIDATION_FAILED", "variables"
+	}
+	return a.apply(ctx, "process.exec", &wire, func() (string, string) { return "", "" })
+}
+
+// Only authenticated Shell and Local launches consume these in-memory snapshots.
+func (a *capabilityConfigurationApplier) sessionEnvironment(cli, card string) func() map[string]string {
+	return func() map[string]string {
+		env := make(map[string]string)
+		a.mu.Lock()
+		if config, ok := a.accepted["process.exec"].(*protocol.ProcessConfiguration); ok {
+			maps.Copy(env, config.Variables)
+		}
+		a.mu.Unlock()
+		env["KK_CLI"] = cli
+		env["KK_CLI_SKILL"] = filepath.Join(card, "builtin", "kk-cli", "SKILL.md")
+		return env
+	}
 }
 
 func configureLocalAgent(ctx context.Context, payload []byte, applier *capabilityConfigurationApplier, sessions *atomic.Int64) (string, string) {

@@ -33,7 +33,7 @@ func (p *localAgentPath) load() string {
 
 func (p *localAgentPath) publish(path string) { p.path.Store(&path) }
 
-func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, temporaryResources *temp.Manager, sessions *atomic.Int64, loginPath *localAgentPath) (*localagent.Service, error) {
+func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, temporaryResources *temp.Manager, sessions *atomic.Int64, loginPath *localAgentPath, sessionEnvironment func() map[string]string) (*localagent.Service, error) {
 	if r.executionRegistry == nil || r.executionIPCAddress == "" || !filepath.IsAbs(r.cliExecutable) {
 		return nil, nil
 	}
@@ -51,10 +51,12 @@ func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.D
 		}
 		for _, path := range []string{filepath.Join(initial.DistributionDir, "runtime", "code-server", "lib", node), filepath.Join(dir, node)} {
 			if nodeSupportsBridge(ctx, path) {
-				host, err = localagent.New(processes, path, bundle, filepath.Dir(r.cliExecutable), loginPath.load)
+				bridge, err := localagent.New(processes, path, bundle, filepath.Dir(r.cliExecutable), loginPath.load)
 				if err != nil {
 					return nil, err
 				}
+				bridge.SessionEnvironment = sessionEnvironment
+				host = bridge
 				break
 			}
 		}

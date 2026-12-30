@@ -146,7 +146,7 @@ export async function listModels(id, cwd, registry = runtimes) {
   throw new Error('runtime returned an invalid model list result');
 }
 
-export async function open(plan, registry = runtimes) {
+export async function open(plan, registry = runtimes, sessionEnv = {}) {
   if (!['linux', 'darwin', 'win32'].includes(process.platform)) throw new Error('LocalAgent execution is unsupported on this host');
   const selected = adapter(plan.runtime, registry);
   const { runtime, nativeAgent } = selected;
@@ -192,7 +192,7 @@ export async function open(plan, registry = runtimes) {
     ...(appendOption === undefined ? {} : { appendSystemPrompt: appendOption }),
     // The Go supervisor supplies these on the bridge itself. Pass them explicitly
     // as OAR session overrides as well, including across native shell resolution.
-    env: { PATH: process.env.PATH, KK_IPC_ADDR: process.env.KK_IPC_ADDR, KK_EXECUTION_HANDLE: process.env.KK_EXECUTION_HANDLE,
+    env: { ...sessionEnv, PATH: process.env.PATH, KK_IPC_ADDR: process.env.KK_IPC_ADDR, KK_EXECUTION_HANDLE: process.env.KK_EXECUTION_HANDLE,
       // Foreground subagents otherwise omit their text; versions before 2.1.211 ignore the variable.
       ...(plan.runtime === 'claude' ? { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: '1' } : {}) },
   });

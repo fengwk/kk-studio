@@ -14,7 +14,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
-// Injects only the per-invocation grant and prepends the distribution to PATH after login startup.
+// Session variables accompany the per-invocation grant but never enter the saved command.
 func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 	registry := new(executionipc.Registry)
 	executionCWD := t.TempDir()
@@ -36,16 +36,17 @@ func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 		wait: func(context.Context) (native.ProcessExit, error) { return testProcessExit(0), nil }, spec: &captured,
 	}
 	supervisor := startSupervisor{start: func(_ context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
-		if len(spec.Env) != 2 || !strings.HasPrefix(spec.Env[1], executionipc.HandleEnv+"=") {
+		if len(spec.Env) != 3 || spec.Env[0] != "SESSION_ONLY=synthetic" || !strings.HasPrefix(spec.Env[2], executionipc.HandleEnv+"=") || strings.Contains(strings.Join(spec.Args, " "), "synthetic") {
 			t.Fatal("process environment is missing its execution overrides")
 		}
-		handle := strings.TrimPrefix(spec.Env[1], executionipc.HandleEnv+"=")
+		handle := strings.TrimPrefix(spec.Env[2], executionipc.HandleEnv+"=")
 		if _, err := executionipc.Call(context.Background(), server.Addr(), handle, executionipc.Request{Operation: executionipc.SpaceShow}); err != nil {
 			t.Fatalf("active invocation grant was rejected: %v", err)
 		}
 		return fakeSupervisor{process}.Start(context.Background(), spec)
 	}}
 	provider := testProvider(t)
+	provider.SessionEnvironment = func() map[string]string { return map[string]string{"SESSION_ONLY": "synthetic"} }
 	_, err = provider.executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "invocation"}, runtime.CapabilityContext{
 		Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: supervisor,
 		Execution: runtime.ExecutionIdentity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, EnvironmentOwner: true, CWD: executionCWD}, ExecutionRegistry: registry,

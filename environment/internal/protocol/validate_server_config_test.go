@@ -30,11 +30,21 @@ func TestValidateMCPServerAdditionalFields(t *testing.T) {
 	}
 	boundary.IncludeTools[0] = strings.Repeat("a", 256)
 	boundary.GetStdio().Cwd = "/" + strings.Repeat("a", 4095)
+	boundary.GetStdio().Env = make(map[string]string)
+	for i := range maxMCPSecretEntries {
+		boundary.GetStdio().Env["VAR_"+strconv.Itoa(i)] = strings.Repeat("v", maxMCPItem)
+	}
 	if err := ValidateMCPServers([]*McpServer{boundary}); err != nil {
 		t.Fatalf("valid boundary values rejected: %v", err)
 	}
 
 	invalid := map[string]func(*McpServer){
+		"protected variable": func(s *McpServer) { s.GetStdio().Env = map[string]string{"kk_ipc_addr": "fixture"} },
+		"case collision":     func(s *McpServer) { s.GetStdio().Env = map[string]string{"TEST": "a", "test": "b"} },
+		"too many variables": func(s *McpServer) {
+			s.GetStdio().Env = proto.CloneOf(boundary).GetStdio().Env
+			s.GetStdio().Env["ONE_MORE"] = "fixture"
+		},
 		"timeout too high":     func(s *McpServer) { s.TimeoutSeconds = 3601 },
 		"blank tool":           func(s *McpServer) { s.IncludeTools = []string{"  "} },
 		"tool control char":    func(s *McpServer) { s.IncludeTools = []string{"bad\ntool"} },

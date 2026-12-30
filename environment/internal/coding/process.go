@@ -77,6 +77,11 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
 		}
 		// Keep the login shell's PATH, taking the prefix in the shell's own path syntax.
+		if p.SessionEnvironment != nil {
+			for key, value := range p.SessionEnvironment() {
+				spec.Env = append(spec.Env, key+"="+value)
+			}
+		}
 		spec.Env = append(spec.Env, env[:2]...)
 		spec.Args = append(spec.Args, filepath.ToSlash(filepath.Dir(capability.CLIExecutable)))
 		spec.Args[1] = `kk_cli_dir=$(cd -- "$2" && pwd) || exit 1; export PATH="$kk_cli_dir:$PATH"; unset kk_cli_dir; cd -- "$1" || exit 1; shift 2; ` + command

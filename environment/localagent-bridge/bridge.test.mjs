@@ -508,6 +508,25 @@ test('probe reports the bundled OAR identity for bundled bottega', async () => {
   });
 });
 
+test('session variables stay out of discovery and cannot replace execution handles or PATH', async () => {
+  const calls = [];
+  const registry = stubRegistry('bottega', { kind: 'available', via: 'bundled' }, calls);
+  const runtime = registry.get('bottega').runtime;
+  const installation = runtime.installation;
+  runtime.installation = options => {
+    assert.equal(options.env.TEST_SESSION_ONLY, undefined);
+    assert.equal(process.env.TEST_SESSION_ONLY, undefined);
+    return installation(options);
+  };
+  await open({ runtime: 'bottega', cwd: '/work' }, registry, {
+    TEST_SESSION_ONLY: 'fixture', PATH: 'wrong', KK_EXECUTION_HANDLE: 'wrong', KK_CLI: '/bin/kk-cli',
+  });
+  const { env } = calls[0].options;
+  assert.equal(env.TEST_SESSION_ONLY, 'fixture');
+  assert.equal(env.KK_CLI, '/bin/kk-cli');
+  assert.ok(env.PATH === process.env.PATH && env.KK_EXECUTION_HANDLE === process.env.KK_EXECUTION_HANDLE);
+});
+
 test('open carries appendSystemPrompt with runtime resume and unsupported semantics', async () => {
   const supported = ['claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder'];
   for (const id of supported) {

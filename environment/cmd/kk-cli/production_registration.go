@@ -20,6 +20,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			Name: declaration.ID, Version: capability.Version(declaration.ID), Tool: true,
 		}
 		if declaration.ID == "process.exec" {
+			registration.Configure = assembly.configurationApplier.configureProcess
 			registration.Operations = studioExecutionOperations
 			registration.Messages = []protocol.MessageType{protocol.MessageType_EXECUTION_CALL}
 		}

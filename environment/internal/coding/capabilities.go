@@ -42,7 +42,8 @@ type arguments struct {
 
 // Provider supplies local coding capability handlers.
 type Provider struct {
-	Temp *temp.Manager
+	SessionEnvironment func() map[string]string
+	Temp               *temp.Manager
 	// Skills holds the Studio-managed skills selected by ID in agent.context.
 	Skills *skillstore.Store
 	// LSPStatus reports the available language for the optional fs.read header.

@@ -61,7 +61,7 @@ class CapabilityConfigurationInteropTest {
                         McpStdio.newBuilder()
                             .addCommand(peerBinary.toString())
                             .addCommand("-test.run=^TestCapabilityConfigMCPServer$")
-                            .putEnv("KK_CAPABILITY_CONFIG_MCP_SERVER", "1")))
+                            .putEnv("TEST_CAPABILITY_CONFIG_MCP_SERVER", "1")))
             .build()
             .toByteString();
     var snapshot =

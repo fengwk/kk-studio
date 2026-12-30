@@ -91,6 +91,7 @@ func startFake(t *testing.T, plan Plan, p *fakeBridge) (LocalRuntimeHost, *fakeS
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.SessionEnvironment = func() map[string]string { return map[string]string{"SESSION_ONLY": "synthetic"} }
 	turn, err := h.StartTurn(t.Context(), plan, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -211,6 +212,9 @@ func TestTurnLifecycle(t *testing.T) {
 	stop := context.AfterFunc(ctx, func() { _ = bridge.fromHost.Close(); _ = bridge.toHost.Close() })
 	defer stop()
 	start := read("start")
+	if start.SessionEnv["SESSION_ONLY"] != "synthetic" || strings.Contains(string(start.Plan), "synthetic") {
+		t.Fatal("session variables must only cross the transient command boundary")
+	}
 	var sent Plan
 	if err := json.Unmarshal(start.Plan, &sent); err != nil || sent.NativeSessionID != plan.NativeSessionID || sent.Input != plan.Input || strings.Contains(string(start.Plan), plan.ExecutionHandle) {
 		t.Fatal("unexpected bridge plan")

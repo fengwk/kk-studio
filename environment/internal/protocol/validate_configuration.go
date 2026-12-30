@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -60,7 +61,7 @@ func ValidateMCPServers(servers []*McpServer) error {
 					return invalid("mcp.servers.stdio.command contains an invalid item")
 				}
 			}
-			if err := validateMCPSecrets(transport.Stdio.Env, "mcp.servers.stdio.env"); err != nil {
+			if err := ValidateProcessVariables(transport.Stdio.Env); err != nil {
 				return err
 			}
 			if !validMCPWorkingDirectory(transport.Stdio.Cwd) {
@@ -76,6 +77,25 @@ func ValidateMCPServers(servers []*McpServer) error {
 		default:
 			return invalid("mcp.servers.transport is required")
 		}
+	}
+	return nil
+}
+
+var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var reservedVariable = regexp.MustCompile(`^(KK_.*|LD_.*|DYLD_.*|BASH_.*|PATH|HOME|USERPROFILE|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|SHELL|SHELLOPTS|ENV|IFS|CDPATH|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONHOME|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|RUBYOPT|PERL5OPT)$`)
+
+// ValidateProcessVariables applies to both session and MCP stdio overrides.
+func ValidateProcessVariables(values map[string]string) error {
+	if err := validateMCPSecrets(values, "variables"); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(values))
+	for name := range values {
+		upper := strings.ToUpper(name)
+		if !variableName.MatchString(name) || reservedVariable.MatchString(upper) || seen[upper] {
+			return invalid("invalid or reserved process variable")
+		}
+		seen[upper] = true
 	}
 	return nil
 }

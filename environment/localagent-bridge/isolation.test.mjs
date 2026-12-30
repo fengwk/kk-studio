@@ -79,6 +79,21 @@ async function runServeInProcess(open, options = {}) {
   };
 }
 
+test('resume and fresh retry share transient variables without logging failed opens', { timeout: 3000 }, async () => {
+  const attempts = [];
+  const bridge = await runServeInProcess(async (plan, _, env) => {
+    attempts.push([plan.nativeSessionId, env?.SESSION_ONLY]);
+    throw new Error(`failed with ${env?.SESSION_ONLY}`);
+  });
+  bridge.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'epoch',
+    plan: { runId: '42', nativeSessionId: 'saved', freshSessionPrefix: 'prefix' },
+    sessionEnv: { SESSION_ONLY: 'synthetic' } })}\n`);
+  await bridge.waitDone;
+  assert.deepEqual(attempts, [['saved', 'synthetic'], [undefined, 'synthetic']]);
+  assert.equal(bridge.frames()[0].outcome.code, 'session_open_failed');
+  assert.ok(!JSON.stringify([bridge.errors, bridge.frames()]).includes('synthetic'));
+});
+
 async function awaitWithTimeout(promise, label, ms = 2000) {
   await Promise.race([
     promise,

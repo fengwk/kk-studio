@@ -20,6 +20,35 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestProcessVariablesAreVolatileAndProtected(t *testing.T) {
+	var a capabilityConfigurationApplier
+	card := t.TempDir()
+	cli := filepath.Join(card, "bin", "kk-cli")
+	snapshot := a.sessionEnvironment(cli, card)
+	apply := func(vars map[string]string, expected string) {
+		t.Helper()
+		data, err := proto.Marshal(&protocol.ProcessConfiguration{Variables: vars})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := a.configureProcess(t.Context(), 1, data); code != expected {
+			t.Fatalf("unexpected code %q", code)
+		}
+	}
+	apply(map[string]string{"TEST_SESSION_ONLY": "fixture"}, "")
+	for _, key := range []string{"kk_CLI", "PaTH", "KK_EXECUTION_HANDLE", "BASH_ENV", "LD_PRELOAD", "A=B"} {
+		apply(map[string]string{key: "invalid"}, "VALIDATION_FAILED")
+	}
+	env := snapshot()
+	if env["TEST_SESSION_ONLY"] != "fixture" || env["KK_CLI"] != cli || env["KK_CLI_SKILL"] != filepath.Join(card, "builtin", "kk-cli", "SKILL.md") || os.Getenv("TEST_SESSION_ONLY") != "" {
+		t.Fatal("incorrect process variable isolation")
+	}
+	apply(nil, "")
+	if len(snapshot()) != 2 || len(env) != 3 {
+		t.Fatal("clearing must not mutate existing launches")
+	}
+}
+
 func TestCapabilityConfigurationApplierRetriesFailureAndSkipsReconnectReplay(t *testing.T) {
 	var applier capabilityConfigurationApplier
 	payload := &protocol.LocalAgentConfiguration{MaxConcurrentSessions: proto.Uint32(8)}

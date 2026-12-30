@@ -16,12 +16,6 @@ export function encodeFrame(frame, handle) {
   return JSON.stringify(frame, (_, value) => value === null ? undefined : handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value);
 }
 
-function errorMessage(error, fallback) {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string' && error) return error;
-  return fallback;
-}
-
 export function serve(open, options = {}) {
   const input = options.input ?? process.stdin;
   const stdout = options.output ?? process.stdout;
@@ -38,6 +32,12 @@ export function serve(open, options = {}) {
   let session, steps, jobs, children, subagents, approvals, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
   let unsubscribe, unsubscribeEvents;
   const handle = process.env.KK_EXECUTION_HANDLE;
+  const sensitive = [handle];
+  function errorMessage(error, fallback) {
+    const message = error instanceof Error ? error.message : error;
+    if (typeof message !== 'string' || !message || sensitive.some(value => value && message.includes(value))) return fallback;
+    return message;
+  }
 
   const settle = () => {
     if (settled) return;
@@ -174,16 +174,17 @@ export function serve(open, options = {}) {
 
   async function run(command) {
     const { plan, id } = command;
+    sensitive.push(...Object.values(command.sessionEnv ?? {}));
     epoch = command.streamEpoch;
     try {
       let fresh = !plan.nativeSessionId;
       try {
-        session = await open(plan);
+        session = await open(plan, undefined, command.sessionEnv);
         if (plan.nativeSessionId && session.id !== plan.nativeSessionId) throw new Error('runtime did not reopen requested session');
       } catch (error) {
         if (command.type !== 'start' || !plan.nativeSessionId || typeof plan.freshSessionPrefix !== 'string') throw error;
         await session?.dispose();
-        session = await open({ ...plan, nativeSessionId: undefined });
+        session = await open({ ...plan, nativeSessionId: undefined }, undefined, command.sessionEnv);
         fresh = true;
       }
       if (ending) return;
