@@ -12,13 +12,11 @@ import (
 	"unicode/utf16"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
-	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
 )
 
 const (
-	maxAgentSkills        = 128 // selected skill IDs per call
 	maxAgentRuleBytes     = 32 << 10
 	maxAgentRulePaths     = 16
 	maxAgentRulePathUTF16 = 4096
@@ -42,11 +40,9 @@ type agentContextResult struct {
 }
 
 type agentContextArguments struct {
-	cwd              string
-	globalRules      []string
-	skillIDs         []int64
-	useProjectSkills bool
-	skillsOnly       bool
+	cwd         string
+	globalRules []string
+	skillsOnly  bool
 }
 
 // Parsed metadata is cached by content digest inside skillset; the filesystem is
@@ -79,7 +75,7 @@ func decodeAgentContextArguments(wire json.RawMessage) (agentContextArguments, e
 	}
 	for key := range args {
 		switch key {
-		case "cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths", "skillsOnly":
+		case "cwd", "builtinAgentsMdPaths", "skillsOnly":
 		default:
 			return parsed, rejectInput("unknown agent.context argument")
 		}
@@ -101,26 +97,7 @@ func decodeAgentContextArguments(wire json.RawMessage) (agentContextArguments, e
 		}
 		seenRules[path] = struct{}{}
 	}
-	var skillIDs []string
-	if json.Unmarshal(args["skillIds"], &skillIDs) != nil || skillIDs == nil || len(skillIDs) > maxAgentSkills {
-		return parsed, rejectInput(fmt.Sprintf("skillIds must be an array of at most %d IDs", maxAgentSkills))
-	}
-	seenIDs := make(map[int64]struct{}, len(skillIDs))
-	for _, text := range skillIDs {
-		skillID, err := id.Parse(text)
-		if err != nil {
-			return parsed, rejectInput("skillIds entries must be canonical positive decimal IDs")
-		}
-		if _, duplicate := seenIDs[skillID]; duplicate {
-			return parsed, rejectInput("skillIds entries must not contain duplicates")
-		}
-		seenIDs[skillID] = struct{}{}
-		parsed.skillIDs = append(parsed.skillIDs, skillID)
-	}
 	var ok bool
-	if parsed.useProjectSkills, ok = decodeBoolean(args["useProjectSkills"]); !ok {
-		return parsed, rejectInput("useProjectSkills must be a boolean")
-	}
 	if raw, present := args["skillsOnly"]; present {
 		if parsed.skillsOnly, ok = decodeBoolean(raw); !ok {
 			return parsed, rejectInput("skillsOnly must be a boolean")
@@ -205,36 +182,12 @@ func (p Provider) readAgentContext(ctx context.Context, args agentContextArgumen
 	}
 	defer project.Close()
 
-	projectNames := make(map[string]struct{})
-	if args.useProjectSkills {
-		files, err := scanSkillRoot(ctx, project, ".agents", "skills")
-		if err != nil {
-			return result, err
-		}
-		for _, file := range files {
-			projectNames[file.Name] = struct{}{}
-			result.Skills = append(result.Skills, describeSkill(file))
-		}
+	files, err := scanSkillRoot(ctx, project, ".agents", "skills")
+	if err != nil {
+		return result, err
 	}
-	for _, id := range args.skillIDs {
-		if err := ctx.Err(); err != nil {
-			return result, err
-		}
-		if p.Skills == nil {
-			return result, errors.New("environment skill storage is unavailable")
-		}
-		pkg, err := p.Skills.Read(id)
-		if errors.Is(err, os.ErrNotExist) {
-			return result, fmt.Errorf("skill %d is not installed", id)
-		}
-		if err != nil {
-			return result, fmt.Errorf("read skill %d: %w", id, err)
-		}
-		for _, file := range pkg.Skills {
-			if _, shadowed := projectNames[file.Name]; !shadowed {
-				result.Skills = append(result.Skills, agentSkill(file))
-			}
-		}
+	for _, file := range files {
+		result.Skills = append(result.Skills, describeSkill(file))
 	}
 	if args.skillsOnly {
 		return result, nil

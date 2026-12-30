@@ -38,7 +38,6 @@ import java.util.concurrent.CompletionException;
 /** Registers the local owner handlers for typed Environment RPC procedures. */
 final class EnvironmentNodeRpcHandler {
 
-  private static final int MAX_CONTEXT_SKILLS = 128;
   private static final Set<String> LOCAL_INVENTORY_KINDS =
       Set.of("skills", "commands", "tools", "mcpServers", "models");
 
@@ -126,16 +125,11 @@ final class EnvironmentNodeRpcHandler {
     return execute(
         () -> {
           requireRequest(request);
-          validateContext(request.cwd(), request.skillIds(), request.builtinAgentsMdPaths());
+          validateContext(request.cwd(), request.builtinAgentsMdPaths());
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
           var result =
               host.agentContext(
-                  stamp,
-                  request.cwd(),
-                  request.skillIds(),
-                  request.builtinAgentsMdPaths(),
-                  request.skillsOnly(),
-                  request.useProjectSkills());
+                  stamp, request.cwd(), request.builtinAgentsMdPaths(), request.skillsOnly());
           hostRoutes.requireLocal(stamp);
           return result;
         });
@@ -378,14 +372,10 @@ final class EnvironmentNodeRpcHandler {
     }
   }
 
-  private static void validateContext(
-      String cwd, List<Long> skillIds, List<String> builtinAgentsMdPaths) {
+  private static void validateContext(String cwd, List<String> builtinAgentsMdPaths) {
     if (cwd == null
         || cwd.isBlank()
         || cwd.length() > 8192
-        || skillIds == null
-        || skillIds.size() > MAX_CONTEXT_SKILLS
-        || skillIds.stream().anyMatch(id -> id == null || id <= 0)
         || builtinAgentsMdPaths == null
         || builtinAgentsMdPaths.size() > 256
         || builtinAgentsMdPaths.stream()

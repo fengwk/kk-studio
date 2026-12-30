@@ -252,7 +252,7 @@ export const FileSkillGrantSchema: GenMessage<FileSkillGrant> = /*@__PURE__*/
  */
 export type SkillPackage = Message<"kkstudio.environment.control.SkillPackage"> & {
   /**
-   * Positive KK Skill ID; its canonical decimal text is the directory name.
+   * Positive Skill Package ID; its canonical decimal text is the directory name.
    *
    * @generated from field: int64 id = 5;
    */
@@ -266,14 +266,14 @@ export type SkillPackage = Message<"kkstudio.environment.control.SkillPackage"> 
   sha256: string;
 
   /**
-   * ZIP size in bytes, at most 17 MiB.
+   * ZIP size in bytes, at most 40 MiB.
    *
    * @generated from field: int64 size = 3;
    */
   size: bigint;
 
   /**
-   * Name declared by the package's SKILL.md.
+   * Package name declared by manifest.json.
    *
    * @generated from field: string name = 4;
    */
@@ -297,7 +297,7 @@ export type SkillInventory = Message<"kkstudio.environment.control.SkillInventor
   installed: SkillPackage[];
 
   /**
-   * The skill that could not be installed or removed. An install failure ends the
+   * The package that could not be installed or removed. An install failure ends the
    * synchronization; the remaining packages are read and discarded.
    *
    * @generated from field: optional int64 failed_id = 4;
@@ -325,15 +325,15 @@ export const SkillInventorySchema: GenMessage<SkillInventory> = /*@__PURE__*/
  */
 export type SkillSyncPlan = Message<"kkstudio.environment.control.SkillSyncPlan"> & {
   /**
-   * Installed skills that may stay. Everything else under skills/ is deleted, generated files
-   * included, except the skills listed in install.
+   * Installed packages that may stay. Everything else under skills/ is deleted, generated files
+   * included, except the packages listed in install.
    *
    * @generated from field: repeated int64 retain_ids = 3;
    */
   retainIds: bigint[];
 
   /**
-   * Skills to install or replace.
+   * Packages to install or replace.
    *
    * @generated from field: repeated kkstudio.environment.control.SkillPackage install = 2;
    */

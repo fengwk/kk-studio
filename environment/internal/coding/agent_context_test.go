@@ -13,9 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
-	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 )
 
 const agentSkillBytesLimit = 64 << 10
@@ -24,7 +22,7 @@ func TestAgentContextBuiltinRulePathValidation(t *testing.T) {
 	cwd := t.TempDir()
 	valid := func(paths any, fieldPresent bool) error {
 		t.Helper()
-		args := map[string]any{"cwd": cwd, "skillIds": []string{}, "useProjectSkills": false}
+		args := map[string]any{"cwd": cwd}
 		if fieldPresent {
 			args["builtinAgentsMdPaths"] = paths
 		}
@@ -76,7 +74,7 @@ func TestAgentContextBuiltinRulePathValidation(t *testing.T) {
 		})
 	}
 	unknownField := map[string]any{
-		"cwd": cwd, "skillIds": []string{}, "useProjectSkills": false, "builtinAgentsMdPaths": []string{}, "unknown": true,
+		"cwd": cwd, "builtinAgentsMdPaths": []string{}, "unknown": true,
 	}
 	wire, err := json.Marshal(unknownField)
 	if err != nil {
@@ -96,8 +94,7 @@ func TestAgentContextBuiltinRuleResolutionOrderAndDuplicates(t *testing.T) {
 	writeContextFile(t, second, "second\n")
 	writeContextFile(t, local, "local\n")
 	args := map[string]any{
-		"cwd":      fixture.cwd,
-		"skillIds": []string{}, "useProjectSkills": false,
+		"cwd": fixture.cwd,
 		"builtinAgentsMdPaths": []string{
 			"${HOME}/rules/first.md",
 			"${HOME}/rules/missing.md",
@@ -122,16 +119,11 @@ func TestAgentContextBuiltinRuleResolutionOrderAndDuplicates(t *testing.T) {
 	}
 }
 
-// Every project skill is returned first and hides the selected skill with the same
-// front-matter name; selected skills follow in ID order. Host-global skills are not discovered.
 func TestAgentContextSelection(t *testing.T) {
 	fixture := newAgentContextFixture(t)
 	writeContextFile(t, contextSkillPath(fixture.home, "host-global"), "---\nname: host-only\ndescription: Host skill\n---\n")
-	cardOnly := installContextSkill(t, fixture.cardRoot, secondSkillID, "card", "'Card: only'")
-	another := installContextSkill(t, fixture.cardRoot, thirdSkillID, "another", "Another")
 	projectShared := contextSkillPath(fixture.cwd, "local-shared")
 	writeContextFile(t, projectShared, "\ufeff---\r\nname: shared\r\ndescription: >-\r\n  Project\r\n  skill\r\n---\r\n# body\r\n")
-	cardShared := installContextSkill(t, fixture.cardRoot, firstSkillID, "shared", "Card skill")
 	globalRule := filepath.Join(fixture.home, ".agents", "AGENTS.md")
 	localRule := filepath.Join(fixture.cwd, "AGENTS.md")
 	writeContextFile(t, globalRule, "global\n")
@@ -139,31 +131,20 @@ func TestAgentContextSelection(t *testing.T) {
 
 	args := map[string]any{
 		"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{globalRule},
-		"skillIds": []string{thirdSkillID, firstSkillID, secondSkillID}, "useProjectSkills": true,
 	}
 	got := assertContextResult(t, fixture.invoke(args))
 	want := agentContextResult{
-		Skills: []agentSkill{{"shared", "Project skill", projectShared}, {"another", "Another", another}, {"card", "Card: only", cardOnly}},
+		Skills: []agentSkill{{"shared", "Project skill", projectShared}},
 		Rules:  []agentRule{{globalRule, "global\n"}, {localRule, ""}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("agent context = %#v, want %#v", got, want)
 	}
 
-	args["useProjectSkills"] = false
-	got = assertContextResult(t, fixture.invoke(args))
-	want.Skills = []agentSkill{{"another", "Another", another}, {"shared", "Card skill", cardShared}, {"card", "Card: only", cardOnly}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("agent context without project skills = %#v, want %#v", got, want)
-	}
-	args["useProjectSkills"] = true
-	args["skillIds"] = []string{firstSkillID, "9007199254740995"}
-	assertContextError(t, fixture.invoke(args), "skill 9007199254740995 is not installed")
-
 	override := filepath.Join(t.TempDir(), "custom.md")
 	writeContextFile(t, override, "override\n")
-	got = assertContextResult(t, fixture.invoke(map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{override}, "skillIds": []string{}, "useProjectSkills": false}))
-	want = agentContextResult{Skills: []agentSkill{}, Rules: []agentRule{{override, "override\n"}, {localRule, ""}}}
+	got = assertContextResult(t, fixture.invoke(map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{override}}))
+	want = agentContextResult{Skills: want.Skills, Rules: []agentRule{{override, "override\n"}, {localRule, ""}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("agent context with override = %#v, want %#v", got, want)
 	}
@@ -185,7 +166,7 @@ func TestAgentContextSkillsOnlyArgumentValidation(t *testing.T) {
 		{"object", map[string]any{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := map[string]any{"cwd": cwd, "skillIds": []string{}, "useProjectSkills": false, "builtinAgentsMdPaths": []string{}}
+			args := map[string]any{"cwd": cwd, "builtinAgentsMdPaths": []string{}}
 			if tc.name != "absent" {
 				args["skillsOnly"] = tc.value
 			}
@@ -199,49 +180,9 @@ func TestAgentContextSkillsOnlyArgumentValidation(t *testing.T) {
 			}
 		})
 	}
-	nullWire := json.RawMessage(`{"cwd":` + fmt.Sprintf("%q", cwd) + `,"skillIds":[],"useProjectSkills":false,"builtinAgentsMdPaths":[],"skillsOnly":null}`)
+	nullWire := json.RawMessage(`{"cwd":` + fmt.Sprintf("%q", cwd) + `,"builtinAgentsMdPaths":[],"skillsOnly":null}`)
 	if _, err := decodeAgentContextArguments(nullWire); err == nil || !strings.Contains(err.Error(), "skillsOnly must be a boolean") {
 		t.Fatalf("null skillsOnly error = %v", err)
-	}
-}
-
-func TestAgentContextSkillSelectionValidation(t *testing.T) {
-	unique := make([]string, maxAgentSkills+1)
-	for index := range unique {
-		unique[index] = fmt.Sprintf("%d", index+1)
-	}
-	for _, tc := range []struct {
-		name    string
-		ids     any
-		project any
-		want    string
-	}{
-		{"maximum", unique[:maxAgentSkills], false, ""},
-		{"too many", unique, false, "at most 128 IDs"},
-		{"missing IDs", nil, false, "skillIds must be an array"},
-		{"name", []string{"review"}, false, "canonical positive decimal IDs"},
-		{"traversal", []string{"../../etc"}, false, "canonical positive decimal IDs"},
-		{"legacy UUID", []string{"aaaaaaaa-1111-4111-8111-111111111111"}, false, "canonical positive decimal IDs"},
-		{"leading zero", []string{"01"}, false, "canonical positive decimal IDs"},
-		{"overflow", []string{"9223372036854775808"}, false, "canonical positive decimal IDs"},
-		{"numeric JSON", []int64{9007199254740993}, false, "must be an array"},
-		{"duplicate", []string{firstSkillID, firstSkillID}, false, "duplicates"},
-		{"missing project switch", []string{}, nil, "useProjectSkills must be a boolean"},
-		{"non-boolean project switch", []string{}, "true", "useProjectSkills must be a boolean"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			args := map[string]any{"cwd": t.TempDir(), "builtinAgentsMdPaths": []string{}}
-			if tc.ids != nil {
-				args["skillIds"] = tc.ids
-			}
-			if tc.project != nil {
-				args["useProjectSkills"] = tc.project
-			}
-			_, err := decodeAgentContextArguments(mustJSON(args))
-			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
-				t.Fatalf("decode error = %v, want containing %q", err, tc.want)
-			}
-		})
 	}
 }
 
@@ -251,7 +192,7 @@ func TestAgentContextProjectAgentsSymlinkWithinRoot(t *testing.T) {
 	writeContextFile(t, filepath.Join(fixture.cwd, "real-agents", "skills", "foo", "SKILL.md"), "---\nname: foo\ndescription: Foo\n---\n")
 	symlinkContextPath(t, "real-agents", filepath.Join(fixture.cwd, ".agents"))
 	got := assertContextResult(t, fixture.invoke(map[string]any{
-		"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": true,
+		"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{},
 	}))
 	want := agentContextResult{
 		Skills: []agentSkill{{"foo", "Foo", filepath.Join(fixture.cwd, ".agents", "skills", "foo", "SKILL.md")}},
@@ -265,7 +206,6 @@ func TestAgentContextProjectAgentsSymlinkWithinRoot(t *testing.T) {
 // skillsOnly returns skill metadata without opening any rule file or requiring HOME.
 func TestAgentContextSkillsOnlySkipsRules(t *testing.T) {
 	fixture := newAgentContextFixture(t)
-	cardSkill := installContextSkill(t, fixture.cardRoot, firstSkillID, "card", "Card")
 	projectSkill := contextSkillPath(fixture.cwd, "project")
 	writeContextFile(t, projectSkill, "---\nname: project\ndescription: Project\n---\n")
 	if err := os.Mkdir(filepath.Join(fixture.cwd, "AGENTS.md"), 0o700); err != nil {
@@ -273,11 +213,11 @@ func TestAgentContextSkillsOnlySkipsRules(t *testing.T) {
 	}
 	args := map[string]any{
 		"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{"~/.agents/AGENTS.md"},
-		"skillIds": []string{firstSkillID}, "useProjectSkills": true, "skillsOnly": true,
+		"skillsOnly": true,
 	}
 	got := assertContextResult(t, fixture.invoke(args))
 	want := agentContextResult{
-		Skills: []agentSkill{{"project", "Project", projectSkill}, {"card", "Card", cardSkill}},
+		Skills: []agentSkill{{"project", "Project", projectSkill}},
 		Rules:  []agentRule{},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -294,20 +234,6 @@ func TestAgentContextSkillsOnlySkipsRules(t *testing.T) {
 	}
 	args["skillsOnly"] = false
 	assertContextError(t, fixture.invoke(args), "daemon user home directory is unavailable")
-}
-
-// An empty selection returns before reading either skill root.
-func TestAgentContextEmptySelectionSkipsSkillRoots(t *testing.T) {
-	fixture := newAgentContextFixture(t)
-	writeContextFile(t, filepath.Join(fixture.cwd, ".agents", "skills"), "not a directory")
-	writeContextFile(t, filepath.Join(fixture.cardRoot, "skills"), "not a directory")
-	got := assertContextResult(t, fixture.invoke(map[string]any{
-		"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": false,
-	}))
-	want := agentContextResult{Skills: []agentSkill{}, Rules: []agentRule{}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("agent context = %#v, want %#v", got, want)
-	}
 }
 
 // Confinement applies both to child directories and to their SKILL.md files.
@@ -330,7 +256,7 @@ func TestAgentContextSkillLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			symlinkContextPath(t, target, path)
-			got, logs := invokeWithAgentContextLogs(t, fixture.invoke, map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": true})
+			got, logs := invokeWithAgentContextLogs(t, fixture.invoke, map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}})
 			if link == "relative within root" {
 				resolved := assertContextResult(t, got)
 				if !reflect.DeepEqual(resolved.Skills, []agentSkill{{"linked", "Local", path}}) {
@@ -351,19 +277,18 @@ func TestAgentContextSkillLinks(t *testing.T) {
 	}
 }
 
-// A skill root that escapes its card or project directory is an error rather
+// A skill root that escapes its project directory is an error rather
 // than an empty result.
 func TestAgentContextEscapingSkillRoots(t *testing.T) {
 	for root, want := range map[string]string{
 		"project agents": "open skill directory",
 		"project skills": "open skill directory",
-		"card skills":    "environment skill directory is not a real directory",
 	} {
 		t.Run(root, func(t *testing.T) {
 			fixture := newAgentContextFixture(t)
 			outside := t.TempDir()
 			writeContextFile(t, filepath.Join(outside, "escaped", "SKILL.md"), "---\nname: escaped\ndescription: Escaped\n---\n")
-			args := map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": true}
+			args := map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}}
 			switch root {
 			case "project agents":
 				symlinkContextPath(t, outside, filepath.Join(fixture.cwd, ".agents"))
@@ -372,9 +297,6 @@ func TestAgentContextEscapingSkillRoots(t *testing.T) {
 					t.Fatal(err)
 				}
 				symlinkContextPath(t, outside, filepath.Join(fixture.cwd, ".agents", "skills"))
-			case "card skills":
-				symlinkContextPath(t, outside, filepath.Join(fixture.cardRoot, "skills"))
-				args["skillIds"], args["useProjectSkills"] = []string{firstSkillID}, false
 			}
 			assertContextError(t, fixture.invoke(args), want)
 		})
@@ -401,7 +323,7 @@ func TestAgentContextBadSkillEntriesAreDiagnosticOnly(t *testing.T) {
 	}
 	symlinkContextPath(t, "missing-target", brokenLink)
 
-	result, logs := invokeWithAgentContextLogs(t, fixture.invoke, map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": true})
+	result, logs := invokeWithAgentContextLogs(t, fixture.invoke, map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}})
 	got := assertContextResult(t, result)
 	if !reflect.DeepEqual(got.Skills, []agentSkill{{"valid", "Available", validSkill}}) {
 		t.Fatalf("skills = %#v, want valid skill despite broken entries", got.Skills)
@@ -420,7 +342,7 @@ func TestAgentContextBadSkillEntriesAreDiagnosticOnly(t *testing.T) {
 func TestAgentContextDanglingGlobalRulesDirectory(t *testing.T) {
 	fixture := newAgentContextFixture(t)
 	symlinkContextPath(t, "missing", filepath.Join(fixture.home, ".agents"))
-	assertContextError(t, fixture.invoke(map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{filepath.Join(fixture.home, ".agents", "AGENTS.md")}, "skillIds": []string{}, "useProjectSkills": false}), "read rule file")
+	assertContextError(t, fixture.invoke(map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{filepath.Join(fixture.home, ".agents", "AGENTS.md")}}), "read rule file")
 }
 
 // Missing HOME is an error rather than a fallback to the process working directory.
@@ -431,7 +353,7 @@ func TestAgentContextMissingHome(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertContextError(t, fixture.invoke(map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": false}), "daemon user home directory is unavailable")
+	assertContextError(t, fixture.invoke(map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}}), "daemon user home directory is unavailable")
 }
 
 // An absolute cwd must still identify an existing directory on the daemon host.
@@ -440,7 +362,7 @@ func TestAgentContextInvalidWorkingDirectory(t *testing.T) {
 	file := filepath.Join(fixture.cwd, "file")
 	writeContextFile(t, file, "not a directory")
 	for _, path := range []string{filepath.Join(fixture.cwd, "missing"), file} {
-		assertContextError(t, fixture.invoke(map[string]any{"cwd": path, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": false}), "open project directory")
+		assertContextError(t, fixture.invoke(map[string]any{"cwd": path, "builtinAgentsMdPaths": []string{}}), "open project directory")
 	}
 }
 
@@ -457,7 +379,7 @@ func TestAgentContextRejectsInvalidFrontMatter(t *testing.T) {
 			fixture := newAgentContextFixture(t)
 			path := contextSkillPath(fixture.cwd, "one")
 			writeContextFile(t, path, "---\n"+tc.frontMatter+"---\n")
-			result, logs := invokeWithAgentContextLogs(t, fixture.invoke, map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": true})
+			result, logs := invokeWithAgentContextLogs(t, fixture.invoke, map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}})
 			got := assertContextResult(t, result)
 			if len(got.Skills) != 0 {
 				t.Fatalf("invalid skill was returned: %#v", got)
@@ -499,7 +421,7 @@ func TestAgentContextLimitsAndReadFailures(t *testing.T) {
 		{"missing configured rule", "", func(_ *testing.T, fixture agentContextFixture, args map[string]any) {
 			args["builtinAgentsMdPaths"] = []string{filepath.Join(fixture.cwd, "custom.md")}
 		}},
-		{"invalid selection", "skillIds must be an array", func(_ *testing.T, _ agentContextFixture, args map[string]any) {
+		{"removed selection", "unknown agent.context argument", func(_ *testing.T, _ agentContextFixture, args map[string]any) {
 			args["skillIds"] = nil
 		}},
 		{"relative cwd", "cwd must be an absolute path", func(_ *testing.T, _ agentContextFixture, args map[string]any) {
@@ -508,7 +430,7 @@ func TestAgentContextLimitsAndReadFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newAgentContextFixture(t)
-			args := map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": true}
+			args := map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}}
 			tc.setup(t, fixture, args)
 			if tc.name == "skill bytes" {
 				result, logs := invokeWithAgentContextLogs(t, fixture.invoke, args)
@@ -532,16 +454,13 @@ func TestAgentContextLimitsAndReadFailures(t *testing.T) {
 	}
 }
 
-// Reuse the installed executor: even a same-size edit with restored mtime invalidates
-// parsed metadata. Removal must also uncover the selected skill on the next call.
 func TestAgentContextCacheInvalidation(t *testing.T) {
 	fixture := newAgentContextFixture(t)
 	skill := contextSkillPath(fixture.cwd, "one")
-	fallback := installContextSkill(t, fixture.cardRoot, firstSkillID, "one", "card")
 	rule := filepath.Join(fixture.cwd, "AGENTS.md")
 	writeContextFile(t, skill, "---\nname: one\ndescription: old\n---\n")
 	writeContextFile(t, rule, "old")
-	args := map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{firstSkillID}, "useProjectSkills": true}
+	args := map[string]any{"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}}
 	first := assertContextResult(t, fixture.invoke(args))
 	if !reflect.DeepEqual(first.Skills, []agentSkill{{"one", "old", skill}}) || !reflect.DeepEqual(first.Rules, []agentRule{{rule, "old"}}) {
 		t.Fatalf("initial context = %#v", first)
@@ -566,44 +485,24 @@ func TestAgentContextCacheInvalidation(t *testing.T) {
 		}
 	}
 	got = assertContextResult(t, fixture.invoke(args))
-	if !reflect.DeepEqual(got.Skills, []agentSkill{{"one", "card", fallback}}) || !reflect.DeepEqual(got.Rules, []agentRule{}) {
+	if !reflect.DeepEqual(got.Skills, []agentSkill{}) || !reflect.DeepEqual(got.Rules, []agentRule{}) {
 		t.Fatalf("context after removal = %#v", got)
-	}
-	previous, err := os.Stat(fallback)
-	if err != nil {
-		t.Fatal(err)
-	}
-	installContextSkill(t, fixture.cardRoot, firstSkillID, "one", "next")
-	if err := os.Chtimes(fallback, previous.ModTime(), previous.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	got = assertContextResult(t, fixture.invoke(args))
-	if !reflect.DeepEqual(got.Skills, []agentSkill{{"one", "next", fallback}}) {
-		t.Fatalf("updated card context = %#v", got)
 	}
 }
 
 type agentContextFixture struct {
-	home     string
-	cardRoot string
-	cwd      string
-	invoke   func(map[string]any) runtime.CapabilityResult
+	home   string
+	cwd    string
+	invoke func(map[string]any) runtime.CapabilityResult
 }
 
 func newAgentContextFixture(t *testing.T) agentContextFixture {
 	t.Helper()
-	home, cardRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := native.EnsurePrivateDirectory(cardRoot); err != nil {
-		t.Fatal(err)
-	}
+	home, cwd := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	skills, err := skillstore.Open(cardRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	execute := (Provider{Skills: skills}).Capabilities()["agent.context"]
-	return agentContextFixture{home: home, cardRoot: cardRoot, cwd: cwd, invoke: func(args map[string]any) runtime.CapabilityResult {
+	execute := (Provider{}).Capabilities()["agent.context"]
+	return agentContextFixture{home: home, cwd: cwd, invoke: func(args map[string]any) runtime.CapabilityResult {
 		t.Helper()
 		result, err := execute(t.Context(), runtime.CapabilityCall{InvocationID: "agent-context", Arguments: mustJSON(args)}, runtime.CapabilityContext{})
 		if err != nil {
@@ -615,22 +514,6 @@ func newAgentContextFixture(t *testing.T) agentContextFixture {
 
 func contextSkillPath(root, directory string) string {
 	return filepath.Join(root, ".agents", "skills", directory, "SKILL.md")
-}
-
-const (
-	firstSkillID  = "9007199254740993"
-	secondSkillID = "9007199254740994"
-	thirdSkillID  = "9223372036854775807"
-)
-
-func installContextSkill(t *testing.T, cardRoot, id, name, description string) string {
-	t.Helper()
-	dir := filepath.Join(cardRoot, "skills", id)
-	path := filepath.Join(dir, "skills", "0", "SKILL.md")
-	writeContextFile(t, filepath.Join(dir, "manifest.json"), `{"name":"`+name+`","description":"Package","skills":[{"name":"`+name+`","description":"`+strings.Trim(description, "'")+`","path":"skills/0/SKILL.md"}]}`)
-	writeContextFile(t, path, "---\nname: "+name+"\ndescription: "+description+"\n---\n")
-	writeContextFile(t, filepath.Join(dir, ".kk-studio-skill.json"), `{"sha256":"`+strings.Repeat("0", 64)+`","size":1,"name":"`+name+`"}`)
-	return path
 }
 
 func symlinkContextPath(t *testing.T, target, path string) {

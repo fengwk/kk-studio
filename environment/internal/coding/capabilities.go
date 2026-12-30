@@ -14,7 +14,6 @@ import (
 	imagescaler "github.com/fengwk/kk-studio/environment/internal/coding/image"
 	"github.com/fengwk/kk-studio/environment/internal/coding/search"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
-	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/workspace"
 )
@@ -44,8 +43,6 @@ type arguments struct {
 type Provider struct {
 	SessionEnvironment func() map[string]string
 	Temp               *temp.Manager
-	// Skills holds the Studio-managed skills selected by ID in agent.context.
-	Skills *skillstore.Store
 	// LSPStatus reports the available language for the optional fs.read header.
 	LSPStatus func(file string) (language string, available bool)
 	// Workspaces is the daemon-process singleton manager on the persistent per-Environment root.

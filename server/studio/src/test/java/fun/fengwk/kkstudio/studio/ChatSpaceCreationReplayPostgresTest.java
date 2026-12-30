@@ -200,7 +200,7 @@ class ChatSpaceCreationReplayPostgresTest {
     when(queries.ready(host.environmentId())).thenReturn(Optional.of(host));
     when(queries.directory(host, CWD, DirectoryUse.SESSION_CREATE)).thenReturn(true);
     when(queries.directory(host, CWD, DirectoryUse.FORK)).thenReturn(true);
-    when(queries.agentContext(any(), any(), any(), any(), anyBoolean(), anyBoolean()))
+    when(queries.agentContext(any(), any(), any(), anyBoolean()))
         .thenReturn(HostAgentContext.EMPTY);
     when(workspace.available(host)).thenReturn(true);
     when(workspace.prepare(any()))

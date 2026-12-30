@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	maxUnpackedBytes  = 128 << 20
-	maxEntries        = 4096
+	maxUnpackedBytes  = 32 << 20
+	maxManifestBytes  = 1 << 20
+	maxEntries        = 4097
 	maxSkills         = 128
 	maxSkillBytes     = 16 << 20
 	maxSkillEntries   = 512
@@ -51,14 +52,18 @@ func inspect(pkg *protocol.SkillPackage, archive []byte) ([]*zip.File, error) {
 	// Lowercase path -> spelling and kind, for files and all their parent directories.
 	seen := make(map[string]node)
 	for _, file := range reader.File {
-		if !file.Mode().IsRegular() || !validPath(file.Name) || (file.Comment != "" && file.Comment != executableComment) {
+		if !file.Mode().IsRegular() || (file.Comment != "" && file.Comment != executableComment) {
 			return nil, coded(CodeInvalidPackage, "skill package contains an unsupported entry")
 		}
-		if file.Name != manifestName {
+		if file.Name == manifestName {
+			if file.UncompressedSize64 > maxManifestBytes {
+				return nil, coded(CodePackageTooLarge, "manifest exceeds its limit")
+			}
+		} else {
 			prefix, rest, _ := strings.Cut(file.Name, "/")
 			number, relative, _ := strings.Cut(rest, "/")
 			i, err := strconv.Atoi(number)
-			if prefix != "skills" || err != nil || i < 0 || i >= maxSkills || strconv.Itoa(i) != number || relative == "" || strings.EqualFold(relative, recordName) {
+			if prefix != "skills" || err != nil || i < 0 || i >= maxSkills || strconv.Itoa(i) != number || !validPath(relative) || strings.Count(relative, "/") > 12 || strings.EqualFold(relative, recordName) {
 				return nil, coded(CodeInvalidPackage, "invalid skill entry path")
 			}
 			counts[i]++

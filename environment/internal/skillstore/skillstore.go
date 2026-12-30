@@ -25,7 +25,7 @@ import (
 
 const (
 	// MaxArchiveBytes bounds a complete ZIP including headers.
-	MaxArchiveBytes = 144 << 20
+	MaxArchiveBytes = 40 << 20
 
 	directoryName = "skills"
 	recordName    = ".kk-studio-skill.json"

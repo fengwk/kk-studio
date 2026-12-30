@@ -348,6 +348,10 @@ func validateExecutionArguments(operation string, args []string, transfer *Plugi
 		}
 	}
 	switch operation {
+	case "cli.capabilities":
+		if len(args) != 0 {
+			return invalid("cli.capabilities takes no arguments")
+		}
 	case "mcp.list":
 		if len(args) > 1 || len(args) == 1 && (strings.TrimSpace(args[0]) == "" || args[0] == "user:") {
 			return invalid("invalid MCP server")

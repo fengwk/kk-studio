@@ -9,10 +9,11 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
 	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
-func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, lspService *lsp.Service, storage *temp.Manager, environmentID int64) {
+func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, lspService *lsp.Service, storage *temp.Manager, skills *skillstore.Store, environmentID int64) {
 	mcpServers.SetAuthority(func() hostmcp.AuthorityStatus {
 		status := core.AuthorityStatus()
 		return hostmcp.AuthorityStatus{Ready: status.Ready, DisconnectedAt: status.DisconnectedAt, Epoch: status.Epoch, Changed: status.Changed}
@@ -21,6 +22,7 @@ func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks 
 		return
 	}
 	tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, lspService, storage)
+	tools = withSkillList(tools, core.ForwardExecution, skills)
 	tools = withDaemonCopy(tools, core, environmentID)
 	tools = requireCapabilities(tools, core.CapabilityEnabled)
 	exec := withExecCapability(daemonExec(core), core.CapabilityEnabled)

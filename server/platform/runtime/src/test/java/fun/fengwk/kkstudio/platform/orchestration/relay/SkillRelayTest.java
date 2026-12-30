@@ -147,35 +147,35 @@ class SkillRelayTest {
   }
 
   @Test
-  void installsOnlyMissingOrOutdatedRequiredSkillsInIdOrderUnderAStudioOnlyGrant()
+  void installsOnlyMissingOrOutdatedPackagesInEnvironmentOrderUnderAStudioOnlyGrant()
       throws Exception {
     byte[] large = content(3, 300_000);
     byte[] small = content(1, 10);
     Asset outdated = asset(THIRD, "third", large);
     Asset missing = asset(FIRST, "first", small);
-    Asset unrelated = asset(SECOND, "second", content(2, 20));
+    Asset current = asset(SECOND, "second", content(2, 20));
     when(plans.allowed(environmentId))
         .thenAnswer(
             call -> {
               assertTrue(locked, "The keep list must be read under the Daemon's lock");
-              return List.of(outdated, unrelated, missing);
+              return List.of(outdated, current, missing);
             });
-    SkillPackage staleSecond = item(SECOND, "second", content(9, 5));
+    SkillPackage currentSecond = item(SECOND, "second", content(2, 20));
     SkillPackage revoked = item(nextId(), "revoked", content(8, 5));
     daemon(
-        inventory(revoked, item(THIRD, "third", content(7, 5)), staleSecond),
+        inventory(revoked, item(THIRD, "third", content(7, 5)), currentSecond),
         received ->
-            inventory(item(FIRST, "first", small), staleSecond, item(THIRD, "third", large)));
+            inventory(item(FIRST, "first", small), currentSecond, item(THIRD, "third", large)));
 
-    List<Installed> installed = relay.sync(stamp, List.of(THIRD, FIRST, THIRD), false);
+    List<Installed> installed = relay.sync(stamp);
 
     assertEquals(List.of(FIRST, SECOND, THIRD), installed.stream().map(Installed::id).toList());
     assertEquals(new Installed(THIRD, "third", sha256(large), large.length), installed.getLast());
-    assertEquals(List.of(SECOND, THIRD), plan.getRetainIdsList());
+    assertEquals(List.of(THIRD, SECOND), plan.getRetainIdsList());
     assertEquals(
-        List.of(item(FIRST, "first", small), item(THIRD, "third", large)), plan.getInstallList());
-    assertArrayEquals(small, archives.get(0));
-    assertArrayEquals(large, archives.get(1));
+        List.of(item(THIRD, "third", large), item(FIRST, "first", small)), plan.getInstallList());
+    assertArrayEquals(large, archives.get(0));
+    assertArrayEquals(small, archives.get(1));
 
     ArgumentCaptor<Grant> grant = ArgumentCaptor.forClass(Grant.class);
     ArgumentCaptor<DaemonGrantRegistry.Owner> holder =
@@ -200,19 +200,22 @@ class SkillRelayTest {
   }
 
   @Test
-  void refreshUpdatesInstalledAllowedSkillsButInstallsNothingNew() throws Exception {
+  void refreshUpdatesInstalledPackagesAndInstallsNewBindings() throws Exception {
     byte[] latest = content(1, 30);
     List<Asset> allowed =
         List.of(asset(FIRST, "first", latest), asset(SECOND, "second", content(2, 20)));
     when(plans.allowed(environmentId)).thenReturn(allowed);
     daemon(
         inventory(item(FIRST, "first", content(9, 5))),
-        received -> inventory(item(FIRST, "first", latest)));
+        received ->
+            inventory(item(FIRST, "first", latest), item(SECOND, "second", content(2, 20))));
 
-    List<Installed> installed = relay.sync(stamp, List.of(), true);
+    List<Installed> installed = relay.sync(stamp);
 
-    assertEquals(1, installed.size());
-    assertEquals(List.of(item(FIRST, "first", latest)), plan.getInstallList());
+    assertEquals(2, installed.size());
+    assertEquals(
+        List.of(item(FIRST, "first", latest), item(SECOND, "second", content(2, 20))),
+        plan.getInstallList());
   }
 
   @Test
@@ -220,7 +223,7 @@ class SkillRelayTest {
     when(plans.allowed(environmentId)).thenReturn(List.of());
     daemon(inventory(), received -> inventory());
 
-    assertEquals(List.of(), relay.sync(stamp, List.of(), true));
+    assertEquals(List.of(), relay.sync(stamp));
 
     assertEquals(SkillSyncPlan.getDefaultInstance(), plan);
     verifyNoInteractions(blobs);
@@ -287,15 +290,12 @@ class SkillRelayTest {
   }
 
   @Test
-  void refusesARequiredSkillThatIsNotAllowedBeforeChangingTheHost() throws Exception {
+  void removesUnboundPackagesWhenEnvironmentPlanIsEmpty() throws Exception {
     when(plans.allowed(environmentId)).thenReturn(List.of());
     daemon(inventory(item(FIRST, "first", content(1, 5))), received -> inventory());
 
-    DomainException denied = failure(List.of(FIRST));
-
-    assertEquals(SkillRelay.NOT_ALLOWED, denied.reason());
-    assertTrue(denied.getMessage().contains("first"));
-    assertNoPlan();
+    assertEquals(List.of(), relay.sync(stamp));
+    assertEquals(SkillSyncPlan.getDefaultInstance(), plan);
     assertGrantRevoked();
   }
 
@@ -307,7 +307,7 @@ class SkillRelayTest {
         received ->
             SkillInventory.newBuilder().setFailedId(FIRST).setErrorCode("INVALID_PACKAGE").build());
 
-    DomainException failed = failure(List.of(FIRST));
+    DomainException failed = failure();
 
     assertEquals(SkillRelay.INSTALL_FAILED, failed.reason());
     assertTrue(failed.getMessage().endsWith("skill first: INVALID_PACKAGE"), failed.getMessage());
@@ -325,7 +325,7 @@ class SkillRelayTest {
                 .setErrorCode("open /home/user/token")
                 .build());
 
-    DomainException failed = failure(List.of(FIRST));
+    DomainException failed = failure();
 
     assertEquals(SkillRelay.UNAVAILABLE, failed.reason());
     assertFalse(failed.getMessage().contains("/home"));
@@ -337,13 +337,13 @@ class SkillRelayTest {
     allowFirst(archive);
     SkillPackage forbidden = item(SECOND, "second", content(2, 5));
     daemon(inventory(forbidden), received -> inventory(item(FIRST, "first", archive), forbidden));
-    DomainException kept = failure(List.of(FIRST));
+    DomainException kept = failure();
     assertEquals(SkillRelay.INSTALL_FAILED, kept.reason());
     assertTrue(kept.getMessage().contains("second was not removed"), kept.getMessage());
 
     allowFirst(archive);
     daemon(inventory(), received -> inventory(item(FIRST, "first", content(4, 10))));
-    DomainException wrong = failure(List.of(FIRST));
+    DomainException wrong = failure();
     assertEquals(SkillRelay.INSTALL_FAILED, wrong.reason());
     assertTrue(wrong.getMessage().contains("first was not installed"), wrong.getMessage());
   }
@@ -358,7 +358,7 @@ class SkillRelayTest {
       stubBlob(asset.blobId(), new ByteArrayInputStream(corrupt));
       daemon(inventory(), received -> inventory(item(FIRST, "first", archive)));
 
-      DomainException failed = failure(List.of(FIRST));
+      DomainException failed = failure();
 
       assertEquals(SkillRelay.PACKAGE_INVALID, failed.reason());
       assertTrue(failed.getMessage().contains("first"));
@@ -368,10 +368,10 @@ class SkillRelayTest {
   @Test
   void rejectsAnOversizedPackageBeforeSendingThePlan() throws Exception {
     when(plans.allowed(environmentId))
-        .thenReturn(List.of(new Asset(FIRST, "first", nextId(), "0".repeat(64), (17L << 20) + 1)));
+        .thenReturn(List.of(new Asset(FIRST, "first", nextId(), "0".repeat(64), (40L << 20) + 1)));
     daemon(inventory(), received -> inventory());
 
-    assertEquals(SkillRelay.PACKAGE_INVALID, failure(List.of(FIRST)).reason());
+    assertEquals(SkillRelay.PACKAGE_INVALID, failure().reason());
     assertNoPlan();
     verifyNoInteractions(blobs);
   }
@@ -385,7 +385,7 @@ class SkillRelayTest {
         .withBlobStream(eq(asset.blobId()), any(ReadDeadline.class), any());
     daemon(inventory(), received -> inventory());
 
-    DomainException failed = failure(List.of(FIRST));
+    DomainException failed = failure();
 
     assertEquals(SkillRelay.PACKAGE_UNAVAILABLE, failed.reason());
     assertTrue(failed.getMessage().contains("first"));
@@ -406,7 +406,7 @@ class SkillRelayTest {
           file.close();
         });
 
-    DomainException failed = failure(List.of(FIRST));
+    DomainException failed = failure();
 
     assertEquals(SkillRelay.UNAVAILABLE, failed.reason());
     assertTrue(failed.getMessage().contains("first"), failed.getMessage());
@@ -427,7 +427,7 @@ class SkillRelayTest {
           }
         });
 
-    DomainException failed = failure(List.of());
+    DomainException failed = failure();
 
     assertEquals(SkillRelay.TIMEOUT, failed.reason());
     ended.get(5, TimeUnit.SECONDS);
@@ -440,10 +440,10 @@ class SkillRelayTest {
   void issuesNoGrantForAnOutdatedOrReplacedDaemon() throws Exception {
     when(environmentRegistry.supportsReadyCapability(stamp.environmentId(), instanceId, "file"))
         .thenReturn(false);
-    assertEquals(SkillRelay.UNSUPPORTED, failure(List.of()).reason());
+    assertEquals(SkillRelay.UNSUPPORTED, failure().reason());
 
     doThrow(EnvironmentHostQueries.stale("changed")).when(routes).requireLocal(stamp);
-    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure(List.of()).reason());
+    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure().reason());
 
     verify(registry, never()).upsert(any(), any(), any(), any());
     verify(target, never()).openAcknowledged(any());
@@ -454,7 +454,7 @@ class SkillRelayTest {
     when(registry.upsert(any(), any(), any(), any()))
         .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("closed")));
 
-    assertEquals(SkillRelay.UNAVAILABLE, failure(List.of()).reason());
+    assertEquals(SkillRelay.UNAVAILABLE, failure().reason());
     verify(target, never()).openAcknowledged(any());
   }
 
@@ -462,7 +462,7 @@ class SkillRelayTest {
   void refusesToRunInsideATransaction() {
     TransactionSynchronizationManager.initSynchronization();
     try {
-      assertThrows(IllegalStateException.class, () -> relay.sync(stamp, List.of(), false));
+      assertThrows(IllegalStateException.class, () -> relay.sync(stamp));
       assertThrows(IllegalStateException.class, () -> relay.installed(stamp));
     } finally {
       TransactionSynchronizationManager.clearSynchronization();
@@ -477,14 +477,12 @@ class SkillRelayTest {
     daemon(inventory(), received -> inventory(item(FIRST, "first", archive)));
     Remote remote = remote();
 
-    List<Installed> installed = remote.relay().sync(stamp, List.of(FIRST), false);
+    List<Installed> installed = remote.relay().sync(stamp);
 
     assertEquals(
         List.of(new Installed(FIRST, "first", sha256(archive), archive.length)), installed);
     assertArrayEquals(archive, archives.getFirst());
-    assertEquals(
-        new SkillRelay.Request(environmentId, instanceId, List.of(FIRST), false),
-        remote.lastRequest().get());
+    assertEquals(new SkillRelay.Request(environmentId, instanceId), remote.lastRequest().get());
     verify(remote.routes()).requireCurrent(stamp);
     verifyNoInteractions(remote.untouched());
   }
@@ -492,20 +490,18 @@ class SkillRelayTest {
   @Test
   void anotherNodeKeepsTheOwnersReasonAndSkillName() throws Exception {
     when(plans.allowed(environmentId)).thenReturn(List.of());
-    daemon(inventory(item(FIRST, "first", content(1, 5))), received -> inventory());
+    daemon(
+        inventory(item(FIRST, "first", content(1, 5))),
+        received -> inventory(item(FIRST, "first", content(1, 5))));
     Remote remote = remote();
-
-    DomainException denied =
-        assertThrows(
-            DomainException.class, () -> remote.relay().sync(stamp, List.of(FIRST), false));
-    assertEquals(SkillRelay.NOT_ALLOWED, denied.reason());
-    assertEquals(DomainErrorCode.FORBIDDEN, denied.code());
+    DomainException denied = assertThrows(DomainException.class, () -> remote.relay().sync(stamp));
+    assertEquals(SkillRelay.INSTALL_FAILED, denied.reason());
+    assertEquals(DomainErrorCode.CONFLICT, denied.code());
     assertTrue(denied.getMessage().contains("first"));
 
     // The owner moved after the caller resolved the route: never served by the wrong node.
     doThrow(EnvironmentHostQueries.stale("moved")).when(routes).requireLocal(stamp);
-    DomainException stale =
-        assertThrows(DomainException.class, () -> remote.relay().sync(stamp, List.of(), false));
+    DomainException stale = assertThrows(DomainException.class, () -> remote.relay().sync(stamp));
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, stale.reason());
   }
 
@@ -537,7 +533,7 @@ class SkillRelayTest {
               var response = handler.getValue().handle(UUID.randomUUID(), request);
               return json.readValue(json.writeValueAsBytes(response), SkillRelay.Response.class);
             });
-    ArgumentCaptor<NodeRpc.Handler<SkillRelay.ListRequest, SkillRelay.Response>> listHandler =
+    ArgumentCaptor<NodeRpc.Handler<SkillRelay.Request, SkillRelay.Response>> listHandler =
         ArgumentCaptor.forClass(NodeRpc.Handler.class);
     verify(rpc, atLeastOnce()).register(eq(SkillRelay.LIST), listHandler.capture());
     when(remoteRpc.call(eq(ownerNode), eq(SkillRelay.LIST), any(), any()))
@@ -545,7 +541,7 @@ class SkillRelayTest {
             call -> {
               var request =
                   json.readValue(
-                      json.writeValueAsBytes(call.getArgument(2)), SkillRelay.ListRequest.class);
+                      json.writeValueAsBytes(call.getArgument(2)), SkillRelay.Request.class);
               var response = listHandler.getValue().handle(UUID.randomUUID(), request);
               return json.readValue(json.writeValueAsBytes(response), SkillRelay.Response.class);
             });
@@ -609,8 +605,8 @@ class SkillRelayTest {
         timeout);
   }
 
-  private DomainException failure(List<Long> required) {
-    return assertThrows(DomainException.class, () -> relay.sync(stamp, required, false));
+  private DomainException failure() {
+    return assertThrows(DomainException.class, () -> relay.sync(stamp));
   }
 
   private DomainException listFailure() {

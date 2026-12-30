@@ -257,10 +257,8 @@ public final class EnvironmentNodeRpc {
       Long environmentId,
       UUID daemonInstanceId,
       String cwd,
-      List<Long> skillIds,
       List<String> builtinAgentsMdPaths,
-      boolean skillsOnly,
-      boolean useProjectSkills) {}
+      boolean skillsOnly) {}
 
   public record LocalRuntimeRequest(Long environmentId, UUID daemonInstanceId, String runtime) {}
 

@@ -52,22 +52,17 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * Lists and synchronizes the skills installed on an Environment. The node that owns the Daemon
@@ -77,10 +72,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class SkillRelay implements EnvironmentSkillSync {
 
-  record Request(
-      Long environmentId, UUID daemonInstanceId, List<Long> required, boolean refreshInstalled) {}
-
-  record ListRequest(Long environmentId, UUID daemonInstanceId) {}
+  record Request(Long environmentId, UUID daemonInstanceId) {}
 
   record Response(List<Installed> installed) {}
 
@@ -90,7 +82,6 @@ public class SkillRelay implements EnvironmentSkillSync {
     List<Installed> run(MuxStream file, ReadDeadline deadline) throws IOException;
   }
 
-  static final String NOT_ALLOWED = "SKILL_NOT_ALLOWED";
   static final String INSTALL_FAILED = "SKILL_INSTALL_FAILED";
   static final String PACKAGE_INVALID = "SKILL_PACKAGE_INVALID";
   static final String PACKAGE_UNAVAILABLE = "SKILL_PACKAGE_UNAVAILABLE";
@@ -103,7 +94,7 @@ public class SkillRelay implements EnvironmentSkillSync {
   // Leaves the owner time to report its own timeout.
   private static final Duration RPC_MARGIN = Duration.ofSeconds(30);
   private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
-  private static final long MAX_PACKAGE_BYTES = 17L * 1024 * 1024;
+  private static final long MAX_PACKAGE_BYTES = 40L * 1024 * 1024;
   private static final int MAX_NAME_CODE_POINTS = 128;
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
   private static final Pattern ERROR_CODE = Pattern.compile("[A-Z][A-Z0-9_]{0,63}");
@@ -117,10 +108,10 @@ public class SkillRelay implements EnvironmentSkillSync {
           2 * MAX_MESSAGE_BYTES,
           SYNC_TIMEOUT.plus(RPC_MARGIN));
 
-  static final NodeRpc.Procedure<ListRequest, Response> LIST =
+  static final NodeRpc.Procedure<Request, Response> LIST =
       new NodeRpc.Procedure<>(
           "skill-relay.list",
-          ListRequest.class,
+          Request.class,
           Response.class,
           1024,
           2 * MAX_MESSAGE_BYTES,
@@ -196,28 +187,18 @@ public class SkillRelay implements EnvironmentSkillSync {
     rpc.register(LIST, this::serveList);
   }
 
-  /**
-   * Install missing or outdated required skills and delete those no longer allowed.
-   *
-   * @param refreshInstalled also update skills that are already installed and still allowed
-   * @return the final installations: only allowed skills, with every required one up to date
-   */
+  /** Reconcile all packages in the current Environment plan under the Daemon lock. */
   @Override
-  public List<Installed> sync(HostStamp stamp, List<Long> required, boolean refreshInstalled) {
+  public List<Installed> sync(HostStamp stamp) {
     Objects.requireNonNull(stamp, "stamp");
-    List<Long> requested = List.copyOf(required);
     ClusterOwnerRoute route = route(stamp);
     return route.local()
-        ? syncOnOwner(stamp, requested, refreshInstalled)
+        ? syncOnOwner(stamp)
         : callOwner(
             route,
             stamp,
             SYNC,
-            new Request(
-                stamp.environmentId().value(),
-                stamp.daemonInstanceId(),
-                requested,
-                refreshInstalled));
+            new Request(stamp.environmentId().value(), stamp.daemonInstanceId()));
   }
 
   /** List the complete installations on the Environment without changing anything. */
@@ -230,7 +211,7 @@ public class SkillRelay implements EnvironmentSkillSync {
             route,
             stamp,
             LIST,
-            new ListRequest(stamp.environmentId().value(), stamp.daemonInstanceId()));
+            new Request(stamp.environmentId().value(), stamp.daemonInstanceId()));
   }
 
   private ClusterOwnerRoute route(HostStamp stamp) {
@@ -263,14 +244,11 @@ public class SkillRelay implements EnvironmentSkillSync {
   }
 
   private Response serveSync(UUID peer, Request request) throws IOException {
-    if (request.required() == null || request.required().stream().anyMatch(Objects::isNull)) {
-      throw incompleteRequest();
-    }
     HostStamp stamp = stamp(request.environmentId(), request.daemonInstanceId());
-    return respond(() -> syncOnOwner(stamp, request.required(), request.refreshInstalled()));
+    return respond(() -> syncOnOwner(stamp));
   }
 
-  private Response serveList(UUID peer, ListRequest request) throws IOException {
+  private Response serveList(UUID peer, Request request) throws IOException {
     HostStamp stamp = stamp(request.environmentId(), request.daemonInstanceId());
     return respond(() -> listOnOwner(stamp));
   }
@@ -300,7 +278,6 @@ public class SkillRelay implements EnvironmentSkillSync {
     String message = failure.getMessage();
     return switch (code) {
       case EnvironmentHostQueries.HOST_PREPARATION_STALE -> EnvironmentHostQueries.stale(message);
-      case NOT_ALLOWED -> DomainException.forbidden(code, message);
       case INSTALL_FAILED, PACKAGE_INVALID -> DomainException.conflict(code, message);
       case EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
           PACKAGE_UNAVAILABLE,
@@ -312,13 +289,10 @@ public class SkillRelay implements EnvironmentSkillSync {
     };
   }
 
-  private List<Installed> syncOnOwner(
-      HostStamp stamp, List<Long> required, boolean refreshInstalled) {
+  private List<Installed> syncOnOwner(HostStamp stamp) {
     Long environmentId = stamp.environmentId().value();
     return runOnOwner(
-        stamp,
-        timeout,
-        (file, deadline) -> synchronize(file, environmentId, required, refreshInstalled, deadline));
+        stamp, timeout, (file, deadline) -> synchronize(file, environmentId, deadline));
   }
 
   private List<Installed> listOnOwner(HostStamp stamp) {
@@ -459,38 +433,22 @@ public class SkillRelay implements EnvironmentSkillSync {
     }
   }
 
-  private List<Installed> synchronize(
-      MuxStream file,
-      Long environmentId,
-      List<Long> required,
-      boolean refreshInstalled,
-      ReadDeadline deadline)
+  private List<Installed> synchronize(MuxStream file, Long environmentId, ReadDeadline deadline)
       throws IOException {
     Map<Long, Installed> before = firstInventory(file);
     // Read under that lock, so a synchronization that waited cannot apply an outdated list.
-    Map<Long, Asset> allowed =
-        plans.allowed(environmentId).stream()
-            .collect(Collectors.toMap(Asset::id, Function.identity()));
-    Set<Long> wanted = new HashSet<>(required);
-    for (Long id : required) {
-      if (!allowed.containsKey(id)) {
-        throw DomainException.forbidden(
-            NOT_ALLOWED, "Skill " + label(id, before, allowed) + " is not allowed here");
+    Map<Long, Asset> allowed = new LinkedHashMap<>();
+    for (Asset asset : plans.allowed(environmentId)) {
+      requireValidPackage(asset);
+      if (allowed.put(asset.id(), asset) != null) {
+        throw DomainException.conflict(PACKAGE_INVALID, "Duplicate package in Environment plan");
       }
     }
-    if (refreshInstalled) {
-      before.keySet().stream().filter(allowed::containsKey).forEach(wanted::add);
-    }
     List<Asset> install =
-        wanted.stream()
-            .map(allowed::get)
-            .filter(asset -> !matches(asset, before.get(asset.id())))
-            .sorted(Comparator.comparing(Asset::id))
-            .toList();
+        allowed.values().stream().filter(asset -> !matches(asset, before.get(asset.id()))).toList();
     SkillSyncPlan.Builder plan = SkillSyncPlan.newBuilder();
-    before.keySet().stream().filter(allowed::containsKey).sorted().forEach(plan::addRetainIds);
+    allowed.keySet().stream().filter(before::containsKey).forEach(plan::addRetainIds);
     for (Asset asset : install) {
-      requireValidPackage(asset);
       plan.addInstall(
           SkillPackage.newBuilder()
               .setId(asset.id())
@@ -518,7 +476,7 @@ public class SkillRelay implements EnvironmentSkillSync {
             INSTALL_FAILED, "Skill " + label(id, before, after, allowed) + " was not removed");
       }
     }
-    for (Long id : wanted) {
+    for (Long id : allowed.keySet()) {
       if (!matches(allowed.get(id), after.get(id))) {
         throw DomainException.conflict(
             INSTALL_FAILED, "Skill " + allowed.get(id).name() + " was not installed");
@@ -552,12 +510,16 @@ public class SkillRelay implements EnvironmentSkillSync {
 
   private static boolean matches(Asset asset, Installed installed) {
     return installed != null
+        && installed.name().equals(asset.name())
         && installed.size() == asset.size()
         && installed.sha256().equals(asset.sha256());
   }
 
   private static void requireValidPackage(Asset asset) {
-    if (!validMetadata(asset.name(), asset.sha256(), asset.size()) || asset.blobId() == null) {
+    if (asset.id() == null
+        || asset.id() <= 0
+        || !validMetadata(asset.name(), asset.sha256(), asset.size())
+        || asset.blobId() == null) {
       throw DomainException.conflict(
           PACKAGE_INVALID, "The stored package of skill " + asset.name() + " is invalid");
     }
@@ -567,6 +529,7 @@ public class SkillRelay implements EnvironmentSkillSync {
   private static boolean validMetadata(String name, String sha256, long size) {
     return name != null
         && !name.isEmpty()
+        && !name.equals("builtin")
         && name.equals(name.strip())
         && name.codePointCount(0, name.length()) <= MAX_NAME_CODE_POINTS
         && name.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0x2028 || c == 0x2029)

@@ -103,7 +103,6 @@ class EnvironmentHostPreparationRoutingServiceTest {
   @Test
   void routesAgentContextArgumentsToTheRemoteOwnerRpc() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER);
-    Long skill = TestIds.id(145);
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     when(routes.route(STAMP)).thenReturn(remote);
     when(rpc.call(
@@ -125,25 +124,17 @@ class EnvironmentHostPreparationRoutingServiceTest {
                   EnvironmentNodeRpc.AGENT_CONTEXT.response());
             });
 
-    assertEquals(
-        HostAgentContext.EMPTY,
-        service.agentContext(STAMP, "/work", List.of(skill), paths, false, true));
+    assertEquals(HostAgentContext.EMPTY, service.agentContext(STAMP, "/work", paths, false));
 
     verify(rpc)
         .call(
             OWNER,
             EnvironmentNodeRpc.AGENT_CONTEXT,
             new EnvironmentNodeRpc.AgentContextRequest(
-                STAMP.environmentId().value(),
-                STAMP.daemonInstanceId(),
-                "/work",
-                List.of(skill),
-                paths,
-                false,
-                true),
+                STAMP.environmentId().value(), STAMP.daemonInstanceId(), "/work", paths, false),
             Duration.ofSeconds(17));
     verify(routes).requireCurrent(STAMP);
-    verify(local, never()).agentContext(any(), any(), any(), any(), anyBoolean(), anyBoolean());
+    verify(local, never()).agentContext(any(), any(), any(), anyBoolean());
   }
 
   @Test

@@ -170,21 +170,8 @@ final class EnvironmentHostPreparationAdapter {
   }
 
   HostAgentContext agentContext(
-      HostStamp stamp,
-      String cwd,
-      List<Long> skillIds,
-      List<String> builtinAgentsMdPaths,
-      boolean skillsOnly,
-      boolean useProjectSkills) {
-    var args =
-        JsonNodeFactory.instance
-            .objectNode()
-            .put("cwd", cwd)
-            .put("skillsOnly", skillsOnly)
-            .put("useProjectSkills", useProjectSkills);
-    args.set(
-        "skillIds",
-        HOST_CONTEXT_JSON.valueToTree(skillIds.stream().map(Object::toString).toList()));
+      HostStamp stamp, String cwd, List<String> builtinAgentsMdPaths, boolean skillsOnly) {
+    var args = JsonNodeFactory.instance.objectNode().put("cwd", cwd).put("skillsOnly", skillsOnly);
     args.set("builtinAgentsMdPaths", HOST_CONTEXT_JSON.valueToTree(builtinAgentsMdPaths));
     EnvironmentCapabilityResult result =
         invoke(
@@ -200,7 +187,7 @@ final class EnvironmentHostPreparationAdapter {
     }
     try {
       var context = HOST_CONTEXT_JSON.readValue(result.detailsJson(), HostAgentContext.class);
-      if (context == null || context.skills().size() < skillIds.size()) {
+      if (context == null) {
         throw new IllegalArgumentException("Incomplete host context");
       }
       return context;

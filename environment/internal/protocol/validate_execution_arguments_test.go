@@ -95,3 +95,9 @@ func TestValidateExecutionArgumentsBoundsStillApply(t *testing.T) {
 		t.Fatal("control character accepted in source path")
 	}
 }
+
+func TestCurrentCapabilitiesRequest(t *testing.T) {
+	if ValidateExecutionArguments("cli.capabilities", nil) != nil || ValidateExecutionArguments("cli.capabilities", []string{"READ"}) == nil {
+		t.Fatal("capabilities requires no arguments")
+	}
+}

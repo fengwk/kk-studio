@@ -25,12 +25,12 @@ type Package struct {
 }
 
 func readManifest(root *os.Root, dir, name string) (Package, error) {
-	body, _, err := skillset.ReadFile(root, filepath.Join(dir, manifestName), maxUnpackedBytes, false)
+	body, _, err := skillset.ReadFile(root, filepath.Join(dir, manifestName), maxManifestBytes, false)
 	if err != nil {
 		return Package{}, err
 	}
 	var p Package
-	if err := json.Unmarshal(body, &p, json.RejectUnknownMembers(true)); err != nil || strings.TrimSpace(p.Description) == "" || len(p.Skills) == 0 || len(p.Skills) > maxSkills {
+	if err := json.Unmarshal(body, &p, json.RejectUnknownMembers(true)); err != nil || strings.ContainsRune(p.Description, 0) || len(p.Skills) == 0 || len(p.Skills) > maxSkills {
 		return Package{}, coded(CodeInvalidPackage, "invalid skill manifest")
 	}
 	if p.Name != name {

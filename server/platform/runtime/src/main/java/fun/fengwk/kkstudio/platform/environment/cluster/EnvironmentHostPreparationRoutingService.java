@@ -83,28 +83,20 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
 
   @Override
   public HostAgentContext agentContext(
-      HostStamp stamp,
-      String cwd,
-      List<Long> skillIds,
-      List<String> builtinAgentsMdPaths,
-      boolean skillsOnly,
-      boolean useProjectSkills) {
+      HostStamp stamp, String cwd, List<String> builtinAgentsMdPaths, boolean skillsOnly) {
     return onOwner(
         stamp,
         route -> {
           if (route.local()) {
-            return local.agentContext(
-                stamp, cwd, skillIds, builtinAgentsMdPaths, skillsOnly, useProjectSkills);
+            return local.agentContext(stamp, cwd, builtinAgentsMdPaths, skillsOnly);
           }
           var request =
               new EnvironmentNodeRpc.AgentContextRequest(
                   stamp.environmentId().value(),
                   stamp.daemonInstanceId(),
                   cwd,
-                  skillIds,
                   builtinAgentsMdPaths,
-                  skillsOnly,
-                  useProjectSkills);
+                  skillsOnly);
           return call(route, EnvironmentNodeRpc.AGENT_CONTEXT, request, Duration.ofSeconds(17));
         });
   }

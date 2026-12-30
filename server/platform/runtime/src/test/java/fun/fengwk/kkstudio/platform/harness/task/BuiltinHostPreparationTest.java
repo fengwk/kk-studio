@@ -68,8 +68,7 @@ class BuiltinHostPreparationTest {
 
     verify(fixture.queries(), never()).ready(ENVIRONMENT_ID);
     verify(fixture.queries())
-        .agentContext(
-            fixture.stamp(), CWD, List.of(), List.of(BUILTIN_AGENTS_MD_PATH), false, true);
+        .agentContext(fixture.stamp(), CWD, List.of(BUILTIN_AGENTS_MD_PATH), false);
     var frozenNode = HarnessJson.STRICT.readTree(frozen);
     var builtin = frozenNode.required("builtin");
     var host = builtin.required("host");
@@ -97,13 +96,7 @@ class BuiltinHostPreparationTest {
     fixture.preparation().prepare(selection);
 
     verify(fixture.queries())
-        .agentContext(
-            fixture.stamp(),
-            CWD,
-            List.of(),
-            DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS,
-            false,
-            true);
+        .agentContext(fixture.stamp(), CWD, DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS, false);
   }
 
   @Test
@@ -113,7 +106,7 @@ class BuiltinHostPreparationTest {
 
     fixture.preparation().prepare(selection);
 
-    verify(fixture.queries()).agentContext(fixture.stamp(), CWD, List.of(), List.of(), false, true);
+    verify(fixture.queries()).agentContext(fixture.stamp(), CWD, List.of(), false);
   }
 
   @Test
@@ -133,8 +126,7 @@ class BuiltinHostPreparationTest {
     Fixture fixture = fixture(true, true);
     when(fixture
             .queries()
-            .agentContext(
-                fixture.stamp(), CWD, List.of(), List.of(BUILTIN_AGENTS_MD_PATH), false, true))
+            .agentContext(fixture.stamp(), CWD, List.of(BUILTIN_AGENTS_MD_PATH), false))
         .thenThrow(EnvironmentHostQueries.unavailable("private host diagnostic"));
     var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
@@ -228,7 +220,7 @@ class BuiltinHostPreparationTest {
         builtinAgentsMdPaths == null
             ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
             : builtinAgentsMdPaths;
-    when(queries.agentContext(stamp, CWD, List.of(), expectedPaths, false, true))
+    when(queries.agentContext(stamp, CWD, expectedPaths, false))
         .thenReturn(
             new HostAgentContext(
                 List.of(

@@ -510,13 +510,13 @@ func (*FileSkillGrant) Descriptor() ([]byte, []int) {
 // nothing and answers with FIN alone. An empty plan, in contrast, deletes every skill.
 type SkillPackage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Positive KK Skill ID; its canonical decimal text is the directory name.
+	// Positive Skill Package ID; its canonical decimal text is the directory name.
 	Id int64 `protobuf:"varint,5,opt,name=id,proto3" json:"id,omitempty"`
 	// Lowercase hex SHA-256 of the ZIP.
 	Sha256 string `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	// ZIP size in bytes, at most 17 MiB.
+	// ZIP size in bytes, at most 40 MiB.
 	Size int64 `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
-	// Name declared by the package's SKILL.md.
+	// Package name declared by manifest.json.
 	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -583,7 +583,7 @@ func (x *SkillPackage) GetName() string {
 type SkillInventory struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Installed []*SkillPackage        `protobuf:"bytes,1,rep,name=installed,proto3" json:"installed,omitempty"`
-	// The skill that could not be installed or removed. An install failure ends the
+	// The package that could not be installed or removed. An install failure ends the
 	// synchronization; the remaining packages are read and discarded.
 	FailedId *int64 `protobuf:"varint,4,opt,name=failed_id,json=failedId,proto3,oneof" json:"failed_id,omitempty"`
 	// DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
@@ -646,10 +646,10 @@ func (x *SkillInventory) GetErrorCode() string {
 
 type SkillSyncPlan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Installed skills that may stay. Everything else under skills/ is deleted, generated files
-	// included, except the skills listed in install.
+	// Installed packages that may stay. Everything else under skills/ is deleted, generated files
+	// included, except the packages listed in install.
 	RetainIds []int64 `protobuf:"varint,3,rep,packed,name=retain_ids,json=retainIds,proto3" json:"retain_ids,omitempty"`
-	// Skills to install or replace.
+	// Packages to install or replace.
 	Install       []*SkillPackage `protobuf:"bytes,2,rep,name=install,proto3" json:"install,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -43,3 +43,34 @@ func TestPackageCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestPackageArchiveLimits(t *testing.T) {
+	md := entry{name: "skills/0/SKILL.md", content: skillMD("build", "Build").content}
+	// Four 255-byte directory components plus separators fill 1024 bytes with a shorter last directory.
+	path := "skills/0/" + strings.Repeat(strings.Repeat("a", 255)+"/", 3) + strings.Repeat("b", 254) + "/c"
+	for _, tc := range []struct {
+		path string
+		size int
+		want string
+	}{
+		{path, 1 << 20, ""},
+		{path + "d", 1 << 20, CodeInvalidPackage},
+		{path, (1 << 20) + 1, CodePackageTooLarge},
+	} {
+		pkg, archive := zipPackage(t, 1, "tools", entry{name: manifestName, content: strings.Repeat(" ", tc.size)}, md, entry{name: tc.path})
+		_, err := inspect(pkg, archive)
+		if err == nil && tc.want != "" || err != nil && Code(err) != tc.want {
+			t.Fatalf("path length %d, manifest length %d: %v, want %s", len(tc.path), tc.size, err, tc.want)
+		}
+	}
+}
+
+func TestPackageWithoutDescription(t *testing.T) {
+	store, _ := openStore(t)
+	const manifest = `{"name":"tools","description":"","skills":[{"name":"build","description":"Build","path":"skills/0/SKILL.md"}]}`
+	pkg, archive := zipPackage(t, 1, "tools", entry{name: manifestName, content: manifest},
+		entry{name: "skills/0/SKILL.md", content: skillMD("build", "Build").content})
+	if err := store.Install(t.Context(), pkg, archive); err != nil {
+		t.Fatal(err)
+	}
+}

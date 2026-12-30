@@ -196,7 +196,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	}
 	// Production's shared helper uses this exact attachment path and wraps it with daemon copy/exec.
 	production := productionRuntime{executionForwarder: forwarder}
-	production.attachExecutionTools(runtimeCore, networks, mcpServers, servers, storage, environmentID)
+	production.attachExecutionTools(runtimeCore, networks, mcpServers, servers, storage, nil, environmentID)
 	runtimeDone := make(chan error, 1)
 	go func() { runtimeDone <- runtimeCore.Run(ctx) }()
 	waitForLocalCwd(t, ctx, func() bool { return runtimeCore.AuthorityStatus().Ready })

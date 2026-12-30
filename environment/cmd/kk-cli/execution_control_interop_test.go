@@ -132,7 +132,7 @@ func TestExecutionControlPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	productionRuntime{executionForwarder: forwarder}.attachExecutionTools(core, networks, mcpServers, servers, storage, environment)
+	productionRuntime{executionForwarder: forwarder}.attachExecutionTools(core, networks, mcpServers, servers, storage, nil, environment)
 	if err := core.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
