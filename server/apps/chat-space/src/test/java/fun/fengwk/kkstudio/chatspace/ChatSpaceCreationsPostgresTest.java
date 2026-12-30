@@ -1,12 +1,10 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -69,7 +67,8 @@ class ChatSpaceCreationsPostgresTest {
   }
 
   private Reservation session(UUID key, String hash) {
-    return tx.execute(status -> creations.reserve(50L, 1L, Kind.SESSION, 50L, key, hash, null));
+    return tx.execute(
+        status -> creations.reserve(50L, 1L, Kind.SESSION, 50L, key, hash, null, null));
   }
 
   @Test
@@ -81,7 +80,8 @@ class ChatSpaceCreationsPostgresTest {
           barrier.await(10, TimeUnit.SECONDS);
           try {
             var result = session(key, HASH);
-            assertTrue(result.newlyReserved());
+            assertEquals(State.PREPARING, result.state());
+            assertNull(result.checkoutIntent());
             assertNotNull(result.ownerToken());
             assertNotNull(result.leaseUntil());
             return true;
@@ -123,7 +123,7 @@ class ChatSpaceCreationsPostgresTest {
         });
     var replay = session(key, HASH);
     assertEquals(State.ACCEPTED, replay.state());
-    assertFalse(replay.newlyReserved());
+    assertNull(replay.checkoutIntent());
     assertNull(replay.ownerToken());
     assertNull(replay.leaseUntil());
     assertEquals(original.sessionId(), replay.sessionId());
@@ -186,7 +186,7 @@ class ChatSpaceCreationsPostgresTest {
       assertEquals(State.PREPARING, pending.state());
       assertEquals(r.threadId(), pending.threadId());
       assertNull(pending.ownerToken());
-      assertFalse(pending.newlyReserved());
+      assertNull(pending.checkoutIntent());
     }
   }
 
@@ -213,9 +213,12 @@ class ChatSpaceCreationsPostgresTest {
   @Test
   void branchAndScheduleUseIndependentScopesAndOnlyBranchesReuseSession() {
     var key = new UUID(0, 6);
-    var branch = tx.execute(s -> creations.reserve(50L, 1L, Kind.BRANCH, 81L, key, HASH, 70L));
-    var scheduled = tx.execute(s -> creations.reserve(50L, 1L, Kind.SCHEDULE, 81L, key, HASH, 70L));
-    var fresh = tx.execute(s -> creations.reserve(50L, 1L, Kind.SCHEDULE, 82L, key, HASH, null));
+    var branch =
+        tx.execute(s -> creations.reserve(50L, 1L, Kind.BRANCH, 81L, key, HASH, 70L, null));
+    var scheduled =
+        tx.execute(s -> creations.reserve(50L, 1L, Kind.SCHEDULE, 81L, key, HASH, 70L, null));
+    var fresh =
+        tx.execute(s -> creations.reserve(50L, 1L, Kind.SCHEDULE, 82L, key, HASH, null, null));
     assertEquals(70L, branch.sessionId());
     assertEquals(70L, scheduled.sessionId());
     assertNotEquals(branch.threadId(), scheduled.threadId());
