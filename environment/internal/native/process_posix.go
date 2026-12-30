@@ -38,6 +38,7 @@ type posixProcess struct {
 	waitErr                 error
 	mu                      sync.Mutex
 	settled                 bool
+	exit                    ProcessExit
 	terminateInterrupted    bool
 	streamErr               error
 	termErr                 error
@@ -70,7 +71,7 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 		return ProcessExit{}, p.termErr
 	}
 	if p.settled {
-		return readExitFallback(p.stateDir, p.waitErr), nil
+		return p.exitCopy(), nil
 	}
 	if cause := p.helperCleanupError(); cause != nil {
 		if p.terminateInterrupted {
@@ -83,17 +84,21 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 		p.termErr = err
 		return ProcessExit{}, p.termErr
 	}
-	exit := readExitFallback(p.stateDir, p.waitErr)
-	if err := removeStateDir(p.stateDir); err != nil {
-		p.termErr = err
-		return ProcessExit{}, p.termErr
+	if err := p.settleLocked(); err != nil {
+		return ProcessExit{}, err
 	}
-	p.terminateInterrupted = false
-	p.settled = true
-	p.supervisor.mu.Lock()
-	delete(p.supervisor.processes, p.pid)
-	p.supervisor.mu.Unlock()
-	return exit, nil
+	return p.exitCopy(), nil
+}
+
+func (p *posixProcess) exitCopy() ProcessExit {
+	exit := p.exit
+	if exit.Code != nil {
+		exit.Code = new(*exit.Code)
+	}
+	if exit.Signal != nil {
+		exit.Signal = new(*exit.Signal)
+	}
+	return exit
 }
 
 func (p *posixProcess) helperCleanupError() error {
@@ -189,6 +194,11 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 		p.termErr = p.streamErr
 		return p.termErr
 	}
+	return p.settleLocked()
+}
+
+func (p *posixProcess) settleLocked() error {
+	p.exit = readExitFallback(p.stateDir, p.waitErr)
 	if err := removeStateDir(p.stateDir); err != nil {
 		p.termErr = err
 		return err

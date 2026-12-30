@@ -161,41 +161,76 @@ func TestPOSIXConvergence_InjectedFailureBranches(t *testing.T) {
 	}
 }
 
-// Verifies convergence returns a distinct error when its independent four-second budget expires.
 func TestPOSIXConvergence_IndependentBudgetExpires(t *testing.T) {
-	start := time.Unix(200, 0)
-	current := start
-	active := []sessionMember{{PID: 42, Parent: 1, Session: 42, Identity: "identity", State: "S", Threads: 1}}
-	queries, clockReads := 0, 0
-	waits := 0
-	api := posixConvergenceAPI{
-		members: func(int) ([]sessionMember, error) {
-			queries++
-			return active, nil
-		},
-		kill: func(int, syscall.Signal) error { return nil },
-		now: func() time.Time {
-			clockReads++
-			if clockReads == 4 {
-				return start.Add(scopeConvergeBudget - time.Millisecond)
-			}
-			return current
-		},
-		wait: func(_ context.Context, duration time.Duration) error {
-			waits++
-			if duration != time.Millisecond {
-				t.Fatalf("wait duration = %s, want remaining budget 1ms", duration)
-			}
-			current = start.Add(scopeConvergeBudget)
-			return nil
-		},
+	testFinalScopeWait(t, false, func(api posixConvergenceAPI) error {
+		return convergeSessionWithAPI(context.Background(), 42, 0, 0, api)
+	})
+}
+
+func testFinalScopeWait(t *testing.T, adopted bool, converge func(posixConvergenceAPI) error) {
+	cases := []string{"live", "gone", "cancelled"}
+	if adopted {
+		cases = append(cases, "unreaped")
 	}
-	err := convergeSessionWithAPI(context.Background(), 42, 0, 0, api)
-	if err == nil || err.Error() != "process scope did not converge within its deadline" {
-		t.Fatalf("convergence error = %v, want internal budget expiration", err)
-	}
-	if queries != 2 || waits != 1 {
-		t.Fatalf("snapshot queries/waits = %d/%d, want 2/1", queries, waits)
+	for _, state := range cases {
+		t.Run(state, func(t *testing.T) {
+			start := time.Unix(200, 0)
+			current := start
+			active := []sessionMember{{PID: 42, Parent: 1, Session: 42, Identity: "identity", State: "S", Threads: 1}}
+			queries, signals := 0, 0
+			waits := 0
+			api := posixConvergenceAPI{
+				members: func(int) ([]sessionMember, error) {
+					queries++
+					return active, nil
+				},
+				kill: func(int, syscall.Signal) error {
+					signals++
+					if signals > 1 {
+						t.Fatal("signalled after deadline")
+					}
+					current = start.Add(scopeConvergeBudget - time.Millisecond)
+					return nil
+				},
+				now: func() time.Time { return current },
+				wait: func(_ context.Context, duration time.Duration) error {
+					waits++
+					if duration != time.Millisecond {
+						t.Fatalf("wait duration = %s, want remaining budget 1ms", duration)
+					}
+					current = start.Add(scopeConvergeBudget)
+					switch state {
+					case "gone":
+						active = nil
+					case "unreaped":
+						active[0].State = "Z"
+					case "cancelled":
+						return context.Canceled
+					}
+					return nil
+				},
+			}
+			err := converge(api)
+			wantQueries := 3
+			switch state {
+			case "gone":
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "cancelled":
+				wantQueries = 2
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected cancellation, got %v", err)
+				}
+			default:
+				if err == nil || err.Error() != "process scope did not converge within its deadline" {
+					t.Fatalf("convergence error = %v, want internal budget expiration", err)
+				}
+			}
+			if queries != wantQueries || waits != 1 || signals != 1 {
+				t.Fatalf("queries/waits/signals = %d/%d/%d, want %d/1/1", queries, waits, signals, wantQueries)
+			}
+		})
 	}
 }
 
@@ -408,8 +443,13 @@ func TestPOSIXSupervisor_StdinEOF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exit.Code == nil || *exit.Code != 23 {
+	if exit.Code == nil || *exit.Code != 23 || exit.Signal != nil {
 		t.Fatalf("exit after stdin EOF = %+v", exit)
+	}
+	requirePresent(t, process.(*posixProcess).stateDir, false)
+	again, err := process.Wait(ctx)
+	if err != nil || again.Code == nil || *again.Code != 23 || again.Signal != nil || again.Code == exit.Code {
+		t.Fatalf("second Wait = %+v, %v; want independent exit 23", again, err)
 	}
 }
 
@@ -435,8 +475,8 @@ func TestPOSIXSupervisor_ScopeIsolation(t *testing.T) {
 	}
 	waitCtx, waitCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer waitCancel()
-	if _, err := second.Wait(waitCtx); err == nil {
-		t.Fatal("unrelated process scope exited when the first scope terminated")
+	if _, err := second.Wait(waitCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unrelated process Wait = %v, want deadline exceeded", err)
 	}
 	if err := second.Terminate(ctx, 10*time.Millisecond); err != nil {
 		t.Fatal(err)
