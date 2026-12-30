@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -19,7 +18,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /** Thread 聚合的 PostgreSQL 实现。 */
 final class PostgresqlThreadStore implements ThreadStore {
@@ -82,11 +80,11 @@ final class PostgresqlThreadStore implements ThreadStore {
     }
     tx.notifyExecutionTree(thread.rootThreadId());
     if (joinedChild) {
-      // A newly created child has no pre-existing row to lock in UUID order. Its parent is
+      // A newly created child has no pre-existing row to lock in ID order. Its parent is
       // already locked inside the same tree transaction; no other tree writer can race it.
       tx.recordJoinedChildThreadLock(thread.id());
     } else if (lockedNewRoot) {
-      // No pre-existing row to acquire in UUID order; the target tree is already fenced.
+      // No pre-existing row to acquire in ID order; the target tree is already fenced.
       tx.recordNewRootThreadLock(thread.id());
     } else {
       tx.recordThreadLock(thread.id());
@@ -120,16 +118,16 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public Optional<ThreadState> find(UUID id) {
+  public Optional<ThreadState> find(Long id) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from harness_thread where id = ?", PostgresqlHarnessRows.THREAD, id);
   }
 
   @Override
-  public List<ThreadState> findAll(Collection<UUID> ids) {
+  public List<ThreadState> findAll(Collection<Long> ids) {
     tx.checkOpen();
-    List<UUID> list = ids.stream().distinct().toList();
+    List<Long> list = ids.stream().distinct().toList();
     if (list.isEmpty()) {
       return List.of();
     }
@@ -142,7 +140,7 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public Optional<ThreadState> lock(UUID id) {
+  public Optional<ThreadState> lock(Long id) {
     tx.checkOpen();
     if (tx.isLocked(LockKey.thread(id))) {
       return find(id);
@@ -158,7 +156,7 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<ThreadState> listBySession(UUID sessionId) {
+  public List<ThreadState> listBySession(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     if (tx.sessions().find(sessionId).isEmpty()) {
@@ -176,7 +174,7 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<ThreadState> listUserBySession(UUID sessionId) {
+  public List<ThreadState> listUserBySession(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     if (tx.sessions().find(sessionId).isEmpty()) {
@@ -194,7 +192,7 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<ThreadState> listChildren(UUID parentThreadId) {
+  public List<ThreadState> listChildren(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return tx.queryList(
@@ -253,7 +251,7 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<UUID> findAncestorChain(UUID threadId) {
+  public List<Long> findAncestorChain(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
@@ -267,12 +265,12 @@ final class PostgresqlThreadStore implements ThreadStore {
         )
         select id from ancestors order by depth
         """,
-        (rs, ignored) -> rs.getObject("id", UUID.class),
+        (rs, ignored) -> rs.getObject("id", Long.class),
         threadId);
   }
 
   @Override
-  public List<ThreadState> listByRoot(UUID rootThreadId) {
+  public List<ThreadState> listByRoot(Long rootThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     return tx.queryList(
@@ -282,7 +280,7 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
-  public void lockTree(UUID rootThreadId) {
+  public void lockTree(Long rootThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     tx.lockTree(rootThreadId);
@@ -291,26 +289,26 @@ final class PostgresqlThreadStore implements ThreadStore {
   // ---------- 应用侧深删除原语 ----------
 
   /**
-   * 深删除一组 Thread：先按 UUID 顺序锁定依赖事实，再物理删除依赖行与 Thread 行，最后按执行根发布失效。
+   * 深删除一组 Thread：先按 ID 顺序锁定依赖事实，再物理删除依赖行与 Thread 行，最后按执行根发布失效。
    *
    * <p>锁阶梯与删除顺序都是协议的一部分：调用方必须已持有目标 Thread 锁与所在执行树的树锁。
    */
   @Override
-  public int delete(List<UUID> threadIds, DriverThreadDeletion driverDeletion) {
+  public int delete(List<Long> threadIds, DriverThreadDeletion driverDeletion) {
     tx.checkOpen();
     Objects.requireNonNull(threadIds, "threadIds");
-    List<UUID> targets = requireDeletableThreads(threadIds);
+    List<Long> targets = requireDeletableThreads(threadIds);
     if (targets.isEmpty()) {
       return 0;
     }
     lockCommands(targets);
     List<WorkTarget> driverTargets = lockDriverFacts(targets, driverDeletion);
     List<ToolInvocation> lockedTools = lockTools(targets);
-    List<UUID> lockedShellJobIds = lockSettledShellJobs(targets);
+    List<Long> lockedShellJobIds = lockSettledShellJobs(targets);
     List<WorkTarget> lockedWorkTargets =
         lockWorkTargets(targets, driverTargets, lockedTools, lockedShellJobIds);
     // 删除前读取受影响执行根：行一旦删除就无法再解析根身份。
-    Set<UUID> executionRoots = executionRoots(targets);
+    Set<Long> executionRoots = executionRoots(targets);
     deleteDependentRows(
         targets, lockedWorkTargets, lockedTools, lockedShellJobIds, driverDeletion, driverTargets);
     deleteThreadRows(targets);
@@ -319,11 +317,11 @@ final class PostgresqlThreadStore implements ThreadStore {
     return targets.size();
   }
 
-  /** 校验并返回按 UUID 升序的删除目标：去重、树锁、存在性、Join 引用与存活子 Thread 都在锁定依赖事实前拒绝。 */
-  private List<UUID> requireDeletableThreads(List<UUID> threadIds) {
-    List<UUID> targets = List.copyOf(threadIds).stream().sorted(UuidOrder.COMPARATOR).toList();
+  /** 校验并返回按 ID 升序的删除目标：去重、树锁、存在性、Join 引用与存活子 Thread 都在锁定依赖事实前拒绝。 */
+  private List<Long> requireDeletableThreads(List<Long> threadIds) {
+    List<Long> targets = List.copyOf(threadIds).stream().sorted().toList();
     requireNoDuplicateTargets(targets);
-    for (UUID threadId : targets) {
+    for (Long threadId : targets) {
       tx.requireLocked(LockKey.thread(threadId));
       if (!tx.isInLockedTree(threadId)) {
         throw new IllegalStateException("thread " + threadId + " is not in a locked tree");
@@ -338,7 +336,7 @@ final class PostgresqlThreadStore implements ThreadStore {
     return targets;
   }
 
-  private static void requireNoDuplicateTargets(List<UUID> targets) {
+  private static void requireNoDuplicateTargets(List<Long> targets) {
     for (int i = 1; i < targets.size(); i++) {
       if (targets.get(i).equals(targets.get(i - 1))) {
         throw new IllegalArgumentException(
@@ -347,8 +345,8 @@ final class PostgresqlThreadStore implements ThreadStore {
     }
   }
 
-  private void requireThreadsExist(List<UUID> targets) {
-    for (UUID threadId : targets) {
+  private void requireThreadsExist(List<Long> targets) {
+    for (Long threadId : targets) {
       tx.threads()
           .find(threadId)
           .orElseThrow(
@@ -357,9 +355,9 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   /** 仍被 Join 引用的 Thread 不能删除：Join 事实只随子 Thread 的深删除一起消失。 */
-  private void requireNoJoinReferences(List<UUID> targets) {
-    for (UUID threadId : targets) {
-      List<UUID> referencingJoinIds =
+  private void requireNoJoinReferences(List<Long> targets) {
+    for (Long threadId : targets) {
+      List<Long> referencingJoinIds =
           tx.queryList(
               """
               select invocation_id
@@ -367,7 +365,7 @@ final class PostgresqlThreadStore implements ThreadStore {
               where child_thread_id = ? or parent_thread_id = ?
               limit 1
               """,
-              (rs, rowNum) -> rs.getObject("invocation_id", UUID.class),
+              (rs, rowNum) -> rs.getObject("invocation_id", Long.class),
               threadId,
               threadId);
       if (!referencingJoinIds.isEmpty()) {
@@ -378,19 +376,19 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   /** 父 Thread 只能与它全部子 Thread 同批删除。 */
-  private void requireNoSurvivingChildren(List<UUID> targets) {
-    Set<UUID> targetIds = Set.copyOf(targets);
-    for (UUID threadId : targets) {
-      List<UUID> childIds =
+  private void requireNoSurvivingChildren(List<Long> targets) {
+    Set<Long> targetIds = Set.copyOf(targets);
+    for (Long threadId : targets) {
+      List<Long> childIds =
           tx.queryList(
               """
               select id
               from harness_thread
               where parent_thread_id = ?
               """,
-              (rs, rowNum) -> rs.getObject("id", UUID.class),
+              (rs, rowNum) -> rs.getObject("id", Long.class),
               threadId);
-      for (UUID childId : childIds) {
+      for (Long childId : childIds) {
         if (!targetIds.contains(childId)) {
           throw new IllegalArgumentException(
               "cannot delete parent thread "
@@ -404,8 +402,8 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   /** 逐 Thread 锁定全部命令行，使命令回写与深删除在同一锁阶梯内互斥。 */
-  private void lockCommands(List<UUID> targets) {
-    for (UUID threadId : targets) {
+  private void lockCommands(List<Long> targets) {
+    for (Long threadId : targets) {
       List<ThreadCommand> commands =
           TurnAuthorizationStore.queryCommands(
               tx,
@@ -425,15 +423,15 @@ final class PostgresqlThreadStore implements ThreadStore {
 
   /** Driver 私有事实的锁与它返回的 Work 目标由 Driver 自己定义，Harness 只按它给出的顺序处理。 */
   private List<WorkTarget> lockDriverFacts(
-      List<UUID> targets, DriverThreadDeletion driverDeletion) {
+      List<Long> targets, DriverThreadDeletion driverDeletion) {
     Objects.requireNonNull(driverDeletion, "driverDeletion");
     return driverDeletion.lockForDeletion(tx, targets);
   }
 
   /** 按稳定 Tool 锁序锁定全部 ToolInvocation；锁不到的调用已不存在，不参与后续删除。 */
-  private List<ToolInvocation> lockTools(List<UUID> targets) {
+  private List<ToolInvocation> lockTools(List<Long> targets) {
     List<ToolInvocation> tools = new ArrayList<>();
-    for (UUID threadId : targets) {
+    for (Long threadId : targets) {
       tools.addAll(
           tx.queryList(
               "select * from harness_tool_invocation where thread_id = ?",
@@ -453,7 +451,7 @@ final class PostgresqlThreadStore implements ThreadStore {
    *
    * <p>正常收敛路径下已交付且退出已确认的 ShellJob 已被删除，此处单次索引扫描直接返回空，不增加多余查询。
    */
-  private List<UUID> lockSettledShellJobs(List<UUID> targets) {
+  private List<Long> lockSettledShellJobs(List<Long> targets) {
     List<ShellJobStateRow> jobs =
         tx.queryList(
             "select id, status from harness_shell_job where thread_id in ("
@@ -461,12 +459,12 @@ final class PostgresqlThreadStore implements ThreadStore {
                 + ") order by id for update",
             (rs, rowNum) ->
                 new ShellJobStateRow(
-                    rs.getObject("id", UUID.class), ShellJobStatus.valueOf(rs.getString("status"))),
+                    rs.getObject("id", Long.class), ShellJobStatus.valueOf(rs.getString("status"))),
             targets.toArray());
     if (jobs.isEmpty()) {
       return List.of();
     }
-    List<UUID> lockedIds = new ArrayList<>(jobs.size());
+    List<Long> lockedIds = new ArrayList<>(jobs.size());
     for (ShellJobStateRow job : jobs) {
       tx.lockResource(LockKey.shellJob(job.id()));
       if (!job.status().terminal()) {
@@ -484,19 +482,19 @@ final class PostgresqlThreadStore implements ThreadStore {
 
   /** 按稳定 Work 锁序锁定受影响的 Work（Thread、Driver、Tool 与 ShellJob 目标），显式拒绝活动 JOB Work。 */
   private List<WorkTarget> lockWorkTargets(
-      List<UUID> targets,
+      List<Long> targets,
       List<WorkTarget> driverTargets,
       List<ToolInvocation> lockedTools,
-      List<UUID> lockedShellJobIds) {
+      List<Long> lockedShellJobIds) {
     List<WorkTarget> workTargets = new ArrayList<>();
-    for (UUID threadId : targets) {
+    for (Long threadId : targets) {
       workTargets.add(new WorkTarget(WorkTargetType.THREAD, threadId));
     }
     workTargets.addAll(driverTargets);
     for (ToolInvocation tool : lockedTools) {
       workTargets.add(new WorkTarget(WorkTargetType.TOOL, tool.id()));
     }
-    for (UUID jobId : lockedShellJobIds) {
+    for (Long jobId : lockedShellJobIds) {
       workTargets.add(new WorkTarget(WorkTargetType.JOB, jobId));
     }
     workTargets.sort(PostgresqlHarnessTransaction.WORK_LOCK_ORDER);
@@ -513,12 +511,12 @@ final class PostgresqlThreadStore implements ThreadStore {
     return lockedWorkTargets;
   }
 
-  private record ShellJobStateRow(UUID id, ShellJobStatus status) {}
+  private record ShellJobStateRow(Long id, ShellJobStatus status) {}
 
   /** 同一执行根只发一次失效：先按根聚合，再在删除成功后按根定点通知。 */
-  private Set<UUID> executionRoots(List<UUID> targets) {
-    Set<UUID> executionRoots = new LinkedHashSet<>();
-    for (UUID threadId : targets) {
+  private Set<Long> executionRoots(List<Long> targets) {
+    Set<Long> executionRoots = new LinkedHashSet<>();
+    for (Long threadId : targets) {
       executionRoots.add(tx.executionRootOfThread(threadId));
     }
     return executionRoots;
@@ -526,16 +524,16 @@ final class PostgresqlThreadStore implements ThreadStore {
 
   /** 先删依赖事实再删 Thread：Work、命令、停止回执、Tool、ShellJob、Driver 事实与执行退出都不能留下孤儿行。 */
   private void deleteDependentRows(
-      List<UUID> targets,
+      List<Long> targets,
       List<WorkTarget> lockedWorkTargets,
       List<ToolInvocation> lockedTools,
-      List<UUID> lockedShellJobIds,
+      List<Long> lockedShellJobIds,
       DriverThreadDeletion driverDeletion,
       List<WorkTarget> driverTargets) {
     for (WorkTarget target : lockedWorkTargets) {
       tx.work().delete(target);
     }
-    for (UUID threadId : targets) {
+    for (Long threadId : targets) {
       tx.updateJdbc("delete from harness_thread_command where thread_id = ?", threadId);
     }
     // Stop 回执只引用 Thread 与 Entry：与 Thread 同批物理删除，避免深删残留孤儿回执。
@@ -572,7 +570,7 @@ final class PostgresqlThreadStore implements ThreadStore {
         targets.toArray());
   }
 
-  private void deleteThreadRows(List<UUID> targets) {
+  private void deleteThreadRows(List<Long> targets) {
     int deletedThreads =
         tx.updateJdbc(
             "delete from harness_thread where id in ("

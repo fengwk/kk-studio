@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Driver Work target 的通用存在性与属主查询。
@@ -16,7 +15,7 @@ public interface PostgresqlDriverWorkStorage {
     return view.cast(this);
   }
 
-  Optional<UUID> workOwner(UUID targetId);
+  Optional<Long> workOwner(Long targetId);
 
-  boolean workTargetExists(UUID targetId);
+  boolean workTargetExists(Long targetId);
 }

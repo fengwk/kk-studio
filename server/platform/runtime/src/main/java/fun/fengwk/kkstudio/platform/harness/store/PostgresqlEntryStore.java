@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Predicate;
 
 /** Entry 聚合的 PostgreSQL 实现。 */
@@ -81,7 +80,7 @@ final class PostgresqlEntryStore implements EntryStore {
               from harness_entry
               where id = es.parent_entry_id
           ) parent on true
-          where es.id is distinct from ?::uuid
+          where es.id is distinct from ?::bigint
             and es.kind <> 'ROOT'
       )
       select id, session_id, parent_entry_id, kind, payload, created_at
@@ -128,15 +127,15 @@ final class PostgresqlEntryStore implements EntryStore {
       with recursive current_anchor as (
           select
               v.head_id as query_head_id,
-              cast(null as uuid) as id,
+              cast(null as bigint) as id,
               v.head_id as parent_entry_id,
               -1 as depth,
-              cast(null as uuid) as non_control_id,
-              cast(null as uuid) as turn_id,
-              cast(null as uuid) as compaction_id,
-              cast(null as uuid) as settings_id,
-              cast(null as uuid) as needed_ref,
-              cast(null as uuid) as reference_id
+              cast(null as bigint) as non_control_id,
+              cast(null as bigint) as turn_id,
+              cast(null as bigint) as compaction_id,
+              cast(null as bigint) as settings_id,
+              cast(null as bigint) as needed_ref,
+              cast(null as bigint) as reference_id
           from (values %s) as v(head_id)
           union all
           select
@@ -172,9 +171,9 @@ final class PostgresqlEntryStore implements EntryStore {
                   a.needed_ref,
                   case
                       when a.non_control_id is null and e.kind = 'TURN_END'
-                          then cast(e.payload ->> 'turnStartEntryId' as uuid)
+                          then cast(e.payload ->> 'turnStartEntryId' as bigint)
                       when a.non_control_id is null and e.kind = 'COMPACTION_END'
-                          then cast(e.payload ->> 'compactionStartEntryId' as uuid)
+                          then cast(e.payload ->> 'compactionStartEntryId' as bigint)
                   end
               ),
               coalesce(
@@ -225,12 +224,12 @@ final class PostgresqlEntryStore implements EntryStore {
               from harness_entry
               where id = a.parent_entry_id
           ) parent on true
-          where a.id is distinct from ?::uuid
+          where a.id is distinct from ?::bigint
             and a.parent_entry_id is not null
       )
       select
           count(id)::int as entry_count,
-          coalesce(bool_or(id = ?::uuid), false) as is_ancestor
+          coalesce(bool_or(id = ?::bigint), false) as is_ancestor
       from ancestor_path
       """;
 
@@ -315,7 +314,7 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public void insertForkEntries(UUID rootEntryId, List<Entry> entries) {
+  public void insertForkEntries(Long rootEntryId, List<Entry> entries) {
     tx.checkOpen();
     List<Entry> candidate = new ArrayList<>(entries.size() + 1);
     candidate.add(loadPath(rootEntryId).head());
@@ -365,7 +364,7 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public Optional<Entry> find(UUID id) {
+  public Optional<Entry> find(Long id) {
     tx.checkOpen();
     return TurnAuthorizationStore.queryEntry(tx, "select * from harness_entry where id = ?", id);
   }
@@ -377,7 +376,7 @@ final class PostgresqlEntryStore implements EntryStore {
    * 索引点查，并将单节点根路径写回缓存。
    */
   @Override
-  public Optional<Entry> findRoot(UUID sessionId) {
+  public Optional<Entry> findRoot(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     for (EntryPath path : tx.entryPathCache().values()) {
@@ -405,7 +404,7 @@ final class PostgresqlEntryStore implements EntryStore {
    * <p>优先从事务局部缓存读取；未命中时执行单次递归回溯 CTE（{@link #LOAD_ENTRY_PATH}）并存入缓存。
    */
   @Override
-  public EntryPath loadPath(UUID headEntryId) {
+  public EntryPath loadPath(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     EntryPath cached = tx.entryPathCache().get(headEntryId);
@@ -416,7 +415,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (entries.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
-    Set<UUID> visited = new HashSet<>();
+    Set<Long> visited = new HashSet<>();
     for (Entry entry : entries) {
       if (!visited.add(entry.id())) {
         throw new IllegalArgumentException("entry parent cycle detected at " + entry.id());
@@ -431,10 +430,10 @@ final class PostgresqlEntryStore implements EntryStore {
    * 读取分类所需的当前状态。
    *
    * <p>完整路径已缓存时直接派生。冷缓存先递归定位必要锚点，再按 id 点读这些 Entry 的 payload；不调用 {@link
-   * #loadPath(UUID)}，也不把窄结果写入完整路径缓存。
+   * #loadPath(Long)}，也不把窄结果写入完整路径缓存。
    */
   @Override
-  public EntryCurrentState loadCurrent(UUID headEntryId) {
+  public EntryCurrentState loadCurrent(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     EntryPath cached = tx.entryPathCache().get(headEntryId);
@@ -445,18 +444,18 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public Map<UUID, EntryCurrentState> loadCurrentBatch(Collection<UUID> headEntryIds) {
+  public Map<Long, EntryCurrentState> loadCurrentBatch(Collection<Long> headEntryIds) {
     tx.checkOpen();
-    List<UUID> heads = headEntryIds.stream().distinct().toList();
+    List<Long> heads = headEntryIds.stream().distinct().toList();
     if (heads.isEmpty()) {
       return Map.of();
     }
-    String values = String.join(", ", Collections.nCopies(heads.size(), "(cast(? as uuid))"));
-    Map<UUID, List<Entry>> grouped =
+    String values = String.join(", ", Collections.nCopies(heads.size(), "(cast(? as bigint))"));
+    Map<Long, List<Entry>> grouped =
         TurnAuthorizationStore.queryEntriesByHead(
             tx, LOAD_CURRENT_BATCH.formatted(values), heads.toArray());
-    Map<UUID, EntryCurrentState> result = new LinkedHashMap<>();
-    for (UUID head : heads) {
+    Map<Long, EntryCurrentState> result = new LinkedHashMap<>();
+    for (Long head : heads) {
       List<Entry> rows = grouped.get(head);
       if (rows == null) {
         throw new IllegalArgumentException("entry " + head + " does not exist");
@@ -503,7 +502,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (!(nonControl != null && nonControl.payload() instanceof TurnEndPayload end)) {
       return null;
     }
-    UUID turnStartEntryId = end.turnStartEntryId();
+    Long turnStartEntryId = end.turnStartEntryId();
     return firstMatching(
         rows,
         entry ->
@@ -532,7 +531,7 @@ final class PostgresqlEntryStore implements EntryStore {
 
   /** 按 head 主键读取追加时累积的路径计数。 */
   @Override
-  public EntryPathMetrics loadPathMetrics(UUID headEntryId) {
+  public EntryPathMetrics loadPathMetrics(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     return tx.queryOne(
@@ -551,7 +550,7 @@ final class PostgresqlEntryStore implements EntryStore {
    * <p>完整路径已缓存时直接比较。冷查询命中目标即停；未知或其它分支返回 false，head 缺失沿完整路径读取拒绝。
    */
   @Override
-  public boolean isAncestor(UUID headEntryId, UUID candidateEntryId) {
+  public boolean isAncestor(Long headEntryId, Long candidateEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     Objects.requireNonNull(candidateEntryId, "candidateEntryId");
@@ -581,10 +580,10 @@ final class PostgresqlEntryStore implements EntryStore {
   /**
    * 读取 head 相对游标的增量链。
    *
-   * <p>完整路径已在本事务缓存中时直接截取，不查询。冷缓存只执行一条在游标处停止的递归 CTE，不先 {@link #loadPath(UUID)}，也不把部分结果写入完整路径缓存。
+   * <p>完整路径已在本事务缓存中时直接截取，不查询。冷缓存只执行一条在游标处停止的递归 CTE，不先 {@link #loadPath(Long)}，也不把部分结果写入完整路径缓存。
    */
   @Override
-  public EntrySlice loadSlice(UUID headEntryId, UUID afterEntryId) {
+  public EntrySlice loadSlice(Long headEntryId, Long afterEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     EntryPath cached = tx.entryPathCache().get(headEntryId);
@@ -604,7 +603,7 @@ final class PostgresqlEntryStore implements EntryStore {
     return new EntrySlice(ancestor ? afterEntryId : null, entries);
   }
 
-  private static EntrySlice slice(List<Entry> rootToHead, UUID afterEntryId) {
+  private static EntrySlice slice(List<Entry> rootToHead, Long afterEntryId) {
     if (afterEntryId == null) {
       return new EntrySlice(null, rootToHead);
     }
@@ -623,7 +622,7 @@ final class PostgresqlEntryStore implements EntryStore {
    * COMPACTION TURN_START 节点，绝不物化完整 EntryPath、也绝不把部分投影写入完整路径缓存。
    */
   @Override
-  public BranchSettings loadBranchSettings(UUID headEntryId) {
+  public BranchSettings loadBranchSettings(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     EntryPath cached = tx.entryPathCache().get(headEntryId);
@@ -651,7 +650,7 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public List<Entry> loadPageBySession(UUID sessionId, UUID afterEntryId, int limit) {
+  public List<Entry> loadPageBySession(Long sessionId, Long afterEntryId, int limit) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     if (limit <= 0) {
@@ -705,7 +704,7 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public Optional<Entry> findToolResultByInvocationId(UUID sessionId, UUID invocationId) {
+  public Optional<Entry> findToolResultByInvocationId(Long sessionId, Long invocationId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(invocationId, "invocationId");
@@ -724,7 +723,7 @@ final class PostgresqlEntryStore implements EntryStore {
 
   /** 删除指定 Session 下的全部 Entry 节点，并同步驱逐事务内缓存。 */
   @Override
-  public int delete(UUID sessionId) {
+  public int delete(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));
@@ -753,7 +752,7 @@ final class PostgresqlEntryStore implements EntryStore {
 
   private record AncestorRow(int entryCount, boolean isAncestor) {}
 
-  private boolean hasRoot(UUID sessionId) {
+  private boolean hasRoot(Long sessionId) {
     Boolean exists =
         tx.queryForObject(
             """

@@ -127,8 +127,8 @@ public final class PostgresqlExecutionCrashFixture {
 
   private static void runRecover(Properties config, Path resultFile) throws Exception {
     HarnessStore store = store(config);
-    UUID executionId = UUID.fromString(required(config, "executionId"));
-    UUID remoteExecutionId = UUID.fromString(required(config, "remoteExecutionId"));
+    Long executionId = Long.valueOf(required(config, "executionId"));
+    Long remoteExecutionId = Long.valueOf(required(config, "remoteExecutionId"));
     Properties result = new Properties();
     try (FileExecutionExitJournal journal =
         new FileExecutionExitJournal(Path.of(required(config, "journalDirectory")))) {
@@ -179,14 +179,14 @@ public final class PostgresqlExecutionCrashFixture {
             });
   }
 
-  private static ExecutionExitFact find(HarnessStore store, UUID executionId) {
+  private static ExecutionExitFact find(HarnessStore store, Long executionId) {
     return store
         .transaction(tx -> tx.exits().find(executionId))
         .orElseThrow(() -> new IllegalStateException("execution fact is missing: " + executionId));
   }
 
   /** writer 崩溃后磁盘上必须只有它自己的 PREPARED：REMOTE 只有数据库事实，任何 REMOTE journal 记录都是错误。 */
-  private static void requirePrepared(ExecutionExitJournalSnapshot snapshot, UUID executionId) {
+  private static void requirePrepared(ExecutionExitJournalSnapshot snapshot, Long executionId) {
     if (!snapshot.failures().isEmpty()) {
       throw new IllegalStateException(
           "journal has unreadable entries: " + snapshot.failures().size());
@@ -209,9 +209,9 @@ public final class PostgresqlExecutionCrashFixture {
 
   private static ExecutionIdentity identity(Properties config) {
     return ExecutionExitFixtures.localIdentity(
-        UUID.fromString(required(config, "executionId")),
-        UUID.fromString(required(config, "threadId")),
-        UUID.fromString(required(config, "invocationId")),
+        Long.valueOf(required(config, "executionId")),
+        Long.valueOf(required(config, "threadId")),
+        Long.valueOf(required(config, "invocationId")),
         Integer.parseInt(required(config, "attempt")),
         UUID.fromString(required(config, "ownerLeaseToken")),
         ExecutionExitKind.valueOf(required(config, "kind")));
@@ -227,7 +227,7 @@ public final class PostgresqlExecutionCrashFixture {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         new DataSourceTransactionManager(dataSource),
-        UUID::randomUUID,
+        PostgresqlHarnessStoreFixture::nextFixtureId,
         PostgresqlHarnessStoreFixture.notificationBus(dataSource));
   }
 

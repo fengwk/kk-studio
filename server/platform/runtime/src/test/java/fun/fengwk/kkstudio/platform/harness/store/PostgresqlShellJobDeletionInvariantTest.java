@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -37,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Thread 深删对后台 ShellJob 与 JOB Work 的不变量守卫：绝不依赖数据库 ON DELETE CASCADE。 */
 class PostgresqlShellJobDeletionInvariantTest {
 
-  private static final EnvironmentId ENV = EnvironmentId.of(new UUID(0L, 951L));
+  private static final EnvironmentId ENV = EnvironmentId.of(TestIds.id(951));
 
   private HarnessStore store;
   private JdbcTemplate jdbc;
@@ -52,7 +53,7 @@ class PostgresqlShellJobDeletionInvariantTest {
   @Test
   void settledShellJobDeletionLeavesNoJobOrWorkRows() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID jobId = registerShellJob(baseline);
+    Long jobId = registerShellJob(baseline);
     store.transaction(
         tx -> {
           tx.threads().lockTree(baseline.threadId());
@@ -89,7 +90,7 @@ class PostgresqlShellJobDeletionInvariantTest {
   @Test
   void terminalShellJobWithoutActiveWorkIsDeletedExplicitlyBeforeThreadRow() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID jobId = registerShellJob(baseline);
+    Long jobId = registerShellJob(baseline);
     store.transaction(
         tx -> {
           tx.threads().lockTree(baseline.threadId());
@@ -139,14 +140,14 @@ class PostgresqlShellJobDeletionInvariantTest {
         new DriverThreadDeletion() {
           @Override
           public List<WorkTarget> lockForDeletion(
-              HarnessStore.Transaction tx, List<UUID> threadIds) {
+              HarnessStore.Transaction tx, List<Long> threadIds) {
             return List.of();
           }
 
           @Override
           public void deleteLocked(
               HarnessStore.Transaction tx,
-              List<UUID> threadIds,
+              List<Long> threadIds,
               List<WorkTarget> lockedWorkTargets) {
             // Thread 行尚存时，harness_shell_job 必须已被显式删除，而非留待 ON DELETE CASCADE。
             assertTrue(tx.threads().find(baseline.threadId()).isPresent());
@@ -172,7 +173,7 @@ class PostgresqlShellJobDeletionInvariantTest {
   @Test
   void deleteRejectsUnfinishedReadyShellJobWithoutCascadingOrLeavingOrphanWork() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID jobId = registerShellJob(baseline);
+    Long jobId = registerShellJob(baseline);
 
     assertThrows(
         IllegalStateException.class,
@@ -192,7 +193,7 @@ class PostgresqlShellJobDeletionInvariantTest {
   @Test
   void deleteRejectsUnfinishedRunningShellJobWithoutCascadingOrLeavingOrphanWork() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID jobId = registerShellJob(baseline);
+    Long jobId = registerShellJob(baseline);
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -219,7 +220,7 @@ class PostgresqlShellJobDeletionInvariantTest {
   @Test
   void deleteRejectsTerminalShellJobWithActiveJobWork() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID jobId = registerShellJob(baseline);
+    Long jobId = registerShellJob(baseline);
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -249,11 +250,11 @@ class PostgresqlShellJobDeletionInvariantTest {
     assertEquals(1, countJobWork(jobId));
   }
 
-  private UUID registerShellJob(TurnBaseline baseline) {
+  private Long registerShellJob(TurnBaseline baseline) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID jobId = tx.nextId();
+          Long jobId = tx.nextId();
           Instant now = tx.now();
           assertEquals(
               ShellJobLimits.Admission.ACCEPTED,
@@ -280,14 +281,14 @@ class PostgresqlShellJobDeletionInvariantTest {
         });
   }
 
-  private int countShellJobs(UUID threadId) {
+  private int countShellJobs(Long threadId) {
     Integer count =
         jdbc.queryForObject(
             "select count(*) from harness_shell_job where thread_id = ?", Integer.class, threadId);
     return count == null ? 0 : count;
   }
 
-  private int countJobWork(UUID jobId) {
+  private int countJobWork(Long jobId) {
     Integer count =
         jdbc.queryForObject(
             "select count(*) from durable_work where target_kind = 'JOB' and target_id = ?",

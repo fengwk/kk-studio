@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -125,16 +126,16 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
   }
 
   private record ExecutionTreeFixture(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID parentHeadEntryId,
+      Long sessionId,
+      Long rootEntryId,
+      Long parentHeadEntryId,
       long parentVersion,
-      UUID parentThreadId,
-      UUID childThreadId,
-      UUID turnStartId,
-      UUID userMsgId,
-      UUID modelId,
-      UUID joinInvocationId) {}
+      Long parentThreadId,
+      Long childThreadId,
+      Long turnStartId,
+      Long userMsgId,
+      Long modelId,
+      Long joinInvocationId) {}
 
   private ExecutionTreeFixture seedParentAndChild(Instant now, boolean modelSucceeded) {
     return seedParentAndChild(
@@ -176,9 +177,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     TurnIdentity identity = admitted.identity();
     return store.transaction(
         tx -> {
-          UUID sessionId = admitted.sessionId();
-          UUID rootEntryId = admitted.rootEntryId();
-          UUID parentThreadId = admitted.threadId();
+          Long sessionId = admitted.sessionId();
+          Long rootEntryId = admitted.rootEntryId();
+          Long parentThreadId = admitted.threadId();
           ThreadState parent = tx.threads().find(parentThreadId).orElseThrow();
           TurnIdentity childIdentity =
               new TurnIdentity(
@@ -190,9 +191,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                   identity.delegationPath(),
                   identity.authorizationEpoch());
 
-          UUID childThreadId = tx.nextId();
-          UUID turnStartId = tx.nextId();
-          UUID userMsgId = tx.nextId();
+          Long childThreadId = tx.nextId();
+          Long turnStartId = tx.nextId();
+          Long userMsgId = tx.nextId();
 
           tx.entries()
               .insert(
@@ -227,7 +228,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       now,
                       now));
 
-          UUID childCommandKey = tx.nextId();
+          UUID childCommandKey = TestIds.key(tx.nextId());
           UserMessageCommandPayload cmdPayload =
               new UserMessageCommandPayload(
                   AgentMessage.user("calculate 1+1"), childIdentity, null, null);
@@ -246,9 +247,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           tx.commands()
               .update(List.of(StoreTestSupport.withConsumedTurnStart(childCmd, turnStartId)));
 
-          UUID modelId = seedModel(tx, childThreadId, turnStartId, userMsgId, childResponse, now);
+          Long modelId = seedModel(tx, childThreadId, turnStartId, userMsgId, childResponse, now);
 
-          UUID joinInvocationId = tx.nextId();
+          Long joinInvocationId = tx.nextId();
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -283,14 +284,14 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         });
   }
 
-  private UUID seedModel(
+  private Long seedModel(
       HarnessStore.Transaction tx,
-      UUID threadId,
-      UUID turnStartId,
-      UUID userMsgId,
+      Long threadId,
+      Long turnStartId,
+      Long userMsgId,
       ProviderResponse response,
       Instant now) {
-    UUID modelId = tx.nextId();
+    Long modelId = tx.nextId();
     ModelRequestSpec request = succeededRequest();
     ModelInvocation model =
         new ModelInvocation(
@@ -341,14 +342,14 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     var existing =
         store.transaction(tx -> tx.tools().loadByAssistantEntry(fixture.parentHeadEntryId()));
     assertEquals(2, existing.size());
-    var environmentId = EnvironmentId.of(UUID.randomUUID());
+    var environmentId = EnvironmentId.of(store.nextId());
     PostgresqlHarnessStoreFixture.seedEnvironment(environmentId.value());
-    UUID jobId =
+    Long jobId =
         store.transaction(
             tx -> {
               tx.threads().lockTree(fixture.parentThreadId());
               tx.threads().lock(fixture.childThreadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               Instant now = tx.now();
               assertEquals(
                   ShellJobLimits.Admission.ACCEPTED,
@@ -406,7 +407,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           }
           assertTrue(tx.tools().loadByAssistantEntry(fixture.parentHeadEntryId()).isEmpty());
           assertTrue(builtin(store, tx).findModelInvocation(fixture.modelId()).isEmpty());
-          for (UUID id : List.of(fixture.parentThreadId(), fixture.childThreadId())) {
+          for (Long id : List.of(fixture.parentThreadId(), fixture.childThreadId())) {
             var thread = tx.threads().find(id).orElseThrow();
             assertEquals(ThreadExecutionControl.STOPPED, thread.executionControl());
             var outcomes =
@@ -466,7 +467,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
   private static HarnessStore latchingTreeLockStore(
       HarnessStore delegate,
-      UUID targetRoot,
+      Long targetRoot,
       JdbcTemplate jdbc,
       CompletableFuture<Integer> treeLockOwner,
       CountDownLatch canCommitLatch) {
@@ -854,7 +855,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                   ThreadState child = tx.threads().lock(fixture.childThreadId()).orElseThrow();
 
                   // 2. 插入部分 Entry
-                  UUID partialEntryId = tx.nextId();
+                  Long partialEntryId = tx.nextId();
                   tx.entries()
                       .insert(
                           new Entry(

@@ -8,22 +8,23 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Verifies frozen environment names used by public tree nodes. */
 class HarnessThreadTreeActorQueryPostgresTest {
 
-  private static final UUID SESSION_ID = id(1);
-  private static final UUID THREAD_ID = id(2);
-  private static final UUID ROOT_ENTRY_ID = id(3);
-  private static final UUID TURN_START_ID = id(4);
-  private static final UUID ASSISTANT_ENTRY_ID = id(5);
-  private static final UUID TURN_ACTOR_ID = id(8);
-  private static final UUID TURN_AUTH_ID = id(9);
+  private static final Long SESSION_ID = id(1);
+  private static final Long THREAD_ID = id(2);
+  private static final Long ROOT_ENTRY_ID = id(3);
+  private static final Long TURN_START_ID = id(4);
+  private static final Long ASSISTANT_ENTRY_ID = id(5);
+  private static final Long TURN_ACTOR_ID = id(8);
+  private static final Long TURN_AUTH_ID = id(9);
 
   private JdbcTemplate jdbc;
   private HarnessThreadTreeActorQuery query;
@@ -38,8 +39,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
 
   @Test
   void projectsFrozenLocalEnvironmentFromAuthorizationSnapshot() {
-    UUID environment = id(80);
-    UUID agentId = id(81);
+    Long environment = id(80);
+    Long agentId = id(81);
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,'environment-owner','test-hash','USER')",
         TURN_ACTOR_ID);
@@ -53,7 +54,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
           environment_id, environment_owner_id, cwd, delegation_path,
           authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::uuid[], 1)
+        values (?, ?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::bigint[], 1)
         """,
         TURN_AUTH_ID,
         SESSION_ID,
@@ -131,7 +132,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
         now);
   }
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return TestIds.id(value);
   }
 }

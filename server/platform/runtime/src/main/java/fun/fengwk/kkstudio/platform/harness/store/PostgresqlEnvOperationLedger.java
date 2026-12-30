@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -54,7 +55,7 @@ public final class PostgresqlEnvOperationLedger {
   static final Duration COPY_PROBE_WINDOW = COPY_START_DEADLINE.plus(RECEIPT_RETENTION);
 
   public record Registration(
-      UUID id, UUID source, UUID sourceEnvironment, UUID turn, Daemon host, UUID copyFrom) {
+      Long id, Long source, Long sourceEnvironment, Long turn, Daemon host, Long copyFrom) {
     public Kind kind() {
       return copyFrom == null ? Kind.EXEC : Kind.COPY;
     }
@@ -62,13 +63,13 @@ public final class PostgresqlEnvOperationLedger {
 
   public record Operation(
       EnvOperationKey key,
-      UUID sourceEnvironment,
-      UUID copyFrom,
-      UUID host,
+      Long sourceEnvironment,
+      Long copyFrom,
+      Long host,
       UUID instance,
       String outcome,
       Long exitCode) {
-    public boolean matches(Kind kind, UUID source, UUID environment, UUID turn) {
+    public boolean matches(Kind kind, Long source, Long environment, Long turn) {
       return key.getKind() == kind
           && key.getSourceExecutionId().equals(source.toString())
           && key.getControlId().equals(turn.toString())
@@ -76,7 +77,7 @@ public final class PostgresqlEnvOperationLedger {
     }
   }
 
-  public record Route(UUID environment, UUID instance, UUID generation) {}
+  public record Route(Long environment, UUID instance, UUID generation) {}
 
   private static final String OPERATION_SELECT =
       """
@@ -165,7 +166,7 @@ public final class PostgresqlEnvOperationLedger {
         });
   }
 
-  public Optional<Operation> find(UUID id) {
+  public Optional<Operation> find(Long id) {
     return jdbc.sql(
             OPERATION_SELECT
                 + """
@@ -178,17 +179,17 @@ public final class PostgresqlEnvOperationLedger {
   }
 
   /** Result lookup checks the frozen turn and every operation endpoint, including after exit. */
-  public Optional<Operation> visible(UUID id) {
+  public Optional<Operation> visible(Long id) {
     return permitted(id, false);
   }
 
   /** Grant issuance and renewal require the same checks and an eligible execution exit state. */
-  public Optional<Operation> authorized(UUID id) {
+  public Optional<Operation> authorized(Long id) {
     return permitted(id, true);
   }
 
   /** A re-grant can authorize a new operation, never the old one, even before a sweep. */
-  private Optional<Operation> permitted(UUID id, boolean requireActive) {
+  private Optional<Operation> permitted(Long id, boolean requireActive) {
     record Candidate(Operation operation, Check check) {}
     return jdbc.sql(
             OPERATION_SELECT
@@ -199,9 +200,9 @@ public final class PostgresqlEnvOperationLedger {
         from harness_env_operation_exit o
         join harness_execution_exit f on f.execution_id=o.execution_id
         join harness_entry e on e.id=f.turn_start_entry_id and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH')
-        left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+        left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as bigint)
           and a.session_id = e.session_id and a.control_id = o.control_id
-          and a.thread_id = f.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
+          and a.thread_id = f.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as bigint)
          where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
            and (not :active or f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED'))
         """)
@@ -210,7 +211,7 @@ public final class PostgresqlEnvOperationLedger {
         .query(
             (rs, row) -> {
               var op = operation(rs);
-              if (rs.getObject("auth_control_id", UUID.class) == null) {
+              if (rs.getObject("auth_control_id", Long.class) == null) {
                 throw new IllegalStateException("operation turn authorization snapshot is missing");
               }
               TurnIdentity turn = TurnAuthorizationStore.mapRow(rs, "auth_");
@@ -223,8 +224,9 @@ public final class PostgresqlEnvOperationLedger {
   }
 
   /** Rechecks a local publisher under the execution fence, after both product grants are locked. */
-  public boolean canPublishLocal(UUID id, Operation registered) {
-    UUID source = UUID.fromString(registered.key().getSourceExecutionId());
+  public boolean canPublishLocal(Long id, Operation registered) {
+    Long source =
+        DecimalLongs.parsePositive(registered.key().getSourceExecutionId(), "sourceExecutionId");
     return store.transaction(
         tx -> {
           var initial = tx.exits().find(id).orElse(null);
@@ -290,7 +292,7 @@ public final class PostgresqlEnvOperationLedger {
              order by o.next_probe_at, o.execution_id limit 1
           ) due
          where c.status='READY' and c.lease_until > statement_timestamp() and c.cluster_node_id=:node
-           and %s and (:readyId::uuid is null or c.environment_id=:readyId::uuid)
+           and %s and (:readyId::bigint is null or c.environment_id=:readyId::bigint)
          order by due.next_probe_at, c.environment_id limit 32
         """
                 .formatted(EnvironmentRouteOwnerSql.eligible("c")))
@@ -301,8 +303,8 @@ public final class PostgresqlEnvOperationLedger {
             (rs, row) ->
                 new Route(
                     id(rs, "environment_id"),
-                    id(rs, "daemon_instance_id"),
-                    id(rs, "route_generation")))
+                    rs.getObject("daemon_instance_id", UUID.class),
+                    rs.getObject("route_generation", UUID.class)))
         .list();
   }
 
@@ -316,10 +318,14 @@ public final class PostgresqlEnvOperationLedger {
                   .addAllOperations(keys);
           var now = tx.now();
           for (var key : keys) {
-            var fact = tx.exits().find(UUID.fromString(key.getOperationId())).orElseThrow();
+            var fact =
+                tx.exits()
+                    .find(DecimalLongs.parsePositive(key.getOperationId(), "operationId"))
+                    .orElseThrow();
             var deadline = key.getKind() == Kind.EXEC ? EXEC_START_DEADLINE : COPY_START_DEADLINE;
-            var source = UUID.fromString(key.getSourceExecutionId());
-            var turn = UUID.fromString(key.getControlId());
+            var source =
+                DecimalLongs.parsePositive(key.getSourceExecutionId(), "sourceExecutionId");
+            var turn = DecimalLongs.parsePositive(key.getControlId(), "controlId");
             if (!now.isBefore(fact.registeredAt().plus(deadline))
                 || ActiveExecutionQuery.find(tx, source, drivers.get())
                     .filter(active -> active.turn().controlId().equals(turn))
@@ -359,7 +365,7 @@ public final class PostgresqlEnvOperationLedger {
         """
                 + ROUTE
                 + ")")
-        .param("id", UUID.fromString(key.getOperationId()))
+        .param("id", DecimalLongs.parsePositive(key.getOperationId(), "operationId"))
         .param("host", route.environment())
         .param("instance", route.instance())
         .param("generation", route.generation())
@@ -378,16 +384,20 @@ public final class PostgresqlEnvOperationLedger {
               ? Integer.toUnsignedLong(receipt.getExec().getExitCode())
               : null;
       settle(
-          UUID.fromString(key.getOperationId()), op -> op.key().equals(key), route, outcome, code);
+          DecimalLongs.parsePositive(key.getOperationId(), "operationId"),
+          op -> op.key().equals(key),
+          route,
+          outcome,
+          code);
     }
   }
 
-  public boolean notStarted(UUID id, Kind kind, UUID source, UUID environment, UUID turn) {
+  public boolean notStarted(Long id, Kind kind, Long source, Long environment, Long turn) {
     return settle(id, op -> op.matches(kind, source, environment, turn), null, "NOT_STARTED", null);
   }
 
   private boolean settle(
-      UUID id, Predicate<Operation> matches, Route route, String outcome, Long code) {
+      Long id, Predicate<Operation> matches, Route route, String outcome, Long code) {
     return store.transaction(
         tx -> {
           var fact = tx.exits().find(id).orElse(null);
@@ -461,13 +471,13 @@ public final class PostgresqlEnvOperationLedger {
         id(rs, "source_environment_id"),
         id(rs, "copy_from_environment_id"),
         id(rs, "receipt_environment_id"),
-        id(rs, "receipt_daemon_instance_id"),
+        rs.getObject("receipt_daemon_instance_id", UUID.class),
         rs.getString("outcome"),
         rs.getObject("exit_code", Long.class));
   }
 
-  private static UUID id(ResultSet rs, String column) throws SQLException {
-    return rs.getObject(column, UUID.class);
+  private static Long id(ResultSet rs, String column) throws SQLException {
+    return rs.getObject(column, Long.class);
   }
 
   private static boolean ownsToolLease(HarnessStore.Transaction tx, ExecutionExitFact source) {

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 
 import java.sql.Connection;
@@ -31,7 +32,7 @@ class PostgresqlHarnessStoreFixtureResetTest {
         baselineHistory.stream().anyMatch(entry -> entry.startsWith("1|")),
         "template must contain the real V1 migration history");
 
-    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
+    Long ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         "insert into environment (id, owner_user_id, name, description, registration_token_hash, config)"
             + " values (?, ?, ?, null, ?, '{"
@@ -76,9 +77,9 @@ class PostgresqlHarnessStoreFixtureResetTest {
   private static void assertBaseline(JdbcTemplate jdbc, List<String> baselineHistory) {
     PostgresqlHarnessStoreFixture.reset();
     assertEquals(
-        new UUID(0L, 1L),
-        PostgresqlHarnessStoreFixture.idGenerator().get(),
-        "reset must restart the deterministic UUID sequence");
+        TestIds.id(1),
+        PostgresqlHarnessStoreFixture.idGenerator().nextId(),
+        "reset must restart the deterministic Long sequence");
     assertEquals(0, probeRows(jdbc));
     assertEquals(0, probeColumns(jdbc));
     assertEquals(baselineHistory, migrationHistory(jdbc));

@@ -255,7 +255,7 @@ final class PostgresqlWorkStore implements WorkStore {
   }
 
   private void requireWorkOwnerLocked(WorkTarget target) {
-    UUID threadId;
+    Long threadId;
     if (WorkTargetType.THREAD.equals(target.type())) {
       threadId =
           tx.threads()
@@ -285,10 +285,10 @@ final class PostgresqlWorkStore implements WorkStore {
   private ServiceableRoutes cachedRoutes(UUID nodeInstanceId) {
     EnvironmentWorkRoutes delegate = new EnvironmentWorkRoutes(jdbc, nodeInstanceId);
     return new ServiceableRoutes() {
-      private UUID[] cached;
+      private Long[] cached;
 
       @Override
-      public UUID[] find() {
+      public Long[] find() {
         if (cached == null) {
           cached = delegate.find();
         }

@@ -8,6 +8,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -23,7 +24,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import javax.sql.DataSource;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -50,7 +50,7 @@ class PostgresqlEntryPathCacheTest {
   @Test
   void repeatedLoadAndAppendFromCachedParentReusesEntryPath() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID turnStartId =
+    Long turnStartId =
         insertChildEntry(
             store,
             baseline.sessionId(),
@@ -66,7 +66,7 @@ class PostgresqlEntryPathCacheTest {
           assertEquals(List.of(baseline.rootEntryId(), turnStartId), entryIds(loaded1));
           assertEquals(entryIds(loaded1), entryIds(loaded2));
 
-          UUID userMsgId = tx.nextId();
+          Long userMsgId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -84,17 +84,17 @@ class PostgresqlEntryPathCacheTest {
   @Test
   void newSessionContinuousAppendExecutesZeroCteAndIsolatesFromNextTransaction() {
     cteCounter.set(0);
-    List<UUID> createdIds =
+    List<Long> createdIds =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
-              UUID turnStartId = tx.nextId();
-              UUID userMsgId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
+              Long turnStartId = tx.nextId();
+              Long userMsgId = tx.nextId();
 
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
-              UUID ownerThread = UUID.randomUUID();
+              Long ownerThread = nextFixtureId();
               tx.threads()
                   .insert(
                       StoreTestSupport.siblingRoot(ownerThread, sessionId, rootId, "cache-thread"));
@@ -116,7 +116,7 @@ class PostgresqlEntryPathCacheTest {
             });
 
     cteCounter.set(0);
-    UUID headId = createdIds.get(createdIds.size() - 1);
+    Long headId = createdIds.get(createdIds.size() - 1);
     store.transaction(
         tx -> {
           EntryPath first = tx.entries().loadPath(headId);
@@ -132,8 +132,8 @@ class PostgresqlEntryPathCacheTest {
   /** 测试意图：delete 驱逐本事务缓存，同事务后续再读已删 head 失败。 */
   @Test
   void deleteEvictsSessionCache() {
-    UUID sessionId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
+    Long sessionId = nextFixtureId();
+    Long rootId = nextFixtureId();
     store.transaction(
         tx -> {
           tx.sessions().insert(session(sessionId));
@@ -153,7 +153,7 @@ class PostgresqlEntryPathCacheTest {
         });
   }
 
-  private static List<UUID> entryIds(EntryPath path) {
+  private static List<Long> entryIds(EntryPath path) {
     return path.entries().stream().map(Entry::id).toList();
   }
 }

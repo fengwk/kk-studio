@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -52,31 +53,40 @@ final class PostgresqlCommandStore implements CommandStore {
 
   private final PostgresqlHarnessTransaction tx;
 
-  private record CommandSequenceKey(UUID threadId, long sequence) {}
+  private record CommandSequenceKey(Long threadId, long sequence) {}
 
-  private record CommandIdempotencyKey(UUID threadId, UUID idempotencyKey) {}
+  private record CommandIdempotencyKey(
+      Long threadId, CommandKeyKind keyKind, UUID idempotencyKey) {}
 
   PostgresqlCommandStore(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
   }
 
   @Override
-  public Optional<ThreadCommand> findByIdempotencyKey(UUID threadId, UUID idempotencyKey) {
+  public Optional<ThreadCommand> findByIdempotencyKey(Long threadId, UUID idempotencyKey) {
+    return findByIdempotencyKey(threadId, CommandKeyKind.EXTERNAL, idempotencyKey);
+  }
+
+  @Override
+  public Optional<ThreadCommand> findByIdempotencyKey(
+      Long threadId, CommandKeyKind keyKind, UUID idempotencyKey) {
     tx.checkOpen();
+    Objects.requireNonNull(keyKind, "keyKind");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     return TurnAuthorizationStore.queryCommand(
         tx,
         """
         select *
         from harness_thread_command
-        where thread_id = ? and idempotency_key = ?
+        where thread_id = ? and key_kind = ? and idempotency_key = ?
         """,
         threadId,
+        keyKind.name(),
         idempotencyKey);
   }
 
   @Override
-  public List<ThreadCommand> loadQueued(UUID threadId) {
+  public List<ThreadCommand> loadQueued(Long threadId) {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(threadId));
     tx.requireCanLockRank(LockRank.COMMAND, threadId);
@@ -89,15 +99,15 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
-  public List<ThreadCommand> listQueued(UUID threadId) {
+  public List<ThreadCommand> listQueued(Long threadId) {
     tx.checkOpen();
     return TurnAuthorizationStore.queryCommands(tx, QUEUED_SQL, threadId);
   }
 
   @Override
-  public List<ThreadCommand> listQueuedBatch(Collection<UUID> threadIds) {
+  public List<ThreadCommand> listQueuedBatch(Collection<Long> threadIds) {
     tx.checkOpen();
-    List<UUID> ids = threadIds.stream().distinct().toList();
+    List<Long> ids = threadIds.stream().distinct().toList();
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -110,7 +120,7 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
-  public Set<UUID> threadsWithUnconsumedNotification(Map<UUID, Long> afterByThread) {
+  public Set<Long> threadsWithUnconsumedNotification(Map<Long, Long> afterByThread) {
     tx.checkOpen();
     if (afterByThread.isEmpty()) {
       return Set.of();
@@ -118,13 +128,13 @@ final class PostgresqlCommandStore implements CommandStore {
     String values =
         String.join(
             ", ",
-            Collections.nCopies(afterByThread.size(), "(cast(? as uuid), cast(? as bigint))"));
+            Collections.nCopies(afterByThread.size(), "(cast(? as bigint), cast(? as bigint))"));
     List<Object> params = new ArrayList<>();
     for (var entry : afterByThread.entrySet()) {
       params.add(entry.getKey());
       params.add(entry.getValue());
     }
-    List<UUID> found =
+    List<Long> found =
         tx.queryList(
             "select distinct c.thread_id "
                 + UNCONSUMED_NOTIFICATION_FROM
@@ -133,13 +143,13 @@ final class PostgresqlCommandStore implements CommandStore {
                 + ") as w(tid, after_sequence) on c.thread_id = w.tid and c.sequence > w.after_sequence"
                 + " where true"
                 + UNCONSUMED_NOTIFICATION_PREDICATE,
-            (rs, row) -> rs.getObject(1, UUID.class),
+            (rs, row) -> rs.getObject(1, Long.class),
             params.toArray());
     return Set.copyOf(found);
   }
 
   @Override
-  public List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence) {
+  public List<ThreadCommand> loadAppliedNotificationsAfter(Long threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return TurnAuthorizationStore.queryCommands(
@@ -156,7 +166,7 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
-  public boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence) {
+  public boolean hasAppliedNotificationAfter(Long threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     Boolean found =
@@ -173,7 +183,7 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
-  public List<ThreadCommand> loadCancelledByRequest(UUID threadId, UUID stopRequestId) {
+  public List<ThreadCommand> loadCancelledByRequest(Long threadId, UUID stopRequestId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(stopRequestId, "stopRequestId");
@@ -209,7 +219,9 @@ final class PostgresqlCommandStore implements CommandStore {
                 + " on thread "
                 + command.threadId());
       }
-      if (!keys.add(new CommandIdempotencyKey(command.threadId(), command.idempotencyKey()))) {
+      if (!keys.add(
+          new CommandIdempotencyKey(
+              command.threadId(), command.keyKind(), command.idempotencyKey()))) {
         throw new IllegalArgumentException(
             "duplicate idempotencyKey "
                 + command.idempotencyKey()
@@ -229,7 +241,7 @@ final class PostgresqlCommandStore implements CommandStore {
       TurnIdentity identity = TurnAuthorizationStore.identityOf(command.payload());
       if (identity != null) {
         // Manual compaction may enqueue the child before the parent's coordination entry exists.
-        UUID owner = thread.kind() == ThreadKind.COMPACTION ? thread.parentThreadId() : thread.id();
+        Long owner = thread.kind() == ThreadKind.COMPACTION ? thread.parentThreadId() : thread.id();
         sources.add(new TurnAuthorizationStore.Source(thread.sessionId(), owner, identity));
       }
       // 锁序 Thread -> commands：enqueue 必须先锁定目标 Thread，且 COMMAND 的树锁例外只对同一执行树生效。
@@ -242,15 +254,16 @@ final class PostgresqlCommandStore implements CommandStore {
       tx.updateJdbc(
           """
           insert into harness_thread_command (
-              thread_id, sequence, kind, payload, idempotency_key,
+              thread_id, sequence, kind, payload, key_kind, idempotency_key,
               request_hash, applied_entry_id, stop_request_id,
               cancelled_at, created_at, submitted_by_user_id
-          ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
+          ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?, ?)
           """,
           command.threadId(),
           command.sequence(),
           command.type().name(),
           PostgresqlHarnessRows.COMMAND_PAYLOADS.encode(command.payload()),
+          command.keyKind().name(),
           command.idempotencyKey(),
           command.requestHash(),
           command.appliedEntryId(),
@@ -310,7 +323,7 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
-  public Optional<ThreadCommand> find(UUID threadId, long sequence) {
+  public Optional<ThreadCommand> find(Long threadId, long sequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return TurnAuthorizationStore.queryCommand(
@@ -346,11 +359,12 @@ final class PostgresqlCommandStore implements CommandStore {
             select exists (
                 select 1
                 from harness_thread_command
-                where thread_id = ? and idempotency_key = ?
+                where thread_id = ? and key_kind = ? and idempotency_key = ?
             )
             """,
             Boolean.class,
             command.threadId(),
+            command.keyKind().name(),
             command.idempotencyKey());
     if (Boolean.TRUE.equals(clientExists)) {
       throw new IllegalArgumentException(
@@ -366,7 +380,7 @@ final class PostgresqlCommandStore implements CommandStore {
    * Entry；其它命令必须引用本 Thread 拥有的 TURN_START 或原生启动/终止事实 Entry（不得借用同 Session 的任意 Entry）。
    */
   private void requireValidAppliedEntry(ThreadCommand stored, ThreadCommand command) {
-    UUID appliedEntryId = command.appliedEntryId();
+    Long appliedEntryId = command.appliedEntryId();
     if (appliedEntryId == null || stored.appliedEntryId() != null) {
       return;
     }
@@ -422,13 +436,14 @@ final class PostgresqlCommandStore implements CommandStore {
         || stored.type() != command.type()
         || (command.appliedEntryId() == null
             && !Objects.equals(stored.payload(), command.payload()))
+        || stored.keyKind() != command.keyKind()
         || !stored.idempotencyKey().equals(command.idempotencyKey())
         || !stored.requestHash().equals(command.requestHash())
         || stored.sequence() != command.sequence()
         || !stored.createdAt().equals(command.createdAt())
         || !Objects.equals(stored.submittedBy(), command.submittedBy())) {
       throw new IllegalArgumentException(
-          "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt/submittedBy) must not change");
+          "command identity (thread/payload/keyKind/idempotencyKey/requestHash/sequence/createdAt/submittedBy) must not change");
     }
   }
 }

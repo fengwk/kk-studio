@@ -17,7 +17,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 public final class EligibilityFixture {
@@ -28,7 +27,7 @@ public final class EligibilityFixture {
   }
 
   static SpaceAccess access(
-      JdbcClient client, AgentAccessQuery agents, Map<UUID, Long> epochsBySubject) {
+      JdbcClient client, AgentAccessQuery agents, Map<Long, Long> epochsBySubject) {
     var relations = mock(SpaceRelations.class);
     when(relations.grantEpochs(anySet()))
         .thenAnswer(
@@ -43,12 +42,12 @@ public final class EligibilityFixture {
         relations, new StudioUserLock(client), client, new EnvironmentAccessQuery(client), agents);
   }
 
-  static AgentAccessQuery builtinAgents(UUID agentOwner) {
+  static AgentAccessQuery builtinAgents(Long agentOwner) {
     var agents = mock(AgentAccessQuery.class);
     when(agents.activeOwners(anyCollection()))
         .thenAnswer(
             invocation -> {
-              Collection<UUID> ids = invocation.getArgument(0);
+              Collection<Long> ids = invocation.getArgument(0);
               return ids.stream().collect(Collectors.toMap(id -> id, id -> agentOwner));
             });
     return agents;
