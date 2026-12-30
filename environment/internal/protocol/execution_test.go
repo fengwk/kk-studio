@@ -16,7 +16,7 @@ func TestExecutionIdentityCWDValidation(t *testing.T) {
 			t.Errorf("foreign absolute path %q rejected: %v", cwd, err)
 		}
 	}
-	for _, cwd := range []string{"", "workspace", `C:workspace`, `\\server`, "/workspace\x00/tmp"} {
+	for _, cwd := range []string{"", "workspace", `C:workspace`, `\\server`, "/workspace\x00/tmp", "中:/src", `é:\src`, "K:/src", "ｃ:/src"} {
 		identity.Cwd = cwd
 		if err := validateExecutionIdentity(identity, "execution"); err == nil {
 			t.Errorf("invalid cwd %q accepted", cwd)
