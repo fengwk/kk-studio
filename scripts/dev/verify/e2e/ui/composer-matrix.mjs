@@ -106,6 +106,7 @@ export async function runComposerMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(
@@ -140,6 +141,7 @@ export async function runComposerMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(
@@ -558,6 +560,7 @@ export async function runComposerMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(

@@ -23,7 +23,14 @@ const TEMPLATES = [
     drain: '60s',
     lease: '30s',
   },
-  { file: 'deploy/distributed/compose.yaml', profiles: [], apps: ['app-a', 'app-b'], drain: '10s', lease: '10s' },
+  {
+    file: 'deploy/distributed/compose.yaml',
+    profiles: [],
+    apps: ['app-a', 'app-b'],
+    drain: '10s',
+    lease: '10s',
+    environment: { STACK_TLS_DIR: '/fixture-tls' },
+  },
 ]
 
 // 调用者的 Compose 选择与模板默认值不能被带进静态断言。
@@ -55,7 +62,7 @@ function composeConfig(template) {
     const result = spawnSync('docker', args, {
       cwd: REPOSITORY_ROOT,
       encoding: 'utf8',
-      env: environment,
+      env: { ...environment, ...template.environment },
     })
     assert.equal(result.status, 0, `${template.file}: ${result.stderr}`)
     configCache.set(cacheKey, JSON.parse(result.stdout))

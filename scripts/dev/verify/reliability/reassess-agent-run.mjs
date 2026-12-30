@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
 import { CASES } from './matrix.mjs'
-import { ReliabilityError, validateAnswerOracle, validateToolPolicy } from './policy.mjs'
+import { ReliabilityError, validateToolPolicy } from './policy.mjs'
 import { publishLatest, writeCaseResult, writeSummaryAndReport } from './report.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -39,7 +39,7 @@ export function main(argv = process.argv.slice(2)) {
     mode: 'offline-archived-trace',
     modelTurnsStarted: 0,
     reason:
-      'Re-evaluated archived durable traces and existing postchecks with the current runner policy; no Agent or Provider call was made.',
+      'Re-evaluated tool policy with archived traces, retaining the recorded full-answer oracle and postchecks; no Agent or Provider call was made.',
   }
   const summary = writeSummaryAndReport({
     runDir,
@@ -68,17 +68,21 @@ export function main(argv = process.argv.slice(2)) {
 
 export function reassessResult(testCase, previous, trace) {
   const result = structuredClone(previous)
-  if (!result.turnStarted || result.status === 'skip') return result
+  if (!result.turnStarted || result.status === 'skip' || result.failureCategory === 'setup') return result
+  const answerOracle = trace.answerOracle
+  // Missing evidence covers failed/unfinished turns and older reports that only saved a preview.
+  if (answerOracle?.status !== 'pass' && answerOracle?.status !== 'fail') return result
 
   const traceData = {
     toolCalls: (trace.events ?? []).filter((event) => event.kind === 'tool_call'),
     toolResults: (trace.events ?? []).filter((event) => event.kind === 'tool_result'),
     writeDiagnostics: trace.writeDiagnostics ?? [],
-    finalText: trace.finalText ?? '',
   }
   try {
     validateToolPolicy(testCase, traceData)
-    validateAnswerOracle(testCase, traceData.finalText)
+    if (answerOracle.status === 'fail') {
+      throw new ReliabilityError(answerOracle.category, answerOracle.message)
+    }
   } catch (error) {
     const normalized =
       error instanceof ReliabilityError
@@ -135,7 +139,7 @@ function usage() {
   return [
     'Usage: node scripts/dev/verify/reliability/reassess-agent-run.mjs <runId> [options]',
     '',
-    'Re-evaluate archived traces and postcheck facts with the current policy.',
+    'Re-evaluate tool policy with archived traces, retaining recorded answer-oracle and postcheck facts.',
     'This command never creates an Agent/Chat/Thread and never calls a Provider.',
     '',
     'Options:',
