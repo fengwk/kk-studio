@@ -123,7 +123,14 @@ func skillArchive(t *testing.T, name string) (*protocol.SkillPackage, []byte) {
 	t.Helper()
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
-	file, err := writer.Create("SKILL.md")
+	file, err := writer.Create("manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(file, `{"name":"`+name+`","description":"Package","skills":[{"name":"`+name+`","description":"Test","path":"skills/0/SKILL.md"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	file, err = writer.Create("skills/0/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}

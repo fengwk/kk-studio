@@ -573,7 +573,7 @@ func TestAgentContextCacheInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeContextFile(t, fallback, "---\nname: one\ndescription: next\n---\n")
+	installContextSkill(t, fixture.cardRoot, firstSkillID, "one", "next")
 	if err := os.Chtimes(fallback, previous.ModTime(), previous.ModTime()); err != nil {
 		t.Fatal(err)
 	}
@@ -625,9 +625,11 @@ const (
 
 func installContextSkill(t *testing.T, cardRoot, id, name, description string) string {
 	t.Helper()
-	path := filepath.Join(cardRoot, "skills", id, "SKILL.md")
+	dir := filepath.Join(cardRoot, "skills", id)
+	path := filepath.Join(dir, "skills", "0", "SKILL.md")
+	writeContextFile(t, filepath.Join(dir, "manifest.json"), `{"name":"`+name+`","description":"Package","skills":[{"name":"`+name+`","description":"`+strings.Trim(description, "'")+`","path":"skills/0/SKILL.md"}]}`)
 	writeContextFile(t, path, "---\nname: "+name+"\ndescription: "+description+"\n---\n")
-	writeContextFile(t, filepath.Join(filepath.Dir(path), ".kk-studio-skill.json"), `{"sha256":"`+strings.Repeat("0", 64)+`","size":1,"name":"`+name+`"}`)
+	writeContextFile(t, filepath.Join(dir, ".kk-studio-skill.json"), `{"sha256":"`+strings.Repeat("0", 64)+`","size":1,"name":"`+name+`"}`)
 	return path
 }
 
