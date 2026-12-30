@@ -2599,6 +2599,32 @@ comment on column chat_space_trash_confirmation.placed_session_ids is '删除范
 comment on column chat_space_trash_confirmation.created_at is '创建时间';
 comment on column chat_space_trash_confirmation.updated_at is '更新时间';
 
+create table chat_space_rebuild_confirmation (
+    space_id    bigint not null check (space_id > 0),
+    actor_id    bigint not null check (actor_id > 0),
+    session_id  bigint not null check (session_id > 0),
+    thread_id   bigint not null check (thread_id > 0),
+    token       uuid not null unique,
+    scope_hash  varchar(64) not null check (scope_hash ~ '^[0-9a-f]{64}$'),
+    expires_at  timestamptz not null,
+    constraint pk_chat_space_rebuild_confirmation primary key (space_id, actor_id, session_id),
+    constraint fk_chat_space_rebuild_confirmation_member foreign key (space_id, actor_id)
+        references chat_space_member (space_id, user_id) on delete cascade,
+    constraint fk_chat_space_rebuild_confirmation_thread foreign key (session_id, thread_id)
+        references harness_thread (session_id, id) on delete cascade
+);
+
+create index idx_chat_space_rebuild_confirmation_thread on chat_space_rebuild_confirmation (session_id, thread_id);
+
+comment on table chat_space_rebuild_confirmation is 'Owner 对托管会话工作区重建的单次确认，每个会话仅保留该操作者最近一次预览';
+comment on column chat_space_rebuild_confirmation.space_id is '所属空间';
+comment on column chat_space_rebuild_confirmation.actor_id is '发起重建预览的 Owner';
+comment on column chat_space_rebuild_confirmation.session_id is '受重建影响的会话';
+comment on column chat_space_rebuild_confirmation.thread_id is '发起重建的目标分支';
+comment on column chat_space_rebuild_confirmation.token is '随机单次确认令牌';
+comment on column chat_space_rebuild_confirmation.scope_hash is '宿主、工作区状态与公开分支范围摘要';
+comment on column chat_space_rebuild_confirmation.expires_at is '数据库时钟计算的确认截止时间';
+
 create table chat_space_thread_workspace (
     session_id            bigint          not null check (session_id > 0),
     thread_id             bigint          not null check (thread_id > 0),

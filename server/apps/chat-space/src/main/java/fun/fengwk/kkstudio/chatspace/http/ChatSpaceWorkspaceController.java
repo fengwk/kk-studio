@@ -11,8 +11,12 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+
+import java.util.UUID;
 
 /** Public workspace capability, state, historical checkpoint and baseline rebuild endpoints. */
 @RestController
@@ -35,17 +39,23 @@ public class ChatSpaceWorkspaceController {
     return workspaces.workspace(actor.userId(), spaceId, threadId);
   }
 
-  /** Explicit {"confirm":true} confirmation is required; missing/null/false are rejected. */
+  @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild-confirmation")
+  public ChatSpaceWorkspaceRebuildPreviewDTO preview(
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
+    return workspaces.preview(actor.userId(), spaceId, threadId);
+  }
+
   @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild")
   public ChatSpaceThreadWorkspaceDTO rebuild(
       StudioPrincipal actor,
       @PathVariable Long spaceId,
       @PathVariable Long threadId,
       @RequestBody(required = false) ChatSpaceWorkspaceRebuildDTO request) {
-    if (request == null || !Boolean.TRUE.equals(request.confirm())) {
-      throw DomainException.validation("confirm", "Rebuild requires confirm=true");
+    UUID token = request == null ? null : Uuids.parseCanonicalOrNull(request.confirmation());
+    if (token == null) {
+      throw DomainException.validation("confirmation", "Rebuild requires a confirmation token");
     }
-    return workspaces.rebuild(actor.userId(), spaceId, threadId);
+    return workspaces.rebuild(actor.userId(), spaceId, threadId, token);
   }
 
   @GetMapping(

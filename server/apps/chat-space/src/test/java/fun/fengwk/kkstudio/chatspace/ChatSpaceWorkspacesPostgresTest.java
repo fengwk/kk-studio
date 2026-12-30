@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 
@@ -143,6 +144,7 @@ class ChatSpaceWorkspacesPostgresTest {
             hostWorkspace,
             ChatSpaceTestIds::nextId);
 
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
@@ -173,8 +175,93 @@ class ChatSpaceWorkspacesPostgresTest {
   }
 
   @Test
+  void confirmationExpiresOnDatabaseClockAndBindsScopeAcrossNodes() {
+    var issuer = newService();
+    var consumer = newService();
+    UUID token = issuer.preview(ACTOR, SPACE, THREAD).confirmation();
+    when(workspaces.find(THREAD_B))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
+    when(harness.threadRoots(List.of(THREAD_B)))
+        .thenReturn(List.of(new ThreadRoot(THREAD_B, THREAD_B, SESSION, ThreadKind.USER)));
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD_B, token))
+            .reason());
+    Long other = ChatSpaceTestIds.nextId();
+    when(relations.membership(SPACE, other)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    when(access.visiblePlacement(other, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
+    when(access.canUseEnv(other, ENV, SPACE)).thenReturn(true);
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> consumer.rebuild(other, SPACE, THREAD, token))
+            .reason());
+    assertTrue(
+        jdbc.sql(
+                "select expires_at between clock_timestamp()+interval '4 minutes' and clock_timestamp()+interval '5 minutes' from chat_space_rebuild_confirmation where token=:token")
+            .param("token", token)
+            .query(Boolean.class)
+            .single());
+    when(hostWorkspace.inspect(any()))
+        .thenReturn(new Status(CWD, null, "WORKTREE_GIT_FILE_MISSING"));
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD, token))
+            .reason());
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.MEMBER));
+    assertEquals(
+        "OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD, token))
+            .reason());
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    assertEquals(
+        1,
+        jdbc.sql(
+                "update chat_space_rebuild_confirmation set expires_at=clock_timestamp() where token=:token")
+            .param("token", token)
+            .update());
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD, token))
+            .reason());
+    UUID fresh = issuer.preview(ACTOR, SPACE, THREAD).confirmation();
+    seedThread(ChatSpaceTestIds.nextId(), "new-branch");
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD, fresh))
+            .reason());
+    verify(hostWorkspace, times(0)).armRebuild(any());
+    assertEquals(0L, operationCount());
+  }
+
+  @Test
+  void ownerRevokedAfterArmCannotReachHostAndTokenRemainsSpent() {
+    UUID token = newService().preview(ACTOR, SPACE, THREAD).confirmation();
+    when(hostWorkspace.armRebuild(any()))
+        .thenAnswer(
+            call -> {
+              when(relations.membership(SPACE, ACTOR))
+                  .thenReturn(Optional.of(SpaceRelations.Role.MEMBER));
+              return UUID.randomUUID();
+            });
+    assertEquals(
+        "OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD, token))
+            .reason());
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD, token))
+            .reason());
+    verify(hostWorkspace, times(0)).rebuild(any(), any());
+    assertEquals(0L, operationCount());
+  }
+
+  @Test
   void concurrentRebuildIsExcludedByPersistentOccupancyWithoutHoldingDbLocksDuringIo()
       throws Exception {
+    UUID token = newService().preview(ACTOR, SPACE, THREAD).confirmation();
     CountDownLatch enteredHostIo = new CountDownLatch(1);
     CountDownLatch releaseHostIo = new CountDownLatch(1);
     AtomicInteger rebuildCalls = new AtomicInteger();
@@ -190,7 +277,7 @@ class ChatSpaceWorkspacesPostgresTest {
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
       Future<ChatSpaceThreadWorkspaceDTO> first =
-          executor.submit(() -> newService().rebuild(ACTOR, SPACE, THREAD));
+          executor.submit(() -> newService().rebuild(ACTOR, SPACE, THREAD, token));
       assertTrue(enteredHostIo.await(5, TimeUnit.SECONDS));
       assertEquals(2L, operationCount());
 
@@ -213,7 +300,8 @@ class ChatSpaceWorkspacesPostgresTest {
           executor.submit(
               () ->
                   assertThrows(
-                      DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD)));
+                      DomainException.class,
+                      () -> newService().rebuild(ACTOR, SPACE, THREAD, token)));
       DomainException busy = secondFailure.get(3, TimeUnit.SECONDS);
       assertEquals(ChatSpaceThreadOperations.CONFLICT_REASON, busy.reason());
       assertEquals(1, rebuildCalls.get());
@@ -223,14 +311,32 @@ class ChatSpaceWorkspacesPostgresTest {
       assertEquals("rebuilt-commit", rebuilt.commit());
       assertEquals(0L, operationCount());
 
+      assertEquals(
+          "WORKSPACE_CONFIRMATION_REQUIRED",
+          assertThrows(
+                  DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD, token))
+              .reason());
       when(hostWorkspace.rebuild(any(), any()))
           .thenReturn("again-sha")
           .thenThrow(new IllegalStateException("simulated daemon crash"));
-      assertEquals("again-sha", newService().rebuild(ACTOR, SPACE, THREAD).commit());
+      assertEquals(
+          "again-sha",
+          newService()
+              .rebuild(
+                  ACTOR, SPACE, THREAD, newService().preview(ACTOR, SPACE, THREAD).confirmation())
+              .commit());
       assertEquals(0L, operationCount());
       assertEquals(
           HostWorkspace.WORKSPACE_UNAVAILABLE,
-          assertThrows(DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD))
+          assertThrows(
+                  DomainException.class,
+                  () ->
+                      newService()
+                          .rebuild(
+                              ACTOR,
+                              SPACE,
+                              THREAD,
+                              newService().preview(ACTOR, SPACE, THREAD).confirmation()))
               .reason());
       assertEquals(0L, operationCount());
       verify(hostWorkspace, times(3)).rebuild(any(), any());
@@ -310,6 +416,7 @@ class ChatSpaceWorkspacesPostgresTest {
         runtimes,
         relations,
         recovery,
+        new ChatSpaceRebuildConfirmations(jdbc, new WorkspaceMergeRuntimeQuery(jdbc)),
         ChatSpaceTestIds::nextId);
   }
 
@@ -317,6 +424,7 @@ class ChatSpaceWorkspacesPostgresTest {
     jdbc.sql("delete from harness_thread where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_entry where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_session where id = :s").param("s", SESSION).update();
+    jdbc.sql("delete from chat_space_member where space_id=:s").param("s", SPACE).update();
     jdbc.sql("delete from chat_space where id = :s").param("s", SPACE).update();
     jdbc.sql("delete from studio_user where id = :u").param("u", ACTOR).update();
 
@@ -327,6 +435,10 @@ class ChatSpaceWorkspacesPostgresTest {
         .update();
     jdbc.sql("insert into chat_space(id,title) values (:id,'Workspace')")
         .param("id", SPACE)
+        .update();
+    jdbc.sql("insert into chat_space_member(space_id,user_id,role) values (:s,:a,'OWNER')")
+        .param("s", SPACE)
+        .param("a", ACTOR)
         .update();
     jdbc.sql("insert into harness_session(id,title) values (:id,'Workspace')")
         .param("id", SESSION)
