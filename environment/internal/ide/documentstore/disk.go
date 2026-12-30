@@ -29,14 +29,21 @@ type diskFile struct {
 }
 
 func (s *Store) disk(path string) (diskFile, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return diskFile{}, err
+	if !validPath(path) || s.privatePath(path) {
+		return diskFile{}, os.ErrInvalid
 	}
-	if resolved != path {
-		return diskFile{}, ErrDiskChanged
-	}
-	return s.readFile(func() (os.FileInfo, error) { return os.Lstat(path) }, func() (*os.File, error) {
+	return s.readFile(func() (os.FileInfo, error) {
+		// Recheck on the final stat too, so an exchanged parent symlink does
+		// not turn a previously canonical subscription into an alias read.
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, err
+		}
+		if resolved != path {
+			return nil, ErrDiskChanged
+		}
+		return os.Lstat(path)
+	}, func() (*os.File, error) {
 		return os.OpenFile(path, os.O_RDONLY|readFlags, 0)
 	})
 }
