@@ -2886,6 +2886,72 @@ class EnvironmentDaemonServerTest {
   }
 
   @Test
+  void updateAdmissionLeaseReadAllowsReplacement() throws Exception {
+    replaceDuringUpdateLeaseRead(false);
+  }
+
+  @Test
+  void updateSendLeaseReadAllowsReplacement() throws Exception {
+    replaceDuringUpdateLeaseRead(true);
+  }
+
+  private static void replaceDuringUpdateLeaseRead(boolean sending) throws Exception {
+    Fixture fixture = new Fixture();
+    FakeControlChannel old = fixture.connectReady("update-before");
+    UUID lease = fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID);
+    String id = UUID.randomUUID().toString();
+    if (sending) {
+      fixture.server.beginUpdate(ENVIRONMENT_ID, lease, id);
+    }
+    CountDownLatch read = new CountDownLatch(1);
+    CountDownLatch resume = new CountDownLatch(1);
+    fixture.leaseStore.holdsReadyLeaseHook =
+        () -> {
+          fixture.leaseStore.holdsReadyLeaseHook = null;
+          read.countDown();
+          await(resume);
+        };
+    try (ExecutorService racers = Executors.newFixedThreadPool(2)) {
+      Future<?> operation =
+          racers.submit(
+              () ->
+                  assertThrows(
+                      EnvironmentCapabilityUnavailableException.class,
+                      () -> {
+                        if (sending) {
+                          fixture.server.sendUpdate(
+                              ENVIRONMENT_ID, new DaemonUpdateCommand(id, "1.0.9"));
+                        } else {
+                          fixture.server.beginUpdate(ENVIRONMENT_ID, lease, id);
+                        }
+                      }));
+      FakeControlChannel replacement;
+      try {
+        await(read);
+        Future<FakeControlChannel> reconnect =
+            racers.submit(() -> fixture.reconnectReady("update-after"));
+        try {
+          replacement = reconnect.get(2, TimeUnit.SECONDS);
+        } catch (TimeoutException blocked) {
+          throw new AssertionError("旧会话关闭和换代不应等待租约查询返回", blocked);
+        }
+        assertTrue(old.closed());
+        assertTrue(fixture.server.runtimeStatus(ENVIRONMENT_ID).isPresent());
+      } finally {
+        resume.countDown();
+      }
+      operation.get(5, TimeUnit.SECONDS);
+      assertEquals(0, old.countOf(MessageType.UPDATE));
+      assertEquals(0, replacement.countOf(MessageType.UPDATE));
+      if (sending) {
+        fixture.server.endUpdate(ENVIRONMENT_ID, id);
+      }
+      fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+      assertEquals(1, replacement.countOf(MessageType.INVOKE));
+    }
+  }
+
+  @Test
   void updateCannotFollowReplacementAfterAdmission() {
     Fixture fixture = new Fixture();
     FakeControlChannel old = fixture.connectReady("update-old");

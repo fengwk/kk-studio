@@ -35,10 +35,6 @@ final class DaemonUpdateCoordinator {
       throw new IllegalArgumentException("operationId must not be blank");
     }
     synchronized (lock) {
-      if (!session.isReady()) {
-        throw new EnvironmentCapabilityUnavailableException(
-            environmentId + " is not ready for update");
-      }
       Admission existing = updatingByEnvironment.get(environmentId);
       if (existing != null) {
         if (existing.operationId().equals(operationId) && existing.session() == session) {
@@ -82,7 +78,7 @@ final class DaemonUpdateCoordinator {
         throw new EnvironmentCapabilityBusyException(
             "environment " + environmentId + " is not in update " + command.operationId());
       }
-      if (updating.session() != session || !session.isReady()) {
+      if (updating.session() != session) {
         throw new EnvironmentCapabilityUnavailableException(
             environmentId + " is not ready for update");
       }

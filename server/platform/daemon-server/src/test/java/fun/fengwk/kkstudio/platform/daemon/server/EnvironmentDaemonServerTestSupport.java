@@ -736,6 +736,7 @@ final class EnvironmentDaemonServerTestSupport {
     Set<String> negotiatedCapabilities;
     List<DaemonCapabilityConfigurationStatus> persistedCapabilityStatuses = List.of();
     volatile Runnable updateNegotiatedCapabilitiesHook;
+    volatile Runnable holdsReadyLeaseHook;
     boolean acquired;
     boolean disconnected;
     boolean released;
@@ -885,7 +886,12 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
-      return holdsReadyLease;
+      boolean held = holdsReadyLease;
+      Runnable hook = holdsReadyLeaseHook;
+      if (hook != null) {
+        hook.run();
+      }
+      return held;
     }
 
     @Override
