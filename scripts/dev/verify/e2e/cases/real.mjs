@@ -1633,14 +1633,16 @@ registerCase({
       'homeDirectory', 'daemonVersion',
     ]
     assertExactFields(match, [
-      'id', 'name', 'daemonConfig', 'configurationProblems', 'relayOnly', 'status', 'statusExpiresAt', 'capabilities', 'version',
+      'id', 'name', 'daemonConfig', 'mcpServerIds', 'skillPackageIds', 'variables',
+      'configurationProblems', 'relayOnly', 'status', 'statusExpiresAt', 'capabilities', 'version',
       'createdAt', 'updatedAt', ...optionalFields.filter((key) => Object.hasOwn(match, key)),
     ], 'environment')
     assertExactFields(
       match.daemonConfig,
       [
-        'bashExecutable', 'lsp', 'proxyUrl', 'mcpServers', 'builtinAgentsMdPaths', 'localAgent',
-      ].filter((key) => Object.hasOwn(match.daemonConfig, key)),
+        'builtinAgentsMdPaths', 'localAgent',
+        ...['bashExecutable', 'proxyUrl'].filter((key) => Object.hasOwn(match.daemonConfig, key)),
+      ],
       'environment.daemonConfig',
     )
     assert(Array.isArray(match.daemonConfig.builtinAgentsMdPaths), safeDiagnosticJson(match.daemonConfig))

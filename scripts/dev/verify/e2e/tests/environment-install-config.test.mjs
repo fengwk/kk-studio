@@ -66,6 +66,33 @@ test('environment card-config case is a free L1 matrix case', () => {
   assert.deepEqual(Array.from(caseDef.requires), [])
 })
 
+test('MCP secrets belong to the personal server, not the Environment definition', async () => {
+  const base = '/api/platform/mcp-servers'
+  const env = '/api/platform/environments'
+  let server
+  const calls = []
+  await getCase('environment.mcp_secret_status').run({
+    async call(method, path, body) {
+      calls.push(`${method} ${path}`)
+      if (method === 'POST' && path === base) {
+        assert.equal(body.secretPatch.headers.Authorization.operation, 'SET')
+        server = { id: '12', name: body.name, version: '0', config: { ...body.config, description: body.config.description.trim() },
+          secretConfigured: { 'headers.Authorization': true } }
+        return { json: server }
+      }
+      if (path === `${base}/12`) return { json: server }
+      if (method === 'POST') {
+        assert.deepEqual(body.daemonConfig, {})
+        assert.deepEqual(body.mcpServerIds, ['12'])
+      }
+      return { json: { id: '13', version: '0', daemonConfig: { builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], localAgent: { maxConcurrentSessions: 4 } },
+        skillPackageIds: [], mcpServerIds: ['12'], variables: {} } }
+    },
+  })
+  assert.deepEqual(calls, [`POST ${base}`, `POST ${env}`, `GET ${env}/13`, `GET ${base}/12`,
+    `GET ${env}/13`, `DELETE ${env}/13?expectedVersion=0`, `DELETE ${base}/12?expectedVersion=0`])
+})
+
 function recordCardConfig({ unexpectedReadField = false } = {}) {
   const configFields = ['bashExecutable', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent']
   const environmentId = '9007199254740992'
@@ -175,7 +202,7 @@ test('environment install case verifies binding codes and official OS installer 
   const secrets = []
   const card = {
     id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: {},
-    status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
+    status: 'OFFLINE', statusExpiresAt: null, mcpServerIds: [], skillPackageIds: [], variables: {}, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   }
   const ctx = {

@@ -111,14 +111,12 @@ const capabilities = [
 const environment = {
   id: '106', name: 'fixture', status: 'READY',
   daemonConfig: {
-    bashExecutable: null,
-    proxyUrl: null,
     builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     localAgent: { maxConcurrentSessions: 4 },
   },
   userName: 'test', homeDirectory: '/home/test', statusExpiresAt: Date.parse('2099-01-01T00:00:00Z'),
   version: '0', createdAt: Date.parse('2026-01-01T00:00:00Z'), updatedAt: Date.parse('2026-01-01T00:00:00Z'),
-  configurationProblems: [], relayOnly: false,
+  mcpServerIds: [], skillPackageIds: [], variables: {}, configurationProblems: [], relayOnly: false,
   capabilities,
 }
 
@@ -128,6 +126,9 @@ test('daemon.ready requires the full capability catalog including internal capab
     call: async () => ({ json: [environment] }),
   })
   await run(environment)
+  for (const daemonConfig of [{ builtinAgentsMdPaths: [] }, { ...environment.daemonConfig, mcpServers: {} }]) {
+    await assert.rejects(run({ ...environment, daemonConfig }), /environment.daemonConfig fields/)
+  }
   await assert.rejects(run({
     ...environment, capabilities: capabilities.filter(({ name }) => name !== 'fs.read'),
   }))

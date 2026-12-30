@@ -52,7 +52,7 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
   assert.match(missingSkill, /allowPartial=true/)
 
   const environment = getCase('config_sync.environment_identity_and_token').docs
-  assert.match(environment, /只携带 name、note 和 daemonConfig/)
+  assert.match(environment, /只携带 name、note、mcpServerNames、skillPackageNames 和 daemonConfig/)
   assert.match(environment, /不含数字 ID 或 MCP 凭据/)
   assert.match(environment, /LSP 不属于 Environment 卡片配置/)
 
@@ -122,22 +122,35 @@ test('Environment sync imports portable MCP and rejects an export that contains 
     let yaml
     let ref
     const deleted = []
-    const actor = (id) => ({
+    const serverRef = { kind: 'mcpServers', name: 'fixture' }
+    let server
+    const actor = (id, serverId) => ({
       async call(method, path, body) {
-        if (method === 'POST' && path === '/api/platform/environments') {
+        if (method === 'POST' && path === '/api/platform/mcp-servers') {
           assert.equal(id, sourceId)
-          assert.deepEqual(Object.keys(body.daemonConfig), ['mcpServers'])
-          const { fixture: server } = body.daemonConfig.mcpServers
-          const entries = Object.entries(body.mcpSecretPatch.fixture.env)
+          assert.equal(body.name, serverRef.name)
+          const entries = Object.entries(body.secretPatch.env)
           assert.equal(entries.length, 1)
           const [[key, { operation, value }]] = entries
           assert.equal(operation, 'SET')
-          card = { id, name: body.name, note: body.note, version: '0', daemonConfig: {
-            mcpServers: { fixture: { ...server, secretConfigured: { [`env.${key}`]: true } } },
-          } }
+          server = { id: serverId, version: '0', name: body.name, config: body.config, secretConfigured: { [`env.${key}`]: true } }
+          yaml = `format: kk-studio-user-config-v1\nmcpServers:\n- name: fixture\n  config:\n    type: stdio\n    command: mcp-test\n    enabled: false\n`
+          if (leak) yaml += `    env:\n      ${key}: ${value}\n`
+          return { json: server }
+        }
+        if (path === `/api/platform/mcp-servers/${serverId}?expectedVersion=0`) {
+          assert.equal(method, 'DELETE')
+          deleted.push(serverId)
+          return { status: 204 }
+        }
+        if (method === 'POST' && path === '/api/platform/environments') {
+          assert.equal(id, sourceId)
+          assert.deepEqual(body.daemonConfig, {})
+          assert.deepEqual(body.mcpServerIds, [serverId])
+          assert.deepEqual(body.skillPackageIds, [])
+          card = { ...body, id, version: '0', daemonConfig: { builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], localAgent: { maxConcurrentSessions: 4 } } }
           ref = { kind: 'environments', name: card.name }
-          yaml = `format: kk-studio-user-config-v1\nenvironments:\n- name: ${card.name}\n  note: ${card.note}\n  daemonConfig:\n    mcpServers:\n      fixture:\n        type: stdio\n        command: mcp-test\n        enabled: false\n`
-          if (leak) yaml += `        env:\n          ${key}: ${value}\n`
+          yaml += `environments:\n- name: ${card.name}\n  note: ${card.note}\n  mcpServerNames:\n  - fixture\n  skillPackageNames: []\n  daemonConfig:\n    builtinAgentsMdPaths:\n    - ~/.agents/AGENTS.md\n    localAgent:\n      maxConcurrentSessions: 4\n`
           return { json: card }
         }
         if (path.endsWith('/export')) {
@@ -149,14 +162,18 @@ test('Environment sync imports portable MCP and rejects an export that contains 
           assert.equal(id, targetId)
           const check = path.endsWith('/check-import')
           assert.deepEqual(body, check ? { yaml } : { yaml, allowPartial: false })
-          return { json: { ...(check ? { created: [ref], conflicts: [] } : { imported: [ref] }),
-            skipped: [], credentialsRequired: [ref] } }
+          return { json: { ...(check ? { created: [serverRef, ref], conflicts: [] } : { imported: [serverRef, ref] }),
+            skipped: [], credentialsRequired: [serverRef] } }
+        }
+        if (path === '/api/platform/mcp-servers') {
+          assert.equal(id, targetId)
+          return { json: [{ ...server, id: serverId, secretConfigured: {} }] }
         }
         if (path === '/api/platform/environments') {
           assert.equal(id, targetId)
           const imported = structuredClone(card)
           imported.id = id
-          imported.daemonConfig.mcpServers.fixture.secretConfigured = {}
+          imported.mcpServerIds = [serverId]
           return { json: [imported] }
         }
         if (method === 'GET') {
@@ -169,11 +186,11 @@ test('Environment sync imports portable MCP and rejects an export that contains 
         return { status: 204, json: null }
       },
     })
-    const users = [actor(sourceId), actor(targetId)]
+    const users = [actor(sourceId, '9007199254740995'), actor(targetId, '9007199254740996')]
     const scenario = getCase('config_sync.environment_identity_and_token').run({ createUser: async () => users.shift() })
     if (leak) await assert.rejects(scenario, /MCP credentials must not be exported/)
     else await scenario
-    assert.deepEqual(deleted, leak ? [sourceId] : [targetId, sourceId])
+    assert.deepEqual(deleted, leak ? [sourceId, '9007199254740995'] : [targetId, sourceId, '9007199254740996', '9007199254740995'])
   }
   await run({ leak: false })
   await run({ leak: true })
@@ -204,6 +221,6 @@ test('hard invalid Config Sync probes unknown fields, retired LSP card config an
   const configs = documents.flatMap((doc) => doc.environments?.[0]?.daemonConfig ?? [])
   assert.equal(configs.filter((config) => Object.hasOwn(config, 'lsp')).length, 2)
   for (const field of ['env', 'headers']) {
-    assert.equal(configs.filter((config) => Object.hasOwn(config.mcpServers?.fixture ?? {}, field)).length, 2)
+    assert.equal(documents.filter(doc => Object.hasOwn(doc.mcpServers?.[0].config ?? {}, field)).length, 2)
   }
 })

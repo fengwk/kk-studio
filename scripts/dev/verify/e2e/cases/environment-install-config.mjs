@@ -1,7 +1,7 @@
 import { deepStrictEqual } from 'node:assert/strict'
 import { assert, assertExactFields, expectHttpError, HttpError, cid } from '../lib/http.mjs'
 import { environmentSelector, requireEnvironmentId } from '../lib/daemon-binding.mjs'
-import { daemonConfigFixture, deleteEnvironmentFixture, OFFLINE_ENVIRONMENT_FIELDS } from '../lib/fixtures.mjs'
+import { daemonConfigFixture, environmentCreateBody, deleteEnvironmentFixture, deleteMcpServerFixture, OFFLINE_ENVIRONMENT_FIELDS } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -94,35 +94,40 @@ registerCase({
   id: 'environment.mcp_secret_status',
   level: 'L1',
   title: '个人 Environment MCP 凭据状态',
-  docs: 'Environment GET 保留禁用 MCP server 的公开配置，返回秘密键的已配置布尔值但不返回凭据值；不连接 MCP server',
+  docs: 'Environment GET 只返回所选 MCP ID；个人 MCP GET 保留禁用服务的公开配置，返回秘密键的已配置布尔值但不返回凭据值；不连接 MCP server',
   async run(ctx) {
-    const base = '/api/platform/environments'
     const secret = cid()
-    const { json: created } = await ctx.call('POST', base, {
-      name: `e2e-mcp-${cid().slice(0, 8)}`,
-      daemonConfig: {
-        mcpServers: {
-          remote: {
-            type: 'http', url: 'https://mcp.example.test/mcp', enabled: false,
-            description: '  Search repositories  ', timeoutSeconds: 45,
-            includeTools: ['search', 'archive'], excludeTools: ['archive'],
-          },
-        },
+    const name = `e2e-mcp-${cid().slice(0, 8)}`
+    const { json: asset } = await ctx.call('POST', '/api/platform/mcp-servers', {
+      name,
+      config: {
+        type: 'http', url: 'https://mcp.example.test/mcp', enabled: false,
+        description: '  Search repositories  ', timeoutSeconds: 45,
+        includeTools: ['search', 'archive'], excludeTools: ['archive'],
       },
-      mcpSecretPatch: { remote: { headers: { Authorization: { operation: 'SET', value: secret } } } },
+      secretPatch: { headers: { Authorization: { operation: 'SET', value: secret } } },
     })
-    const environmentId = requireEnvironmentId(created.id)
-    const path = `${base}/${environmentId}`
+    let environmentId
     try {
-      const { json: detail } = await ctx.call('GET', path)
-      const server = detail.daemonConfig?.mcpServers?.remote
+      const { json: created } = await ctx.call('POST', '/api/platform/environments',
+        environmentCreateBody(name, { daemonConfig: {}, mcpServerIds: [asset.id] }))
+      environmentId = requireEnvironmentId(created.id)
+      const { json: detail } = await ctx.call('GET', `/api/platform/environments/${environmentId}`)
+      deepStrictEqual(detail.mcpServerIds, [asset.id])
+      deepStrictEqual(detail.skillPackageIds, [])
+      deepStrictEqual(detail.daemonConfig, {
+        builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], localAgent: { maxConcurrentSessions: 4 },
+      })
+      const { json: saved } = await ctx.call('GET', `/api/platform/mcp-servers/${asset.id}`)
+      const server = saved.config
       assert(server?.enabled === false && server.description === 'Search repositories', 'disabled MCP public metadata must round-trip')
       assert(server.timeoutSeconds === 45, 'MCP timeout must round-trip')
       assert(server.includeTools?.join(',') === 'search,archive' && server.excludeTools?.join(',') === 'archive', 'MCP filters must round-trip')
-      assert(server?.secretConfigured?.['headers.Authorization'] === true, 'saved header must be configured')
-      assert(server?.headers == null && !JSON.stringify(detail).includes(secret), 'MCP secret values must not be returned')
+      assert(saved.secretConfigured?.['headers.Authorization'] === true, 'saved header must be configured')
+      assert(server?.headers == null && !JSON.stringify([asset, created, detail, saved]).includes(secret), 'MCP secret values must not be returned')
     } finally {
-      await deleteEnvironmentFixture(ctx, environmentId)
+      if (environmentId) await deleteEnvironmentFixture(ctx, environmentId)
+      await deleteMcpServerFixture(ctx, asset)
     }
   },
 })
@@ -216,6 +221,9 @@ registerCase({
 
     try {
       assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'created environment')
+      deepStrictEqual(created.mcpServerIds, [])
+      deepStrictEqual(created.skillPackageIds, [])
+      deepStrictEqual(created.variables, {})
       assertExactFields(created.daemonConfig, Object.keys(daemonConfig), 'created daemonConfig')
       assert(created.daemonConfig.bashExecutable === daemonConfig.bashExecutable, 'created environment must retain the bash path')
       assert(Array.isArray(created.daemonConfig.builtinAgentsMdPaths) && created.daemonConfig.builtinAgentsMdPaths.length === 0, 'created environment must retain the explicit empty AGENTS.md paths')

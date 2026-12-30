@@ -1,6 +1,6 @@
 /** 可复用的合法请求体与配置矩阵行定义。 */
 
-import { assert, canonicalId, HttpError } from './http.mjs'
+import { assert, assertDecimalVersion, canonicalId, HttpError } from './http.mjs'
 
 /** 单实例 E2E 默认目标 Environment 卡片名（与 e2e seed 的 tool-e2e 卡片对应）。 */
 export const DEFAULT_DAEMON_ENV_NAME = 'tool-e2e'
@@ -22,19 +22,28 @@ export function daemonConfigFixture(overrides = {}) {
   }
 }
 
-/** 创建卡片：name 不可变，note 与 daemonConfig 是完整可编辑属性。 */
+/** 创建卡片：name 不可变，个人资产按顺序选择，默认不关联。 */
 export function environmentCreateBody(name, overrides = {}) {
   return {
     name,
     note: 'e2e environment note',
     daemonConfig: daemonConfigFixture(),
+    mcpServerIds: [],
+    skillPackageIds: [],
     ...overrides,
   }
+}
+
+export async function deleteMcpServerFixture(ctx, server) {
+  const id = canonicalId(server.id, 'mcpServer.id')
+  assertDecimalVersion(server.version, 'mcpServer.version')
+  await ctx.call('DELETE', `/api/platform/mcp-servers/${id}?expectedVersion=${server.version}`)
 }
 
 /** 带备注且从未连接的卡片响应的全部字段；没有值的可选字段不会出现。 */
 export const OFFLINE_ENVIRONMENT_FIELDS = [
   'id', 'name', 'note', 'relayOnly', 'daemonConfig', 'status', 'statusExpiresAt',
+  'mcpServerIds', 'skillPackageIds', 'variables',
   'configurationProblems', 'capabilities', 'version', 'createdAt', 'updatedAt',
 ]
 
