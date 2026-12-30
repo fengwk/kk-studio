@@ -29,6 +29,30 @@ export function serverDrafts(config?: DaemonConfigDTO) {
 
 export type ServerDrafts = ReturnType<typeof serverDrafts>
 
+type ServerDraft = ReturnType<typeof mcpDraft>
+
+/** Rebase write-only fields by key, not by row position. Missing saved rows are explicit removals. */
+export function refreshServerCredentials(draft: ServerDraft, latest?: ServerDraft): ServerDraft {
+  const identity = (row: Pick<Credential, 'kind' | 'key'>) => `${row.kind}.${row.key.trim()}`
+  const saved = new Set(draft.savedKeys.map(identity))
+  const local = new Map(draft.credentials.map(row => [identity(row), row]))
+  const credentials: Credential[] = []
+  for (const row of latest?.credentials ?? []) {
+    const key = identity(row)
+    const edit = local.get(key)
+    if (edit || !saved.has(key)) credentials.push({ ...row, value: edit?.value ?? '' })
+    local.delete(key)
+  }
+  // Keep explicit writes even when the corresponding saved key disappeared remotely.
+  let id = latest?.credentials.length ?? 0
+  for (const row of local.values()) {
+    if (row.configured === undefined || row.value !== '') {
+      credentials.push({ id: id++, kind: row.kind, key: row.key, value: row.value })
+    }
+  }
+  return { ...draft, credentials, savedKeys: latest?.savedKeys ?? [], saved: !!latest }
+}
+
 function commandParts(text: string, path: string) {
   try {
     return splitCommandLine(text)

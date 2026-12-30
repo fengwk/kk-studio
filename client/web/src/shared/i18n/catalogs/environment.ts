@@ -479,6 +479,10 @@ export const environmentCatalog = {
     'en-US': 'Leave empty for a direct connection. Only an unauthenticated http://host:port proxy without path, query or fragment is accepted.',
     'zh-CN': '留空表示直连。仅支持无认证的 http://host:port 代理，不接受路径、查询参数或片段。',
   },
+  'ai.environment.mcp.reviewRemovedKeys': {
+    'en-US': '{{server}} (removing the server or changing its type will remove {{count}} credential keys)',
+    'zh-CN': '{{server}}（删除服务器或更改类型将移除 {{count}} 个凭据键）',
+  },
   'ai.environment.form.reviewConflict': {
     'en-US': 'I reviewed these conflicts and want to overwrite the latest values with my draft: {{fields}}',
     'zh-CN': '我已核对以下冲突，确认用草稿覆盖最新值：{{fields}}',

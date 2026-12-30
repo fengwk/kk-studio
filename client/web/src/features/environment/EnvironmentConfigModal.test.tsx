@@ -440,6 +440,63 @@ describe('EnvironmentConfigModal', () => {
     })
   })
 
+  it.each([false, true])('reviews refreshed MCP keys after a CAS conflict (remove incoming key: %s)', async (removeIncoming) => {
+    const user = userEvent.setup()
+    const local = mcpServer({ type: 'stdio', command: 'node', args: [] })
+    function config(secretConfigured: Record<string, boolean>) {
+      return { ...card.daemonConfig, mcpServers: { local: { ...local, secretConfigured } } }
+    }
+    vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    vi.mocked(environmentService.getEnvironment).mockResolvedValue({
+      ...card, version: '9', daemonConfig: config({ 'env.NEW': true, 'env.CHANGED': false, 'env.REMOVE': true }),
+    })
+    open({ ...card, daemonConfig: config({ 'env.CHANGED': true, 'env.GONE': true, 'env.REMOVE': true }) })
+    fireEvent.change(screen.getByRole('textbox', { name: '启动命令' }), { target: { value: 'edited' } })
+    await user.click(screen.getByRole('button', { name: '删除 REMOVE' }))
+    await user.click(saveButton())
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '保存配置' }))
+    await user.click(await screen.findByRole('button', { name: '刷新' }))
+
+    expect(screen.queryByDisplayValue('NEW')).toHaveAttribute('readonly')
+    expect(screen.getByPlaceholderText('已保存，留空保持不变')).toHaveValue('')
+    expect(screen.getByDisplayValue('CHANGED')).toHaveAttribute('readonly')
+    expect(screen.getByPlaceholderText('未设置')).toHaveValue('')
+    expect(screen.queryByDisplayValue('GONE')).toBeNull()
+    expect(screen.queryByDisplayValue('REMOVE')).toBeNull()
+    if (removeIncoming) await user.click(screen.getByRole('button', { name: '删除 NEW' }))
+    expect(saveButton()).toBeDisabled()
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('checkbox', { name: /已核对.*MCP 服务器 local/ }))
+    await user.click(saveButton())
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(2))
+    const data = vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1]
+    expect(data.expectedVersion).toBe('9')
+    expect(data.daemonConfig.mcpServers?.local?.command).toBe('edited')
+    expect(data.mcpSecretPatch).toEqual({ local: { env: {
+      REMOVE: { operation: 'CLEAR' }, ...(removeIncoming && { NEW: { operation: 'CLEAR' } }),
+    } } })
+  })
+
+  it('warns about incoming saved keys when the draft removes the entire MCP server', async () => {
+    const user = userEvent.setup()
+    const local = mcpServer({ type: 'stdio', command: 'node', args: [] })
+    const incoming = { ...local, secretConfigured: { 'env.NEW': true } }
+    vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    vi.mocked(environmentService.getEnvironment).mockResolvedValue({
+      ...card, version: '9', daemonConfig: { ...card.daemonConfig, mcpServers: { local: incoming } },
+    })
+    open({ ...card, daemonConfig: { ...card.daemonConfig, mcpServers: { local } } })
+    await user.click(screen.getByRole('button', { name: '删除 local' }))
+    await user.click(saveButton())
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '保存配置' }))
+    await user.click(await screen.findByRole('button', { name: '刷新' }))
+    expect(screen.getByRole('checkbox', { name: /已核对.*MCP 服务器 local/ })).toHaveAccessibleName(/将移除 1 个凭据键/)
+    expect(saveButton()).toBeDisabled()
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
+  })
+
   it('requires explicit review of divergent edits after a CAS conflict', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))

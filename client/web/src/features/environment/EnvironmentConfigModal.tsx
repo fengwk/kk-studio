@@ -24,7 +24,7 @@ import { StringTagInput } from '@/shared/ui/controls/StringTagInput'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { EnvironmentServerFields } from './EnvironmentServerFields'
-import { serverConfig, serverDrafts } from './environment-server-drafts'
+import { refreshServerCredentials, serverConfig, serverDrafts } from './environment-server-drafts'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -213,8 +213,16 @@ export function EnvironmentConfigModal({
       const incoming = byName(serverDrafts(next))
       const names = new Set([...current.keys(), ...incoming.keys()])
       const mcp = [...names].flatMap((name, uid) => {
-        const row = merge(`${t('ai.environment.mcp.servers')} ${name}`, previous.get(name), current.get(name), incoming.get(name))
-        return row ? [{ ...row, uid }] : []
+        const latest = incoming.get(name)
+        const draft = current.get(name)
+        const serverLabel = `${t('ai.environment.mcp.servers')} ${name}`
+        const label = latest?.savedKeys.length && draft?.type !== latest.type
+          ? t('ai.environment.mcp.reviewRemovedKeys', { server: serverLabel, count: latest.savedKeys.length })
+          : serverLabel
+        const row = merge(label, previous.get(name), draft, latest)
+        if (!row) return []
+        const server = row === latest ? row : refreshServerCredentials(row, latest)
+        return [{ ...server, uid }]
       })
       setServers({ mcp })
       setReviewFields(conflicts)
