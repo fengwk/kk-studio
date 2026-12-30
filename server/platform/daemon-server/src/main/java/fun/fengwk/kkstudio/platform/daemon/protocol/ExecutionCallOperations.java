@@ -32,7 +32,7 @@ public final class ExecutionCallOperations {
         "user.skill-package.update", syntax("ID", "expect-version:VERSION", "MANAGE_RESOURCE"));
     operations.put("user.agent.share", syntax("ID", "user:ID", "SHARE"));
     operations.put("user.agent.unshare", syntax("ID", "user:ID", "SHARE"));
-    operations.put("user.environment.share", syntax("ID", "user:ID", "SHARE"));
+    operations.put("user.environment.share", syntax("ID", "user:ID confirmation:UUID?", "SHARE"));
     operations.put("user.environment.unshare", syntax("ID", "user:ID", "SHARE"));
     operations.put("user.environment.sync", syntax("ID", "", "MANAGE_RESOURCE"));
     operations.put("user.environment.logs", syntax("ID", "", "READ"));
@@ -61,12 +61,15 @@ public final class ExecutionCallOperations {
     operations.put("schedule.enable", syntax("ID", "expect-version:VERSION", "MANAGE_SCHEDULE"));
     operations.put("schedule.disable", syntax("ID", "expect-version:VERSION", "MANAGE_SCHEDULE"));
     operations.put(
-        "schedule.remove", syntax("ID", "expect-version:VERSION", "MANAGE_SCHEDULE", "DELETE"));
+        "schedule.remove",
+        syntax("ID", "expect-version:VERSION confirmation:UUID?", "MANAGE_SCHEDULE", "DELETE"));
     operations.put("schedule.run", syntax("ID", "key:UUID", "MANAGE_SCHEDULE"));
     operations.put("schedule.history", syntax("ID", "from:ID? limit:LIMIT?", "READ"));
     operations.put("space.show", syntax("ID?", "", "READ"));
     operations.put("space.rename", syntax("ID", "name:NAME expect-version:VERSION", "ORGANIZE"));
-    operations.put("space.transfer", syntax("ID", "user:ID expect-version:VERSION", "SHARE"));
+    operations.put(
+        "space.transfer",
+        syntax("ID", "user:ID expect-version:VERSION confirmation:UUID?", "SHARE"));
     operations.put(
         "space.delete",
         syntax("ID", "expect-version:VERSION confirmation:UUID?", "ORGANIZE", "DELETE"));
@@ -93,7 +96,8 @@ public final class ExecutionCallOperations {
     operations.put(
         "session.move",
         syntax("ID", "to:PARENT expect-parent:PARENT before:ID? after:ID? space:ID?", "ORGANIZE"));
-    operations.put("group.remove", syntax("ID", "space:ID?", "ORGANIZE", "DELETE"));
+    operations.put(
+        "group.remove", syntax("ID", "space:ID? confirmation:UUID?", "ORGANIZE", "DELETE"));
     operations.put("thread.list", syntax("ID?", "", "READ"));
     operations.put("thread.status", syntax("ID?", "", "READ"));
     operations.put(
@@ -151,7 +155,9 @@ public final class ExecutionCallOperations {
       operations.put(prefix + "show", syntax("ID", "", "READ"));
       operations.put(prefix + "create", syntax("", "data:JSON", manage));
       operations.put(prefix + "edit", syntax("ID", "data:JSON expect-version:VERSION", manage));
-      operations.put(prefix + "delete", syntax("ID", "expect-version:VERSION", manage, "DELETE"));
+      operations.put(
+          prefix + "delete",
+          syntax("ID", "expect-version:VERSION confirmation:UUID?", manage, "DELETE"));
     }
     return Map.copyOf(operations);
   }
@@ -257,6 +263,9 @@ public final class ExecutionCallOperations {
     var flags = new HashMap<String, String>();
     for (int i = offset; i < args.size(); i += 2) {
       String flag = args.get(i);
+      if (flag.equals("--confirmation") && i + 2 != args.size()) {
+        return false;
+      }
       if (!flag.startsWith("--") || flags.putIfAbsent(flag.substring(2), args.get(i + 1)) != null) {
         return false;
       }

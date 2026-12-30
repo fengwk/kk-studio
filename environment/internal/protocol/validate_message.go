@@ -366,7 +366,7 @@ func validateExecutionArguments(operation string, args []string, transfer *Plugi
 		if len(args)%2 == 0 {
 			return invalid("MCP arguments require values")
 		}
-		seen := map[string]bool{"--tool": true}
+		seen := map[string]bool{"--tool": true, "--confirmation": true}
 		for j := 3; j < len(args); j += 2 {
 			key := args[j]
 			if len(key) <= 2 || !strings.HasPrefix(key, "--") || strings.Contains(key, "=") || seen[key] || (key == "--args" && len(args) != 5) {

@@ -191,7 +191,7 @@ func commandHelp(w io.Writer, op string, spec executionipc.ExecutionSyntax) erro
 	}
 	for _, field := range []struct{ match, help string }{
 		{" trigger:JSON", "CONTINUE and BRANCH require --thread. Only NEW_SESSION accepts --parent and requires --environment and --workspace-mode."},
-		{" confirmation:UUID?", "Omit --confirmation for preview. Only submit an existing user confirmation; never confirm on the user's behalf."},
+		{" confirmation:UUID?", "Omit --confirmation to request confirmation in the web UI. Only submit the one-time UUID provided by the signed-in user; never confirm on the user's behalf."},
 		{" attachments:IDS", "Supply attachment IDs separated by commas."},
 		{" data:JSON", "Use --data - to read a JSON object from stdin."},
 		{" in:THREAD_SCOPE?", "--in selects a thread, session, folder ID or topics."},
@@ -234,7 +234,12 @@ func (a operands) canonical() []string {
 		args = append(args, a.subject)
 	}
 	for _, name := range slices.Sorted(maps.Keys(a.options)) {
-		args = append(args, "--"+name, a.options[name])
+		if name != "confirmation" {
+			args = append(args, "--"+name, a.options[name])
+		}
+	}
+	if confirmation, ok := a.options["confirmation"]; ok {
+		args = append(args, "--confirmation", confirmation)
 	}
 	return args
 }
