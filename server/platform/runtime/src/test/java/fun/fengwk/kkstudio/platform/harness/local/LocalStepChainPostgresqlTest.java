@@ -17,12 +17,14 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.*;
+import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.*;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.*;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -308,6 +310,165 @@ class LocalStepChainPostgresqlTest {
       scheduler.shutdownNow();
     }
     assertTrue(tested > 0);
+  }
+
+  @Test
+  void compactedBatchRestoresTheUncompactedProjectionAfterReplay() {
+    var store = resetStore();
+    var environment = EnvironmentId.of(nextTestId());
+    seedEnvironment(environment.value());
+    Long run = nextTestId();
+    var seed = seedLocalLaunch(store, environment, run);
+    UUID node = UUID.randomUUID();
+    var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
+    connectEnvironment(environment, node, route.instance(), route.generation());
+    var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
+    when(preparation.prepare(any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                new PostgresqlLocalTurnJournal.Prepared<>(
+                    new PreparedPlan(
+                        call.getArgument(1), new Input("fixture", List.of()), null, List.of()),
+                    List.of()));
+    when(preparation.authorizedReferences(any(), any())).thenReturn(true);
+    var registry = new DriverRegistry(new FakeAgentDriver("builtin"));
+    var realtime = new ArrayList<RealtimeEvent>();
+    var journal =
+        new PostgresqlLocalTurnJournal(store, node, realtime::add, preparation, () -> registry);
+    var claim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                    .orElseThrow());
+    journal.prepare(claim, route);
+    var frames =
+        """
+        {"type":"session","seq":1,"nativeSessionId":"native","capabilities":{"answer":false,"approve":false,"steer":false,"stopJob":false}}
+        {"type":"text","seq":2,"step":1,"text":"a"}
+        {"type":"text","seq":3,"step":1,"text":"b"}
+        {"type":"tool","seq":4,"step":1,"callId":"call","tool":"fixture","state":"ended","action":{"kind":"other"},"input":"{}","result":"ok"}
+        {"type":"text","seq":5,"step":1,"text":"c"}
+        {"type":"text","seq":6,"step":1,"text":"d"}
+        {"type":"thinking","seq":7,"step":1,"text":"u"}
+        {"type":"thinking","seq":8,"step":1,"text":"v"}
+        {"type":"text","seq":9,"step":1,"text":""}
+        {"type":"text","seq":10,"step":1,"text":"e"}
+        {"type":"text","seq":11,"step":1,"text":"f"}
+        {"type":"text","seq":11,"step":1,"text":"f"}
+        {"type":"text","seq":12,"step":1,"text":"g"}
+        {"type":"text","seq":13,"step":1,"text":"h"}
+        {"type":"text","seq":15,"step":1,"text":"discard after gap"}
+        {"type":"step","seq":16,"step":1,"continues":false}
+        {"type":"text","seq":17,"step":2,"text":""}
+        {"type":"step","seq":18,"step":2,"continues":false}
+        {"type":"ended","seq":19,"outcome":{"kind":"completed"}}
+        """
+            .lines()
+            .map(line -> "{\"streamEpoch\":\"e\"," + line.substring(1))
+            .toList();
+    var events = new RecordingConnection(route, run, frames).events;
+    // The reference folds the same native frames without packing or database reloads.
+    var reference = LocalStepCheckpoint.initial();
+    var actions = new ArrayList<LocalStepAction>();
+    var projector = new LocalStepProjector("claude");
+    int start = 0;
+    for (int end : List.of(11, 14, frames.size())) {
+      for (var json : frames.subList(start, end)) {
+        var projection = projector.apply(reference, LocalStepProtocol.decode(json));
+        reference = projection.checkpoint();
+        actions.addAll(projection.actions());
+      }
+      journal.commitEvents(claim, route, events.subList(start, end));
+      if (end == 11) {
+        var previousClaim = claim;
+        assertTrue(store.<Boolean>transaction(tx -> tx.work().release(previousClaim)));
+        UUID replacementNode = UUID.randomUUID();
+        connectEnvironment(environment, replacementNode, route.instance(), route.generation());
+        claim =
+            store.transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(
+                            LocalTurnWorker.TYPE,
+                            UUID.randomUUID(),
+                            Duration.ofMinutes(2),
+                            replacementNode)
+                        .orElseThrow());
+        journal =
+            new PostgresqlLocalTurnJournal(
+                store, replacementNode, realtime::add, preparation, () -> registry);
+        assertEquals(end, journal.prepare(claim, route).cursor());
+      }
+      var row = store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow());
+      var restored =
+          LocalStepCheckpoint.fromJournal(
+              HarnessJson.STRICT_DECIMAL.readTree(row.journal()),
+              row.terminalStatus() != null,
+              row.nativeSessionId());
+      assertEquals(end, row.cursor());
+      assertEquals(reference.lastSeq(), restored.lastSeq());
+      assertEquals(reference.gapSeen(), restored.gapSeen());
+      assertEquals(reference.ended(), restored.ended());
+      assertEquals(LocalStepView.from(reference), LocalStepView.from(restored));
+      if (end == 11 || end == 14) {
+        var parts =
+            restored.openStep().contents().ordered().stream()
+                .map(LocalStepCheckpoint.Part::value)
+                .toList();
+        assertEquals(
+            end == 11
+                ? List.of("ab", "call", "cd", "uv", "", "ef")
+                : List.of("ab", "call", "cd", "uv", "", "ef", "gh"),
+            parts);
+      }
+      start = end;
+    }
+    var closed =
+        actions.stream()
+            .filter(LocalStepAction.CloseStep.class::isInstance)
+            .map(LocalStepAction.CloseStep.class::cast)
+            .toList();
+    assertTrue(closed.getFirst().nativeStep().truncated());
+    assertEquals(List.of(new TextMessageContent("")), closed.getLast().contents());
+    var history =
+        store.readSnapshot(
+            tx -> {
+              var thread = tx.threads().find(seed.threadId()).orElseThrow();
+              return tx.entries().loadPath(thread.headEntryId()).entries().stream()
+                  .map(Entry::payload)
+                  .filter(MessagePayload.class::isInstance)
+                  .map(MessagePayload.class::cast)
+                  .filter(message -> message.assistantMetadata() != null)
+                  .toList();
+            });
+    assertEquals(
+        closed.stream().map(LocalStepAction.CloseStep::contents).toList(),
+        history.stream().map(message -> message.message().contents()).toList());
+    assertEquals(
+        closed.stream().map(LocalStepAction.CloseStep::nativeStep).toList(),
+        history.stream().map(message -> message.assistantMetadata().nativeStep()).toList());
+    assertEquals(
+        List.of(
+            new ProviderStreamEvent.TextDelta("ab"),
+            new ProviderStreamEvent.TextDelta("cd"),
+            new ProviderStreamEvent.ThinkingDelta("uv"),
+            new ProviderStreamEvent.TextDelta("ef"),
+            new ProviderStreamEvent.TextDelta("fgh"),
+            new ProviderStreamEvent.TextDelta("discard after gap"),
+            new ProviderStreamEvent.TextDelta("")),
+        realtime.stream()
+            .filter(RealtimeEvent.ModelDelta.class::isInstance)
+            .map(RealtimeEvent.ModelDelta.class::cast)
+            .map(RealtimeEvent.ModelDelta::delta)
+            .toList());
+    assertEquals(
+        List.of(4L, 5L, 7L),
+        realtime.stream()
+            .filter(RealtimeEvent.ModelCheckpoint.class::isInstance)
+            .map(RealtimeEvent.ModelCheckpoint.class::cast)
+            .map(RealtimeEvent.ModelCheckpoint::sequence)
+            .toList());
   }
 
   @Test
