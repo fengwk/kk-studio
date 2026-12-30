@@ -12,7 +12,6 @@ public record ChatSpaceEnvironmentDTO(
     Long id,
     String name,
     Long ownerId,
-    boolean sharedInSpace,
     EnvironmentStatus status,
     @Nullable Instant statusExpiresAt,
     List<EnvironmentCapabilityDTO> capabilities) {}

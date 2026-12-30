@@ -9,7 +9,7 @@ import java.util.List;
 public record ChatSpaceTreeDTO(List<Group> groups, List<Session> sessions) {
   public record Group(Long id, @Nullable Long parentId, String name, int position) {}
 
-  public record Thread(Long id, String title, String cwd) {}
+  public record Thread(Long id, String title, String cwd, Long headEntryId, boolean canCompare) {}
 
   public record Session(
       Long id,
