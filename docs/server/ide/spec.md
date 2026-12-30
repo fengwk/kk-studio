@@ -6,31 +6,31 @@
 
 - **配置项**：`KK_STUDIO_IDE_ORIGIN` / `kk-studio.ide.origin`。
   - HTTPS 部署：要求与 Studio 主站**同站不同 hostname**（`topPrivateDomain()` 一致）；
-  - LAN HTTP 部署：要求**同主机不同端口**。主机名不含 `.`，或以 `.localhost`、`.local`、`.lan`、`.home`、`.internal` 结尾时通过 LAN 判断；其余 IP 须为回环、链路本地或站点本地地址。未配置或不满足对应部署条件时开窗返回 **409 `IDE_ORIGIN_UNAVAILABLE`**。
+  - LAN HTTP 部署：要求**同主机不同端口**。主机名不含 `.`，或以 `.localhost`、`.local`、`.lan`、`.home`、`.internal` 结尾时通过 LAN 判断；其余 IP 须为回环、链路本地或站点本地地址。未配置或不满足对应部署条件时开窗返回 **409 `IDE_ORIGIN_UNAVAILABLE`**。若 IDE Origin 的主机是 `127.0.0.1`，主站也要用 `127.0.0.1` 访问，`localhost` 不是同一 hostname。
 - **路径隔离**：IDE Origin 仅服务 `/ide-static/<codeServerVersion>/lib/vscode/**`（1 年 `immutable`，非 `GET/HEAD` 返回 **405**）与 `/ide/{environmentId}/{viewId}/**`（缺尾斜杠的 `/ide/{env}/{view}` 返回 **301** 重定向），拒绝其余路径与 WebSocket 升级（404）；主站 Origin 拒绝 `/ide/**` 与 `/ide-static/**`（404）。
 
 ### 视图标识与有效范围
 
 | 身份 | 作用域与硬上限 |
 | --- | --- |
-| `browserSessionId` | 单浏览器标签页恢复身份（复制标签页经 BroadcastChannel 重生成），不作认证凭据 |
-| `eventNodeId` / `connectionId` | 当前 `/ws/client` 事件连接坐标，用于核验实时使用意图 |
-| `viewId` | 单 Daemon 进程内工作区视图（每进程最多 **64** 个，含预留与 `CLOSING`） |
-| `claimId` | 单次冻结绑定操作标识（Daemon 缓存最近 **256** 条），用于幂等与对账 |
+| `userId` / `environmentId` / `chatSpaceId` | 业务 ID，JSON 和 URL 使用规范的正 int64 十进制字符串，不允许前导零；`chatSpaceId` 省略或为 null 表示个人范围 |
+| `browserSessionId` | UUID；单浏览器标签页恢复身份（检测到复制时重新生成），不作认证凭据 |
+| `eventNodeId` / `connectionId` | UUID；当前 `/ws/client` 事件连接坐标，用于核验实时使用意图 |
+| `viewId` | UUID；单 Daemon 进程内工作区视图（每进程最多 **64** 个，含预留与 `CLOSING`） |
+| `claimId` | UUID；单次冻结绑定操作标识（Daemon 缓存最近 **256** 条），用于幂等与对账 |
 | `bindingEpoch` | 已提交绑定代次（正 int64，满足 `bindingEpoch <= revision`），换代即废止旧流与 Cookie |
-| `environmentId` + `daemonInstanceId` | 定位环境和本次 Daemon 进程。Daemon 重启后，旧绑定与旧快照失效 |
+| `environmentId` + `daemonInstanceId` | 环境数字 ID 与进程 UUID。Daemon 重启后，旧绑定与旧快照失效 |
 
 ## 控制协议与管理 API
 
-- **7 类 Protobuf 命令**（定义于 [`ide.proto`](../../../server/platform/daemon-server/src/main/protocol/ide.proto)）：`OPEN_VIEW`、`CHANGE_DIRECTORY`、`COLLAPSE_MOBILE`、`CLOSE_VIEW`、`RELEASE_CONNECTION`、`REVOKE_VIEW_ACCESS`、`LIST_VIEWS`。
+- **7 类 Protobuf 命令**（定义于 [`ide.proto`](../../../server/platform/daemon-server/src/main/protocol/ide.proto)）：`OPEN_VIEW`、`CHANGE_DIRECTORY`、`COLLAPSE_MOBILE`、`CLOSE_VIEW`、`RELEASE_CONNECTION`、`REVOKE_VIEW_ACCESS`、`LIST_VIEWS`。`LIST_VIEWS` 只用于 Server 向 Daemon 读取当前实例快照以对账和复核授权，不是面向用户的窗口清单。
 - **目录校验**：目录非空白、合法 Unicode、≤ **4096 码点**、禁止 C0 / DEL / C1 控制字符。Daemon 要求宿主绝对路径，解析符号链接后须是可访问的现有目录，否则返回 `UNAVAILABLE`（HTTP 409 `IDE_UNAVAILABLE`）。
 - **扩展桥接协议**：本地环回 HTTP 服务凭 Bearer secret 鉴权，并按 `(viewId, bindingEpoch, hostId)` 与工作区目录核对绑定。旧 epoch 及同 epoch 最近 **256** 个退役 host 重连均返回 **410**。单体上限 `bridgeMaxBodyBytes = 8 MiB`、`bridgeMaxSnapshotDocuments = 256`。
 
-**视图管理 HTTP 接口**（统一前缀 `/api/ide/environments/{id}/views`）：
+**视图管理 HTTP 接口**（统一前缀 `/api/ide/environments/{environmentId}/views`）仅操作具体视图，没有用户级列表 `GET`：
 
 | 相对接口 | 核心语义与限额 |
 | --- | --- |
-| `GET`（无后缀） | 刷新 READY 实例快照，只列归属当前用户且按原范围仍获授权的窗口摘要（`viewId`、`directoryName`、`state`、`releaseDeferred`），不启动 code-server |
 | `PUT /{viewId}` | `action: create / resume / recover`；确认 `OPEN` 可进入后签发一次性 bootstrap 票据与 `ide-data` grant |
 | `PUT /{viewId}/directory` | 切换受管目录（`bridgeCommandTimeout = 20s`）；新 host 确认后落盘 `.code-workspace` |
 | `POST /{viewId}/apply-mobile-layout` | 折叠原生侧栏与面板（不改用户设置） |
@@ -38,7 +38,7 @@
 
 **开窗登记**：先在 `/ws/client` 的 `events` 流上发 `ide-use`，登记 `{browserSessionId, publicKey, revision, views[]}`。公钥为 32 字节的无填充 base64url 编码；每条连接固定标签页，最多登记 64 个不重复的 `viewId`。每项带 `environmentId`、`viewId`、`claimId`，另在开窗意图和已绑定的 `bindingEpoch` 中二选一，只有后者可证明仍在使用。列表 `revision` 为正数，递增时整表替换，同版本同内容幂等，倒退或同版本不同内容拒绝。`ide-use-accepted.intents[]` 按 `viewId`、`claimId` 返回意图首次登记的 `intentRevision`，不表示开窗成功。
 
-**开窗请求**：主站登录后，提交 `browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`intentRevision` 和 `action`。可带 `chatSpaceId` 指定协作空间，否则按个人范围检查。用户和环境所有者须启用、环境未删除。个人范围仅限自有环境；空间范围须有成员资格，且环境自有或由所有者共享至该空间。身份标识用规范 UUID，版本和代次用正十进制字符串。动作字段须与登记内容一致：
+**开窗请求**：主站登录后，提交 `browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`intentRevision` 和 `action`。可带 `chatSpaceId` 指定协作空间，否则按个人范围检查。用户和环境所有者须启用、环境未删除。个人范围仅限自有环境；空间范围须有成员资格，且环境自有或由所有者共享至该空间。视图及连接相关 UUID 使用规范格式，版本和代次用正十进制字符串。动作字段须与登记内容一致：
 
 - `create`：可带 `directory`；未指定时工作区没有根目录，不默认打开宿主用户目录。
 - `resume`：必填 `expectedDaemonInstanceId`、`expectedBindingEpoch`，不得改授权范围。成功时绑定代次必须前进。
@@ -65,7 +65,7 @@
 
 ## 会话 Cookie、续期与在途复核
 
-- **宿主 HTTP 请求**：Owner 核验 Cookie 和访问权（失败 401）。非 GET/HEAD 必须精确匹配 IDE Origin。视图内路径须以 `/` 开头，禁止 `//`、反斜杠、点段及编码的点、斜杠、反斜杠或 NUL，违反返回 400；查询参数禁用 `folder`、`ew`，`workspace` 至多一次且须属于授权工作区，否则返回 403。无路由或隧道返回 503，隧道与授权对应的控制连接不一致返回 409。向 Daemon 转发时去除 Cookie、Authorization、Origin、Referer 和集群身份头，不向浏览器转发宿主的 Set-Cookie。
+- **宿主 HTTP 请求**：Owner 核验 Cookie 和访问权（失败 401）。非 GET/HEAD 必须精确匹配 IDE Origin。视图内路径须以 `/` 开头，禁止 `//`、反斜杠、点段及编码的点、斜杠、反斜杠或 NUL，违反返回 400；查询参数禁用 `folder`、`ew`，`workspace` 至多一次且须属于授权工作区，否则返回 403。无路由或隧道返回 503，隧道与授权对应的控制连接不一致返回 409。向 Daemon 转发时去除 Cookie、Authorization、Origin、Referer 和集群身份头，不向浏览器转发宿主的 Set-Cookie。跨节点 Mux 请求体按流的 FIN 定界，不以转发请求包装器的 HTTP 内容长度定界。
 - **响应路径**：宿主返回的站内绝对路径 `Location` 改写到浏览器视图下；越界的 Service Worker 作用域收窄到视图根。
 - **Bootstrap 一次性跳转与 Cookie**：签发 **30 秒**一次性 HMAC 票据；`GET /ide/{env}/{view}/__ide/bootstrap?token=...` 核验后写入视图级 `kk_ide_session` Cookie（`Path=/ide/{env}/{view}/`、`Max-Age=43200` 即 12 小时、`HttpOnly; SameSite=Strict`，HTTPS 加 `Secure`）并 303 跳转工作区。票据由 Owner 本地保存；非 GET 返回 405，票据无效、已消费或过期返回 410。
 - **跨源探测与自动续期**（`GET / POST /ide/{env}/{view}/__ide/session`）：
@@ -89,7 +89,7 @@
 ## 跨节点 RPC 与测试入口
 
 - **超时**：视图命令 RPC 和 Daemon 控制命令默认各 30 秒，使用证明查询 RPC 5 秒；跨节点 HTTP 转发建流 10 秒，请求期限 5 分钟。
-- **5 个视图命令 RPC**（发往 Owner 节点）：`ide.open-view`、`ide.change-directory`、`ide.list-windows`、`ide.collapse-mobile`、`ide.close-view`。
+- **4 个视图命令 RPC**（发往 Owner 节点）：`ide.open-view`、`ide.change-directory`、`ide.collapse-mobile`、`ide.close-view`。跨节点关闭请求获接纳后若超时，返回 `IDE_OUTCOME_UNKNOWN`，普通关闭和强关均按是否已接纳区分超时结果。
 - **3 个使用证明查询 RPC**（发往事件节点）：`ide.browser-use.claim-open-intent`、`ide.browser-use.find-exact-intent`、`ide.browser-use.active-bound-proofs`。
 - **测试入口**：应用层测试位于 [`server/apps/ide/src/test`](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide)，Web 控制器测试位于 [`server/web/src/test/.../web/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/ide)，跨节点与真实 code-server 端到端验收位于 [`server/web/src/test/.../web/environment/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide)，扩展宿主测试见 [`extension.test.cjs`](../../../environment/ide-extension/extension.test.cjs)。
 
