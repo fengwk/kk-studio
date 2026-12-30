@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.work.WorkState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -317,6 +319,49 @@ class LocalTurnWorkerTest {
     assertTrue(mismatch.controls.get(0).control() instanceof Attach);
     assertEquals(0, mismatch.openCount);
     assertEquals(4, ((Attach) mismatch.controls.get(0).control()).cursor());
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {2, 4})
+  void rejectsAnEntireBatchWithARepeatedOrSkippedCursor(long exitCursor) {
+    FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 1, false));
+    FakeConnection client = new FakeConnection(REPLACEMENT_ROUTE);
+    client.reply(withAckedCursor(snapshot(State.EXITED, EPOCH, 4), 1));
+    client.events.add(terminal(2));
+    client.events.add(exit(exitCursor));
+
+    ClaimedWork claim = claim();
+    worker(client, journal, claimStore(claim)).accept(claim);
+
+    assertEquals(1, client.openCount);
+    assertEquals(1, client.openCursor);
+    assertEquals(List.of("prepare", "observe", "yield:false:false"), journal.order);
+    assertTrue(client.acknowledgements.isEmpty());
+  }
+
+  @Test
+  void trimmedHistoryWithMatchingEpochAndNewerTailIsObservedWithoutReplay() {
+    FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 1, false));
+    FakeConnection client = new FakeConnection(REPLACEMENT_ROUTE);
+    client.reply(
+        new Snapshot(
+            State.RUNNING,
+            History.TRIMMED,
+            EPOCH,
+            1,
+            4,
+            "",
+            "",
+            "",
+            null,
+            false,
+            LocalTurnGateway.NoStart.UNSPECIFIED));
+
+    ClaimedWork claim = claim();
+    worker(client, journal, claimStore(claim)).accept(claim);
+
+    assertEquals(List.of("prepare", "observe", "yield:false:false"), journal.order);
+    assertEquals(0, client.openCount);
   }
 
   @Test
