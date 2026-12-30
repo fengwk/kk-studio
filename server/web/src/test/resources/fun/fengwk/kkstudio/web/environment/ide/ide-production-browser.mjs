@@ -654,7 +654,8 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
   const second = await nextBinding()
   if (second.environmentId !== first.environmentId || second.workspaceDirectory !== first.workspaceDirectory
       || second.viewId === first.viewId || second.browserSessionId === first.browserSessionId
-      || second.browserPublicKey === first.browserPublicKey) throw namedError('ConfigurationError')
+      || second.browserPublicKey === first.browserPublicKey
+      || second.accountCookie.value === first.accountCookie.value) throw namedError('ConfigurationError')
 
   async function proceed() {
     const message = await lines.next()
@@ -676,21 +677,31 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
     const view = await attach(page, config)
     const file = view.frame.locator('.explorer-folders-view').getByText(filename, { exact: true })
     await file.dblclick({ timeout: WORKBENCH_TIMEOUT })
-    await expect(view.text).toContainText('base', { timeout: EDITOR_TIMEOUT })
+    await expectLines(view, 'base', 'last')
     await expect(view.tab).toHaveCount(1, { timeout: EDITOR_TIMEOUT })
     await expect(view.tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
     return view
   }
 
-  async function insertPrefix(view, value) {
+  async function focus(view) {
     await view.page.bringToFront()
     await focusEditor(workbenchFramePage(view.page), view.text)
+  }
+
+  async function insertPrefix(view, value) {
+    await focus(view)
     await view.page.keyboard.press('Control+Home')
     await view.page.keyboard.type(value)
   }
 
-  async function expectDirty(view, value) {
-    await expect(view.text).toContainText(value, { timeout: EDITOR_TIMEOUT })
+  async function expectLines(view, firstLine, secondLine) {
+    const lines = view.text.locator('.view-line')
+    await expect(lines.nth(0)).toHaveText(firstLine, { timeout: EDITOR_TIMEOUT })
+    await expect(lines.nth(1)).toHaveText(secondLine, { timeout: EDITOR_TIMEOUT })
+  }
+
+  async function expectDirty(view, firstLine, secondLine) {
+    await expectLines(view, firstLine, secondLine)
     await expect(view.tab).toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
   }
 
@@ -705,19 +716,45 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
   stage('shared-open-second')
   const context = await newContext(second)
   const right = await open(await context.newPage(), second)
+  async function expectBothDirty(firstLine, secondLine) {
+    await expectDirty(left, firstLine, secondLine)
+    await expectDirty(right, firstLine, secondLine)
+  }
   emit({ event: 'shared-editors-ready' })
   await proceed()
 
   stage('shared-edit-propagation')
   await insertPrefix(left, 'A')
-  await expectDirty(left, 'Abase')
-  await expectDirty(right, 'Abase')
+  await expectBothDirty('Abase', 'last')
   emit({ event: 'shared-draft-dirty' })
   await proceed()
 
+  stage('shared-member-edit')
+  await focus(right)
+  await right.page.keyboard.press('Control+Home')
+  await right.page.keyboard.press('ArrowDown')
+  await right.page.keyboard.press('End')
+  await right.page.keyboard.type('C')
+  await expectBothDirty('Abase', 'lastC')
+
+  stage('shared-owner-local-history')
+  await focus(left)
+  await left.page.keyboard.press('Control+z')
+  await expectBothDirty('base', 'lastC')
+  await left.page.keyboard.press('Control+y')
+  await expectBothDirty('Abase', 'lastC')
+
+  stage('shared-member-local-history')
+  await focus(right)
+  await right.page.keyboard.press('Control+z')
+  await expectBothDirty('Abase', 'last')
+  await right.page.keyboard.press('Control+y')
+  await expectBothDirty('Abase', 'lastC')
+  emit({ event: 'shared-local-history-verified' })
+  await proceed()
+
   stage('shared-peer-save')
-  await right.page.bringToFront()
-  await focusEditor(workbenchFramePage(right.page), right.text)
+  await focus(right)
   await right.page.keyboard.press('Control+s')
   for (const { tab } of [left, right]) {
     await expect(tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
@@ -727,8 +764,7 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
 
   stage('shared-recovery-edit-propagation')
   await insertPrefix(right, 'B')
-  await expectDirty(left, 'BAbase')
-  await expectDirty(right, 'BAbase')
+  await expectBothDirty('BAbase', 'lastC')
   emit({ event: 'shared-recovery-draft-dirty' })
   await proceed()
 
@@ -745,6 +781,7 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
   stage('shared-open-fresh-workbench')
   const recoveredBinding = await nextBinding()
   if (recoveredBinding.environmentId !== first.environmentId
+      || recoveredBinding.accountCookie.value !== first.accountCookie.value
       || [first, second].some(old => old.viewId === recoveredBinding.viewId
         || old.browserSessionId === recoveredBinding.browserSessionId
         || old.daemonTarget.daemonInstanceId === recoveredBinding.daemonTarget.daemonInstanceId)) {
@@ -762,7 +799,7 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
   await picker.locator('input').fill('>File: Open Unsaved Shared Document', { timeout: EDITOR_TIMEOUT })
   await picker.locator('a').filter({ hasText: /Open Unsaved Shared Document/ }).click({ timeout: EDITOR_TIMEOUT })
   await picker.getByText(filename, { exact: true }).click({ timeout: EDITOR_TIMEOUT })
-  await expectDirty(recovered, 'BAbase')
+  await expectDirty(recovered, 'BAbase', 'lastC')
   emit({ event: 'shared-recovered-dirty' })
   await proceed()
 

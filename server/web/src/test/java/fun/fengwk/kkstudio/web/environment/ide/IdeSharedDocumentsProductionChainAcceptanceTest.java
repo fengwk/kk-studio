@@ -4,13 +4,26 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.net.URI;
@@ -34,6 +47,11 @@ import java.util.UUID;
 class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChainSupport {
 
   @Autowired private IdeGatewayOrigins origins;
+  @Autowired private StudioAccountService accounts;
+  @Autowired private ChatSpaceService spaces;
+  @Autowired private ChatSpaceShares shares;
+  @Autowired private SpaceAccess spaceAccess;
+  @Autowired private JdbcTemplate jdbc;
 
   @Test
   void sharesSavesAndRecoversDirtyTextAcrossDaemonRestart() throws Exception {
@@ -48,21 +66,44 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     Path file = workspace.resolve("shared-draft.txt");
     Path state = daemon.ideDocumentStoreState();
     byte[] original = "\ufeffbase\nlast\n".getBytes(StandardCharsets.UTF_8);
-    byte[] firstSave = "\ufeffAbase\nlast\n".getBytes(StandardCharsets.UTF_8);
+    byte[] firstSave = "\ufeffAbase\nlastC\n".getBytes(StandardCharsets.UTF_8);
     Files.write(file, original);
     daemon.writeUserSettings(
         """
         {"files.autoSave":"off","workbench.startupEditor":"none"}
         """);
 
+    Long ownerId = WebAccountTestFixture.adminUserId(jdbc);
+    String username = "shared-workbench-" + UUID.randomUUID().toString().substring(0, 8);
+    String password = UUID.randomUUID().toString();
+    var member = accounts.create(username, password, StudioRole.USER);
+    assertNotEquals(ownerId, member.id());
+    Long spaceId = spaces.create(ownerId, "Shared Workbench acceptance").id();
+    spaces.putMember(ownerId, spaceId, member.id(), Role.MEMBER);
+    Long environment = Long.valueOf(environmentId);
+    assertFalse(spaceAccess.canUseEnv(member.id(), environment, spaceId));
+    shares.share(ownerId, spaceId, AssetKind.ENVIRONMENT, environment);
+    assertTrue(spaceAccess.canUseEnv(member.id(), environment, spaceId));
+    assertFalse(spaceAccess.canUseEnv(member.id(), environment, null));
+    String memberCookie =
+        StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
+
     String eventUrl = webSocketUrl(ClientWebSocketHandler.PATH);
     Workbench first;
     Workbench second;
     byte[] retainedState;
-    try (EventChannel firstEvents = connectEventChannel(eventUrl);
-        EventChannel secondEvents = connectEventChannel(eventUrl)) {
-      first = openWorkbench(firstEvents, environmentId, workspace, playwright);
-      second = openWorkbench(secondEvents, environmentId, workspace, playwright);
+    try (HttpClient memberHttp = HttpClient.newHttpClient();
+        EventChannel firstEvents = connectEventChannel(eventUrl);
+        EventChannel secondEvents =
+            EventChannel.connect(memberHttp, eventUrl, memberCookie, baseUrl())) {
+      first = openWorkbench(firstEvents, environmentId, workspace, playwright, null);
+      second =
+          openWorkbench(
+              secondEvents,
+              environmentId,
+              workspace,
+              playwright,
+              new ScopedMember(memberHttp, memberCookie, spaceId));
       assertFalse(first.workspacePath().isBlank(), "first managed workspace is required");
       assertFalse(second.workspacePath().isBlank(), "second managed workspace is required");
       assertNotEquals(
@@ -73,6 +114,10 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
       browserDriver.send(first.configuration());
       browserDriver.send(second.configuration());
       browserDriver.await("shared-editors-ready");
+      assertEquals(
+          spaceId,
+          currentSnapshot(environmentId).find(second.viewId()).orElseThrow().chatSpaceId(),
+          "the member's live view must be bound to the shared space");
       // Opening and editing must use the Daemon's document store, not native VS Code backup.
       byte[] cleanState = Files.readAllBytes(state);
       browserDriver.proceed();
@@ -82,6 +127,9 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
           Arrays.equals(cleanState, Files.readAllBytes(state)),
           "the Go Daemon must persist the shared edit before it becomes visible to the peer");
 
+      browserDriver.proceed();
+      browserDriver.await("shared-local-history-verified");
+      assertArrayEquals(original, Files.readAllBytes(file), "undo and redo must not write to disk");
       browserDriver.proceed();
       browserDriver.await("shared-document-saved");
       assertArrayEquals(
@@ -105,7 +153,8 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     assertEquals(0, daemon.codeServerProcesses().size(), "recovery must start without code-server");
     assertArrayEquals(retainedState, Files.readAllBytes(state), "restart must use the same store");
     try (EventChannel recoveredEvents = connectEventChannel(eventUrl)) {
-      Workbench recovered = openWorkbench(recoveredEvents, environmentId, workspace, playwright);
+      Workbench recovered =
+          openWorkbench(recoveredEvents, environmentId, workspace, playwright, null);
       assertNotEquals(
           first.daemonInstanceId(), recovered.daemonInstanceId(), "expected new Daemon");
       assertNotEquals(first.workspacePath(), recovered.workspacePath());
@@ -116,7 +165,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
       browserDriver.proceed();
       browserDriver.await("shared-recovered-saved");
       assertArrayEquals(
-          "\ufeffBAbase\nlast\n".getBytes(StandardCharsets.UTF_8),
+          "\ufeffBAbase\nlastC\n".getBytes(StandardCharsets.UTF_8),
           Files.readAllBytes(file),
           "saving the recovered draft must preserve BOM and newlines");
       browserDriver.await("done");
@@ -140,7 +189,12 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
   }
 
   private Workbench openWorkbench(
-      EventChannel events, String environmentId, Path workspace, Path playwright) throws Exception {
+      EventChannel events,
+      String environmentId,
+      Path workspace,
+      Path playwright,
+      ScopedMember member)
+      throws Exception {
     EventIdentity identity = events.awaitConnected();
     UUID browserSession = UUID.randomUUID();
     UUID view = UUID.randomUUID();
@@ -151,8 +205,12 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
         1L,
         List.of(IntentView.create(environmentId, view, claim, workspace)),
         relay.publicKey());
-    JsonNode opened = openView(environmentId, view, browserSession, identity, claim);
+    JsonNode opened =
+        member == null
+            ? openView(environmentId, view, browserSession, identity, claim)
+            : openScopedView(environmentId, view, browserSession, identity, claim, member);
     return new Workbench(
+        view,
         opened.path("workspacePath").asText(),
         opened.path("daemonInstanceId").asText(),
         browserConfiguration(
@@ -164,9 +222,46 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
             view,
             claim,
             relay,
-            Map.of("scenario", "shared-documents")));
+            Map.of(
+                "scenario",
+                "shared-documents",
+                "accountCookie",
+                member == null ? adminCookieHeader() : member.cookie())));
   }
 
+  private JsonNode openScopedView(
+      String environmentId,
+      UUID view,
+      UUID browserSession,
+      EventIdentity identity,
+      UUID claim,
+      ScopedMember member)
+      throws Exception {
+    var mapper = JsonMapper.builder().build();
+    var body =
+        (ObjectNode)
+            mapper.readTree(openViewBody(view, browserSession, identity, claim, "create", null));
+    body.put("chatSpaceId", member.spaceId().toString());
+    var request =
+        HttpRequest.newBuilder(
+                URI.create(baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + view))
+            .header("Origin", baseUrl())
+            .header("Content-Type", "application/json")
+            .header("Cookie", member.cookie())
+            .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
+            .build();
+    var response = member.http().send(request, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, response.statusCode(), "the member must open using their scoped grant");
+    JsonNode opened = mapper.readTree(response.body());
+    daemon.recordView(view, opened.path("daemonInstanceId").asText());
+    return opened;
+  }
+
+  private record ScopedMember(HttpClient http, String cookie, Long spaceId) {}
+
   private record Workbench(
-      String workspacePath, String daemonInstanceId, Map<String, Object> configuration) {}
+      UUID viewId,
+      String workspacePath,
+      String daemonInstanceId,
+      Map<String, Object> configuration) {}
 }
