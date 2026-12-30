@@ -177,6 +177,7 @@ class StorageMaintenanceTest {
       for (int i = 0; i < 100; i++) {
         maintenance.wake();
       }
+      assertEquals(2, uploads.finished.getCount(), "首轮必须等全部唤醒发出后才可结束");
       uploads.release.countDown();
       assertTrue(uploads.finished.await(5, TimeUnit.SECONDS));
       executor(maintenance).submit(() -> {}).get(5, TimeUnit.SECONDS);
@@ -520,9 +521,11 @@ class StorageMaintenanceTest {
       if (current == 1) {
         entered.countDown();
         try {
-          release.await(5, TimeUnit.SECONDS);
+          // 只由测试线程显式放行；断言失败时也会在 finally 中释放。
+          release.await();
         } catch (InterruptedException ignored) {
           Thread.currentThread().interrupt();
+          return 0;
         }
       }
       finished.countDown();
