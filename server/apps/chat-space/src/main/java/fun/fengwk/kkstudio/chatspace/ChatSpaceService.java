@@ -24,16 +24,14 @@ import java.util.stream.Stream;
 @Service
 public class ChatSpaceService {
   static final String CHANGED_TOPIC = "chat_space_changed";
-  private static final String COLUMNS =
-      "id, title, default_for_user_id, archived_at, version, tree_version";
+  private static final String COLUMNS = "id, title, default_for_user_id, archived_at, version";
 
   public record Space(
       UUID id,
       String title,
       @Nullable UUID defaultForUserId,
       @Nullable Instant archivedAt,
-      long version,
-      long treeVersion) {}
+      long version) {}
 
   public record Member(UUID userId, Role role) {}
 
@@ -159,6 +157,11 @@ public class ChatSpaceService {
     }
     if (previous.orElse(null) == Role.OWNER) {
       requireOtherOwner(spaceId, member);
+      jdbc.sql(
+              "delete from chat_space_trash_confirmation where space_id = :space and actor_id = :actor")
+          .param("space", spaceId)
+          .param("actor", member)
+          .update();
     }
     jdbc.sql(
             """
@@ -197,15 +200,8 @@ public class ChatSpaceService {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  public long advanceTree(UUID spaceId) {
-    long version =
-        jdbc.sql(
-                "update chat_space set updated_at = current_timestamp, tree_version = tree_version + 1 where id = :space returning tree_version")
-            .param("space", spaceId)
-            .query(Long.class)
-            .single();
+  public void directoryChanged(UUID spaceId) {
     changed(spaceId);
-    return version;
   }
 
   private boolean hasDefault(UUID actor) {
@@ -234,6 +230,15 @@ public class ChatSpaceService {
               "insert into chat_space_member (space_id, user_id, role) values (:space, :actor, 'OWNER')")
           .param("space", id)
           .param("actor", actor)
+          .update();
+      jdbc.sql(
+              """
+          insert into chat_space_group (id, space_id, kind, name)
+          values (:root, :space, 'ROOT', 'ROOT'), (:trash, :space, 'TRASH', 'TRASH')
+          """)
+          .param("root", UUID.randomUUID())
+          .param("trash", UUID.randomUUID())
+          .param("space", id)
           .update();
       changed(id);
     }
@@ -279,9 +284,33 @@ public class ChatSpaceService {
     return enabled;
   }
 
+  void lockDirectoryMember(UUID actor, UUID spaceId) {
+    lockEnabled(actor);
+    lockRole(actor, spaceId, false);
+  }
+
+  void requireTrashOwner(UUID actor, UUID spaceId) {
+    requireMember(actor, spaceId);
+    requireOwner(relations.membership(spaceId, actor).orElseThrow(ChatSpaceService::notFound));
+  }
+
+  void lockTrashOwner(UUID actor, UUID spaceId) {
+    lockEnabled(actor);
+    requireOwner(lockRole(actor, spaceId, false));
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void trashChanged(UUID spaceId) {
+    notifications.publish("chat_space_trash_changed", spaceId.toString());
+  }
+
   private Role lockRole(UUID actor, UUID spaceId) {
+    return lockRole(actor, spaceId, true);
+  }
+
+  private Role lockRole(UUID actor, UUID spaceId, boolean exclusive) {
     var membership =
-        relations.lockMembership(spaceId, actor, true).orElseThrow(ChatSpaceService::notFound);
+        relations.lockMembership(spaceId, actor, exclusive).orElseThrow(ChatSpaceService::notFound);
     if (membership.archived()) {
       throw SpaceAccess.spaceArchived();
     }

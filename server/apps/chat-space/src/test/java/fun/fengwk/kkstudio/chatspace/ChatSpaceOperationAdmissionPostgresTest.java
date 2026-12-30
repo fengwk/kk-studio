@@ -124,6 +124,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -560,6 +561,15 @@ class ChatSpaceOperationAdmissionPostgresTest {
             new ChatSpaceScheduleTargetDTO(
                 ScheduleTargetType.CONTINUE, f.threadId(), null, null, null, null));
     var schedule = schedules().create(f.actor(), f.spaceId(), UUID.randomUUID(), draft);
+    var scheduledSessions = context.getBean(ChatSpaceSessions.class);
+    assertEquals(
+        "SESSION_SCHEDULE_TARGET",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    scheduledSessions.remove(
+                        f.actor(), f.spaceId(), new ChatSpaceSessions.Remove(f.sessionId(), null)))
+            .reason());
 
     var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
     UUID runKey = UUID.randomUUID();
@@ -578,18 +588,86 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
     Fixture other = fixture("delete");
     guard.occupied.add(other.threadId());
-    long version = spaces.requireMember(other.actor(), other.spaceId()).treeVersion();
     var sessions = context.getBean(ChatSpaceSessions.class);
     DomainException deleteConflict =
         assertThrows(
             DomainException.class,
-            () -> sessions.delete(other.actor(), other.spaceId(), other.sessionId(), version));
+            () ->
+                sessions.remove(
+                    other.actor(),
+                    other.spaceId(),
+                    new ChatSpaceSessions.Remove(other.sessionId(), null)));
     assertEquals(OCCUPANCY_REASON, deleteConflict.reason());
     assertTrue(placementExists(other.sessionId()));
 
     guard.occupied.remove(other.threadId());
-    assertEquals(1, sessions.delete(other.actor(), other.spaceId(), other.sessionId(), version));
-    assertTrue(!placementExists(other.sessionId()));
+    sessions.remove(
+        other.actor(), other.spaceId(), new ChatSpaceSessions.Remove(other.sessionId(), null));
+    assertTrue(placementExists(other.sessionId()));
+    assertTrue(
+        sessions.trash(other.actor(), other.spaceId(), null, 20).stream()
+            .anyMatch(item -> item.sessionId().equals(other.sessionId())));
+  }
+
+  @Test
+  void pendingTrashMoveExcludesKnownThreadAdmissionOnAnotherConnection() throws Exception {
+    var f = fixture("trash-race");
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    var moved = new CompletableFuture<Integer>();
+    var commit = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var removal =
+          pool.submit(
+              () ->
+                  tx.executeWithoutResult(
+                      status -> {
+                        sessions.remove(
+                            f.actor(),
+                            f.spaceId(),
+                            new ChatSpaceSessions.Remove(f.sessionId(), null));
+                        moved.complete(
+                            jdbc.sql("select pg_backend_pid()").query(Integer.class).single());
+                        await(commit);
+                      }));
+      try {
+        int holder = moved.get(5, TimeUnit.SECONDS);
+        var start =
+            pool.submit(
+                () ->
+                    captureFailure(
+                        () ->
+                            tx.executeWithoutResult(
+                                status ->
+                                    context
+                                        .getBean(HarnessTurnAuthorization.class)
+                                        .lockStart(f.actor(), f.threadId(), f.agentId()))));
+        assertTrue(awaitBlockedBy(holder), "admission did not wait for the placement lock");
+        commit.countDown();
+        removal.get(10, TimeUnit.SECONDS);
+        var denied = assertInstanceOf(DomainException.class, start.get(10, TimeUnit.SECONDS));
+        assertEquals("RESOURCE_NOT_FOUND", denied.reason());
+      } finally {
+        commit.countDown();
+      }
+    }
+  }
+
+  private boolean awaitBlockedBy(int holder) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+    while (System.nanoTime() < deadline) {
+      if (jdbc.sql(
+              """
+          select exists(select 1 from pg_stat_activity
+            where wait_event_type = 'Lock' and :holder = any(pg_blocking_pids(pid)))
+          """)
+          .param("holder", holder)
+          .query(Boolean.class)
+          .single()) {
+        return true;
+      }
+      Thread.sleep(20);
+    }
+    return false;
   }
 
   private ThreadOperationAdmission admission() {
@@ -693,10 +771,11 @@ class ChatSpaceOperationAdmissionPostgresTest {
     jdbc.sql(
             """
             insert into chat_space_session
-              (space_id, position, session_id, environment_id, workspace_mode, cwd, created_by_user_id)
-            values (:space, 0, :session, :environment, 'EXISTING', '/pinned', :actor)
+              (space_id, group_id, position, session_id, environment_id, workspace_mode, cwd, created_by_user_id)
+            values (:space, :group, 0, :session, :environment, 'EXISTING', '/pinned', :actor)
             """)
         .param("space", spaceId)
+        .param("group", ChatSpaceGroups.root(jdbc, spaceId))
         .param("session", sessionId)
         .param("environment", environmentId)
         .param("actor", actor)

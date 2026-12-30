@@ -545,7 +545,7 @@ public class ChatSpaceSessionCreation {
                     jdbc, sessionId, branchThread, files.cwd(), files.initialCommit());
               }
               if (!replay) {
-                spaces.advanceTree(space);
+                spaces.directoryChanged(space);
               }
               if (afterAccept != null) {
                 afterAccept.run();
@@ -666,18 +666,18 @@ public class ChatSpaceSessionCreation {
       BranchSettings settings,
       @Nullable OpeningTurn opening,
       @Nullable Integer imageLimit) {
-    requireGroup(space, group);
+    UUID targetGroup = ChatSpaceGroups.resolve(jdbc, space, group);
     int position =
         jdbc.sql(
                 """
         select coalesce(max(position) + 1, 0) from chat_space_session
-        where space_id = :space and group_id is not distinct from :group
+        where space_id = :space and group_id = :group
         """)
             .param("space", space)
-            .param("group", group)
+            .param("group", targetGroup)
             .query(Integer.class)
             .single();
-    long version = spaces.advanceTree(space);
+    spaces.directoryChanged(space);
     UUID commandId = opening == null ? null : opening.idempotencyKey();
     acceptance.createSession(
         sessionId,
@@ -689,12 +689,11 @@ public class ChatSpaceSessionCreation {
             jdbc.sql(
                     """
             insert into chat_space_session (space_id, group_id, position, session_id,
-              environment_id, cwd, workspace_mode, created_by_user_id, request_hash,
-              created_tree_version)
-            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash,:version)
+              environment_id, cwd, workspace_mode, created_by_user_id, request_hash)
+            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash)
             """)
                 .param("space", space)
-                .param("group", group)
+                .param("group", targetGroup)
                 .param("position", position)
                 .param("session", id)
                 .param("environment", placement.environmentId())
@@ -702,14 +701,13 @@ public class ChatSpaceSessionCreation {
                 .param("mode", mode.name())
                 .param("actor", actor)
                 .param("hash", hash)
-                .param("version", version)
                 .update(),
         imageLimit,
         space);
     if (mode == WorkspaceMode.MANAGED) {
       insertManagedThreadWorkspace(jdbc, sessionId, threadId, placement.cwd(), initialCommit);
     }
-    return new ChatSpaceSessionCreatedDTO(sessionId, threadId, Long.toString(version), commandId);
+    return new ChatSpaceSessionCreatedDTO(sessionId, threadId, commandId);
   }
 
   static void insertManagedThreadWorkspace(
@@ -727,15 +725,7 @@ public class ChatSpaceSessionCreation {
   }
 
   void requireGroup(UUID space, @Nullable UUID group) {
-    if (group != null
-        && jdbc.sql("select id from chat_space_group where space_id = :space and id = :group")
-            .param("space", space)
-            .param("group", group)
-            .query(UUID.class)
-            .optional()
-            .isEmpty()) {
-      throw DomainException.notFound("chat-space-group", "Group does not exist");
-    }
+    ChatSpaceGroups.resolve(jdbc, space, group);
   }
 
   private @Nullable ChatSpaceSessionCreatedDTO replay(
@@ -744,19 +734,22 @@ public class ChatSpaceSessionCreation {
     if (original == null) {
       return null;
     }
+    if (original.trashed()) {
+      throw ChatSpaceService.notFound();
+    }
     if (!hash.equals(original.requestHash())) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
     }
-    return new ChatSpaceSessionCreatedDTO(
-        session, thread, Long.toString(original.createdTreeVersion()), commandId);
+    return new ChatSpaceSessionCreatedDTO(session, thread, commandId);
   }
 
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select request_hash, created_tree_version
-        from chat_space_session where space_id = :space and session_id = :session
+        select i.request_hash, g.kind = 'TRASH' as trashed
+        from chat_space_session i join chat_space_group g on g.id = i.group_id
+        where i.space_id = :space and i.session_id = :session
         """)
         .param("space", space)
         .param("session", session)
@@ -789,5 +782,5 @@ public class ChatSpaceSessionCreation {
     return agent;
   }
 
-  private record Receipt(String requestHash, long createdTreeVersion) {}
+  private record Receipt(String requestHash, boolean trashed) {}
 }

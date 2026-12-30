@@ -14,7 +14,7 @@ values ('exact V1 public table inventory',
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_delegation', 'chat_space_environment', 'chat_space_group',
         'chat_space_member', 'chat_space_merge', 'chat_space_schedule', 'chat_space_schedule_creation',
-        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace',
+        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace', 'chat_space_trash_confirmation',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
@@ -373,8 +373,17 @@ insert into chat_space(id,title) values(52,'Second space');
 insert into chat_space_member(space_id,user_id,role) values
     (50,1,'OWNER'), (50,2,'MEMBER'),
     (52,2,'OWNER');
-insert into chat_space_group(id,space_id,parent_group_id,name,position)
-    values(70,52,null,'space-two-root',0);
+insert into chat_space_group(id,space_id,kind,name) values
+    (65,50,'ROOT','root'), (66,50,'TRASH','trash'),
+    (70,52,'ROOT','root'), (71,52,'TRASH','trash');
+values ('cannot add second trash',
+    $$insert into chat_space_group(id,space_id,kind,name)
+      values(67,50,'TRASH','other trash')$$,
+    '23505', 'uk_chat_space_group_position');
+values ('normal groups require a parent',
+    $$insert into chat_space_group(id,space_id,name,position)
+      values(67,50,'orphan',0)$$,
+    '23514', 'ck_chat_space_group_kind');
 values ('default space cannot be archived',
     $$update chat_space set archived_at=now() where id=50$$,
     '23514', 'ck_chat_space_default_active');
@@ -404,12 +413,12 @@ insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
     values(50,32,2);
 
 insert into chat_space_group(id,space_id,parent_group_id,name,position) values
-    (60,50,null,'root-a',0),
-    (61,50,null,'root-b',1),
+    (60,50,65,'root-a',0),
+    (61,50,65,'root-b',1),
     (62,50,60,'child',0);
 values ('deferred group sibling position rejects duplicate',
     $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
-      values(64,50,null,'duplicate-position',0)$$,
+      values(64,50,65,'duplicate-position',0)$$,
     '23505', 'uk_chat_space_group_position');
 values ('group parent must be in same space',
     $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
@@ -419,10 +428,10 @@ set constraints all deferred;
 update chat_space_group set position = 1 where id = 60;
 update chat_space_group set position = 0 where id = 61;
 set constraints all immediate;
-values ('group sibling positions swap and root parent is NULL',
-    (select count(*) = 2 and count(*) filter(where parent_group_id is null) = 2
+values ('group sibling positions swap under ROOT',
+    (select count(*) = 2
         and bool_and(position = case when id=60 then 1 else 0 end)
-     from chat_space_group where space_id=50 and parent_group_id is null));
+     from chat_space_group where space_id=50 and parent_group_id=65));
 
 insert into harness_session(id,title,created_at) values
     (70,'Session A',now()),(75,'Borrowed environment',now()),
@@ -432,8 +441,8 @@ insert into chat_space_session(workspace_mode, space_id,group_id,position,sessio
     environment_id,cwd) values
     ('EXISTING',50,60,0,70,1,40,'/work/a'),
     ('EXISTING',50,60,1,72,1,40,'/work/b'),
-    ('EXISTING',50,null,0,73,1,40,'/work'),
-    ('EXISTING',50,null,1,75,2,40,'/borrowed'),
+    ('EXISTING',50,65,0,73,1,40,'/work'),
+    ('EXISTING',50,65,1,75,2,40,'/borrowed'),
     ('EXISTING',52,70,0,76,2,41,'/other');
 values ('deferred session position rejects duplicate',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
@@ -441,7 +450,7 @@ values ('deferred session position rejects duplicate',
     '23505', 'uk_chat_space_session_position');
 values ('placement requires a session',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
-      values('EXISTING',50,null,2,1,40,'/work')$$,
+      values('EXISTING',50,65,2,1,40,'/work')$$,
     '23502');
 values ('session requires environment',
     $$update chat_space_session set environment_id=null where session_id=70$$,
@@ -457,12 +466,12 @@ values ('session rejects blank cwd',
     $$update chat_space_session set cwd=' ' where session_id=70$$,
     '23514', 'ck_chat_space_session_cwd');
 values ('session can only belong to one space',
-    $$insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',52,0,70,2,41,'/other')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',52,70,0,70,2,41,'/other')$$,
     '23505', 'pk_chat_space_session');
 values ('root session position rejects duplicate',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',50,null,0,74,1,40,'/work')$$,
+      values('EXISTING',50,65,0,74,1,40,'/work')$$,
     '23505', 'uk_chat_space_session_position');
 values ('session group must be in same space',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
@@ -479,10 +488,10 @@ values ('group session positions swap together',
      from chat_space_session where space_id=50 and group_id=60));
 values ('root session positions swap',
     (select count(*) = 2 and bool_and(position = case when session_id = 75 then 0 else 1 end)
-     from chat_space_session where space_id=50 and group_id is null));
-values ('root session uses NULL group',
-    (select count(*) = 1 and bool_and(group_id is null)
-     from chat_space_session where space_id=50 and session_id=73));
+     from chat_space_session where space_id=50 and group_id=65));
+values ('session group is required',
+    $$update chat_space_session set group_id=null where session_id=73$$,
+    '23502');
 values ('space member can borrow a shared owner environment',
     exists (select from chat_space_session i
       join chat_space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)

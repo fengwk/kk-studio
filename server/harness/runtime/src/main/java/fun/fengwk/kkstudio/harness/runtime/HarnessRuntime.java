@@ -71,6 +71,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -528,6 +529,44 @@ public final class HarnessRuntime implements JobOperations {
               tx, ids, deleteRelations, releaseRefs, driverRegistry, driverRegistry);
           return null;
         });
+  }
+
+  public record DeletionThread(Long id, Long sessionId, Long rootId, Long headId) {}
+
+  public record DeletionScope(List<Long> sessions, List<DeletionThread> threads) {}
+
+  /** The product holds its placement locks. The callback runs under execution tree locks. */
+  public <T> T withSettledSessionDeletionScope(Long sessionId, Function<DeletionScope, T> inspect) {
+    return store.transaction(
+        tx -> {
+          var locked = SessionDeletion.lockSettledScope(tx, List.of(sessionId), driverRegistry);
+          return inspect.apply(deletionScope(tx, locked));
+        });
+  }
+
+  /** Checks the exact current deletion closure before invoking either deletion callback. */
+  public void deleteSession(
+      Long sessionId,
+      Consumer<DeletionScope> confirm,
+      Consumer<List<Long>> removePlacement,
+      Consumer<List<Long>> releaseRefs) {
+    store.transaction(
+        tx -> {
+          var locked = SessionDeletion.lockSettledScope(tx, List.of(sessionId), driverRegistry);
+          confirm.accept(deletionScope(tx, locked));
+          SessionDeletion.checkAndDelete(tx, locked, removePlacement, releaseRefs, driverRegistry);
+          return null;
+        });
+  }
+
+  private static DeletionScope deletionScope(
+      HarnessStore.Transaction tx, SessionDeletion.LockedScope scope) {
+    return new DeletionScope(
+        scope.sessions(),
+        scope.threads().stream()
+            .map(id -> tx.threads().find(id).orElseThrow())
+            .map(t -> new DeletionThread(t.id(), t.sessionId(), t.rootThreadId(), t.headEntryId()))
+            .toList());
   }
 
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */

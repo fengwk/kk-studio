@@ -2296,7 +2296,6 @@ create table chat_space (
     archived_at          timestamptz(3),
     unarchived_at        timestamptz(3),
     version              bigint          not null default 0,
-    tree_version         bigint          not null default 0,
     created_at           timestamptz(3)  not null default current_timestamp,
     updated_at           timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space primary key (id),
@@ -2304,7 +2303,7 @@ create table chat_space (
     constraint fk_chat_space_default_user foreign key (default_for_user_id)
         references studio_user (id) on delete restrict,
     constraint ck_chat_space_title check (btrim(title) <> ''),
-    constraint ck_chat_space_versions check (version >= 0 and tree_version >= 0),
+    constraint ck_chat_space_version check (version >= 0),
     constraint ck_chat_space_default_active check (default_for_user_id is null or archived_at is null)
 );
 
@@ -2315,7 +2314,6 @@ comment on column chat_space.default_for_user_id is '该用户唯一的默认空
 comment on column chat_space.archived_at is '归档时间；为空表示活跃';
 comment on column chat_space.unarchived_at is '最近一次取消归档时间；从未取消归档时为空';
 comment on column chat_space.version is '空间配置版本，不因目录结构变化递增';
-comment on column chat_space.tree_version is '目录结构版本，结构写在空间行锁内递增';
 comment on column chat_space.created_at is '创建时间';
 comment on column chat_space.updated_at is '更新时间';
 
@@ -2440,9 +2438,10 @@ create table chat_space_group (
     id               bigint          not null check (id > 0),
     space_id         bigint          not null check (space_id > 0),
     parent_group_id  bigint check (parent_group_id > 0),
+    kind             varchar(16)     not null default 'NORMAL',
     name             varchar(256)    not null,
     name_key         text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    position         integer         not null,
+    position         integer,
     created_at       timestamptz(3)  not null default current_timestamp,
     updated_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_group primary key (id),
@@ -2452,18 +2451,22 @@ create table chat_space_group (
     constraint fk_chat_space_group_parent foreign key (space_id, parent_group_id)
         references chat_space_group (space_id, id) on delete restrict,
     constraint uk_chat_space_group_name unique nulls not distinct
-        (space_id, parent_group_id, name_key),
+        (space_id, parent_group_id, kind, name_key),
     constraint uk_chat_space_group_position unique nulls not distinct
-        (space_id, parent_group_id, position) deferrable initially deferred,
+        (space_id, parent_group_id, kind, position) deferrable initially deferred,
     constraint ck_chat_space_group_parent check (parent_group_id is distinct from id),
     constraint ck_chat_space_group_name check (btrim(name) <> '' and name_key <> ''),
-    constraint ck_chat_space_group_position check (position >= 0)
+    constraint ck_chat_space_group_kind check (
+        (kind = 'NORMAL' and parent_group_id is not null and position is not null and position >= 0) or
+        (kind in ('ROOT', 'TRASH') and parent_group_id is null and position is null)
+    )
 );
 
-comment on table chat_space_group is '空间目录分组；跨空间父关系由复合外键禁止，事务持空间锁校验无环';
+comment on table chat_space_group is '空间目录分组；跨空间父关系由复合外键禁止，跨父级移动持 ROOT 锁校验无环';
 comment on column chat_space_group.id is '分组 ID';
 comment on column chat_space_group.space_id is '所属 ChatSpace';
-comment on column chat_space_group.parent_group_id is '同一空间的父分组；为空表示顶层';
+comment on column chat_space_group.parent_group_id is '同一空间的父分组；仅 ROOT 和 TRASH 无父级';
+comment on column chat_space_group.kind is 'ROOT 普通目录根；TRASH 垃圾箱；NORMAL 普通分组';
 comment on column chat_space_group.name is '分组名称';
 comment on column chat_space_group.name_key is '同级名称键：lower(btrim(normalize(name, NFKC)))';
 comment on column chat_space_group.position is '同级分组中从零开始的顺序';
@@ -2473,14 +2476,13 @@ comment on column chat_space_group.updated_at is '更新时间';
 create table chat_space_session (
     session_id            bigint          not null check (session_id > 0),
     space_id              bigint          not null check (space_id > 0),
-    group_id              bigint check (group_id > 0),
+    group_id              bigint          not null check (group_id > 0),
     position              integer         not null,
     environment_id        bigint          not null check (environment_id > 0),
     cwd                   text,
     workspace_mode        varchar(16)     not null,
     created_by_user_id    bigint          not null check (created_by_user_id > 0),
     request_hash          char(64),
-    created_tree_version  bigint,
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_session primary key (session_id),
@@ -2504,11 +2506,6 @@ create table chat_space_session (
     ),
     constraint ck_chat_space_session_workspace_mode check (workspace_mode in ('MANAGED', 'EXISTING')),
     constraint ck_chat_space_session_position check (position >= 0),
-    constraint ck_chat_space_session_create check (
-        (request_hash is null and created_tree_version is null) or
-        (request_hash is not null and created_tree_version is not null
-            and created_tree_version > 0)
-    ),
     constraint ck_chat_space_session_request_hash check (
         request_hash is null or request_hash ~ '^[0-9a-f]{64}$'
     )
@@ -2520,16 +2517,41 @@ create index idx_chat_space_session_environment
 comment on table chat_space_session is 'Session 在空间中的唯一放置；标题保留在 Session';
 comment on column chat_space_session.session_id is '所属 Session ID';
 comment on column chat_space_session.space_id is '所属 ChatSpace';
-comment on column chat_space_session.group_id is '同一空间内的分组；为空表示根级';
+comment on column chat_space_session.group_id is '同一空间内的实际分组，根级指向 ROOT';
 comment on column chat_space_session.position is '分组内 Session 序列中从零开始的顺序';
 comment on column chat_space_session.environment_id is 'Session 创建时绑定的环境；删除被引用的环境受限';
 comment on column chat_space_session.cwd is 'EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录';
 comment on column chat_space_session.workspace_mode is '目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录';
 comment on column chat_space_session.created_by_user_id is '创建该放置的账号';
-comment on column chat_space_session.request_hash is '可选创建请求摘要，与 created_tree_version 成对保存';
-comment on column chat_space_session.created_tree_version is '创建请求首次提交后的树版本';
+comment on column chat_space_session.request_hash is '可选创建请求摘要';
 comment on column chat_space_session.created_at is '创建时间';
 comment on column chat_space_session.updated_at is '更新时间';
+
+create table chat_space_trash_confirmation (
+    space_id             bigint    not null check (space_id > 0),
+    session_id           bigint    not null check (session_id > 0),
+    actor_id             bigint    not null check (actor_id > 0),
+    token                uuid      not null,
+    scope_hash           char(64)  not null,
+    placed_session_ids   bigint[]         not null check (cardinality(placed_session_ids) > 0 and 0 < all(placed_session_ids) and array_position(placed_session_ids, null) is null),
+    created_at           timestamptz(3)   not null default current_timestamp,
+    updated_at           timestamptz(3)   not null default current_timestamp,
+    constraint pk_chat_space_trash_confirmation primary key (space_id, actor_id, session_id),
+    constraint fk_chat_space_trash_confirmation_placement foreign key (space_id, session_id)
+        references chat_space_session (space_id, session_id) on delete cascade,
+    constraint fk_chat_space_trash_confirmation_member foreign key (space_id, actor_id)
+        references chat_space_member (space_id, user_id) on delete cascade
+);
+
+comment on table chat_space_trash_confirmation is 'Owner 对当前垃圾箱会话删除范围的待提交确认';
+comment on column chat_space_trash_confirmation.space_id is '所属 ChatSpace';
+comment on column chat_space_trash_confirmation.session_id is '待删除的主会话';
+comment on column chat_space_trash_confirmation.actor_id is '请求确认的空间 Owner';
+comment on column chat_space_trash_confirmation.token is '本次确认的随机令牌';
+comment on column chat_space_trash_confirmation.scope_hash is '待删除会话和执行分支的范围摘要';
+comment on column chat_space_trash_confirmation.placed_session_ids is '删除范围内独立放置的会话 ID，用于恢复时撤销确认';
+comment on column chat_space_trash_confirmation.created_at is '创建时间';
+comment on column chat_space_trash_confirmation.updated_at is '更新时间';
 
 create table chat_space_thread_workspace (
     session_id            bigint          not null check (session_id > 0),
