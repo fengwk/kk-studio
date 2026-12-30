@@ -2,6 +2,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -65,7 +66,7 @@ func ordinaryWindows(f *os.File) error {
 	return nil
 }
 
-func (s *Store) replace(d record) (fileID, error) {
+func (s *Store) replace(ctx context.Context, d record) (fileID, error) {
 	parent := filepath.Dir(d.Path)
 	// Keep the immediate directory from being renamed while staging. Ancestors
 	// and the final name are still subject to the documented external race.
@@ -183,6 +184,9 @@ func (s *Store) replace(d record) (fileID, error) {
 	}
 	// Same-directory replacement, no COPY_ALLOWED fallback. Unlike ReplaceFileW,
 	// this does not merge metadata or move the original aside on certain errors.
+	if err := ctx.Err(); err != nil {
+		return fileID{}, err
+	}
 	if err := publishState(temp.Name(), d.Path); err != nil {
 		return fileID{}, err
 	}

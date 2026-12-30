@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog.Discovery;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.BuiltinModelSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -32,6 +33,7 @@ import java.util.Set;
 
 /** Tests Agent dependency resolution for model, subagent, and runtime tool availability. */
 class ConfigSyncAgentPlanningTest {
+  private static final Discovery NO_DIRECT_TOOLS = new Discovery(Map.of(), Set.of());
 
   // Missing model and subagent references produce precise skip reasons.
   @Test
@@ -54,6 +56,7 @@ class ConfigSyncAgentPlanningTest {
                 Set.of(),
                 Set.of("env"),
                 tools,
+                NO_DIRECT_TOOLS,
                 skipped,
                 imported);
 
@@ -88,6 +91,7 @@ class ConfigSyncAgentPlanningTest {
                 Set.of(),
                 Set.of("env"),
                 tools,
+                NO_DIRECT_TOOLS,
                 skipped,
                 imported);
 
@@ -117,6 +121,7 @@ class ConfigSyncAgentPlanningTest {
                 Set.of(),
                 Set.of("env"),
                 tools,
+                NO_DIRECT_TOOLS,
                 skipped,
                 new ArrayList<>());
 
@@ -145,6 +150,7 @@ class ConfigSyncAgentPlanningTest {
                 Set.of(),
                 Set.of(),
                 mock(HarnessCatalog.class),
+                NO_DIRECT_TOOLS,
                 skipped,
                 imported);
 

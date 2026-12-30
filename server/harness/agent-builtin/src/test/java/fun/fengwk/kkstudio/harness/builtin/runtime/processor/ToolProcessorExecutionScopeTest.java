@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -65,6 +66,12 @@ class ToolProcessorExecutionScopeTest {
         ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId());
     assertEquals(thread.id(), scope.threadId());
     assertEquals(thread.sessionId(), scope.rootSessionId());
+    Long turnStartId =
+        ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).turnStartEntryId();
+    var start =
+        fixture.store.transaction(
+            tx -> (TurnStartPayload) tx.entries().find(turnStartId).orElseThrow().payload());
+    assertEquals(start.identity(), scope.identity());
     // 媒体能力唯一来源是该调用 TURN_START 的冻结快照，而不是实时模型。
     assertTrue(scope.mediaCapabilities().declares(ModelInputModality.IMAGE));
     assertTrue(scope.mediaCapabilities().acceptsProtocolPosition(ModelInputModality.IMAGE));

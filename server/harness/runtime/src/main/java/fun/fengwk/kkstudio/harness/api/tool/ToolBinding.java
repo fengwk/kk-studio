@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
+import org.jspecify.annotations.Nullable;
+
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -22,13 +24,25 @@ import java.util.Objects;
  *
  * <p>{@code environmentId} 与 {@code environmentName} 同源，必须同时存在或同时缺失。{@code environmentName}
  * 是当前分支冻结的用户可见 Environment 名，由工具历史动作渲染器用于描述该次操作。
+ *
+ * <p>{@code externalSource} 是宿主目录的冻结来源标识，不发给模型。固定目录的工具没有此标识。
  */
 public record ToolBinding(
     AgentToolDefinition definition,
     EnvironmentSupport environmentSupport,
     EnvironmentId environmentId,
     String environmentName,
-    String workdir) {
+    String workdir,
+    @Nullable String externalSource) {
+
+  public ToolBinding(
+      AgentToolDefinition definition,
+      EnvironmentSupport environmentSupport,
+      EnvironmentId environmentId,
+      String environmentName,
+      String workdir) {
+    this(definition, environmentSupport, environmentId, environmentName, workdir, null);
+  }
 
   public ToolBinding {
     definition = Objects.requireNonNull(definition, "definition");
@@ -48,6 +62,9 @@ public record ToolBinding(
     }
     if (environmentName != null && environmentName.isBlank()) {
       throw new IllegalArgumentException("environmentName must be null or non-blank");
+    }
+    if (externalSource != null && externalSource.isBlank()) {
+      throw new IllegalArgumentException("externalSource must not be blank");
     }
   }
 

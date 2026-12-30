@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -65,7 +66,8 @@ class ConfigSyncServiceTest {
       new ConfigSyncPlanner(
           toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC);
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+          noPlugins(toolCatalog));
 
   private final ConfigSyncService service =
       new ConfigSyncService(

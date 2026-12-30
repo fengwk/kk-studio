@@ -444,7 +444,6 @@ class ToolExecutionGatewayRunTest {
             "Review the change",
             "reviewer",
             null,
-            null,
             "Review",
             call.id(),
             candidate),

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -63,6 +64,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
@@ -99,6 +101,7 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
@@ -202,7 +205,7 @@ class PostgresqlHarnessExecutionLookupTest {
             seed.threadId(),
             seed.sessionId(),
             TurnMediaCapabilities.NONE,
-            seed.controlId(),
+            seed.identity(),
             seed.turnStartId(),
             ImageInputTier.P1080);
     var observer = mock(ToolGateway.RemoteExecutionObserver.class);
@@ -239,7 +242,10 @@ class PostgresqlHarnessExecutionLookupTest {
                 SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
                 new ConcurrencyAdmission(1),
                 Clock.systemUTC(),
-                PostgresqlHarnessStoreFixture.idGenerator());
+                PostgresqlHarnessStoreFixture.idGenerator(),
+                noPlugins(catalog),
+                mock(PluginExecutionStorage.class),
+                mock(ToolExecutionAuthorization.class));
     ToolGateway.Run run =
         ((ToolGateway.Admitted)
                 gateway.admit(

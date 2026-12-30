@@ -28,6 +28,25 @@ class ToolBindingJsonCodecTest {
   private final ToolBindingJsonCodec codec = new ToolBindingJsonCodec();
   private final AgentToolDefinitionJsonCodec definitionCodec = new AgentToolDefinitionJsonCodec();
 
+  @Test
+  void freezesExternalSourceWithoutChangingFixedToolEncoding() {
+    var fixed = binding(EnvironmentSupport.NONE);
+    var external =
+        new ToolBinding(
+            fixed.definition(),
+            EnvironmentSupport.NONE,
+            null,
+            null,
+            null,
+            "[\"actor\",\"origin\",\"version\"]");
+    assertEquals(external, codec.decode(codec.encode(external)));
+    var invalid = codec.encodeNode(external);
+    invalid.putNull("externalSource");
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(invalid));
+    invalid.put("externalSource", " ");
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(invalid));
+  }
+
   /** 精确 JSON 证明字段顺序 deterministic，并在 round-trip 时保证 NONE/ROUTED/REQUIRED 状态无损。 */
   @Test
   void roundTripsEveryBindingShapeWithCanonicalJson() {

@@ -27,9 +27,9 @@ export function visibleRows(rows: TreeRow[], expanded: ReadonlySet<string>, filt
   return rows.flatMap(visit)
 }
 
-export type TreeDrop = { parentId: string | null; beforeId: string | null; position: 'before' | 'after' | 'into' }
+export type TreeDrop = { parentId: string | null; beforeId: string | null; afterId?: string; position: 'before' | 'after' | 'into' }
 
-/** Resolve the visible drop marker and the next sibling in server order, not display order. */
+/** Resolve the visible drop marker and the same-kind anchor in server order, not display order. */
 export function resolveTreeDrop(roots: TreeRow[], index: ReadonlyMap<string, TreeRow>, sourceId: string, targetId: string | null,
   relativeY: number): TreeDrop | undefined {
   const source = index.get(sourceId)
@@ -46,7 +46,8 @@ export function resolveTreeDrop(roots: TreeRow[], index: ReadonlyMap<string, Tre
   const siblings = (parentId ? index.get(parentId)?.children ?? [] : roots)
     .filter(row => (row.kind === 'folder') === folder && row.id !== sourceId)
   const position = into ? 'into' : relativeY < 0.5 ? 'before' : 'after'
+  if (position === 'after') return { parentId, beforeId: null, afterId: target.id, position }
   const beforeId = into ? (!folder && source.parentId === parentId ? siblings[0]?.id ?? null : null)
-    : position === 'before' ? target.id : siblings[siblings.indexOf(target) + 1]?.id ?? null
+    : target.id
   return { parentId, beforeId, position }
 }

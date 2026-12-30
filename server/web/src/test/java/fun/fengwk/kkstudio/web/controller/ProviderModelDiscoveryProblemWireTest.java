@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.settings.PolicyHttpRequestSender;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.net.InetAddress;
@@ -68,6 +69,7 @@ class ProviderModelDiscoveryProblemWireTest {
       when(repository.getByName(ownerUserId, "fixture"))
           .thenReturn(
               Provider.builder()
+                  .id(nextId())
                   .ownerUserId(ownerUserId)
                   .name("fixture")
                   .providerType(ProviderType.OPENAI)
@@ -79,7 +81,8 @@ class ProviderModelDiscoveryProblemWireTest {
               new AgentEditableSupport(),
               new ProviderModelDiscovery(sender, Duration.ofSeconds(5)),
               mock(ModelRepository.class),
-              mock(ModelRuntimeConfigParser.class));
+              mock(ModelRuntimeConfigParser.class),
+              WebTestIds::nextId);
       MockMvc mvc =
           MockMvcBuilders.standaloneSetup(new ProviderController(service))
               .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())

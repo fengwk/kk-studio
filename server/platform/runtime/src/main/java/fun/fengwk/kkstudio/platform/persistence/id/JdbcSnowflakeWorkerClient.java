@@ -28,7 +28,7 @@ final class JdbcSnowflakeWorkerClient {
           LIMIT 1 FOR UPDATE OF w SKIP LOCKED
       )
       UPDATE snowflake_id_worker w
-      SET owner_token = ?, until_ms = p.t + ?
+      SET owner_token = ?, until_ms = p.t + ?, updated_at = clock_timestamp()
       FROM candidate c CROSS JOIN p
       WHERE w.worker_id = c.worker_id AND w.until_ms <= p.t
       RETURNING w.worker_id, p.t, w.until_ms
@@ -37,7 +37,7 @@ final class JdbcSnowflakeWorkerClient {
       DATABASE_TIME
           + """
       UPDATE snowflake_id_worker w
-      SET until_ms = p.t + ?
+      SET until_ms = p.t + ?, updated_at = clock_timestamp()
       FROM p
       WHERE w.worker_id = ? AND w.owner_token = ? AND w.until_ms = ?
         AND w.until_ms > p.t AND p.t + ? > w.until_ms

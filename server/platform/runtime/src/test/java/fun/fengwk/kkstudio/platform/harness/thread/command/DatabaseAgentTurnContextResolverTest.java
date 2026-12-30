@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -407,7 +408,8 @@ class DatabaseAgentTurnContextResolverTest {
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
     when(environments.getById(ENVIRONMENT_NUMBER)).thenReturn(environment);
-    return new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer(), environments);
+    return new DatabaseAgentTurnContextResolver(
+        catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
   }
 
   private static TurnIdentity identity() {

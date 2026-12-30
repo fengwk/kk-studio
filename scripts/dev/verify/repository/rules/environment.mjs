@@ -16,7 +16,7 @@ function* goImports(source) {
 
 export function checkEnvironmentLayering(context) {
   const layerByPackage = new Map([
-    [1, ['mux', 'native', 'executionipc', 'toolcli', 'textcodec', 'uuid', 'skillset']],
+    [1, ['mux', 'native', 'executionipc', 'toolcli', 'textcodec', 'uuid', 'skillset', 'id']],
     [2, ['capability', 'runtime', 'localagent', 'temp', 'update', 'card', 'config', 'protocol', 'skillstore', 'workspace']],
     [3, ['transport', 'ide', 'coding', 'lsp', 'hostmcp']],
   ].flatMap(([layer, packages]) => packages.map((name) => [name, layer])))

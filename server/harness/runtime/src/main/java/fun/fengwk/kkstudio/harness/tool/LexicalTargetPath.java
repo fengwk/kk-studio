@@ -29,8 +29,7 @@ public final class LexicalTargetPath {
             && value.charAt(1) == ':')) {
       return value;
     }
-    if (value.matches("[A-Za-z]:($|[^/\\\\].*)")
-        || (value.startsWith("\\") && !value.startsWith("\\\\"))) {
+    if (isDriveRelative(value) || (value.startsWith("\\") && !value.startsWith("\\\\"))) {
       throw new IllegalArgumentException("ambiguous Windows path: " + value);
     }
     if (base == null || base.indexOf('\0') >= 0) {
@@ -51,12 +50,22 @@ public final class LexicalTargetPath {
         baseRoot.prefix() + fold(baseRoot.rest() + "/" + relative), value, windows);
   }
 
+  private static boolean isDriveRelative(String value) {
+    return value.length() >= 2
+        && Character.isLetter(value.charAt(0))
+        && value.charAt(1) == ':'
+        && (value.length() == 2 || (value.charAt(2) != '/' && value.charAt(2) != '\\'));
+  }
+
   private static Root resolutionRoot(String value) {
-    // Unix filenames may contain literal backslashes; a second canonicalization must preserve them.
+    // Three or more leading slashes are Unix root, not UNC. Preserve Unix literal backslashes.
+    if (value.startsWith("/") && (!value.startsWith("//") || value.startsWith("///"))) {
+      return new Root("/", value.substring(1));
+    }
     if (value.startsWith("\\") && !value.startsWith("\\\\")) {
       return null;
     }
-    return Root.detect(value.startsWith("/") && !value.startsWith("//") ? value : unify(value));
+    return Root.detectWindows(unify(value));
   }
 
   private static String withDirectoryHint(String resolved, String original, boolean windows) {
@@ -130,7 +139,7 @@ public final class LexicalTargetPath {
   /** 绝对路径的 root 前缀：Unix 为 {@code "/"}，Windows 为 {@code C:/} 或 {@code //server/share/}。 */
   private record Root(String prefix, String rest) {
 
-    private static Root detect(String unified) {
+    private static Root detectWindows(String unified) {
       if (unified.isEmpty()) {
         return null;
       }
@@ -159,9 +168,6 @@ public final class LexicalTargetPath {
         return new Root(
             Character.toUpperCase(unified.charAt(0)) + ":/",
             unified.length() > 3 ? unified.substring(3) : "");
-      }
-      if (unified.startsWith("/")) {
-        return new Root("/", unified.length() > 1 ? unified.substring(1) : "");
       }
       return null;
     }

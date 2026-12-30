@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -286,8 +285,7 @@ func validatePluginTransfer(operation string, args []string, transfer *PluginTra
 			return invalid("plugin transfer reserve requires 1 to 32 files")
 		}
 		for _, raw := range args[3:] {
-			var metadata map[string]json.RawMessage
-			if json.Unmarshal([]byte(raw), &metadata) != nil || metadata == nil {
+			if jsonField(raw, "plugin transfer metadata", 4096*4, true) != nil {
 				return invalid("plugin transfer reserve metadata must be JSON objects")
 			}
 		}
@@ -302,7 +300,7 @@ func validatePluginTransfer(operation string, args []string, transfer *PluginTra
 	return nil
 }
 
-// ValidateExecutionArguments checks the control envelope's text argument bounds.
+// ValidateExecutionArguments checks known operations and their argument grammar and bounds.
 func ValidateExecutionArguments(operation string, args []string) error {
 	return validateExecutionArguments(operation, args, nil)
 }
@@ -362,7 +360,7 @@ func validateExecutionArguments(operation string, args []string, transfer *Plugi
 		}
 		switch args[0] {
 		case "start":
-			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || args[3] == "" {
+			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || !absolutePath(args[3]) {
 				return invalid("env.exec start requires an operation key, target ID and workdir")
 			}
 		case "status", "not-started":
@@ -378,7 +376,8 @@ func validateExecutionArguments(operation string, args []string, transfer *Plugi
 		}
 		switch args[0] {
 		case "start":
-			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || !id.Valid(args[3]) || args[4] == "" || args[5] == "" {
+			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || !id.Valid(args[3]) ||
+				args[2] == args[3] || !absolutePath(args[4]) || !absolutePath(args[5]) {
 				return invalid("env.cp start requires operation, source, destination, source path and destination path")
 			}
 		case "status", "not-started":
@@ -392,8 +391,18 @@ func validateExecutionArguments(operation string, args []string, transfer *Plugi
 		default:
 			return invalid("env.cp command is not allowed")
 		}
-	}
-	if studio {
+	case "resource.download":
+		if len(args) != 1 {
+			return invalid("resource.download requires one resource URI")
+		}
+		token, ok := strings.CutPrefix(args[0], "resource://files/")
+		if !ok || !canonicalUUID.MatchString(token) {
+			return invalid("resource.download requires a file resource URI")
+		}
+	default:
+		if !studio {
+			return invalid("executionCall.operation is not allowed")
+		}
 		return validateStudioArguments(operation, spec, args)
 	}
 	return nil

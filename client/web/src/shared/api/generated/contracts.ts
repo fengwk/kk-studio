@@ -138,7 +138,6 @@ export interface ChatSpaceDTO {
   defaultForUserId?: string | null
   archivedAt?: number | null
   version: string
-  treeVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs.User */
@@ -162,7 +161,6 @@ export interface ChatSpaceEnvironmentDTO {
 export interface ChatSpaceForksCreated {
   sessionId: string
   threadId: string
-  treeVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Request */
@@ -181,26 +179,25 @@ export interface ChatSpaceForksRequest {
 export interface ChatSpaceGroupCreateDTO {
   parentId?: string | null
   name: string
-  expectedTreeVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreatedDTO */
 export interface ChatSpaceGroupCreatedDTO {
   id: string
-  treeVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPatchDTO */
 export interface ChatSpaceGroupPatchDTO {
   name: string
-  expectedTreeVersion: string
+  expectedName: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO */
 export interface ChatSpaceGroupPositionDTO {
-  parentId?: string | null
-  position: number
-  expectedTreeVersion: string
+  parentId: string | null
+  expectedParentId: string | null
+  beforeId?: string | null
+  afterId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO */
@@ -378,21 +375,20 @@ export interface ChatSpaceSessionCreateDTO {
 export interface ChatSpaceSessionCreatedDTO {
   sessionId: string
   threadId: string
-  treeVersion: string
-  initialCommandId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO */
 export interface ChatSpaceSessionPatchDTO {
   title: string
-  expectedTreeVersion: string
+  expectedTitle: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO */
 export interface ChatSpaceSessionPositionDTO {
-  groupId?: string | null
-  position: number
-  expectedTreeVersion: string
+  groupId: string | null
+  expectedGroupId: string | null
+  beforeId?: string | null
+  afterId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO */
@@ -406,7 +402,6 @@ export interface ChatSpaceThreadWorkspaceDTO {
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
 export interface ChatSpaceTreeDTO {
-  treeVersion: string
   groups: ChatSpaceTreeGroup[]
   sessions: ChatSpaceTreeSession[]
 }
@@ -437,11 +432,6 @@ export interface ChatSpaceTreeThread {
   id: string
   title: string
   cwd: string
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO */
-export interface ChatSpaceTreeVersionDTO {
-  treeVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO */
@@ -2897,8 +2887,7 @@ export interface ApiRoutes {
   }
   'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': {
     path: { groupId: string; spaceId: string }
-    query: { expectedTreeVersion: string }
-    response: ChatSpaceTreeVersionDTO
+    response: void
   }
   'DELETE /api/chat-spaces/{spaceId}/members/{userId}': {
     path: { spaceId: string; userId: string }
@@ -2915,8 +2904,8 @@ export interface ApiRoutes {
   }
   'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': {
     path: { id: string; spaceId: string }
-    query: { expectedTreeVersion: string }
-    response: ChatSpaceTreeVersionDTO
+    query: { expectedGroupId: string }
+    response: void
   }
   'DELETE /api/me/plugins/{pluginId}/auth': {
     path: { pluginId: string }
@@ -2997,6 +2986,24 @@ export interface ApiRoutes {
   'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
     path: { spaceId: string; threadId: string }
     response: ChatSpaceMergeStateDTO
+  }
+  'GET /api/chat-spaces/{spaceId}/trash': {
+    path: { spaceId: string }
+    query: { from?: string; limit?: number }
+    response: { sessionId: string; title: string; position: number }[]
+  }
+  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': {
+    path: { spaceId: string; id: string }
+    body: { parentId: string | null }
+    response: void
+  }
+  'POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation': {
+    path: { spaceId: string; id: string }
+    response: { confirmation: string; sessions: { id: string; title: string }[]; threads: { id: string; sessionId: string; rootId: string; headId: string }[] }
+  }
+  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': {
+    path: { spaceId: string; id: string }
+    response: void
   }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
@@ -3154,7 +3161,7 @@ export interface ApiRoutes {
   'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': {
     path: { groupId: string; spaceId: string }
     body: ChatSpaceGroupPatchDTO
-    response: ChatSpaceTreeVersionDTO
+    response: void
   }
   'PATCH /api/chat-spaces/{spaceId}/schedules/{id}': {
     path: { id: string; spaceId: string }
@@ -3164,7 +3171,7 @@ export interface ApiRoutes {
   'PATCH /api/chat-spaces/{spaceId}/sessions/{id}': {
     path: { id: string; spaceId: string }
     body: ChatSpaceSessionPatchDTO
-    response: ChatSpaceTreeVersionDTO
+    response: void
   }
   'PATCH /api/users/{id}': {
     path: { id: string }
@@ -3411,7 +3418,7 @@ export interface ApiRoutes {
   'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': {
     path: { groupId: string; spaceId: string }
     body: ChatSpaceGroupPositionDTO
-    response: ChatSpaceTreeVersionDTO
+    response: void
   }
   'PUT /api/chat-spaces/{spaceId}/members/{userId}': {
     path: { spaceId: string; userId: string }
@@ -3421,7 +3428,7 @@ export interface ApiRoutes {
   'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': {
     path: { id: string; spaceId: string }
     body: ChatSpaceSessionPositionDTO
-    response: ChatSpaceTreeVersionDTO
+    response: void
   }
   'PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}': {
     path: { approvalId: string; runId: string; threadId: string }

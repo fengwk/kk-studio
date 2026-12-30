@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolOutcome;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 
 import java.util.Objects;
@@ -20,6 +21,7 @@ final class GatewayRun extends AbstractToolRun {
 
   private final Tool tool;
   private final ToolExecutionRequest request;
+  private final ToolBinding binding;
   private final ConcurrencyAdmission.Lease admissionLease;
 
   GatewayRun(
@@ -31,6 +33,7 @@ final class GatewayRun extends AbstractToolRun {
     super(finalizer, binding.descriptor().name(), request.call().id());
     this.tool = Objects.requireNonNull(tool, "tool");
     this.request = Objects.requireNonNull(request, "request");
+    this.binding = binding;
     this.admissionLease = Objects.requireNonNull(admissionLease, "admissionLease");
   }
 
@@ -40,6 +43,11 @@ final class GatewayRun extends AbstractToolRun {
       return complete(tool.execute(request, progress));
     } catch (InterruptedException interrupted) {
       return ToolErrorClassifier.cancelled();
+    } catch (ToolBindingMismatchException mismatch) {
+      return ToolErrorClassifier.fail(
+          ToolExecutionGateway.bindingError(binding, mismatch.reason()));
+    } catch (DirectPluginTool.Rejected refusal) {
+      return ToolErrorClassifier.fail(refusal.error());
     } catch (RuntimeException error) {
       return ToolErrorClassifier.classify(toolName(), error);
     }
@@ -47,7 +55,13 @@ final class GatewayRun extends AbstractToolRun {
 
   @Override
   protected void release() {
-    admissionLease.close();
+    try {
+      if (tool instanceof DirectPluginTool direct) {
+        direct.close();
+      }
+    } finally {
+      admissionLease.close();
+    }
   }
 
   private ToolGateway.Completion complete(ToolOutcome outcome) {

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,8 +27,8 @@ public class HarnessSessionSystemSectionController {
       @PathVariable("entryId") String entryIdText,
       @PathVariable String section,
       StudioPrincipal principal) {
-    Long sessionId = HarnessRuntimeRequestMapper.parseId(sessionIdText, "sessionId");
-    Long entryId = HarnessRuntimeRequestMapper.parseId(entryIdText, "entryId");
+    Long sessionId = parseId(sessionIdText, "sessionId");
+    Long entryId = parseId(entryIdText, "entryId");
     return sections.read(principal, sessionId, entryId, section);
   }
 }

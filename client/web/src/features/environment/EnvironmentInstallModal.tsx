@@ -21,6 +21,7 @@ import {
 import './environment-install.css'
 import { isTrustedDaemonOrigin, studioHostOrigin } from './environment-install-origin'
 import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
+import { getDeploymentId } from '@/shared/deployment-scope'
 
 /** 选择器的操作系统取值来自生成契约；名称只属于界面展示。 */
 const OPERATING_SYSTEM_LABELS: Record<InstallOperatingSystem, string> = {
@@ -82,12 +83,12 @@ export function EnvironmentInstallModal({
     try {
       let command: string
       if (uninstall) {
-        command = generateUninstallCommand(commandOrigin, environment.id, os, deleteCardData)
+        command = generateUninstallCommand(commandOrigin, getDeploymentId(), environment.id, os, deleteCardData)
       } else {
         const issued = await environmentService.createBindCode(environment.id, expectedVersion)
         if (!active.current) return
         setInstallCommand(null)
-        command = generateInstallCommand(commandOrigin, environment.id, os, issued.code)
+        command = generateInstallCommand(commandOrigin, getDeploymentId(), environment.id, os, issued.code)
         setInstallCommand(command)
       }
       const copied = await copyTextToClipboard(command, { shouldFallback: () => active.current })

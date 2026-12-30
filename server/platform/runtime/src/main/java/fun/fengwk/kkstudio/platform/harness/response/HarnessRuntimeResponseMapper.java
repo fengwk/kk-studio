@@ -153,7 +153,7 @@ public final class HarnessRuntimeResponseMapper {
     return dto;
   }
 
-  private static HarnessBranchSettingsDTO toBranchSettingsDto(
+  public static HarnessBranchSettingsDTO toBranchSettingsDto(
       BranchSettings settings, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(settings, "settings");
     HarnessBranchSettingsDTO dto = new HarnessBranchSettingsDTO();

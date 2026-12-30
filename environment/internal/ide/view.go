@@ -34,6 +34,7 @@ type viewRecord struct {
 	bindingExpiresAt      time.Time
 	expiresAt             time.Time
 	expiryTimer           IdeTimer
+	documentExpiryTimer   IdeTimer
 	expiryGeneration      uint64
 	streams               map[*activeIdeStream]struct{}
 	forceAllowed          bool
@@ -47,12 +48,13 @@ type viewRecord struct {
 }
 
 type activeIdeStream struct {
-	viewID  string
-	epoch   int64
-	cancel  context.CancelFunc
-	release func()
-	done    chan struct{}
-	once    sync.Once
+	viewID    string
+	epoch     int64
+	documents bool
+	cancel    context.CancelFunc
+	release   func()
+	done      chan struct{}
+	once      sync.Once
 }
 
 type claimRecord struct {

@@ -18,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
@@ -251,5 +252,13 @@ class WorkspaceOperationsTest {
     assertEquals("src/a.txt", node.get("changes").get(0).get("path").asString());
     assertEquals("MODIFIED", node.get("changes").get(0).get("kind").asString());
     assertFalse(node.toString().isEmpty());
+
+    when(workspaces.diffCommits(resolved, "from-sha", "to-sha"))
+        .thenThrow(
+            DomainException.conflict("WORKSPACE_COMMIT_UNAVAILABLE", "private host diagnostic"));
+    var rejected =
+        json.readTree(diff.execute(execution, EXECUTION_ID, args, "inv").getResultJson());
+    assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", rejected.path("code").asString());
+    assertEquals("NOT_STARTED", rejected.path("outcome").asString());
   }
 }

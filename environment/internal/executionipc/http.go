@@ -33,6 +33,7 @@ var (
 	ErrUnavailable          = errors.New("this operation is not available yet")
 	ErrInvalidArguments     = errors.New("invalid execution command arguments")
 	ErrRequestTooLarge      = errors.New("the arguments exceed the local execution request limit")
+	ErrOutcomeUnknown       = errors.New("local execution request failed")
 	ErrAuthorityUnavailable = errors.New("MCP authorization unavailable: Daemon has not reached READY or the Studio reconnect grace has expired")
 )
 
@@ -236,7 +237,8 @@ func serveCall(ctx context.Context, grant *grant, handler Handler, w http.Respon
 	var diagnostic Diagnostic
 	switch {
 	case grant.ctx.Err() != nil:
-		w.WriteHeader(http.StatusUnauthorized)
+		// Withhold the result after revocation, without claiming the handler was never called.
+		w.WriteHeader(http.StatusInternalServerError)
 	case errors.Is(err, ErrAuthorityUnavailable):
 		w.WriteHeader(http.StatusServiceUnavailable)
 	case errors.Is(err, ErrUnavailable):
@@ -303,7 +305,7 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 		}
 		return nil, Diagnostic(message)
 	default:
-		return nil, errors.New("local execution request failed")
+		return nil, ErrOutcomeUnknown
 	}
 }
 

@@ -68,6 +68,9 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   /** Agents shared in active spaces where the member belongs. */
   List<Long> sharedAgentIds(Long memberId);
 
+  /** Agent shares in this exact space; caller has already established membership. */
+  List<Long> sharedAgentIdsInSpace(Long spaceId);
+
   /** Members of active spaces where any of the owner's Agents is shared. */
   List<Long> sharedAgentSpaceMembers(Long ownerId);
 

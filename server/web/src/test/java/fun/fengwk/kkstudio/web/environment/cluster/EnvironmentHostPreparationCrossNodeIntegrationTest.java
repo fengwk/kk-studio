@@ -65,6 +65,7 @@ import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.daemon.LocalRunOutcomes;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.work.WorkClaim;
@@ -230,7 +231,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         secondClient,
         request(
                 secondOrigin,
-                "/api/chat-spaces/" + UUID.randomUUID() + "/environments/" + envId + "/directories")
+                "/api/chat-spaces/"
+                    + WebTestIds.nextId()
+                    + "/environments/"
+                    + envId
+                    + "/directories")
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString("{}")),
         404);
@@ -577,10 +582,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     runTurn(second, thread, sessionId, agentId);
     Path installed = skills.resolve(notes);
     String prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<name>Review Notes</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Review Notes\""), prompt);
     assertTrue(prompt.contains("first description"), prompt);
     assertTrue(prompt.contains(installed.resolve("SKILL.md").toString()), prompt);
-    assertTrue(prompt.contains("<name>Project Notes</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Project Notes\""), prompt);
     assertFalse(prompt.contains("Deploy"), prompt);
     assertEquals(Set.of(notes), skillDirectories(skills));
     String firstDigest = UPSTREAM.digest(SKILL_REPOSITORY, "notes");
@@ -650,7 +655,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(Map.of(), installedSkills(owner, host));
     runTurn(second, thread, sessionId, agentId);
     prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<name>Project Notes</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Project Notes\""), prompt);
     assertFalse(prompt.contains("Review Notes"), prompt);
     assertFalse(prompt.contains("Deploy"), prompt);
     assertEquals(Set.of(), skillDirectories(skills));
@@ -859,7 +864,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     workersStart();
     runTurn(second, thread, sessionId, sharedAgentId);
     String prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<name>Agent Skill</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Agent Skill\""), prompt);
 
     var environmentShared =
         exchange(
@@ -1009,7 +1014,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             binary.toString(),
             "daemon",
             "start",
-            host.environmentId(),
+            host.card().getFileName().toString(),
             "--card-root",
             host.card().getParent().toString(),
             "--runtime-dir",

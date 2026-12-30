@@ -204,7 +204,7 @@ final class ToolPrepare {
         thread.id(),
         rootSessionId,
         driverState.mediaCapabilities(),
-        identity.controlId(),
+        identity,
         tool.turnStartEntryId(),
         imageInputTier);
   }

@@ -53,14 +53,7 @@ public abstract class ChatSpaceDelegationOperation implements ExecutionOperation
     try {
       return ExecutionOperations.success(json, invoke(execution, args, authorized));
     } catch (DomainException failure) {
-      ExecutionErrorCode code =
-          switch (failure.code()) {
-            case VALIDATION -> ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS;
-            case NOT_FOUND, FORBIDDEN, UNAUTHORIZED -> ExecutionErrorCode.EXECUTION_FORBIDDEN;
-            case UNAVAILABLE, UPSTREAM_FAILED -> ExecutionErrorCode.EXECUTION_UNAVAILABLE;
-            default -> ExecutionErrorCode.EXECUTION_FAILED;
-          };
-      return ExecutionOperations.failure(code);
+      return ExecutionOperations.businessFailure(failure, args);
     } catch (IllegalArgumentException invalid) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }

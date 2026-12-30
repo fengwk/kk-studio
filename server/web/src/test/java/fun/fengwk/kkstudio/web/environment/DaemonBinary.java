@@ -14,6 +14,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /** Builds and provisions the production kk-cli for process-level integration tests. */
@@ -132,6 +133,7 @@ public final class DaemonBinary {
     return new BoundCard(
         studio.getScheme() + "://" + studio.getRawAuthority(),
         environmentId,
+        UUID.fromString(response.required("deploymentId").asString()),
         response.path("environmentName").asText(),
         publicKey,
         token);
@@ -141,7 +143,7 @@ public final class DaemonBinary {
     Path root = cardRoot.toAbsolutePath().normalize();
     Files.createDirectories(root);
     restrictDirectory(root);
-    Path directory = Files.createDirectory(root.resolve(card.environmentId()));
+    Path directory = Files.createDirectory(root.resolve(card.selector()));
     restrictDirectory(directory);
     writePrivate(
         directory.resolve("daemon.json"),
@@ -149,6 +151,7 @@ public final class DaemonBinary {
                 Map.of(
                     "studioOrigin", card.studioOrigin(),
                     "environmentId", card.environmentId(),
+                    "deploymentId", card.deploymentId().toString(),
                     "environmentName", card.environmentName(),
                     "studioPublicKey", card.studioPublicKey()))
             + "\n");
@@ -207,9 +210,14 @@ public final class DaemonBinary {
   public record BoundCard(
       String studioOrigin,
       String environmentId,
+      UUID deploymentId,
       String environmentName,
       String studioPublicKey,
       String token) {
+    public String selector() {
+      return deploymentId + "." + environmentId;
+    }
+
     @Override
     public String toString() {
       return "BoundCard[studioOrigin="

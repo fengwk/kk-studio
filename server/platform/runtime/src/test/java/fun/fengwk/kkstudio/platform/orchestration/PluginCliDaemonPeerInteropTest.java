@@ -115,9 +115,9 @@ import java.util.regex.Pattern;
 /** Runs the real Go daemon execution peer and compiled kk-cli against Java plugin operations. */
 @EnabledOnOs({OS.LINUX, OS.MAC})
 class PluginCliDaemonPeerInteropTest {
-  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("9007199254740993");
-  private static final UUID DEPLOYMENT = UUID.fromString("123e4567-e89b-42d3-a456-426614174000");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.of(9007199254740993L);
   private static final UUID FILE_TOKEN = UUID.randomUUID();
+  private static final UUID DEPLOYMENT_ID = UUID.fromString("b85bd4f5-1657-4949-9f3c-209e2c3cebd1");
   private static final UUID INSTANCE = UUID.fromString("33333333-3333-4333-8333-333333333333");
   private static final Long ACTOR = 468L;
   private static final Long OTHER_ACTOR = 585L;
@@ -283,6 +283,7 @@ class PluginCliDaemonPeerInteropTest {
             .environment()
             .put("KK_EXECUTION_TEST_ENVIRONMENT", ENVIRONMENT.value().toString());
         peerBuilder.environment().put("KK_EXECUTION_TEST_CLI", cli.toString());
+        peerBuilder.environment().put("KK_EXECUTION_TEST_DEPLOYMENT_ID", DEPLOYMENT_ID.toString());
         Process peer = peerBuilder.start();
         try (var connection = listener.accept()) {
           connection.setSoTimeout(10000);
@@ -360,7 +361,8 @@ class PluginCliDaemonPeerInteropTest {
           assertTrue(tempPath.find(), output);
           Path downloaded = Path.of(tempPath.group(1));
           Path root =
-              Path.of(cwd, ".kk-studio", "temp", DEPLOYMENT.toString(), ENVIRONMENT.toString());
+              Path.of(cwd, ".kk-studio", "temp", DEPLOYMENT_ID.toString(), ENVIRONMENT.toString());
+          assertTrue(downloaded.startsWith(root));
           assertEquals(root, downloaded.normalize().getParent().getParent());
           String entry = downloaded.getParent().getFileName().toString();
           assertEquals(entry, UUID.fromString(entry).toString());

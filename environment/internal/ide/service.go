@@ -74,6 +74,7 @@ type Service struct {
 	processes      native.Supervisor
 	manager        CodeServerManager
 	bridge         *Bridge
+	documents      *documentService
 	resolver       *Resolver
 	scheduler      IdeScheduler
 	onEvent        func(IdeServiceEvent)
@@ -117,6 +118,11 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, options Se
 	if !uuid.Canonical(options.DaemonInstanceID) {
 		return nil, NewError("daemonInstanceId must be a canonical lowercase UUID", "UNAVAILABLE")
 	}
+	paths := IDEPathsFor(cfg)
+	documents, err := newDocumentService(cfg.DataDir, paths.IDEDir)
+	if err != nil {
+		return nil, NewError("shared document storage is unavailable", "UNAVAILABLE")
+	}
 	bridge := options.Bridge
 	if bridge == nil {
 		var err error
@@ -143,8 +149,8 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, options Se
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		cfg: cfg, paths: IDEPathsFor(cfg), processes: processes, manager: manager,
-		bridge: bridge, resolver: NewResolver(), scheduler: scheduler, onEvent: options.OnEvent,
+		cfg: cfg, paths: paths, processes: processes, manager: manager,
+		bridge: bridge, documents: documents, resolver: NewResolver(), scheduler: scheduler, onEvent: options.OnEvent,
 		recoveryQuota: quota, maxViews: maxViews, daemonInstance: options.DaemonInstanceID,
 		views: make(map[string]*viewRecord), reservations: make(map[string]struct{}),
 		claims: make(map[string]claimRecord), activeStreams: make(map[*activeIdeStream]struct{}),
@@ -157,6 +163,9 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, options Se
 	manager.OnUnexpectedExit(s.processExited)
 	manager.OnExitFailure(s.processExitFailed)
 	bridge.OnDirectoryReconciled(s.reconcileDirectoryChange)
+	bridge.mu.Lock()
+	bridge.documentOwner = s
+	bridge.mu.Unlock()
 	return s, nil
 }
 
@@ -287,9 +296,7 @@ func (s *Service) resolveView(ctx context.Context, request transport.ViewRequest
 		return transport.ViewUpstream{}, err
 	}
 	stream := &activeIdeStream{viewID: view.viewID, epoch: view.bindingEpoch, cancel: cancel, release: upstream.Release, done: make(chan struct{})}
-	view.streams[stream] = struct{}{}
-	s.activeStreams[stream] = struct{}{}
-	s.cancelIdleLocked()
+	s.trackViewStreamLocked(view, stream)
 	s.mu.Unlock()
 	// Wait for the transport's Release after cancellation so idle stop follows actual stream teardown.
 	if document != nil {

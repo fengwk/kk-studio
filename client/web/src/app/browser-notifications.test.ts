@@ -129,7 +129,7 @@ describe('execution observations', () => {
 it('bounds claims to 200 and tolerates damaged records', async () => {
   const create = browser()
   setNotificationEnabled('me', true)
-  const key = 'kk-studio:notifications:me:events'
+  const key = 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:me:events'
   for (const damaged of ['invalid json', '{}', '[1]']) {
     localStorage.setItem(key, damaged)
     await showBrowserNotification('me', 'damaged', 'Title', 'Body', vi.fn())

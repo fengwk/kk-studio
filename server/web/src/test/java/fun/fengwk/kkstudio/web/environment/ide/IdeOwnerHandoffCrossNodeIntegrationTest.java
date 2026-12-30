@@ -262,8 +262,8 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       IdeViewSummary initialAllowed = findView(readyPull.result(), allowedView);
       assertNotNull(initialDenied);
       assertNotNull(initialAllowed);
-      assertEquals(deniedSpace.id().toString(), initialDenied.getChatSpaceId());
-      assertEquals(allowedSpace.id().toString(), initialAllowed.getChatSpaceId());
+      assertEquals(deniedSpace.id().longValue(), initialDenied.getChatSpaceId());
+      assertEquals(allowedSpace.id().longValue(), initialAllowed.getChatSpaceId());
       assertEquals(IdeViewState.OPEN, initialDenied.getState());
       assertEquals(IdeViewState.OPEN, initialAllowed.getState());
       assertTrue(
@@ -294,7 +294,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       assertNotNull(
           stillAllowed, "the positive view must remain in B's real revoke-result snapshot");
       assertEquals(IdeViewState.OPEN, stillAllowed.getState());
-      assertEquals(allowedSpace.id().toString(), stillAllowed.getChatSpaceId());
+      assertEquals(allowedSpace.id().longValue(), stillAllowed.getChatSpaceId());
       assertFalse(stillAllowed.getBindingReleased());
 
       EnvironmentDaemonServer ownerB = nodeB.getBean(EnvironmentDaemonServer.class);
@@ -371,6 +371,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
         new DaemonBinary.BoundCard(
             carrierOrigin(),
             issued.environmentId(),
+            issued.deploymentId(),
             issued.environmentName(),
             issued.studioPublicKey(),
             issued.token());

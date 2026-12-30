@@ -204,7 +204,8 @@ class ControlProtocolValidatorP2pTransferTest {
       assertDoesNotThrow(() -> ControlProtocolValidator.validate(executionCall(phaseCall)));
     }
 
-    ExecutionCall invalidPair = validReserve.toBuilder().setOperation("env.list").build();
+    ExecutionCall invalidPair =
+        validReserve.toBuilder().setOperation("space.show").clearArgs().build();
     assertRejected("executionCall.pluginTransfer is invalid", executionCall(invalidPair));
 
     ExecutionCall invalidPhase =
@@ -280,7 +281,7 @@ class ControlProtocolValidatorP2pTransferTest {
                         .addArgs("line one\nline two\tcontinued")
                         .build())));
 
-    ExecutionCall excessiveArgs = base.toBuilder().clearArgs().setOperation("env.list").build();
+    ExecutionCall excessiveArgs = base.toBuilder().clearArgs().build();
     for (int index = 0; index < 257; index++) {
       excessiveArgs = excessiveArgs.toBuilder().addArgs("arg").build();
     }

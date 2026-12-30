@@ -191,7 +191,7 @@ class ChatSpaceDelegationOperationTest {
                 new ChatSpaceDelegationService.Send(
                     key, 1L, message, 2L, 3L, null, "5", List.of(6L, 7L))),
             any());
-    when(service.sessionFork(any(), any())).thenReturn(Map.of("ok", true));
+    when(service.sessionFork(any(), any(), any())).thenReturn(Map.of("ok", true));
     assertTrue(
         fork.execute(
                 execution,
@@ -212,9 +212,11 @@ class ChatSpaceDelegationOperationTest {
             .hasResultJson());
     verify(service)
         .sessionFork(
-            execution,
-            new ChatSpaceDelegationService.SessionFork(
-                key, 1L, 2L, 3L, "Title", null, WorkspaceMode.MANAGED, null));
+            eq(execution),
+            eq(
+                new ChatSpaceDelegationService.SessionFork(
+                    key, 1L, 2L, 3L, "Title", null, WorkspaceMode.MANAGED, null)),
+            any());
     when(service.threadWait(eq(execution), any(), any())).thenReturn(Map.of("status", "QUEUED"));
     for (String timeout : List.of("0", "15")) {
       var waitResult =
@@ -236,11 +238,19 @@ class ChatSpaceDelegationOperationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN, create.execute(execution, args).getErrorCode());
 
-    doThrow(DomainException.unavailable("X", "later"))
+    doThrow(DomainException.unavailable("X", "private diagnostic"))
         .when(service)
         .sessionCreate(any(), any(), any());
+    var unavailable = create.execute(execution, args);
     assertEquals(
-        ExecutionErrorCode.EXECUTION_UNAVAILABLE, create.execute(execution, args).getErrorCode());
+        JSON.valueToTree(
+            Map.of(
+                "code", "UNAVAILABLE",
+                "outcome", "UNKNOWN",
+                "message",
+                    "The result could not be confirmed. Check the current state before resending.",
+                "key", key.toString())),
+        JSON.readTree(unavailable.getResultJson()));
 
     doThrow(DomainException.validation("title", "bad"))
         .when(service)

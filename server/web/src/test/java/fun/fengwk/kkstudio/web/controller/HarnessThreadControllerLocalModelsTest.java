@@ -24,13 +24,14 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Gran
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTestSupport {
   @Test
   void listsConfiguredRuntimeAtAuthorizedPlacementAfterReadTransaction() throws Exception {
     authorize("local");
     var environment = EnvironmentId.of(id(4));
-    var stamp = new HostStamp(environment, id(5));
+    var stamp = new HostStamp(environment, new UUID(0, 5));
     when(hostQueries.ready(environment)).thenReturn(Optional.of(stamp));
     when(hostQueries.localModels(stamp, "codex", "/session/work"))
         .thenReturn(

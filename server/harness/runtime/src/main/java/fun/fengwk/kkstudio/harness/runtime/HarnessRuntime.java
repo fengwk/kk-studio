@@ -172,6 +172,22 @@ public final class HarnessRuntime implements JobOperations {
                             ExecutionActivity.read(tx, thread, driverRegistry).identity())));
   }
 
+  /** Checks the exact target after the caller has taken its execution tree lock. */
+  public void requireActiveTurnInAdmission(Long threadId, TurnIdentity expected) {
+    store.transaction(
+        tx -> {
+          ThreadState thread = snapshotThread(tx, threadId);
+          var current =
+              TurnAdmission.requireActor(
+                  tx, thread, expected.controlId(), expected.actorId(), driverRegistry);
+          if (!expected.equals(current)) {
+            throw DomainException.conflict(
+                HarnessConflictReason.TURN_TARGET_INACTIVE.name(), "turn target changed");
+          }
+          return null;
+        });
+  }
+
   /** Reads the active identity of the exact tool-owning Thread, including delegated children. */
   public Optional<TurnIdentity> findActiveThreadTurn(Long threadId) {
     return store.readSnapshot(
@@ -258,6 +274,15 @@ public final class HarnessRuntime implements JobOperations {
                     }));
   }
 
+  /** Reads the same effective branch settings as a Thread snapshot, without its Job projection. */
+  public Optional<BranchSettings> findBranchSettings(Long threadId) {
+    return store.transaction(
+        tx ->
+            tx.threads()
+                .find(threadId)
+                .map(thread -> tx.entries().loadBranchSettings(thread.headEntryId())));
+  }
+
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
   public Optional<TurnIdentity> findAcceptedAppendAuthorization(TurnCommand.Append append) {
     return store.readSnapshot(tx -> TurnAdmission.acceptedAppendAuthorization(tx, append));
@@ -290,7 +315,18 @@ public final class HarnessRuntime implements JobOperations {
 
   /** Resolves one registered live host command source before product authorization. */
   public Optional<ActiveExecution> findActiveExecution(Long executionId) {
-    return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
+    return store.readSnapshot(tx -> findActiveExecution(tx, executionId));
+  }
+
+  /** Rechecks an execution in the caller's transaction, including after locking its Thread. */
+  public Optional<ActiveExecution> findActiveExecution(
+      HarnessStore.Transaction tx, Long executionId) {
+    return ActiveExecutionQuery.find(tx, executionId, driverRegistry);
+  }
+
+  /** Rechecks a command source in the caller's admission transaction holding its tree lock. */
+  public Optional<ActiveExecution> findActiveExecutionInAdmission(Long executionId) {
+    return store.transaction(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
   }
 
   /** 只读重放已接受的子代理委派：按 invocationId 的 Join 或续用 Thread 上的命令回放，不要求父执行仍活动。 */
@@ -638,21 +674,34 @@ public final class HarnessRuntime implements JobOperations {
    * an unchanged value remains a no-op without touching its version or scheduling work.
    */
   public ThreadState setThreadYolo(Long threadId, Long actorId, boolean enabled) {
+    return setThreadYolo(threadId, actorId, enabled, null);
+  }
+
+  public ThreadState setThreadYolo(
+      Long threadId, Long actorId, boolean enabled, Long expectedVersion) {
     return updateThreadYolo(
         new SetThreadYoloCommand(threadId, enabled),
         null,
-        Objects.requireNonNull(actorId, "actorId"));
+        Objects.requireNonNull(actorId, "actorId"),
+        expectedVersion);
   }
 
   /** Sets the root switch only while the caller owns the specified accepted turn. */
   public ThreadState setTurnYolo(Long threadId, Long controlId, Long actorId, boolean enabled) {
+    return setTurnYolo(threadId, controlId, actorId, enabled, null);
+  }
+
+  public ThreadState setTurnYolo(
+      Long threadId, Long controlId, Long actorId, boolean enabled, Long expectedVersion) {
     return updateThreadYolo(
         new SetThreadYoloCommand(threadId, enabled),
         Objects.requireNonNull(controlId, "controlId"),
-        Objects.requireNonNull(actorId, "actorId"));
+        Objects.requireNonNull(actorId, "actorId"),
+        expectedVersion);
   }
 
-  private ThreadState updateThreadYolo(SetThreadYoloCommand command, Long controlId, Long actorId) {
+  private ThreadState updateThreadYolo(
+      SetThreadYoloCommand command, Long controlId, Long actorId, Long expectedVersion) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
@@ -680,6 +729,10 @@ public final class HarnessRuntime implements JobOperations {
               throw DomainException.conflict(
                   HarnessConflictReason.TURN_BUSY.name(), "execution root is busy");
             }
+          }
+          if (expectedVersion != null && thread.version() != expectedVersion) {
+            throw DomainException.conflict(
+                HarnessConflictReason.STALE_VERSION.name(), "thread version no longer matches");
           }
           if (thread.yoloEnabled() == command.enabled()) {
             return thread;

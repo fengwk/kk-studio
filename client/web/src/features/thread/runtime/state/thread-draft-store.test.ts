@@ -112,6 +112,7 @@ async function readRecord(forThreadId: string, userId = USER_A): Promise<ThreadD
 /** 第二个 store 实例：与首个实例各自持有写链，用来真实模拟同库的两个标签页。 */
 async function importTwoTabStore() {
   vi.resetModules()
+  await import('@/test-support/deployment-fixture')
   return import('@/features/thread/runtime/state/thread-draft-store')
 }
 
@@ -120,6 +121,22 @@ function occurrences(haystack: string, needle: string): number {
 }
 
 describe('thread draft store', () => {
+  it('isolates the same account and large thread number on different deployments', async () => {
+    const id = '9007199254740993'
+    await saveThreadDraftParts('1', id, [createTextPart('first deployment')], [])
+    vi.resetModules()
+    const scope = await import('@/shared/deployment-scope')
+    expect(() => scope.getDeploymentId()).toThrow('Deployment not initialized')
+    expect(() => scope.bindDeployment('invalid')).toThrow('Invalid deployment ID')
+    expect(scope.bindDeployment('abc00000-0000-4000-8000-000000000002')).toBe(true)
+    const other = await import('./thread-draft-store')
+    expect(await other.loadThreadDraft('1', id)).toBeNull()
+    await other.saveThreadDraftParts('1', id, [createTextPart('second deployment')], [])
+    expect(scope.bindDeployment('abc00000-0000-4000-8000-000000000001')).toBe(false)
+    expect(draftText((await loadThreadDraft('1', id))!.parts)).toBe('first deployment')
+    expect(draftText((await other.loadThreadDraft('1', id))!.parts)).toBe('second deployment')
+  })
+
   it('persists parts across a save/load round-trip, drops attachment parts, and isolates across users', async () => {
     // 测试意图：草稿记录是刷新恢复的唯一事实源；attachment part 依赖页面内上传注册表，落盘时被过滤；不同用户互不可见。
     expect(await loadThreadDraft(USER_A, threadId)).toBeNull()
@@ -370,8 +387,8 @@ describe('thread draft store', () => {
     // 测试意图：同一用户的读写复用一条连接；其他标签页升级或浏览器意外关闭连接后释放并自动重开；
     // 用户库彼此独立，一个用户的连接被释放不影响另一个用户。
     const factory = window.indexedDB as MockIDBFactory
-    const aliceDb = 'kk-studio.thread-drafts:u-alice'
-    const bobDb = 'kk-studio.thread-drafts:u-bob'
+    const aliceDb = 'kk-studio:abc00000-0000-4000-8000-000000000001:thread-drafts:u-alice'
+    const bobDb = 'kk-studio:abc00000-0000-4000-8000-000000000001:thread-drafts:u-bob'
 
     await saveThreadDraftParts(USER_A, threadId, [createTextPart('one')], [])
     await saveThreadDraftParts(USER_A, threadId, [createTextPart('two')], [])

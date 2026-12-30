@@ -27,6 +27,7 @@ const tableOwners = [
   ['realtime_', `${platformRoot}/harness/realtime`],
   ['session_', `${platformRoot}/storage/persistence`],
   ['storage_', `${platformRoot}/storage/persistence`],
+  ['snowflake_id_worker', `${platformRoot}/persistence/id`],
   ['system_identity', `${platformRoot}/settings`],
   ['system_setting', `${platformRoot}/settings`],
 ]
@@ -34,6 +35,7 @@ const privateTablePrefixes = [
   'builtin_model_',
   'local_',
   'login_session',
+  'snowflake_id_worker',
   'system_identity',
 ]
 const sqlTableReference =

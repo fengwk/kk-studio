@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -44,6 +45,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess.Target;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
@@ -295,29 +297,9 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void idleCompactionQualifiesCurrentAgentWithoutResolvingDefaultModel() {
-    ThreadState thread = mock(ThreadState.class);
-    EntryPath path = mock(EntryPath.class);
-    Entry head = mock(Entry.class);
-    when(thread.id()).thenReturn(THREAD);
-    when(thread.headEntryId()).thenReturn(HEAD);
-    when(path.head()).thenReturn(head);
-    when(head.id()).thenReturn(HEAD);
-    when(path.entries()).thenReturn(List.of());
-    when(path.baseSettings()).thenReturn(new BranchSettings(AGENT_ID, null));
-    ThreadHistory history = new ThreadHistory(thread, path);
-    when(runtime.getThreadHistory(THREAD)).thenReturn(history);
-    when(runtime.getManualCompactionAgentId(THREAD)).thenReturn(Optional.of(AGENT_ID));
-    when(agents.readCurrentAgent(AGENT_ID, ACTOR)).thenReturn(runtimeAgent);
+    ThreadState thread = seedCompactionHistory();
     when(agents.resolve(AGENT_ID, null))
         .thenThrow(DomainException.validation("agent", "default model is unavailable"));
-    when(turnPreparation.select(
-            eq(TurnPreparation.Purpose.COMPACTION),
-            eq(ACTOR),
-            eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
-            eq(SPACE_ID),
-            eq(PLACEMENT),
-            eq(runtimeAgent)))
-        .thenReturn(selection);
     CompactThreadResult result =
         new CompactThreadResult(thread, nextTestId(), nextTestId(), nextTestId());
     when(runtime.compactThread(any(CompactThreadCommand.Idle.class))).thenReturn(result);
@@ -411,6 +393,61 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void occupiedThreadRejectsIdleCompactionAfterQualification() {
+    seedCompactionHistory();
+    doThrow(DomainException.conflict("WORKSPACE_OPERATION_CONFLICT", "occupied"))
+        .when(threadOperations)
+        .requireFree(THREAD);
+
+    DomainException error =
+        assertThrows(DomainException.class, () -> service.compactIdle(ACTOR, THREAD, HEAD));
+
+    assertEquals("WORKSPACE_OPERATION_CONFLICT", error.reason());
+    verify(runtime, never()).compactThread(any());
+  }
+
+  @Test
+  void executionCompactionRechecksSourceInBothTransactionsAndKeepsTheExpectedSpaceAndHead() {
+    seedCompactionHistory();
+    var target = mock(Target.class);
+    when(target.actor()).thenReturn(ACTOR);
+    when(target.threadId()).thenReturn(THREAD);
+    when(target.space()).thenReturn(SPACE_ID);
+    when(authorization.lockStart(ACTOR, THREAD, AGENT_ID, SPACE_ID))
+        .thenReturn(new HarnessTurnAuthorization.Grant(ACTOR, PLACEMENT, SPACE_ID));
+    var revoked = new AtomicBoolean();
+    doAnswer(
+            call -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              revoked.set(true);
+              return prepared;
+            })
+        .when(turnPreparation)
+        .prepare(selection);
+    doAnswer(
+            call -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              if (revoked.get()) {
+                throw DomainException.notFound("source");
+              }
+              return null;
+            })
+        .when(target)
+        .lockAndRecheck();
+
+    var rejected =
+        assertThrows(DomainException.class, () -> service.compactIdleForExecution(target, HEAD));
+    assertEquals("source", rejected.resource());
+    var order = inOrder(authorization, target, runtime, turnPreparation);
+    order.verify(authorization).lockStart(ACTOR, THREAD, AGENT_ID, SPACE_ID);
+    order.verify(target).lockAndRecheck();
+    order.verify(runtime).checkManualCompactionStart(eq(THREAD), eq(HEAD), any());
+    order.verify(turnPreparation).prepare(selection);
+    order.verify(authorization).lockStart(ACTOR, THREAD, AGENT_ID, SPACE_ID);
+    order.verify(target).lockAndRecheck();
+    verify(runtime, never()).compactThread(any());
+  }
+
+  private ThreadState seedCompactionHistory() {
     ThreadState thread = mock(ThreadState.class);
     EntryPath path = mock(EntryPath.class);
     Entry head = mock(Entry.class);
@@ -432,15 +469,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(PLACEMENT),
             eq(runtimeAgent)))
         .thenReturn(selection);
-    doThrow(DomainException.conflict("WORKSPACE_OPERATION_CONFLICT", "occupied"))
-        .when(threadOperations)
-        .requireFree(THREAD);
-
-    DomainException error =
-        assertThrows(DomainException.class, () -> service.compactIdle(ACTOR, THREAD, HEAD));
-
-    assertEquals("WORKSPACE_OPERATION_CONFLICT", error.reason());
-    verify(runtime, never()).compactThread(any());
+    return thread;
   }
 
   private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(Long controlId) {

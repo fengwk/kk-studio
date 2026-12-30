@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
+import fun.fengwk.kkstudio.platform.plugin.PluginCapability;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
@@ -349,11 +350,11 @@ class PluginCatalogSnapshotTest {
     }
 
     @Override
-    public List<PluginTool> tools() {
+    public List<PluginCapability> capabilities() {
       if (toolsFailure != null) {
         throw toolsFailure;
       }
-      return tools;
+      return List.copyOf(tools);
     }
 
     @Override

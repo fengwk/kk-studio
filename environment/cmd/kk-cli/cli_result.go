@@ -29,12 +29,22 @@ func writeExecutionResult(out io.Writer, jsonMode bool, op executionipc.Operatio
 			if raw := json.RawMessage(diagnostic); isBusinessError(raw) {
 				return &executionFailure{data: raw}
 			}
+			// Local tools can explicitly provide a public diagnostic without a business outcome.
+			if key == "" {
+				return diagnostic
+			}
+			return &executionFailure{data: errorJSON("FAILED", "UNKNOWN", diagnostic.Error(), key)}
 		}
-		if key == "" {
+		code, outcome, message := knownCLIError(err)
+		if code != "" && key == "" {
 			return err
 		}
-		code, outcome := errorStatus(err)
-		return &executionFailure{data: errorJSON(code, outcome, err.Error(), key)}
+		if code == "" {
+			// Without a reliable receipt, an opaque failure does not prove the operation was rejected.
+			code, outcome = "OUTCOME_UNKNOWN", "UNKNOWN"
+			message = "No reliable execution receipt was received. Check the current state before resending."
+		}
+		return &executionFailure{data: errorJSON(code, outcome, message, key)}
 	}
 	if isBusinessError(data) {
 		return &executionFailure{data: data}
@@ -75,8 +85,11 @@ func writeExecutionResult(out io.Writer, jsonMode bool, op executionipc.Operatio
 }
 
 func isBusinessError(data json.RawMessage) bool {
-	var fields struct{ Code, Message string }
-	return json.Unmarshal(data, &fields) == nil && fields.Code != "" && fields.Message != ""
+	var fields struct{ Code, Outcome, Message string }
+	if json.Unmarshal(data, &fields) != nil || fields.Code == "" || fields.Message == "" {
+		return false
+	}
+	return fields.Outcome == "NOT_STARTED" || fields.Outcome == "UNKNOWN" || fields.Outcome == "FAILED"
 }
 
 func printCompactJSON(w io.Writer, data json.RawMessage) error {
@@ -130,38 +143,53 @@ func writeCLIError(w io.Writer, jsonMode bool, err error) {
 	var toolErr *toolcli.CLIError
 	switch {
 	case errors.As(err, &failure):
-		if jsonMode {
-			_ = printCompactJSON(w, failure.data)
-		} else {
-			fmt.Fprintln(w, "kk-cli:", executionText(failure.data))
-		}
+		writeExecutionError(w, jsonMode, failure.data)
 	case errors.As(err, &toolErr):
 		if jsonMode {
 			_ = printCompactJSON(w, toolErr.JSON())
 		} else {
 			fmt.Fprintf(w, "kk-cli: %s %s: %s\n", safeText(toolErr.Target), safeText(toolErr.Tool), safeText(toolErr.Issue))
 		}
-	case jsonMode:
-		code, outcome := errorStatus(err)
-		_ = printCompactJSON(w, errorJSON(code, outcome, err.Error(), ""))
 	default:
-		fmt.Fprintln(w, "kk-cli:", safeText(err.Error()))
+		code, outcome, message := knownCLIError(err)
+		if code != "" {
+			writeExecutionError(w, jsonMode, errorJSON(code, outcome, message, ""))
+		} else if jsonMode {
+			_ = printCompactJSON(w, errorJSON("FAILED", "UNKNOWN", err.Error(), ""))
+		} else {
+			fmt.Fprintln(w, "kk-cli:", safeText(err.Error()))
+		}
 	}
 }
 
-func errorStatus(err error) (code, outcome string) {
+func writeExecutionError(w io.Writer, jsonMode bool, data json.RawMessage) {
+	if jsonMode {
+		_ = printCompactJSON(w, data)
+	} else {
+		fmt.Fprintln(w, "kk-cli:", executionText(data))
+	}
+}
+
+// Only explicit, public rejections establish that a call was not started.
+func knownCLIError(err error) (code, outcome, message string) {
 	var usage cliUsageError
 	switch {
 	case errors.Is(err, executionipc.ErrExecutionRequired):
-		return "EXECUTION_REQUIRED", "NOT_STARTED"
+		return "EXECUTION_REQUIRED", "NOT_STARTED", executionipc.ErrExecutionRequired.Error()
 	case errors.Is(err, executionipc.ErrUnavailable):
-		return "UNAVAILABLE", "NOT_STARTED"
+		return "UNAVAILABLE", "NOT_STARTED", executionipc.ErrUnavailable.Error()
+	case errors.Is(err, executionipc.ErrAuthorityUnavailable):
+		return "UNAVAILABLE", "NOT_STARTED", executionipc.ErrAuthorityUnavailable.Error()
 	case errors.Is(err, executionipc.ErrForbidden):
-		return "FORBIDDEN", "NOT_STARTED"
-	case errors.As(err, &usage), errors.Is(err, executionipc.ErrInvalidArguments), errors.Is(err, executionipc.ErrRequestTooLarge):
-		return "INVALID_ARGUMENTS", "NOT_STARTED"
+		return "FORBIDDEN", "NOT_STARTED", executionipc.ErrForbidden.Error()
+	case errors.Is(err, executionipc.ErrInvalidArguments):
+		return "INVALID_ARGUMENTS", "NOT_STARTED", executionipc.ErrInvalidArguments.Error()
+	case errors.Is(err, executionipc.ErrRequestTooLarge):
+		return "INVALID_ARGUMENTS", "NOT_STARTED", executionipc.ErrRequestTooLarge.Error()
+	case errors.As(err, &usage):
+		return "INVALID_ARGUMENTS", "NOT_STARTED", usage.Error()
 	default:
-		return "FAILED", "UNKNOWN"
+		return "", "", ""
 	}
 }
 

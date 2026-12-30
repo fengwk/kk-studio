@@ -10,7 +10,6 @@ import type {
   ChatSpaceMemberRequestDTO,
   ChatSpaceSessionPatchDTO,
   ChatSpaceSessionCreateDTO,
-  ChatSpaceTreeDTO,
   ChatSpaceMergeCreateDTO,
   HostDirectoryQuery,
 } from '@/shared/api/generated/contracts'
@@ -38,15 +37,15 @@ export const createGroup = (spaceId: string, body: ChatSpaceGroupCreateDTO) =>
 export const createChatSpaceSession = (spaceId: string, body: ChatSpaceSessionCreateDTO, idempotencyKey: string) =>
   request('POST /api/chat-spaces/{spaceId}/sessions', { path: { spaceId }, body }, { idempotencyKey })
 
-export async function renameTreeRow(spaceId: string, row: TreeRow, name: string, treeVersion: string) {
+export async function renameTreeRow(spaceId: string, row: TreeRow, name: string, expectedName: string) {
   if (row.kind === 'folder') {
-    const body: ChatSpaceGroupPatchDTO = { name, expectedTreeVersion: treeVersion }
+    const body: ChatSpaceGroupPatchDTO = { name, expectedName }
     return request('PATCH /api/chat-spaces/{spaceId}/groups/{groupId}', {
       path: { spaceId, groupId: row.id }, body,
     })
   }
   if (row.kind === 'session') {
-    const body: ChatSpaceSessionPatchDTO = { title: name, expectedTreeVersion: treeVersion }
+    const body: ChatSpaceSessionPatchDTO = { title: name, expectedTitle: expectedName }
     return request('PATCH /api/chat-spaces/{spaceId}/sessions/{id}', {
       path: { spaceId, id: row.id }, body,
     })
@@ -54,22 +53,16 @@ export async function renameTreeRow(spaceId: string, row: TreeRow, name: string,
   throw new Error('This directory item cannot be renamed yet')
 }
 
-export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop, tree: ChatSpaceTreeDTO) {
-  const expectedTreeVersion = tree.treeVersion
+export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop) {
+  const anchor = { beforeId: drop.beforeId ?? undefined, afterId: drop.afterId }
   if (row.kind === 'folder') {
-    const siblings = tree.groups.filter(group => (group.parentId ?? null) === drop.parentId && group.id !== row.id)
-      .sort((a, b) => a.position - b.position)
-    const position = drop.beforeId ? siblings.findIndex(sibling => sibling.id === drop.beforeId) : siblings.length
-    const body: ChatSpaceGroupPositionDTO = { parentId: drop.parentId, position, expectedTreeVersion }
+    const body: ChatSpaceGroupPositionDTO = { parentId: drop.parentId, expectedParentId: row.parentId, ...anchor }
     return request('PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position', {
       path: { spaceId, groupId: row.id }, body,
     })
   }
   if (row.kind === 'session') {
-    const siblings = tree.sessions.filter(item => (item.groupId ?? null) === drop.parentId && item.id !== row.id)
-      .sort((a, b) => a.position - b.position)
-    const position = drop.beforeId ? siblings.findIndex(sibling => sibling.id === drop.beforeId) : siblings.length
-    const body: ChatSpaceSessionPositionDTO = { groupId: drop.parentId, position, expectedTreeVersion }
+    const body: ChatSpaceSessionPositionDTO = { groupId: drop.parentId, expectedGroupId: row.parentId, ...anchor }
     return request('PUT /api/chat-spaces/{spaceId}/sessions/{id}/position', {
       path: { spaceId, id: row.id }, body,
     })
@@ -77,17 +70,17 @@ export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop, tree:
   throw new Error('This directory item cannot be moved yet')
 }
 
-export type TreeDeletion = { kind: 'folder' | 'session'; id: string; expectedTreeVersion: string }
+export type TreeDeletion = { kind: 'folder' | 'session'; id: string; parentId: string | null }
 
 export function deleteTreeRow(spaceId: string, deletion: TreeDeletion) {
   if (deletion.kind === 'folder') {
     return request('DELETE /api/chat-spaces/{spaceId}/groups/{groupId}', {
-      path: { spaceId, groupId: deletion.id }, query: { expectedTreeVersion: deletion.expectedTreeVersion },
+      path: { spaceId, groupId: deletion.id },
     })
   }
   if (deletion.kind === 'session') {
     return request('DELETE /api/chat-spaces/{spaceId}/sessions/{id}', {
-      path: { spaceId, id: deletion.id }, query: { expectedTreeVersion: deletion.expectedTreeVersion },
+      path: { spaceId, id: deletion.id }, query: { expectedGroupId: deletion.parentId ?? 'root' },
     })
   }
   throw new Error('This directory item cannot be deleted yet')
@@ -117,3 +110,12 @@ export const shareChatSpaceAgent = (spaceId: string, id: string) =>
   request('PUT /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
 export const unshareChatSpaceAgent = (spaceId: string, id: string) =>
   request('DELETE /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
+
+export const listTrash = (spaceId: string, from: string | undefined, signal: AbortSignal) =>
+  request('GET /api/chat-spaces/{spaceId}/trash', { path: { spaceId }, query: { from, limit: 21 } }, { signal })
+export const restoreSession = (spaceId: string, id: string, parentId: string | null) =>
+  request('POST /api/chat-spaces/{spaceId}/trash/{id}/restore', { path: { spaceId, id }, body: { parentId } })
+export const previewDeletion = (spaceId: string, id: string) =>
+  request('POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation', { path: { spaceId, id } })
+export const purgeSession = (spaceId: string, id: string, trashConfirmation: string) =>
+  request('DELETE /api/chat-spaces/{spaceId}/trash/{id}', { path: { spaceId, id } }, { trashConfirmation })

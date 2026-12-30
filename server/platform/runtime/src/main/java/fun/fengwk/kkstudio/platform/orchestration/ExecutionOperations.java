@@ -3,8 +3,10 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
@@ -65,6 +67,11 @@ public class ExecutionOperations implements ExecutionCallHandler {
     }
   }
 
+  private static final String CHECK_STATE =
+      "The current state does not allow this command. Check it again.";
+  private static final String CHECK_RECEIPT =
+      "The result could not be confirmed. Check the current state before resending.";
+
   private final ExecutionLookup executions;
   private final Map<String, Operation> operations;
 
@@ -111,13 +118,17 @@ public class ExecutionOperations implements ExecutionCallHandler {
     if (execution == null) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    return operation.execute(
-        execution,
-        args,
-        operationId,
-        executionId,
-        call.hasPluginTransfer() ? call.getPluginTransfer() : null,
-        () -> executions.find(executionId).filter(execution::equals).isPresent());
+    try {
+      return operation.execute(
+          execution,
+          args,
+          operationId,
+          executionId,
+          call.hasPluginTransfer() ? call.getPluginTransfer() : null,
+          () -> executions.find(executionId).filter(execution::equals).isPresent());
+    } catch (DomainException rejected) {
+      return businessFailure(rejected, args);
+    }
   }
 
   private static boolean isReceipt(List<String> args) {
@@ -199,6 +210,114 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
   public static ExecutionResult failure(ExecutionErrorCode code) {
     return ExecutionResult.newBuilder().setErrorCode(code).build();
+  }
+
+  /**
+   * Uses resultJson for public business diagnostics without extending the protobuf envelope. Never
+   * serialize the exception message, details, resource, or cause to the execution caller.
+   */
+  public static ExecutionResult businessFailure(DomainException error, List<String> args) {
+    return switch (error.code()) {
+      case NOT_FOUND, FORBIDDEN, UNAUTHORIZED -> forbidden();
+      case VALIDATION -> invalid();
+      case CONFLICT -> conflict(error.reason(), args);
+      case VERSION_CONFLICT, DUPLICATE, IN_USE -> diagnostic(
+          error.code().name(), "NOT_STARTED", CHECK_STATE, args);
+      case UNAVAILABLE -> diagnostic(
+          unavailableCode(error.reason()), "UNKNOWN", CHECK_RECEIPT, args);
+      case UPSTREAM_FAILED -> diagnostic("UPSTREAM_FAILED", "UNKNOWN", CHECK_RECEIPT, args);
+      case INTERNAL -> failure(ExecutionErrorCode.EXECUTION_FAILED);
+    };
+  }
+
+  private static ExecutionResult conflict(String reason, List<String> args) {
+    return switch (reason) {
+      case "TURN_HEAD_CHANGED" -> diagnostic(
+          "HEAD_CHANGED",
+          "NOT_STARTED",
+          "The thread history head changed. Run kk-cli thread status again.",
+          args);
+      case "TURN_BUSY", "THREAD_OPERATION_CONFLICT", "WORKSPACE_THREAD_BUSY" -> diagnostic(
+          reason, "NOT_STARTED", "The target is busy. Check its current status.", args);
+      case "TURN_TARGET_INACTIVE" -> diagnostic(
+          reason,
+          "NOT_STARTED",
+          "The target execution is no longer active. Run kk-cli thread status again.",
+          args);
+      case "IDEMPOTENCY_KEY_REUSED", "STOP_REQUEST_ID_REUSED" -> diagnostic(
+          reason,
+          "NOT_STARTED",
+          "The key belongs to a different request. Check the original request.",
+          args);
+      case "CREATION_IN_PROGRESS",
+          "CREATION_LEASE_LOST",
+          "DELEGATION_COMMAND_MISSING" -> diagnostic(
+          reason,
+          "UNKNOWN",
+          "The original result could not be confirmed. Check it before resending.",
+          args);
+      case "CREATION_ABORTED" -> diagnostic(
+          reason, "FAILED", "The original creation was aborted.", args);
+      case "WORKSPACE_CONFIRMATION_REQUIRED", "TRASH_CONFIRMATION_REQUIRED" -> diagnostic(
+          reason, "NOT_STARTED", "Preview the operation and confirm the current scope.", args);
+      case "ASSET_OWNER_CHANGED",
+          "CWD_PROBE_FAILED",
+          "DIRECTORY_ANCHOR_CHANGED",
+          "DIRECTORY_CHANGED",
+          "ENVIRONMENT_OFFLINE",
+          "GROUP_CYCLE",
+          "GROUP_NOT_EMPTY",
+          "INVALID_TURN_END",
+          "DELEGATION_CONCURRENCY_EXCEEDED",
+          "DELEGATION_LIMIT_EXCEEDED",
+          "MANUAL_COMPACTION_UNAVAILABLE",
+          "SCHEDULE_DELETED",
+          "SCHEDULE_TARGET_CHANGED",
+          "SESSION_DELETION_SCOPE",
+          "SESSION_SCHEDULE_TARGET",
+          "STALE_VERSION",
+          "THREAD_NAME_CONFLICT",
+          "TURN_AUTHORIZATION_CHANGED",
+          "TURN_PLACEMENT_CHANGED",
+          "TURN_SELECTION_CHANGED",
+          "WORKSPACE_COMMIT_UNAVAILABLE",
+          "WORKSPACE_MERGE_UNSUPPORTED",
+          "WORKSPACE_NOT_INVALIDATED",
+          "WORKSPACE_PLACEMENT_CHANGED",
+          "WORKSPACE_REBUILD_NOT_MANAGED" -> diagnostic(reason, "NOT_STARTED", CHECK_STATE, args);
+        // Unreviewed reasons may come from a later phase. Do not claim they prove non-execution.
+      default -> diagnostic("CONFLICT", "UNKNOWN", CHECK_RECEIPT, args);
+    };
+  }
+
+  private static String unavailableCode(String reason) {
+    return switch (reason) {
+      case "ENVIRONMENT_OFFLINE",
+          "HOST_PREPARATION_UNAVAILABLE",
+          "WORKSPACE_GIT_UNAVAILABLE",
+          "WORKSPACE_UNAVAILABLE" -> reason;
+      default -> "UNAVAILABLE";
+    };
+  }
+
+  private static ExecutionResult diagnostic(
+      String code, String outcome, String message, List<String> args) {
+    Map<String, String> fields =
+        new HashMap<>(Map.of("code", code, "outcome", outcome, "message", message));
+    // Only inspect option names (after the optional subject), never values such as message or
+    // confirmation.
+    for (int i = args.size() % 2; i + 1 < args.size(); i += 2) {
+      if ("--key".equals(args.get(i))) {
+        UUID key = Uuids.parseCanonicalOrNull(args.get(i + 1));
+        if (key != null) {
+          fields.put("key", key.toString());
+        }
+        break;
+      }
+    }
+    return ExecutionResult.newBuilder()
+        .setResultJson(StrictJson.standard().write(fields, "execution diagnostic"))
+        .build();
   }
 
   public static ExecutionResult success(ObjectMapper mapper, Object result) {

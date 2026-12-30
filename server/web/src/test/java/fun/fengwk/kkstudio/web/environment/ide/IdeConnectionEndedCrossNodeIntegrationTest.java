@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
@@ -216,8 +215,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
    */
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void committedResumeWithLostReceiptAppearsInManagedInventory(boolean recoverFirst)
-      throws Exception {
+  void committedResumeWithLostReceiptAppearsInOwnerSnapshot(boolean recoverFirst) throws Exception {
     startEventNode();
     String environmentId = startEnvironmentAndDaemon();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
@@ -383,7 +381,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
           assertFalse(recoveredBody.hasNonNull("entryUrl"));
           long recoveredEpoch = Long.parseLong(recoveredBody.path("bindingEpoch").asText());
           assertTrue(recoveredEpoch > originalEpoch);
-          assertInventoryBinding(environmentId, viewId);
+          assertSnapshotBinding(environment, viewId, recoveredEpoch);
         }
       }
 
@@ -403,7 +401,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       long resumedEpoch =
           Long.parseLong(JSON.readTree(replay.body()).path("bindingEpoch").asText());
       assertTrue(resumedEpoch > originalEpoch);
-      assertInventoryBinding(environmentId, viewId);
+      assertSnapshotBinding(environment, viewId, resumedEpoch);
 
       String wrongUsername =
           "ide-lost-receipt-wrong-" + UUID.randomUUID().toString().substring(0, 8);
@@ -1245,15 +1243,11 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             .build());
   }
 
-  private void assertInventoryBinding(String environmentId, UUID viewId) throws Exception {
-    JsonNode inventory = getJson("/api/ide/environments/" + environmentId + "/views");
-    for (JsonNode window : inventory) {
-      if (window.path("viewId").asText().equals(viewId.toString())) {
-        // Inventory exposes no epoch; its owner-side lookup uses the exact accepted snapshot epoch.
-        return;
-      }
-    }
-    fail("read-only retry must immediately put the resumed epoch in inventory: " + inventory);
+  private void assertSnapshotBinding(EnvironmentId environment, UUID viewId, long epoch) {
+    assertEquals(
+        epoch,
+        currentView(environment, viewId).bindingEpoch(),
+        "read-only retry must immediately accept the exact resumed snapshot epoch");
   }
 
   private HttpResponse<String> sendRecoverView(

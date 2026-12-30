@@ -16,6 +16,7 @@ func (s *Service) expireView(view *viewRecord, epoch int64, generation uint64) {
 		s.mu.Unlock()
 		return
 	}
+	fenceDocumentStreamsLocked(view)
 	// The native close owns the view key lock; end its wait before taking that lock.
 	if view.nativeCloseCancel != nil {
 		view.nativeCloseCancel(errNativeCloseLeaseExpired)
@@ -116,6 +117,21 @@ func (s *Service) scheduleExpiryLocked(view *viewRecord, notBefore time.Time) {
 	}
 	epoch, generation := view.bindingEpoch, view.expiryGeneration
 	view.expiryTimer = s.scheduler.AfterFunc(delay, func() { s.expireView(view, epoch, generation) })
+	// Deferred cleanup does not extend binding authority.
+	if expires.After(view.bindingExpiresAt) {
+		remaining := view.bindingExpiresAt.Sub(s.scheduler.Now())
+		if remaining <= 0 {
+			fenceDocumentStreamsLocked(view)
+		} else {
+			view.documentExpiryTimer = s.scheduler.AfterFunc(remaining, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.views[view.viewID] == view && view.expiryGeneration == generation {
+					fenceDocumentStreamsLocked(view)
+				}
+			})
+		}
+	}
 }
 
 func (s *Service) clearExpiry(view *viewRecord) {
@@ -129,5 +145,9 @@ func (s *Service) clearExpiryLocked(view *viewRecord) {
 	if view.expiryTimer != nil {
 		view.expiryTimer.Stop()
 		view.expiryTimer = nil
+	}
+	if view.documentExpiryTimer != nil {
+		view.documentExpiryTimer.Stop()
+		view.documentExpiryTimer = nil
 	}
 }
