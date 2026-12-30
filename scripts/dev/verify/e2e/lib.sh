@@ -21,6 +21,7 @@ STACK_WORK_DIR="$WORK_DIR/$STACK_PROJECT"
 STACK_STARTED=false
 OWNED_BACKEND_PID=''
 OWNED_FRONTEND_PID=''
+OWNED_FRONTEND_DIST=''
 OWNED_DAEMON_PID=''
 
 BACKEND_HOST=${BACKEND_HOST:-127.0.0.1}
@@ -186,6 +187,14 @@ cleanup_owned_stack() {
       kill -9 "$pid" 2>/dev/null || true
     fi
   done
+  if [[ -n "$OWNED_FRONTEND_DIST" ]]; then
+    if [[ -n "$OWNED_FRONTEND_PID" ]] && kill -0 "$OWNED_FRONTEND_PID" 2>/dev/null; then
+      echo 'ERROR: frontend still running; keeping its build directory' >&2
+      if (( status == 0 )); then status=1; fi
+    elif ! rm -rf -- "$OWNED_FRONTEND_DIST"; then
+      if (( status == 0 )); then status=1; fi
+    fi
+  fi
   if [ "$STACK_STARTED" = true ]; then
     compose_stack down --volumes --remove-orphans
   fi
@@ -273,18 +282,24 @@ start_frontend() {
   log_file=$(runtime_log_target frontend)
   : >"$log_file"
   step "Starting frontend $FRONTEND_URL proxy->$BACKEND_URL"
+  if [ "${WITH_UI:-false}" = "true" ]; then
+    # Record ownership before entering the build subshell so EXIT also handles a partial build.
+    local stack_dir="$STACK_WORK_DIR" assets_dir
+    if [[ "$stack_dir" != /* ]]; then stack_dir="$PWD/$stack_dir"; fi
+    assets_dir=$(mktemp -d "$stack_dir/frontend-dist.XXXXXXXX") || die 'Cannot create UI build directory'
+    OWNED_FRONTEND_DIST=$assets_dir
+  fi
   local pid
   pid=$(
     cd "$REPO_ROOT/client/web" || exit 1
     local -a test_env_unsets=()
     mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
     local -a vite_args=()
-    if [ "${WITH_UI:-false}" = "true" ]; then
+    if [[ -n "$OWNED_FRONTEND_DIST" ]]; then
       # Exercise immutable production assets; dev module transforms and HMR are not part of browser E2E.
-      local assets_dir="$STACK_WORK_DIR/frontend-dist"
       env "${test_env_unsets[@]}" "$REPO_ROOT/client/web/node_modules/.bin/vite" build \
-        --outDir "$assets_dir" >>"$log_file" 2>&1 || die "Frontend build failed; see $log_file"
-      vite_args=(preview --outDir "$assets_dir")
+        --outDir "$OWNED_FRONTEND_DIST" >>"$log_file" 2>&1 || die "Frontend build failed; see $log_file"
+      vite_args=(preview --outDir "$OWNED_FRONTEND_DIST")
     fi
     nohup env \
       "${test_env_unsets[@]}" \

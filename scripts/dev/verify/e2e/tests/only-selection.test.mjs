@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -130,7 +130,13 @@ test('parallel stacks own separate exit confirmations, frontend builds and clean
     e2e_studio_login() { echo fixture; }
     e2e_studio_get() { :; }
     node() { :; }
-    env() { echo "\${@: -1}" > "$log.build"; }
+    env() {
+      local out="\${@: -1}"
+      [[ "$out" == "$STACK_WORK_DIR/"* ]] || return 1
+      mkdir -p "$out"
+      echo "$out" > "$log.build"
+      echo "$log" > "$out/index.html"
+    }
     nohup() {
       while (( $# )); do
         case "$1" in
@@ -146,7 +152,10 @@ test('parallel stacks own separate exit confirmations, frontend builds and clean
       case "$1" in
         -0) [[ ! -f "$log.stopped-$2" ]] ;;
         -9) [[ -f "$log.stopped-$2" ]] || echo "$2" >> "$log.stops" ;;
-        *) echo "$1" >> "$log.stops"; touch "$log.stopped-$1" ;;
+        *)
+          [[ -f "$(<"$log.build")/index.html" ]] || echo premature >> "$log.stops"
+          echo "$1" >> "$log.stops"
+          touch "$log.stopped-$1" ;;
       esac
     }
     exec 6<>"$log.pid-ready"
@@ -166,6 +175,7 @@ test('parallel stacks own separate exit confirmations, frontend builds and clean
     read -rt 4 ready <&3
     echo go >&4
     wait "$a"
+    test -f "$(<"$E2E_WORK_DIR/b.build")/index.html"
     echo go >&5
     wait "$b"
   `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 10000, env: {
@@ -179,10 +189,79 @@ test('parallel stacks own separate exit confirmations, frontend builds and clean
     assert.equal(started.length, 2)
     assert.deepEqual(read(`${name}.stops`).split('\n'), started)
     assert.equal(read(`${name}.preview`), read(`${name}.build`))
+    assert.equal(existsSync(read(`${name}.build`)), false)
     for (const key of ['exits', 'build']) assert.ok(read(`${name}.${key}`).startsWith(`${root}/`))
   }
   const directories = ['a.exits', 'b.exits', 'a.build', 'b.build'].map(read)
   assert.equal(new Set(directories).size, 4, directories.join('\n'))
+})
+
+test('UI build remains available if the preview has not exited', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'live-preview-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-ec', `
+    source scripts/dev/verify/e2e/lib.sh
+    trap cleanup_owned_stack EXIT
+    lsof() { return 1; }
+    test_env_unset_args() { :; }
+    env() {
+      local out="\${@: -1}"
+      [[ "$out" == "$STACK_WORK_DIR/"* ]] || return 1
+      mkdir -p "$out"
+      echo "$out" > "$WORK_DIR/build"
+      echo live > "$out/index.html"
+    }
+    nohup() { :; }
+    wait_http_process() { :; }
+    e2e_studio_get() { :; }
+    node() { :; }
+    kill() { return 0; }
+    sleep() { :; }
+    start_frontend
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 5000, env: {
+    PATH: process.env.PATH, E2E_WORK_DIR: root, WITH_UI: 'true', E2E_STUDIO_COOKIE: 'fixture',
+    DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture',
+  } })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /frontend still running/)
+  const build = readFileSync(path.join(root, 'build'), 'utf8').trim()
+  assert.equal(readFileSync(path.join(build, 'index.html'), 'utf8').trim(), 'live')
+})
+
+test('failed UI build removes only its partial output and preserves existing assets', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build failure-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-ec', `
+    source scripts/dev/verify/e2e/lib.sh
+    trap cleanup_owned_stack EXIT
+    lsof() { return 1; }
+    test_env_unset_args() { :; }
+    kill() { return 1; }
+    nohup() { echo unexpected > "$WORK_DIR/launched"; }
+    mkdir -p "$STACK_WORK_DIR/frontend-dist" "$STACK_WORK_DIR/execution-exits"
+    echo "$STACK_WORK_DIR" > "$WORK_DIR/stack"
+    echo original > "$STACK_WORK_DIR/frontend-dist/index.html"
+    echo journal > "$STACK_WORK_DIR/execution-exits/record"
+    env() {
+      local out="\${@: -1}"
+      [[ "$out" == "$STACK_WORK_DIR/"* ]] || return 1
+      mkdir -p "$out"
+      echo "$out" > "$WORK_DIR/build"
+      echo partial > "$out/index.html"
+      return 1
+    }
+    start_frontend
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 5000, env: {
+    PATH: process.env.PATH, E2E_WORK_DIR: root, WITH_UI: 'true', DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture',
+  } })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /Frontend build failed/)
+  const read = file => readFileSync(file, 'utf8').trim()
+  const stack = read(path.join(root, 'stack'))
+  assert.equal(existsSync(path.join(root, 'launched')), false)
+  assert.equal(read(path.join(stack, 'frontend-dist/index.html')), 'original')
+  assert.equal(read(path.join(stack, 'execution-exits/record')), 'journal')
+  assert.equal(existsSync(read(path.join(root, 'build'))), false)
 })
 
 test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selection', () => {
