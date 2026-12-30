@@ -9,6 +9,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -29,6 +30,7 @@ class ScheduleConflictAcceptanceTest extends StudioNodeTestSupport {
   @Autowired private EnvironmentService environments;
   @Autowired private AgentService agents;
   @Autowired private ObjectMapper mapper;
+  @Autowired private JdbcTemplate jdbc;
 
   @Test
   void staleSaveKeepsDraftAndRefreshesTheOtherDevicesChange(@TempDir Path work) throws Exception {
@@ -43,6 +45,20 @@ class ScheduleConflictAcceptanceTest extends StudioNodeTestSupport {
       var environment = new EnvironmentCreateDTO();
       environment.setName("schedule-fixture");
       environment.setDaemonConfig(new DaemonConfigDTO());
+      var environmentId = environments.create(owner, environment).getId();
+      // The editor only accepts READY owned environments. The schedule stays paused.
+      jdbc.update(
+          """
+          insert into environment_connection (
+              environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
+              daemon_public_key, status, ready_metadata, last_seen_at, lease_until
+          ) values (?::bigint, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+              gen_random_uuid(), decode(repeat('01', 32), 'hex'), 'READY',
+              '{"daemonVersion":"fixture","hostInfo":{"operatingSystem":"linux","timeZone":"UTC",
+              "userName":"fixture","homeDirectory":"/home/fixture","tempDirectory":"/tmp",
+              "architecture":"amd64"}}'::jsonb, now(), now() + interval '5 minutes')
+          """,
+          environmentId);
       SpaceBrowser.run(
           work,
           mapper,
@@ -55,7 +71,7 @@ class ScheduleConflictAcceptanceTest extends StudioNodeTestSupport {
               "tokenB", b.token(),
               "owner", owner.toString(),
               "space", space.id().toString(),
-              "environmentId", environments.create(owner, environment).getId(),
+              "environmentId", environmentId,
               "agentId", agents.listAgents(owner).getFirst().getId().toString()));
     }
   }
