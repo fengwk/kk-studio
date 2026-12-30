@@ -32,7 +32,7 @@ Daemon quality job 运行 `node scripts/dev/verify/repository/deadcode.mjs`，�
 | --- | --- |
 | Java 格式与 Checkstyle | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate`（Spotless GJF `1.18.0` + Checkstyle，含测试源码） |
 | 仅格式化本次改动 Java | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'` |
-| 定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> -am test -Dtest=<TestClass>`（ChatSpace 合并覆盖率见下方命令） |
+| 定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> -am test -Dtest=<TestClass> -Dsurefire.failIfNoSpecifiedTests=false`（允许依赖模块无匹配项，须核对目标类实际执行；Studio 合并覆盖率见下方命令） |
 | 构建发行 Fat JAR | [`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) `[--clean]`（产出 `server/web/target/kk-studio-web-<version>.jar`） |
 | 空库启动验收 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest -Dsurefire.failIfNoSpecifiedTests=false`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
 | Client Web 检查 | `npm --prefix client/web run test` / `lint` / `lint:css` / `typecheck` / `typecheck:test` / `build` / `coverage` / `test:browser` |
@@ -42,12 +42,12 @@ Daemon quality job 运行 `node scripts/dev/verify/repository/deadcode.mjs`，�
 | HTML 生成脚本 | `node --test scripts/dev/verify/repository/tests/build-html.test.mjs` |
 | 敏感数据与版本 | `node scripts/dev/verify/repository/check-sensitive-data.mjs`、`node scripts/dev/verify/repository/check-version-alignment.mjs` |
 
-**排查覆盖率失败**：先查失败模块的 POM，例如 [Harness Runtime](../../server/harness/runtime/pom.xml) 和 [Builtin Agent](../../server/harness/agent-builtin/pom.xml) 用 JaCoCo 对列出的关键类逐类要求行覆盖率至少 90%，不是模块平均值。下面的命令只合并并检查已有执行数据，不会运行测试；须有同一版本的 ChatSpace 与 Web 测试数据。
+**排查覆盖率失败**：先查失败模块的 POM，例如 [Harness Runtime](../../server/harness/runtime/pom.xml) 和 [Builtin Agent](../../server/harness/agent-builtin/pom.xml) 用 JaCoCo 对列出的关键类逐类要求行覆盖率至少 90%，不是模块平均值。下面的命令只合并并检查已有执行数据，不会运行测试；须有同一版本的 `server/studio/target/jacoco.exec`、`server/web/target/jacoco.exec` 和对应编译产物。[Studio POM](../../server/studio/pom.xml) 对列入检查的类逐类要求行覆盖率至少 90%。
 
 ```bash
-# ChatSpace 跨模块合并覆盖率门禁
+# Studio 跨模块合并覆盖率门禁
 env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl studio \
-  jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
+  jacoco:merge@merge-studio-coverage jacoco:check@check-studio-merged-coverage
 ```
 
 ### 启动与打包回归
@@ -65,7 +65,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl studio \
 
 Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释放数据前等待目标 Daemon 的真实 `FAILED` 回执将退出事实确认为 `REMOTE_ACKNOWLEDGED`。访问撤销标记与退出证据独立，不能用数据暂停推断退出状态仍为 `UNCONFIRMED`。测试继续核对撤权标记保留、暂存文件清除、目标文件未发布，以及原 Local 回合仍具备执行资格。
 
-[`IdeSharedDocumentsProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java) 使用共享数据库的两个 Jetty 节点。环境所有者在 A 和通过协作空间获授权的普通成员在 B 分别登录、建立事件连接。两个工作台的开窗 HTTP 和 IDE 动态流都经过 A；A 经集群 TLS 向 B 认领成员的开窗意图。测试核对事件连接、视图绑定、Daemon 重启前后的归属节点，再比对两个独立 Chromium 工作台对同一文件的编辑结果。验证共享草稿先于通知落盘，两人分别撤销与重做时保留对方的修改，保存前宿主文件不变，成员显式保存保留 BOM。再次编辑并关闭两个工作台后，用原卡片重启 Daemon，在第三个工作台从未保存入口取回草稿并保存。测试还从 IDE 独立源读取差异模块，与发行包逐字节核对。
+[`IdeSharedDocumentsProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java) 使用共享数据库的两个 Jetty 节点。环境所有者在 A、由其直接共享环境的用户在 B 分别登录、建立事件连接。两个工作台的开窗 HTTP 和 IDE 动态流都经过 A；A 经集群 TLS 向 B 认领受邀用户的开窗意图。测试核对事件连接、视图绑定、Daemon 重启前后的归属节点，再比对两个独立 Chromium 工作台对同一文件的编辑结果。验证共享草稿先于通知落盘，两人分别撤销与重做时保留对方的修改，保存前宿主文件不变，受邀用户显式保存保留 BOM。再次编辑并关闭两个工作台后，用原卡片重启 Daemon，在第三个工作台从未保存入口取回草稿并保存。测试还从 IDE 独立源读取差异模块，与发行包逐字节核对。
 
 [`ChatSpaceCollaborationAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java) 使用打包 SPA、共享数据库的两个 Jetty 节点、两个账号和三个独立 Chromium 上下文。它核对事件节点身份、跨节点增量、编辑冲突、同一账号多端在线、断网换节点和撤权。另由 `ChatSpaceDeploymentIsolationAcceptanceTest` 在同源浏览器中切换两套独立数据库，检查同号用户与空间的本地状态互不覆盖。
 
@@ -121,7 +121,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 [Go 测试报告校验](../../scripts/daemon/go-test-json.mjs)分别统计通过和跳过的用例（含子测试）。Windows 要求安装目录权限与程序快照、PowerShell 7 恢复入口、进程句柄等待顺序以及两项环境变量过滤测试各通过一次，缺项、跳过或重复均失败。失败时报告包名、失败或未结束的顶层测试名和可提取的 Go 源文件或 Windows 安装脚本的文件名与行号，不输出绝对路径、子用例参数或测试正文。
 
-完整流水线在五个平台分别烟测同一提交的正式暂存包。macOS arm64 还使用镜像预装的 `gtar` 作为 `tar`，独立交叉打包 Linux arm64，检查摘要及 CLI、Node 的 ELF 架构，不执行目标程序，不将交叉测试包用于发布。Windows 以实包在临时目录测试新装和从合成旧程序升级，核对版本、文件权限、旧快照与事务记录，同时验证 PowerShell 7 能定位 Windows PowerShell 5.1。该沙箱不绑定环境或注册系统任务。
+完整流水线在五个平台分别烟测同一提交的正式暂存包。macOS amd64 使用 `macos-15-intel`，arm64 使用 `macos-26`。macOS arm64 还使用镜像预装的 `gtar` 作为 `tar`，独立交叉打包 Linux arm64，检查摘要及 CLI、Node 的 ELF 架构，不执行目标程序，不将交叉测试包用于发布。Windows 以实包在临时目录测试新装和从合成旧程序升级，核对版本、文件权限、旧快照与事务记录，同时验证 PowerShell 7 能定位 Windows PowerShell 5.1。该沙箱不绑定环境或注册系统任务。
 
 #### 从归档到正式发布
 
@@ -143,7 +143,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 ./scripts/dev/verify/e2e/run.sh                      # 默认：仅无费用 L1 API 用例（独立临时栈，退出清理）
 ./scripts/dev/verify/e2e/run.sh --list               # 列出全部 API 用例
 ./scripts/dev/verify/e2e/run.sh --docs               # 打印 API 矩阵的验收说明
-./scripts/dev/verify/e2e/run.sh --with-tools --only crud.space.directory_and_trash
+./scripts/dev/verify/e2e/run.sh --with-tools --only crud.space.directory_and_branch_deletion
 ./scripts/dev/verify/e2e/run.sh --ui --only ui.environments.page_loads
 ```
 
@@ -154,7 +154,11 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 3. **确认运行的是当前代码**。单实例默认复用已有后端 JAR，修改 Java 后加 `--rebuild`；`--ui` 用 Vite 构建并预览独立的生产产物，不走热更新。
 4. **核对本轮报告**。优先查看本次输出的运行目录。UI 结果写入同一目录后再发布 `latest`，发布时独占报告锁，争用时报错。`LATEST_RUN.txt` 首行只指向最近发布的目录；`summary.json` 统计 API，`ui-summary.json` 统计页面用例。UI 结果从 `ui-report.md` 追加到 `report.md`。选择或启动失败可能没生成新报告，不要用旧 `latest` 判定通过。
 
-例如上面的[目录与垃圾箱用例](../../scripts/dev/verify/e2e/cases/crud.mjs)虽为 L1，却要求 `--with-tools`：它需要就绪环境创建会话，不发消息。验证成员按旧名称或旧分组操作得到 `409 DIRECTORY_CHANGED`，访问垃圾箱得到 `403 CHAT_SPACE_OWNER_REQUIRED`。所有者恢复后再次移除，旧确认必须返回 `409 TRASH_CONFIRMATION_REQUIRED`，重新确认才可永久删除。跨节点页面是否同步还要另测。
+上面的[目录与分支删除用例](../../scripts/dev/verify/e2e/cases/crud.mjs)虽为 L1，却要求 `--with-tools`：它需要就绪环境创建会话，不发消息。按以下顺序核对拒绝原因及目录变化，跨节点页面同步另测：
+
+- 成员按旧名称改名或按旧位置移动会话得到 `409 DIRECTORY_CHANGED`，回读仍是新名称和新位置。删除非空文件夹得到 `409 GROUP_NOT_EMPTY`。
+- 成员删除空间或分支得到 `403 CHAT_SPACE_OWNER_REQUIRED`。所有者删空间时名称错误得到 `400 validation`，名称正确但空间非空得到 `409 SPACE_NOT_EMPTY`。
+- 仅剩一个公开分支时，所有者传 `lastBranch=false` 得到 `409 BRANCH_SCOPE_CHANGED`，确认名错误得到 `400 validation`，拒绝后会话仍在。按 `会话名/分支名` 和 `lastBranch=true` 确认删除返回 `204`，回读会话已消失，成员可删除空文件夹（`204`）。
 
 系统设置用例会写入并恢复所测字段，运行时须独占测试实例的这些字段。恢复前重读当前版本，保留本例未修改的设置。
 
@@ -183,7 +187,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 ### 性能与供应链专项
 
-- **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh) 只使用空项目，退出时清理本次栈和卷。可用 `OFFLINE_TEST_PROJECT_NAME` 选择独立项目；端口固定为 `18088`、`15432`、`19000`、`18089`，不要与使用相同端口的栈并行。覆盖 `health`、`catalog` 与 `group`（Group 创建事务）三个场景，并发、p95、吞吐、最小样本数与零错误门槛以 [`runner.mjs`](../../scripts/dev/verify/performance/runner.mjs) 的 `THRESHOLDS` 与 `SCENARIOS` 为准。基线 dev 库默认无模型数据，`catalog` 在空目录时只测认证后模型列表查询与空数组响应序列化，不覆盖非空 Model DTO 序列化（压测报告同步注明）；模型和分组的 `id` 必须是规范正十进制字符串，分组创建响应只有 `{id}`，不读写目录版本。
+- **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh) 只使用空项目，退出时清理本次栈和卷。可用 `OFFLINE_TEST_PROJECT_NAME` 选择独立项目；端口固定为 `18088`、`15432`、`19000`、`18089`，不要与使用相同端口的栈并行。覆盖 `health`、`catalog` 与 `group`（文件夹创建事务）三个场景，并发、p95、吞吐、最小样本数与零错误门槛以 [`runner.mjs`](../../scripts/dev/verify/performance/runner.mjs) 的 `THRESHOLDS` 与 `SCENARIOS` 为准。基线 dev 库默认无模型数据，`catalog` 在空目录时只测认证后模型列表查询与空数组响应序列化，不覆盖非空 Model DTO 序列化（压测报告同步注明）；模型和文件夹的 `id` 必须是规范正十进制字符串，文件夹创建响应只有 `{id}`，不读写目录版本。
 - **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
 
 `image` 和 `all` 先检查 Docker。镜像元数据、冒烟运行和扫描使用本次构建输出的镜像 ID，不按可变化的标签查找。SBOM 同时校验 CycloneDX 标识、规范版本、文档版本和组件数组。发布最新报告时先暂存副本和指针，再更换旧视图；`LATEST_RUN.txt` 不能是目录。
