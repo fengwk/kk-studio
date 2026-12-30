@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
-import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.time.Duration;
 import java.util.List;
@@ -60,7 +59,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 class ToolExecutionGatewayRemoteDeadlineTest {
 
-  private static final EnvironmentId ENV = TestEnvironments.environmentId("remote-deadline");
+  private static final EnvironmentId ENV = EnvironmentId.of(103L);
   private static final Duration CAPABILITY_TIMEOUT = Duration.ofMillis(60);
   private static final EnvironmentCapabilityDescriptor CAPABILITY =
       new EnvironmentCapabilityDescriptor(

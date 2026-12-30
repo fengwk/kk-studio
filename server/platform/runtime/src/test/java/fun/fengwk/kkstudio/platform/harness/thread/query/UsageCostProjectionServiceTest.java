@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.thread.query;
 
-import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -43,6 +42,7 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -401,18 +401,17 @@ class UsageCostProjectionServiceTest {
   /** 记录的型号无法解码属于数据损坏：显示为「未计价」会让用户误以为这次调用没有费用。 */
   @Test
   void failsClosedWhenTheRecordedModelRefIsNotCanonical() {
-    List<Entry> entries =
-        List.of(
-            turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
-            assistant(
-                ASSISTANT_A_ID,
-                TURN_A_ID,
-                new ModelSelection("model-a", "default"),
-                oneMillionInputTokens()));
-
-    IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> service.project(entries));
-    assertEquals("modelRef must be a canonical Long: model-a", error.getMessage());
+    var payload = assistant(ASSISTANT_A_ID, TURN_A_ID, MODEL_A, oneMillionInputTokens()).payload();
+    var codec = new HistoryEntryPayloadJsonCodec();
+    var corrupted = codec.encodeNode(payload);
+    corrupted
+        .withObjectProperty("assistantMetadata")
+        .withObjectProperty("model")
+        .put("modelRef", "model-a");
+    var error =
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(payload.type(), corrupted));
+    assertTrue(error.getMessage().contains("modelRef"), error.getMessage());
     verifyNoInteractions(modelRepository);
   }
 
@@ -420,7 +419,7 @@ class UsageCostProjectionServiceTest {
   void skipsForeignOwnersUnselectedAssetsAndGroupIdsBeforeLookup() {
     Entry single = turnStart(TURN_A_ID, ROOT_ID, settings("model-a"));
     Entry group = turnStart(TURN_B_ID, ROOT_ID, settings("model-group"));
-    ModelSelection foreign = ModelSelection.model(modelId("foreign-model").toString(), "default");
+    ModelSelection foreign = ModelSelection.model(modelId("foreign-model"), "default");
     ModelSelection groupId = executionModel(OWNER_ID, "model-group");
 
     assertTrue(
@@ -879,11 +878,18 @@ class UsageCostProjectionServiceTest {
   }
 
   private static ModelSelection executionModel(Long owner, String name) {
-    return new ModelSelection(modelId(name).toString(), "default");
+    return new ModelSelection(modelId(name), "default");
   }
 
   private static Long modelId(String name) {
-    return nextTestId();
+    return switch (name) {
+      case "model-a" -> 301L;
+      case "model-b" -> 302L;
+      case "model-group" -> 303L;
+      case "member-a" -> 304L;
+      case "foreign-model" -> 305L;
+      default -> throw new IllegalArgumentException(name);
+    };
   }
 
   private static Entry user(Long id, Long parentEntryId) {

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
-import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -44,27 +43,23 @@ class PlatformResourceContentReaderMediaTest {
   private static final String SHA = "a".repeat(64);
 
   private static final UUID FILE_TOKEN = new UUID(2, 1);
-  private StorageFileGrants refs;
+  private static final Long BLOB_ID = 5678L;
+  private StorageFileGrants grants;
   private StorageBlobManager blobManager;
   private StorageBlobContentService blobs;
   private PlatformResourceContentReader reader;
 
-  private Long sessionId;
-  private Long blobId;
-
   @BeforeEach
   void setUp() {
-    refs = mock(StorageFileGrants.class);
+    grants = mock(StorageFileGrants.class);
     blobManager = mock(StorageBlobManager.class);
     blobs = mock(StorageBlobContentService.class);
     reader =
         new PlatformResourceContentReader(
-            blobManager, blobs, TransactionOperations.withoutTransaction(), refs);
-    when(refs.resolve(FILE_TOKEN)).thenReturn(Optional.of(5678L));
+            blobManager, blobs, TransactionOperations.withoutTransaction(), grants);
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(BLOB_ID));
 
-    sessionId = nextTestId();
-    blobId = 5678L;
-    when(blobManager.getBlob(blobId)).thenAnswer(invocation -> activeBlob());
+    when(blobManager.getBlob(BLOB_ID)).thenAnswer(invocation -> activeBlob());
   }
 
   /** 支持的模型与协议下，媒体读取返回指向同一已授权 Blob 的 durable 引用，且不读取任何字节。 */
@@ -128,9 +123,9 @@ class PlatformResourceContentReaderMediaTest {
     verifyNoInteractions(blobs);
   }
 
-  /** 读取只复用 Session 已有持有，不在读取路径建立新关系。 */
+  /** 媒体读取以文件凭据定位 Blob，不在读取路径建立新关系。 */
   @Test
-  void readingResourceRequiresExistingSessionHold() {
+  void readingResourceResolvesFileToken() {
     stubBlob("image/png", 3L);
     TurnMediaCapabilities capabilities =
         capabilities(
@@ -138,7 +133,7 @@ class PlatformResourceContentReaderMediaTest {
 
     read(capabilities, "resource://files/" + FILE_TOKEN, deadline());
 
-    verify(refs).resolve(FILE_TOKEN);
+    verify(grants).resolve(FILE_TOKEN);
   }
 
   /** 冻结能力快照不含该模态时即拒绝，即使同一 Blob 的 MIME 在别处被声明为媒体：绝不反查实时模型。 */
@@ -158,7 +153,7 @@ class PlatformResourceContentReaderMediaTest {
   @Test
   void textBlobUsesBoundedTextWindow() {
     stubBlob("text/plain", 12L);
-    when(blobs.withBlobStream(eq(blobId), any(), any()))
+    when(blobs.withBlobStream(eq(BLOB_ID), any(), any()))
         .thenAnswer(
             invocation -> {
               Function<InputStream, String> callback = invocation.getArgument(2);
@@ -172,7 +167,7 @@ class PlatformResourceContentReaderMediaTest {
 
     ResourceRead.Text text = assertInstanceOf(ResourceRead.Text.class, read);
     assertTrue(text.text().contains("1|blob-content"), text.text());
-    verify(blobs).withBlobStream(eq(blobId), eq(deadline), any());
+    verify(blobs).withBlobStream(eq(BLOB_ID), eq(deadline), any());
   }
 
   /** 文本读取时任何底层 S3/OS 原始错误都必须收敛为固定安全英文消息，原始 cause 只留在异常链，绝不进入模型可见文本。 */
@@ -180,14 +175,14 @@ class PlatformResourceContentReaderMediaTest {
   void textReadFailureHidesRawCauseFromModelFacingMessage() {
     stubBlob("text/plain", 12L);
     RuntimeException raw = new RuntimeException("sentinel-secret-7f3a");
-    when(blobs.withBlobStream(eq(blobId), any(), any())).thenThrow(raw);
+    when(blobs.withBlobStream(eq(BLOB_ID), any(), any())).thenThrow(raw);
 
     PlatformReadException error =
         assertThrows(
             PlatformReadException.class,
             () -> read(TurnMediaCapabilities.NONE, "resource://files/" + FILE_TOKEN, deadline()));
 
-    assertEquals("failed to read resource: " + blobId, error.getMessage());
+    assertEquals("failed to read resource: " + BLOB_ID, error.getMessage());
     assertFalse(error.getMessage().contains("sentinel-secret-7f3a"));
     assertSame(raw, error.getCause());
   }
@@ -243,7 +238,7 @@ class PlatformResourceContentReaderMediaTest {
 
   private StorageBlob activeBlob() {
     StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
+    blob.setId(BLOB_ID);
     blob.setMediaType("image/png");
     blob.setSizeBytes(3L);
     blob.setSha256(SHA);
@@ -253,12 +248,12 @@ class PlatformResourceContentReaderMediaTest {
 
   private void stubBlob(String mediaType, long sizeBytes) {
     StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
+    blob.setId(BLOB_ID);
     blob.setMediaType(mediaType);
     blob.setSizeBytes(sizeBytes);
     blob.setSha256(SHA);
     blob.setRefCount(1);
-    when(blobManager.getBlob(blobId)).thenReturn(blob);
+    when(blobManager.getBlob(BLOB_ID)).thenReturn(blob);
   }
 
   /** 与 Builtin 解析时同一来源的冻结能力快照：消费者声明的输入模态 + 协议合法的内容位置。 */

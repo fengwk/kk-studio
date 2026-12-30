@@ -40,18 +40,19 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKey;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKind;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.HarnessPostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import javax.sql.DataSource;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** PostgreSQL 上的已冻结调用不应跟随模型目录的后续变更。 */
-class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport {
+class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestSupport {
 
   private static final Long SPACE = 999L;
 
@@ -76,7 +77,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         "insert into studio_user (id, username, password_hash, role)"
             + " values (?, ?, 'test', 'USER')",
         ownerUserId,
-        "frozen-model-cache-" + ownerUserId.toString().substring(0, 8));
+        "frozen-model-cache-" + ownerUserId);
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind, base_url)"
             + " values (?, ?, 'cache-provider', 'openai', 'https://example.invalid/v1')",
@@ -152,7 +153,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
                 invocationId));
     assertEquals(frozen.variant(), durable.variant());
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, session.toString()),
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, session),
         new ModelRequestMaterializer().materialize(path, durable).cacheControl());
     ModelRequestSpec next =
         store.transaction(
@@ -163,7 +164,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
                     .spec());
     assertEquals(PromptCacheRetention.LONG, next.variant().promptCacheRetention());
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.LONG, nextSession.toString()),
+        ProviderCacheControl.session(PromptCacheRetention.LONG, nextSession),
         new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
 
     // A frozen model configuration does not confer permission to plan another call.
@@ -191,7 +192,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         new BranchSettings(agent.agentId(), agent.executionOverride()),
         new OpeningTurn(
             actorId,
-            nextTestId(),
+            UUID.randomUUID(),
             agent.executionOverride(),
             AgentMessage.user("Cache test"),
             AgentRuntimeAdapter.ref(agent),

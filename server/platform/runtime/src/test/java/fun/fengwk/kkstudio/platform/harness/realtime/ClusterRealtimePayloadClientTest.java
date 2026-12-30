@@ -18,7 +18,7 @@ import java.util.UUID;
 /** Verifies typed payload RPC routing, deadlines, and domain error mapping. */
 class ClusterRealtimePayloadClientTest {
 
-  private static final Long OWNER = 12303291L;
+  private static final UUID OWNER = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final Long THREAD = 1118481L;
   private static final UUID PAYLOAD = UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final String EVENT_JSON = "{\"threadId\":\"1118481\",\"text\":\"界面\"}";

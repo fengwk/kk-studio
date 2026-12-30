@@ -101,8 +101,8 @@ class TurnSystemMessageProjectorTest {
     when(context.systemSections()).thenReturn(sections);
     ModelDescriptor model =
         new ModelDescriptor(
-            "provider",
-            "model",
+            91L,
+            92L,
             "wire-model",
             Set.of(ModelInputModality.TEXT),
             true,

@@ -63,11 +63,11 @@ class HarnessRequestSummaryControllerTest {
   void bothSummaryEndpointsDeclareShortRepeatableReadOnlyTransactions() throws Exception {
     Transactional threadTransaction =
         HarnessRequestSummaryController.class
-            .getMethod("getThreadRequestSummary", Long.class, StudioPrincipal.class)
+            .getMethod("getThreadRequestSummary", String.class, StudioPrincipal.class)
             .getAnnotation(Transactional.class);
     Transactional providerTransaction =
         HarnessRequestSummaryController.class
-            .getMethod("getProviderRequest", Long.class, Long.class, StudioPrincipal.class)
+            .getMethod("getProviderRequest", String.class, String.class, StudioPrincipal.class)
             .getAnnotation(Transactional.class);
 
     assertNotNull(threadTransaction);
