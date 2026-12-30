@@ -380,39 +380,6 @@ type RouteArgs<R extends keyof ApiRoutes> =
 const skillSave = 'POST /api/platform/skill-repositories'
 type RouteResponse<R extends keyof ApiRoutes> = ApiRoutes[R]['response'] | (R extends typeof skillSave ? undefined : never)
 
-// 生成契约只给出 text/blob 的运行时标记；由编译器检查无正文路由无遗漏、无多余。
-const voidRoutes = {
-  'DELETE /api/chat-spaces/{spaceId}/agents/{id}': true,
-  'DELETE /api/chat-spaces/{spaceId}/environments/{id}': true,
-  'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': true,
-  'DELETE /api/chat-spaces/{spaceId}/members/{userId}': true,
-  'DELETE /api/chat-spaces/{spaceId}/membership': true,
-  'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': true,
-  'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': true,
-  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': true,
-  'DELETE /api/me/plugins/{pluginId}/auth': true,
-  'DELETE /api/platform/agents/{id}': true,
-  'DELETE /api/platform/environments/{environmentId}': true,
-  'DELETE /api/platform/models/{*name}': true,
-  'DELETE /api/platform/providers/{name}': true,
-  'DELETE /api/platform/storage/uploads/{uploadId}': true,
-  'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': true,
-  'PATCH /api/chat-spaces/{spaceId}/sessions/{id}': true,
-  'POST /api/auth/logout': true,
-  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': true,
-  'POST /api/harness/builtin/threads/{threadId}/stream-catchup': true,
-  'POST /api/harness/threads/{threadId}/jobs/cancel': true,
-  'POST /api/ide/environments/{environmentId}/views/{viewId}/apply-mobile-layout': true,
-  'POST /api/ide/environments/{environmentId}/views/{viewId}/close': true,
-  'PUT /api/auth/password': true,
-  'PUT /api/chat-spaces/{spaceId}/agents/{id}': true,
-  'PUT /api/chat-spaces/{spaceId}/environments/{id}': true,
-  'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': true,
-  'PUT /api/chat-spaces/{spaceId}/members/{userId}': true,
-  'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': true,
-  'PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}': true,
-} satisfies { [R in keyof ApiRoutes as ApiRoutes[R]['response'] extends void ? R : never]: true }
-
 /**
  * 构造类型化路由的完整相对 URL（包含路径参数替换与查询参数拼接）。
  */
@@ -442,8 +409,9 @@ export function request<R extends keyof ApiRoutes>(
     trashConfirmation: options?.trashConfirmation,
     idempotencyKey: options?.idempotencyKey,
     readResponse: async response => {
-      const value = await readSuccess(response, API_RESPONSE_TYPES[route] ?? 'json')
-      if (value == null && !(route in voidRoutes) && !(removingSkillRepository && response.status === 204)) {
+      const type = API_RESPONSE_TYPES[route] ?? 'json'
+      const value = await readSuccess(response, type === 'void' ? 'json' : type)
+      if (value == null && type !== 'void' && !(removingSkillRepository && response.status === 204)) {
         throw new ApiError('Expected a response body', response.status, 'empty_response')
       }
       return value

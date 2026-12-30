@@ -135,7 +135,16 @@ class TsContractGeneratorTest {
     assertTrue(generated.contains("pricingRules: 128,"));
     assertTrue(generated.contains("configUrlChars: 2048,"));
     assertTrue(generated.contains("mcpServers: 128,"));
-    assertTrue(generated.contains("body?: FixtureCreate"));
+    assertContains(
+        generated,
+        """
+          'POST /api/widgets/optional': {
+            body?: FixtureCreate
+            response: void
+            responseType: 'void'
+          }
+        """);
+    assertTrue(generated.contains("'POST /api/widgets/optional': 'void',"));
     assertContains(
         generated,
         """
