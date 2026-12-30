@@ -2214,6 +2214,33 @@ describe('useAgentThreadController', () => {
     })
   })
 
+  it.each([
+    ['THREAD_STOPPED', 'ai.runtime.command.disabled.compaction.threadStopped'],
+    ['THREAD_BUSY', 'ai.runtime.command.disabled.compaction.threadBusy'],
+    ['OWNERSHIP_BARRIER', 'ai.runtime.command.disabled.compaction.ownershipBarrier'],
+    ['NO_RESOLVED_CONTEXT', 'ai.runtime.command.disabled.compaction.noResolvedContext'],
+    ['EXECUTION_UNSUPPORTED', 'ai.runtime.command.disabled.compaction.executionUnsupported'],
+    ['NOTHING_TO_COMPACT', 'ai.runtime.command.disabled.compaction.nothingToCompact'],
+    ['UNKNOWN_REASON', 'ai.runtime.action.compactUnavailable'],
+    ['XTHREAD_BUSY', 'ai.runtime.action.compactUnavailable'],
+    ['THREAD_BUSY_EXTRA', 'ai.runtime.action.compactUnavailable'],
+  ] as const)('localizes compaction conflict %s and preserves its detail', async (code, key) => {
+    const idle = threadFixture({ sessionId: '12' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(idle, { activeControlId: null }))
+    const detail = `thread cannot be compacted manually: ${code}.`
+    vi.mocked(harnessService.compactThread).mockRejectedValueOnce(
+      new ApiError(detail, 409, 'conflict', undefined, 'MANUAL_COMPACTION_UNAVAILABLE'),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper: clientWrapper(client) })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await result.current.compactThread() })
+    expect(harnessService.compactThread).toHaveBeenCalledTimes(1)
+    expect(result.current.conflict).toMatchObject({
+      reason: 'MANUAL_COMPACTION_UNAVAILABLE', detail: `${t(key)} (${detail})`,
+    })
+  })
+
   it('runs manual compaction with the bound Thread head, blocks busy, non-root and concurrent calls, and surfaces localized 409 conflict', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(threadFixture({ version: '7' }), { activeControlId: null }),

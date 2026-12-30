@@ -7,6 +7,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 import { ApplicationEventProvider } from '@/platform/app-events'
+import * as streams from '@/features/thread/runtime/thread-realtime/realtime-streams'
 import * as apiClient from '@/shared/api/client'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useHarnessThreadRealtime } from '@/features/thread/runtime/thread-realtime/useHarnessThreadRealtime'
@@ -311,18 +312,34 @@ describe('useHarnessThreadRealtime', () => {
 
   it('rejects late MODEL_DELTA after a durable terminal result and after the Entry lands', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const { result, rerender, sockets } = renderRealtime(client, { activeAssistantOutput: activeAssistantOutput() })
+    const frames: FrameRequestCallback[] = []
+    const raf = vi.fn((cb: FrameRequestCallback) => frames.push(cb))
+    const flush = () => act(() => { for (const cb of frames.splice(0)) cb(performance.now()) })
+    const output = activeAssistantOutput('93', { turnStartEntryId: '91', requestHeadEntryId: '92' })
+    const props = { activeAssistantOutput: output, schedulerOptions: { raf, caf: vi.fn() } }
+    const { result, rerender, sockets } = renderRealtime(client, props)
     sockets.openLatest()
+    const checkLate = (text: string) => {
+      const before = structuredClone(result.current.modelStream)
+      emitRealtime(sockets, realtime(2, text))
+      flush()
+      expect(raf).toHaveBeenCalledTimes(1)
+      expect(requestStreamCatchup).not.toHaveBeenCalled()
+      expect(result.current.modelStream).toEqual(before)
+    }
 
-    // 进行中的 delta 按正常方式叠加。
     emitRealtime(sockets, realtime(1, 'first'))
-    await waitFor(() => expect(result.current?.modelStream?.text).toBe('first'))
+    expect(raf).toHaveBeenCalledTimes(1)
+    expect(result.current.modelStream).toBeNull()
+    flush()
+    expect(result.current.modelStream?.text).toBe('first')
 
     // SUCCEEDED 到达（终止态，尚未有 Entry）：完整的持久投影会
     // 替换 overlay；迟到的 delta 永远不会追加到终止态输出。
     rerender({
+      ...props,
       activeAssistantOutput: {
-        ...activeAssistantOutput(),
+        ...output, sequence: '1',
         status: 'SUCCEEDED',
         contents: [{ type: 'text', text: 'first' }],
       },
@@ -331,16 +348,14 @@ describe('useHarnessThreadRealtime', () => {
       expect(result.current?.modelStream?.text).toBe('first'),
     )
     expect(result.current?.modelStream?.status).toBe('done')
-    emitRealtime(sockets, realtime(2, '-late-after-result'))
-    await waitFor(() =>
-      expect(result.current?.modelStream?.text).toBe('first'),
-    )
+    checkLate('-late-after-result')
 
     // FAILED 也是终止态栅栏：已完成的片段与错误详情保持分离；
     // status 为 'error'，绝不会是 'streaming'。
     rerender({
+      ...props,
       activeAssistantOutput: {
-        ...activeAssistantOutput(),
+        ...output, sequence: '1',
         status: 'FAILED',
         error: { code: 'TRANSIENT', message: 'boom' },
       },
@@ -349,23 +364,20 @@ describe('useHarnessThreadRealtime', () => {
     expect(result.current?.modelStream?.text).toBe('')
     expect(result.current?.modelStream?.errorCode).toBe('TRANSIENT')
     expect(result.current?.modelStream?.errorText).toBe('boom')
-    emitRealtime(sockets, realtime(2, '-late-after-error'))
-    await waitFor(() =>
-      expect(result.current?.modelStream?.text).toBe(''),
-    )
+    checkLate('-late-after-error')
 
     // Entry 落地：overlay 被清空，此后的迟到 delta 一律被拒绝。
     rerender({
+      ...props,
       activeAssistantOutput: {
-        ...activeAssistantOutput(),
+        ...output, sequence: '1',
         status: 'SUCCEEDED',
         contents: [{ type: 'text', text: 'first' }],
-        resultEntryId: 'e-9',
+        resultEntryId: '99',
       },
     })
     await waitFor(() => expect(result.current?.modelStream).toBeNull())
-    emitRealtime(sockets, realtime(2, '-late-after-entry'))
-    await waitFor(() => expect(result.current?.modelStream).toBeNull())
+    checkLate('-late-after-entry')
   })
 
   it('rejects late MODEL_DELTA for failed attempts in READY retry state without updating overlay or triggering gap recovery', async () => {
@@ -1299,23 +1311,25 @@ describe('useHarnessThreadRealtime', () => {
 
   it('clears the gap through the terminal projection path when a durable result arrives', async () => {
     vi.useFakeTimers()
+    const reconcile = vi.spyOn(streams, 'reconcileSnapshotStreams')
     try {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
       const invalidate = vi.spyOn(client, 'invalidateQueries')
-      const { result, rerender, sockets } = renderRealtime(client, {
-        activeAssistantOutput: activeAssistantOutput(),
-      })
+      const output = activeAssistantOutput('93', { turnStartEntryId: '91', requestHeadEntryId: '92' })
+      const { result, rerender, sockets } = renderRealtime(client, { activeAssistantOutput: output })
       sockets.openLatest()
+      const recovery = reconcile.mock.lastCall![0].modelRecoveryRef
 
-      // seq3 gap 记录后，持久化终态 typed output 到达（streaming 之外的
-      // terminal 分支）：非 streaming 投影无条件取代 overlay，并清空 gapRef。
       emitRealtime(sockets, realtime(3, 'missing'))
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(200)
+        await vi.advanceTimersByTimeAsync(0)
       })
+      expect(recovery.current?.firstGapSequence).toBe(3)
+      expect(requestStreamCatchup).toHaveBeenCalledTimes(1)
+      expect(invalidate).not.toHaveBeenCalled()
       rerender({
         activeAssistantOutput: {
-          ...activeAssistantOutput(),
+          ...output,
           status: 'SUCCEEDED',
           sequence: '2',
           contents: [{ type: 'text', text: 'durable done' }],
@@ -1325,13 +1339,14 @@ describe('useHarnessThreadRealtime', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(result.current?.modelStream).toMatchObject({ text: 'durable done', status: 'done' })
-      // 终态投影后 gap 已清空：再等一个恢复窗口，确认没有新的 refetch。
-      const callsAfterTerminal = invalidate.mock.calls.length
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(600)
-      })
-      expect(invalidate.mock.calls.length).toBeLessThanOrEqual(callsAfterTerminal + 1)
+      expect(recovery.current).toBeNull()
+      emitRealtime(sockets, checkpoint(3))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(invalidate).not.toHaveBeenCalled()
+      expect(requestStreamCatchup).toHaveBeenCalledTimes(1)
+      expect(result.current.modelStream).toMatchObject({ text: 'durable done', status: 'done' })
     } finally {
+      reconcile.mockRestore()
       vi.useRealTimers()
     }
   })
@@ -1576,35 +1591,37 @@ describe('useHarnessThreadRealtime', () => {
     expect(result.current.modelStream?.status).toBe('done')
   })
 
-  it('does not drop accumulated deltas when version/resync signal arrives before snapshot returns', async () => {
-    let frameCallback: FrameRequestCallback | null = null
-    const raf = vi.fn((cb: FrameRequestCallback) => {
-      frameCallback = cb
-      return 102
-    })
+  it.each(['resync', 'version'])('publishes the original pending frame once after %s', signal => {
+    const raf = vi.fn((_cb: FrameRequestCallback) => 102)
     const caf = vi.fn()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
-    const { result, sockets } = renderRealtime(client, {
-      activeAssistantOutput: activeAssistantOutput(),
+    const props = {
+      version: '42', invocations: [], generationFailures: [],
+      activeAssistantOutput: activeAssistantOutput('93', { turnStartEntryId: '91', requestHeadEntryId: '92' }),
       schedulerOptions: { raf, caf },
+    }
+    const published = vi.fn()
+    const { result, sockets, rerender } = renderRealtime(client, props, state => {
+      if (state.modelStream) published(state.modelStream)
     })
-    sockets.openLatest()
-
-    // 发送流式 delta，帧已调度但尚未触发
-    emitRealtime(sockets, realtime(1, 'streaming text'))
+    const socket = sockets.openLatest()
+    emitRealtime(sockets, realtime(1, 'streaming '))
+    emitRealtime(sockets, realtime(2, 'text'))
+    expect(raf).toHaveBeenCalledTimes(1)
+    const frame = raf.mock.calls[0]![0]
+    if (signal === 'resync') {
+      act(() => socket.emitServer({ type: 'resync', resource: threadResource }))
+    } else {
+      rerender({ ...props, version: '43' })
+    }
     expect(result.current.modelStream).toBeNull()
-
-    // 已累积的 delta 帧在没有 snapshot HTTP 的情况下仍正常发布。
+    expect(published).not.toHaveBeenCalled()
+    expect(caf).not.toHaveBeenCalled()
+    act(() => frame(performance.now()))
+    expect(published).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: 'streaming text', sequence: 2 }))
+    expect(raf).toHaveBeenCalledTimes(1)
     expect(invalidateSpy).not.toHaveBeenCalled()
-
-    // 重点审查验证：durable snapshot 由共享同步器接管，不能 cancel 已累积的 delta 帧
-    // 待帧触发时，已累积内容必须正常发布到 React state
-    act(() => {
-      frameCallback!(performance.now())
-    })
-    expect(result.current.modelStream?.text).toBe('streaming text')
-    expect(result.current.modelStream?.sequence).toBe(1)
   })
 
   it('does not rollback un-published latest ref when intermediate unrelated render repeats same snapshot', () => {

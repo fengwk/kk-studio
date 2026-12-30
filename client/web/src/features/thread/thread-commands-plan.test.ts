@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildMessageBatchPlan,
   type CommandBatchPlan,
@@ -70,7 +70,27 @@ function plan(
 }
 
 describe('turn submission identity', () => {
-  it('keeps identity stable for the same immutable content and branch intent', () => {
+  it('allocates one key per independent plan for identical inputs', () => {
+    const firstKey = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    const secondKey = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef'
+    const createCommandId = vi.fn<() => string>().mockReturnValueOnce(firstKey).mockReturnValueOnce(secondKey)
+    const input = {
+      thread: thread({
+        threadId: '11', rootThreadId: '11', sessionId: '12', headEntryId: '13',
+        branchSettings: settings({ agentId: '14' }),
+      }),
+      draft: draftOf({ agentId: '14' }),
+      parts: [createTextPart('hello')],
+      createCommandId,
+    }
+    const first = buildMessageBatchPlan(input)
+    const second = buildMessageBatchPlan(input)
+    expect(createCommandId).toHaveBeenCalledTimes(2)
+    expect(first.idempotencyKey).toBe(firstKey)
+    expect(second).toStrictEqual({ ...first, idempotencyKey: secondKey })
+  })
+
+  it('preserves the injected key and immutable start payload', () => {
     const first = plan()
     const second = plan()
     expect(second).toStrictEqual(first)
@@ -83,7 +103,7 @@ describe('turn submission identity', () => {
     })
   })
 
-  it('changes identity when content, target draft, or Thread changes', () => {
+  it('reflects changes to content, agent and destination in the payload and target', () => {
     const original = plan()
     expect(plan({ parts: partsOf(createTextPart('changed')) }).turnRequest.contents)
       .not.toEqual(original.turnRequest.contents)
