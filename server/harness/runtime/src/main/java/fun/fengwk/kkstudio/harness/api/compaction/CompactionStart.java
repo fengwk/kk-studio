@@ -1,17 +1,16 @@
 package fun.fengwk.kkstudio.harness.api.compaction;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** Durable metadata for a parent COMPACTION_START coordination span. */
 public record CompactionStart(
     CompactionMode mode,
     CompactionTrigger trigger,
-    UUID cutEntryId,
-    UUID childThreadId,
-    UUID joinInvocationId) {
+    Long cutEntryId,
+    Long childThreadId,
+    Long joinInvocationId) {
 
-  public static CompactionStart pending(CompactionTrigger trigger, UUID cutEntryId) {
+  public static CompactionStart pending(CompactionTrigger trigger, Long cutEntryId) {
     return new CompactionStart(CompactionMode.SUMMARY, trigger, cutEntryId, null, null);
   }
 

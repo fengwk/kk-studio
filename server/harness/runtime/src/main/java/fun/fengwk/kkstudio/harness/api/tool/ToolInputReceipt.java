@@ -10,7 +10,7 @@ import java.util.UUID;
  * <p>回执只解决“结果尚未进入 Entry 时的重试与崩溃恢复”，因此不保存问卷或答案：答案本身是 ToolResult，问卷原文在 Assistant ToolCall。它只允许出现在
  * SUCCEEDED 且 result 非空的调用上；attempt 为 0（人工作答不是执行）且不携带 approval（问卷不能授权工具）。
  */
-public record ToolInputReceipt(UUID submissionId, UUID actorId, Instant acceptedAt) {
+public record ToolInputReceipt(UUID submissionId, Long actorId, Instant acceptedAt) {
 
   public ToolInputReceipt {
     submissionId = Objects.requireNonNull(submissionId, "submissionId");
@@ -19,7 +19,7 @@ public record ToolInputReceipt(UUID submissionId, UUID actorId, Instant accepted
   }
 
   /** 该回执是否由给定的提交身份与操作者 UUID 重试而来（答案比较由调用方按规范化结构完成）。 */
-  public boolean replays(UUID candidateSubmissionId, UUID candidateActorId) {
+  public boolean replays(UUID candidateSubmissionId, Long candidateActorId) {
     return submissionId.equals(candidateSubmissionId) && actorId.equals(candidateActorId);
   }
 }

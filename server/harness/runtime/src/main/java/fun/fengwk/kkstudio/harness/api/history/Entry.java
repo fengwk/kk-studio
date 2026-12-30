@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Session Entry Tree 上不可变的追加节点。
@@ -10,7 +9,7 @@ import java.util.UUID;
  * <p>ROOT 没有 parent，其他 Entry 必须指向同一 Session 内的一个 parent Entry。
  */
 public record Entry(
-    UUID id, UUID sessionId, UUID parentEntryId, EntryPayload payload, Instant createdAt) {
+    Long id, Long sessionId, Long parentEntryId, EntryPayload payload, Instant createdAt) {
 
   public Entry {
     Objects.requireNonNull(id, "id");

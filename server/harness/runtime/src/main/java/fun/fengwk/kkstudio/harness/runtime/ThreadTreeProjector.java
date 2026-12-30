@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -11,7 +10,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 执行树窄摘要的读取：按不可变 {@code rootThreadId} 取同根全部 Thread 并投影为 {@link ThreadTreeNode}。
@@ -29,7 +27,7 @@ final class ThreadTreeProjector {
   }
 
   /** 目标 Thread 所属执行树；目标不存在抛 not-found，兄弟顺序为 {@code createdAt} 再 UUID。 */
-  List<ThreadTreeNode> project(UUID threadId) {
+  List<ThreadTreeNode> project(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.readSnapshot(
         tx -> {
@@ -58,7 +56,7 @@ final class ThreadTreeProjector {
     }
     nodes.sort(
         Comparator.comparing((ThreadTreeNode node) -> node.thread().createdAt())
-            .thenComparing(node -> node.thread().id(), UuidOrder.COMPARATOR));
+            .thenComparing(node -> node.thread().id()));
     return List.copyOf(nodes);
   }
 }

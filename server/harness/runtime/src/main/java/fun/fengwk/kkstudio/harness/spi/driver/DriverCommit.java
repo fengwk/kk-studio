@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Runtime 提供给 Driver 的事务内历史提交端口。
@@ -15,7 +14,7 @@ import java.util.UUID;
  */
 public interface DriverCommit extends DriverStorage {
 
-  UUID nextId();
+  long nextId();
 
   Instant now();
 

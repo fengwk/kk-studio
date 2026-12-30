@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** 全部 terminal 的 Tool sibling 批次写入历史；正常推进与 Stop 共用同一实现。 */
 public final class ToolBatchHistory {
@@ -36,20 +35,20 @@ public final class ToolBatchHistory {
       LockedDriverState driverState,
       List<ToolInvocation> siblings,
       Instant now) {
-    UUID sessionId = path.root().sessionId();
-    UUID turnStartEntryId =
+    Long sessionId = path.root().sessionId();
+    Long turnStartEntryId =
         path.openTurnStart()
             .orElseThrow(() -> new IllegalStateException("tool batch requires an open TURN_START"))
             .id();
     ImageInputTier imageInputTier =
         driverState.requireImageInputTier("tool batch for thread " + thread.id());
-    UUID parentId = path.head().id();
+    Long parentId = path.head().id();
     for (ToolInvocation sibling : siblings) {
       parentId =
           ToolOutcomeAppender.append(tx, sessionId, parentId, sibling, imageInputTier, now)
               .headEntryId();
     }
-    UUID turnEndId = tx.nextId();
+    Long turnEndId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(

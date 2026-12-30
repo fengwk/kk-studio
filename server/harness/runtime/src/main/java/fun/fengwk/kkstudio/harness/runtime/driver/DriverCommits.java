@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 把已打开的 store transaction 适配为 Driver 回调使用的 {@link DriverCommit}。
@@ -29,9 +28,9 @@ public final class DriverCommits {
   public static void installAccepted(
       HarnessStore.Transaction tx,
       AgentDriver driver,
-      UUID threadId,
-      UUID startId,
-      UUID headId,
+      Long threadId,
+      Long startId,
+      Long headId,
       TurnResolution.Accepted accepted) {
     List<DriverWorkRequest> requests =
         List.copyOf(
@@ -85,7 +84,7 @@ public final class DriverCommits {
 
   /** 采用 Driver 声明的新 head：公共 Assistant 追加器可能已在同一事务内推进，此时只接受精确相同的 head，不能覆盖其版本。 */
   public static ThreadState adoptHead(
-      HarnessStore.Transaction tx, ThreadState thread, UUID head, Instant now) {
+      HarnessStore.Transaction tx, ThreadState thread, Long head, Instant now) {
     ThreadState current = tx.threads().find(thread.id()).orElseThrow();
     if (current.headEntryId().equals(head)) {
       return current;
@@ -106,7 +105,7 @@ public final class DriverCommits {
 
   private record Commit(HarnessStore.Transaction tx, String driverId) implements DriverCommit {
     @Override
-    public UUID nextId() {
+    public long nextId() {
       return tx.nextId();
     }
 

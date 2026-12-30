@@ -16,7 +16,7 @@ import java.util.UUID;
 public record NotificationPayload(
     UUID notificationId,
     NotificationKind kind,
-    UUID sourceThreadId,
+    Long sourceThreadId,
     @Nullable JobReceipt job,
     @Nullable TaskBudget budget)
     implements EntryPayload {

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -16,8 +17,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * open Turn 的历史 normalization 唯一实现，并回答该 open Turn 能否按 STOPPED 关闭（{@link #stopClose}）：不能就必须按 history
@@ -36,7 +35,7 @@ public final class HistoryNormalization {
    *
    * @param idAllocator 与调用方事务一致的 Entry ID 分配器
    */
-  public static List<Entry> suffix(EntryPath sourcePath, Supplier<UUID> idAllocator, Instant now) {
+  public static List<Entry> suffix(EntryPath sourcePath, IdGenerator idAllocator, Instant now) {
     Objects.requireNonNull(sourcePath, "sourcePath");
     Objects.requireNonNull(idAllocator, "idAllocator");
     Objects.requireNonNull(now, "now");
@@ -45,14 +44,14 @@ public final class HistoryNormalization {
       return List.of();
     }
     Entry turn = openTurn.start();
-    UUID sessionId = sourcePath.root().sessionId();
+    Long sessionId = sourcePath.root().sessionId();
     List<Entry> suffix = new ArrayList<>();
-    UUID parentId = sourcePath.head().id();
+    Long parentId = sourcePath.head().id();
     Entry assistant = openTurn.assistantResult();
     if (assistant != null) {
       List<ToolCallMessageContent> calls = openTurn.toolCalls();
       for (int callIndex = openTurn.toolResultCount(); callIndex < calls.size(); callIndex++) {
-        UUID entryId = idAllocator.get();
+        Long entryId = idAllocator.nextId();
         suffix.add(
             new Entry(
                 entryId,
@@ -64,7 +63,7 @@ public final class HistoryNormalization {
         parentId = entryId;
       }
     }
-    UUID turnEndId = idAllocator.get();
+    Long turnEndId = idAllocator.nextId();
     suffix.add(
         new Entry(
             turnEndId,

@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 当前分类所需的 Entry 事实，不携带历史消息、计数或持久化快照。
@@ -46,7 +45,7 @@ public record EntryCurrentState(
   }
 
   /** 尾部有效边界是续写回合或续写压缩，且该边界由此 Thread 创建；共享历史不能触发续写。 */
-  public boolean continuationDue(UUID threadId) {
+  public boolean continuationDue(Long threadId) {
     return switch (headIgnoringTrailingControlEntries.payload()) {
       case TurnEndPayload end -> end.continueModel() && ownedBy(referencedTurnStartEntry, threadId);
       case CompactionEndPayload end -> end.continueModel()
@@ -55,7 +54,7 @@ public record EntryCurrentState(
     };
   }
 
-  private static boolean ownedBy(Entry start, UUID threadId) {
+  private static boolean ownedBy(Entry start, Long threadId) {
     return start != null
         && start.payload() instanceof HistoryStartPayload source
         && threadId.equals(source.ownerThreadId());

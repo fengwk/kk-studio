@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -36,6 +37,10 @@ final class SubagentTasks {
 
   private SubagentTasks() {}
 
+  private static UUID inputKey(SubagentTaskRequest request) {
+    return CommandKeyKind.SUBAGENT_INPUT.forInvocation(request.invocationId());
+  }
+
   /** 按 Join 或子 Thread 上幂等键等于 invocationId 的命令回放已接受的委派；不要求父仍活动。 */
   static Optional<SubagentTaskReceipt> replay(
       HarnessStore.Transaction tx, SubagentTaskRequest request) {
@@ -51,7 +56,9 @@ final class SubagentTasks {
       return Optional.empty();
     }
     var saved =
-        tx.commands().findByIdempotencyKey(request.resumeThreadId(), request.invocationId());
+        tx.commands()
+            .findByIdempotencyKey(
+                request.resumeThreadId(), CommandKeyKind.SUBAGENT_INPUT, inputKey(request));
     if (saved.isEmpty()) {
       return Optional.empty();
     }
@@ -73,7 +80,7 @@ final class SubagentTasks {
   static Optional<SubagentTaskReceipt> append(
       HarnessStore.Transaction tx,
       SubagentTaskRequest request,
-      Map<UUID, ThreadState> locked,
+      Map<Long, ThreadState> locked,
       DriverRegistry drivers) {
     Optional<SubagentTaskReceipt> replayed = replay(tx, request);
     if (replayed.isPresent()) {
@@ -87,7 +94,7 @@ final class SubagentTasks {
   static SubagentTaskReceipt start(
       HarnessStore.Transaction tx,
       SubagentTaskStart start,
-      Map<UUID, ThreadState> locked,
+      Map<Long, ThreadState> locked,
       DriverRegistry drivers) {
     SubagentTaskRequest request = start.request();
     Optional<SubagentTaskReceipt> replayed = replay(tx, request);
@@ -103,7 +110,7 @@ final class SubagentTasks {
   }
 
   private static ThreadState resolveResumeChild(
-      SubagentTaskRequest request, Map<UUID, ThreadState> locked) {
+      SubagentTaskRequest request, Map<Long, ThreadState> locked) {
     if (request.resumeThreadId() == null) {
       return null;
     }
@@ -119,7 +126,7 @@ final class SubagentTasks {
       HarnessStore.Transaction tx,
       SubagentTaskRequest request,
       ThreadState child,
-      Map<UUID, ThreadState> locked,
+      Map<Long, ThreadState> locked,
       DriverRegistry drivers) {
     if (child == null) {
       return Optional.empty();
@@ -159,7 +166,16 @@ final class SubagentTasks {
         new UserMessageCommandPayload(AgentMessage.user(request.prompt()), active, null, null);
     String commandHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     Instant now = tx.now();
-    ThreadInputs.accept(tx, child, payload, request.invocationId(), commandHash, null, false, now);
+    ThreadInputs.accept(
+        tx,
+        child,
+        payload,
+        CommandKeyKind.SUBAGENT_INPUT,
+        inputKey(request),
+        commandHash,
+        null,
+        false,
+        now);
     ThreadJoin job = live.get();
     return Optional.of(new SubagentTaskReceipt(child.id(), job.invocationId(), job.title(), true));
   }
@@ -168,10 +184,10 @@ final class SubagentTasks {
       HarnessStore.Transaction tx,
       SubagentTaskStart start,
       ThreadState resumed,
-      Map<UUID, ThreadState> locked,
+      Map<Long, ThreadState> locked,
       DriverRegistry drivers) {
     SubagentTaskRequest request = start.request();
-    UUID parentId = request.parentThreadId();
+    Long parentId = request.parentThreadId();
     ThreadState parent = locked.get(parentId);
     if (parent == null) {
       throw new SubagentTaskRejectedException("join parent does not exist");
@@ -209,9 +225,9 @@ final class SubagentTasks {
     if (creating) {
       title = request.title();
       String sessionName = Names.normalize(title);
-      UUID sessionId = tx.nextId();
+      Long sessionId = tx.nextId();
       tx.sessions().insert(new Session(sessionId, sessionName, now));
-      UUID rootEntryId = tx.nextId();
+      Long rootEntryId = tx.nextId();
       tx.entries()
           .insert(
               new Entry(
@@ -252,7 +268,15 @@ final class SubagentTasks {
     String commandHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     ThreadCommand command =
         ThreadInputs.accept(
-            tx, thread, payload, request.invocationId(), commandHash, null, false, now);
+            tx,
+            thread,
+            payload,
+            CommandKeyKind.SUBAGENT_INPUT,
+            inputKey(request),
+            commandHash,
+            null,
+            false,
+            now);
     ThreadJoin join =
         new ThreadJoin(
             request.invocationId(),
@@ -273,7 +297,7 @@ final class SubagentTasks {
     return new SubagentTaskReceipt(thread.id(), join.invocationId(), join.title(), false);
   }
 
-  private static void requireOwnedSubagent(ThreadState child, UUID parentId) {
+  private static void requireOwnedSubagent(ThreadState child, Long parentId) {
     if (child.kind() != ThreadKind.SUBAGENT || !Objects.equals(child.parentThreadId(), parentId)) {
       throw new SubagentTaskRejectedException("subagent thread does not belong to this parent");
     }

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.tool;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 提供给 Tool 执行的 durable 上下文环境。
@@ -18,12 +17,13 @@ import java.util.UUID;
  * </ul>
  */
 public record ToolExecutionContext(
-    UUID invocationId,
-    UUID threadId,
-    UUID rootSessionId,
+    Long invocationId,
+    Long threadId,
+    Long rootSessionId,
     Instant executedAt,
     TurnMediaCapabilities mediaCapabilities,
-    Optional<BoundEnvironment> environment) {
+    Optional<BoundEnvironment> environment,
+    Long taskChildThreadId) {
 
   public ToolExecutionContext {
     Objects.requireNonNull(invocationId, "invocationId");

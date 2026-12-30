@@ -19,14 +19,14 @@ import java.util.UUID;
  * root 回执均为 null。
  */
 public record StoppedThreadReceipt(
-    UUID threadId,
+    Long threadId,
     UUID stopRequestId,
-    UUID stopBoundaryEntryId,
+    Long stopBoundaryEntryId,
     int cancelledCommandCount,
     List<CancelledThreadInput> cancelledInputs,
     JobCancelReason cancelReason,
-    @Nullable UUID actorId,
-    @Nullable UUID controlId) {
+    @Nullable Long actorId,
+    @Nullable Long controlId) {
 
   public StoppedThreadReceipt {
     threadId = Objects.requireNonNull(threadId, "threadId");

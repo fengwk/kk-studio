@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 单调用冻结环境、调用状态及数据库时间下的 Work 可领取性和下一时间边界。
@@ -12,7 +11,7 @@ import java.util.UUID;
  * <p>环境名称和连接状态由上层环境服务判断。
  */
 public record EnvironmentToolWait(
-    UUID invocationId,
+    Long invocationId,
     EnvironmentId environmentId,
     boolean invocationReady,
     boolean workAvailable,

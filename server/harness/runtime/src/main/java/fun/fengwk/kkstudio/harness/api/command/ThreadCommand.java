@@ -21,30 +21,84 @@ import java.util.UUID;
  * stopRequestId} 是取消它的那次 Stop 的 stopRequestId（queued-only receipt 的幂等键）。
  */
 public record ThreadCommand(
-    UUID threadId,
+    Long threadId,
     long sequence,
     ThreadCommandType type,
     @Nullable ThreadCommandPayload payload,
     UUID idempotencyKey,
     String requestHash,
-    UUID appliedEntryId,
+    Long appliedEntryId,
     UUID stopRequestId,
     Instant cancelledAt,
     Instant createdAt,
-    UUID submittedBy) {
+    Long submittedBy,
+    CommandKeyKind keyKind) {
+
+  public ThreadCommand(
+      Long threadId,
+      long sequence,
+      ThreadCommandType type,
+      ThreadCommandPayload payload,
+      UUID idempotencyKey,
+      String requestHash,
+      Long appliedEntryId,
+      UUID stopRequestId,
+      Instant cancelledAt,
+      Instant createdAt,
+      Long submittedBy) {
+    this(
+        threadId,
+        sequence,
+        type,
+        payload,
+        idempotencyKey,
+        requestHash,
+        appliedEntryId,
+        stopRequestId,
+        cancelledAt,
+        createdAt,
+        submittedBy,
+        CommandKeyKind.EXTERNAL);
+  }
 
   /** 以 payload 推导类型的便捷构造；payload 缺失时由 canonical 构造拒绝。 */
   public ThreadCommand(
-      UUID threadId,
+      Long threadId,
       long sequence,
       ThreadCommandPayload payload,
       UUID idempotencyKey,
       String requestHash,
-      UUID appliedEntryId,
+      Long appliedEntryId,
       UUID stopRequestId,
       Instant cancelledAt,
       Instant createdAt,
-      UUID submittedBy) {
+      Long submittedBy) {
+    this(
+        threadId,
+        sequence,
+        payload,
+        idempotencyKey,
+        requestHash,
+        appliedEntryId,
+        stopRequestId,
+        cancelledAt,
+        createdAt,
+        submittedBy,
+        CommandKeyKind.EXTERNAL);
+  }
+
+  public ThreadCommand(
+      Long threadId,
+      long sequence,
+      ThreadCommandPayload payload,
+      UUID idempotencyKey,
+      String requestHash,
+      Long appliedEntryId,
+      UUID stopRequestId,
+      Instant cancelledAt,
+      Instant createdAt,
+      Long submittedBy,
+      CommandKeyKind keyKind) {
     this(
         threadId,
         sequence,
@@ -56,17 +110,18 @@ public record ThreadCommand(
         stopRequestId,
         cancelledAt,
         createdAt,
-        submittedBy);
+        submittedBy,
+        keyKind);
   }
 
   /** 不带用户提交者的便捷构造，例如系统通知命令。 */
   public ThreadCommand(
-      UUID threadId,
+      Long threadId,
       long sequence,
       ThreadCommandPayload payload,
       UUID idempotencyKey,
       String requestHash,
-      UUID appliedEntryId,
+      Long appliedEntryId,
       UUID stopRequestId,
       Instant cancelledAt,
       Instant createdAt) {
@@ -90,6 +145,7 @@ public record ThreadCommand(
     }
     type = Objects.requireNonNull(type, "type");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+    Objects.requireNonNull(keyKind, "keyKind");
     requestHash = Sha256.requireHex(requestHash, "requestHash");
     if (appliedEntryId != null && stopRequestId != null) {
       throw new IllegalArgumentException(
@@ -133,7 +189,7 @@ public record ThreadCommand(
    * QUEUED 状态的 command 可被 markApplied；{@code appliedEntryId} 不得为 null。用户输入/配置引用其 TURN_START
    * Entry，通知引用自身的 NOTIFICATION Entry。
    */
-  public ThreadCommand markApplied(UUID appliedEntryId) {
+  public ThreadCommand markApplied(Long appliedEntryId) {
     if (state() != ThreadCommandState.QUEUED) {
       throw new IllegalStateException("only QUEUED commands can be marked applied");
     }
@@ -149,7 +205,8 @@ public record ThreadCommand(
         null,
         null,
         createdAt,
-        submittedBy);
+        submittedBy,
+        keyKind);
   }
 
   /**
@@ -173,6 +230,7 @@ public record ThreadCommand(
         stopRequestId,
         cancelledAt,
         createdAt,
-        submittedBy);
+        submittedBy,
+        keyKind);
   }
 }

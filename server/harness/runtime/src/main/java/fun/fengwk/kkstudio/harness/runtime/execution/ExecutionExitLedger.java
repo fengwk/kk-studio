@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
@@ -51,13 +50,13 @@ public final class ExecutionExitLedger {
   /** 登记一次尚未退出的本地或远端执行。重复登记相同身份是幂等的。 */
   public static ExecutionExitFact register(
       HarnessStore.Transaction tx,
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId) {
     return register(
         tx,
@@ -80,15 +79,15 @@ public final class ExecutionExitLedger {
    */
   public static ExecutionExitFact register(
       HarnessStore.Transaction tx,
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
-      UUID turnStartEntryId) {
+      Long turnStartEntryId) {
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     return register(
         tx,
@@ -108,12 +107,12 @@ public final class ExecutionExitLedger {
   /** Persist the exact wire capability before an INVOKE can be sent. */
   public static ExecutionExitFact registerCapability(
       HarnessStore.Transaction tx,
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       String capability) {
     return register(
@@ -133,20 +132,20 @@ public final class ExecutionExitLedger {
 
   private static ExecutionExitFact register(
       HarnessStore.Transaction tx,
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
-      UUID turnStartEntryId,
+      Long turnStartEntryId,
       boolean explicitAssociation,
       String capability) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
-    UUID association = turnStartEntryId;
+    Long association = turnStartEntryId;
     if (kind == ExecutionExitKind.REMOTE) {
       ExecutionExitFact parent =
           tx.exits()
@@ -159,7 +158,7 @@ public final class ExecutionExitLedger {
       association = parent.turnStartEntryId();
     }
     if (association != null) {
-      UUID validatedAssociation = association;
+      Long validatedAssociation = association;
       Entry start =
           tx.entries()
               .find(validatedAssociation)
@@ -240,23 +239,23 @@ public final class ExecutionExitLedger {
   }
 
   /** 当前 Thread 是否仍有未确认退出的具体执行。查询不依赖 Invocation 行是否还在。 */
-  public static boolean hasUnconfirmed(HarnessStore.Transaction tx, UUID threadId) {
+  public static boolean hasUnconfirmed(HarnessStore.Transaction tx, Long threadId) {
     return !Objects.requireNonNull(tx, "tx").exits().loadUnconfirmed(threadId).isEmpty();
   }
 
   /** 当前 Thread 是否仍有只有放弃、尚无真实退出证据的具体执行。 */
-  public static boolean hasAbandoned(HarnessStore.Transaction tx, UUID threadId) {
+  public static boolean hasAbandoned(HarnessStore.Transaction tx, Long threadId) {
     return !Objects.requireNonNull(tx, "tx").exits().loadAbandoned(threadId).isEmpty();
   }
 
   /** 在确认事务的第一个操作中锁定执行树、祖先 Session 与 Thread。确认失败或 Thread 未停止时，这些锁不产生额外写入。 */
-  public static void lockAncestorChain(HarnessStore.Transaction tx, UUID threadId) {
+  public static void lockAncestorChain(HarnessStore.Transaction tx, Long threadId) {
     Objects.requireNonNull(tx, "tx");
     ThreadTreeLocks.lockForThread(tx, threadId);
-    List<UUID> chain = tx.threads().findAncestorChain(threadId);
+    List<Long> chain = tx.threads().findAncestorChain(threadId);
     List<ThreadState> snapshots = new ArrayList<>();
-    Set<UUID> sessionIds = new LinkedHashSet<>();
-    for (UUID ancestorId : chain) {
+    Set<Long> sessionIds = new LinkedHashSet<>();
+    for (Long ancestorId : chain) {
       ThreadState ancestor = tx.threads().find(ancestorId).orElse(null);
       if (ancestor == null) {
         break;
@@ -264,11 +263,11 @@ public final class ExecutionExitLedger {
       snapshots.add(ancestor);
       sessionIds.add(ancestor.sessionId());
     }
-    for (UUID sessionId : sessionIds.stream().sorted(UuidOrder.COMPARATOR).toList()) {
+    for (Long sessionId : sessionIds.stream().sorted().toList()) {
       tx.sessions().lockForKeyShare(sessionId);
     }
     snapshots.stream()
-        .sorted((left, right) -> UuidOrder.COMPARATOR.compare(left.id(), right.id()))
+        .sorted((left, right) -> left.id().compareTo(right.id()))
         .forEach(snapshot -> tx.threads().lock(snapshot.id()));
   }
 
@@ -278,7 +277,7 @@ public final class ExecutionExitLedger {
    * <p>不进入 {@link #settleClosedTurn} 或任何祖先/父 Thread 结算，因此快路径不会因 Join 逻辑反向获取树锁。
    */
   public static void advanceFastPath(
-      HarnessStore.Transaction tx, UUID threadId, Confirmation confirmation) {
+      HarnessStore.Transaction tx, Long threadId, Confirmation confirmation) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(confirmation, "confirmation");
     if (!confirmation.changed()) {
@@ -298,7 +297,7 @@ public final class ExecutionExitLedger {
    */
   public static void advanceAfterConfirmation(
       HarnessStore.Transaction tx,
-      UUID threadId,
+      Long threadId,
       Confirmation confirmation,
       DriverRegistry drivers) {
     Objects.requireNonNull(tx, "tx");
@@ -351,7 +350,7 @@ public final class ExecutionExitLedger {
   }
 
   /** 只有源命令已应用、可在后续处理中结算的 Join 才需要 THREAD wake；未应用源命令不得抢先唤醒。 */
-  private static boolean hasActionableIncompleteJoin(HarnessStore.Transaction tx, UUID threadId) {
+  private static boolean hasActionableIncompleteJoin(HarnessStore.Transaction tx, Long threadId) {
     for (ThreadJoin join : tx.joins().loadIncomplete(threadId)) {
       ThreadCommand source =
           tx.commands().find(join.childThreadId(), join.sourceCommandSequence()).orElse(null);
@@ -417,7 +416,7 @@ public final class ExecutionExitLedger {
     }
     // 正常关闭与退出补结算共用 Driver 的 finalAnswerEntry 规则；尾部关系由 Driver 声明而非核心按 Driver 名或展示键猜测。
     List<Entry> turnEntries = path.entries().subList(startIndex + 1, terminalIndex);
-    UUID finalAnswerEntryId =
+    Long finalAnswerEntryId =
         turn.identity() == null
             ? FinalAnswerEntry.resolve(end.outcome(), end.continueModel(), turnEntries)
             : drivers
@@ -429,10 +428,10 @@ public final class ExecutionExitLedger {
   }
 
   private static void settleStoppedAncestors(
-      HarnessStore.Transaction tx, UUID threadId, DriverRegistry drivers) {
+      HarnessStore.Transaction tx, Long threadId, DriverRegistry drivers) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
-    for (UUID ancestorId : tx.threads().findAncestorChain(threadId)) {
+    for (Long ancestorId : tx.threads().findAncestorChain(threadId)) {
       ThreadState thread = tx.threads().find(ancestorId).orElse(null);
       if (thread == null || !thread.executionControl().isStopped()) {
         return;

@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Thread 当前 generation 的公共快照投影。
@@ -16,15 +15,15 @@ import java.util.UUID;
  * 实现私有类型。底层协议与诊断细节仅保留在 Driver 私有状态中。
  */
 public record GenerationProjection(
-    UUID generationId,
-    UUID turnStartEntryId,
-    UUID requestHeadEntryId,
+    Long generationId,
+    Long turnStartEntryId,
+    Long requestHeadEntryId,
     GenerationStatus status,
     int attempt,
     long sequence,
     List<AgentMessageContent> outputContents,
     AssistantError error,
-    UUID resultEntryId,
+    Long resultEntryId,
     Instant createdAt,
     Instant updatedAt,
     List<FailureProjection> failures,
@@ -40,15 +39,15 @@ public record GenerationProjection(
       String detailsJson) {}
 
   public GenerationProjection(
-      UUID generationId,
-      UUID turnStartEntryId,
-      UUID requestHeadEntryId,
+      Long generationId,
+      Long turnStartEntryId,
+      Long requestHeadEntryId,
       GenerationStatus status,
       int attempt,
       long sequence,
       List<AgentMessageContent> outputContents,
       AssistantError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       Instant createdAt,
       Instant updatedAt,
       List<FailureProjection> failures) {

@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 父 Thread 一次压缩协调的起点（非 Turn 边界）：冻结摘要切分或原生压缩请求与执行身份。
@@ -13,14 +12,14 @@ import java.util.UUID;
  * 之间只保存协调结果事实（COMPACTION 摘要、NATIVE_COMPACTION 或 ASSISTANT_ERROR）。
  */
 public record CompactionStartPayload(
-    CompactionStart compaction, BranchSettings settings, UUID ownerThreadId, TurnIdentity identity)
+    CompactionStart compaction, BranchSettings settings, Long ownerThreadId, TurnIdentity identity)
     implements EntryPayload, HistoryStartPayload {
 
   /** Constructs an executable coordination boundary; identity is mandatory. */
   public static CompactionStartPayload execution(
       CompactionStart compaction,
       BranchSettings settings,
-      UUID ownerThreadId,
+      Long ownerThreadId,
       TurnIdentity identity) {
     return new CompactionStartPayload(
         compaction, settings, ownerThreadId, Objects.requireNonNull(identity, "identity"));

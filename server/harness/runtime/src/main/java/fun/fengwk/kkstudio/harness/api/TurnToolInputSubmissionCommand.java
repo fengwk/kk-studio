@@ -14,10 +14,10 @@ import java.util.UUID;
  * the same answers.
  */
 public record TurnToolInputSubmissionCommand(
-    UUID threadId,
-    UUID actorId,
-    UUID controlId,
-    UUID questionId,
+    Long threadId,
+    Long actorId,
+    Long controlId,
+    Long questionId,
     UUID submissionId,
     boolean declined,
     List<List<String>> answers) {

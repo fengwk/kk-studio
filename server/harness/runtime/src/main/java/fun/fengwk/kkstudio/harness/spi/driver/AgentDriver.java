@@ -46,9 +46,9 @@ public interface AgentDriver {
   }
 
   /** 批量读取各 Thread 的存活私有执行（按 threadId 键）；默认逐个回退，访问数据库的 Driver 应覆盖为批量查询。 */
-  default Map<UUID, DriverExecution> liveExecutions(
+  default Map<Long, DriverExecution> liveExecutions(
       DriverStorage storage, List<ThreadState> threads) {
-    Map<UUID, DriverExecution> result = new HashMap<>();
+    Map<Long, DriverExecution> result = new HashMap<>();
     for (ThreadState thread : threads) {
       liveExecution(storage, thread).ifPresent(execution -> result.put(thread.id(), execution));
     }
@@ -86,7 +86,7 @@ public interface AgentDriver {
    * <p>参数是 {@link DriverStopResult#executionIds()} 中的执行身份；实现不得抛出异常来改变 Stop 结果，Runtime 只在边界记录失败。默认
    * no-op。
    */
-  default void cancelWork(UUID executionId) {}
+  default void cancelWork(Long executionId) {}
 
   /**
    * 停机时在事务外调用：不再接收 Work，放弃本节点仍在运行的执行并释放 claim，由接手的节点恢复。
@@ -100,7 +100,7 @@ public interface AgentDriver {
    *
    * <p>在 Command 已锁定、ToolInvocation 未锁定前调用；实现只使用调用方事务，不删除任何事实。默认无私有状态。
    */
-  default List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
+  default List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<Long> threadIds) {
     return List.of();
   }
 
@@ -110,7 +110,7 @@ public interface AgentDriver {
    * <p>必须在 Thread 行删除前完成；实现不得重新解释删除顺序。默认无私有状态。
    */
   default void deleteLockedThreadState(
-      DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {}
+      DriverStorage storage, List<Long> threadIds, List<WorkTarget> lockedWorkTargets) {}
 
   /** Native compaction advisory: inspect only the supplied history and private read view. */
   default ManualCompactionAvailability nativeCompactionAvailability(
@@ -135,11 +135,11 @@ public interface AgentDriver {
    * @param preparationJson 被消费用户输入携带的 Driver 解释准备结果；没有时为 null
    */
   TurnResolution resolveTurn(
-      UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson);
+      Long rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson);
 
   /** Resolves a candidate using this Driver's private read view in the planning transaction. */
   default TurnResolution resolveTurn(
-      UUID rootSessionId,
+      Long rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
       String preparationJson,
@@ -153,7 +153,7 @@ public interface AgentDriver {
    * COMPACTION_START 为锚点）或 Rejected。
    */
   default TurnResolution resolveCompaction(
-      UUID rootSessionId,
+      Long rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
       String preparationJson,
@@ -175,7 +175,7 @@ public interface AgentDriver {
 
   /** 追帧准入：只投影本 Thread 自有 open Turn 在当前 head 上的尝试，不加载输出内容。 */
   Optional<GenerationAttempt> generationAttempt(
-      DriverStorage storage, ThreadState thread, UUID turnStartEntryId);
+      DriverStorage storage, ThreadState thread, Long turnStartEntryId);
 
   /** 只读取当前 open Turn 的 Driver 状态，不取得 Driver 私有行锁。调用方须使用一致性快照或已锁定 Thread； 返回值仅用于读取投影，不授予执行或变更权限。 */
   LockedDriverState readState(DriverStorage storage, ThreadState thread, EntryCurrentState state);
@@ -193,7 +193,7 @@ public interface AgentDriver {
    * <p>{@code turnEntries} 为 TURN_START 之后、TURN_END 之前的连续 Entry。默认只接受紧邻 TURN_END 的 ASSISTANT
    * 消息；在助手结果后写入自有工具尾部的 Driver 覆盖此方法声明回答与尾部的关系。
    */
-  default UUID finalAnswerEntry(
+  default Long finalAnswerEntry(
       TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
     return FinalAnswerEntry.resolve(outcome, continueModel, turnEntries);
   }

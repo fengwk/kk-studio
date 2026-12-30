@@ -4,7 +4,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * head 的一条不可变连续祖先链，可以是完整 root-to-head，也可以是某个祖先之后的增量。
@@ -13,14 +12,14 @@ import java.util.UUID;
  * baseEntryId != null} 时 {@code entries} 不含 base，且首节点的 parent 必须等于 base，其后父链连续、同 Session、ID
  * 不重复。空列表只在 base 就是 head 时成立。本类型不是 {@link EntryPath}：无 ROOT 的增量不得冒充完整路径。
  */
-public record EntrySlice(UUID baseEntryId, List<Entry> entries) {
+public record EntrySlice(Long baseEntryId, List<Entry> entries) {
 
   public EntrySlice {
     entries = List.copyOf(Objects.requireNonNull(entries, "entries"));
     validate(baseEntryId, entries);
   }
 
-  private static void validate(UUID baseEntryId, List<Entry> entries) {
+  private static void validate(Long baseEntryId, List<Entry> entries) {
     if (baseEntryId == null) {
       new EntryPath(entries);
       return;
@@ -32,8 +31,8 @@ public record EntrySlice(UUID baseEntryId, List<Entry> entries) {
     if (!Objects.equals(first.parentEntryId(), baseEntryId)) {
       throw new IllegalArgumentException("entry slice must continue directly after its base");
     }
-    UUID sessionId = first.sessionId();
-    Set<UUID> ids = new HashSet<>();
+    Long sessionId = first.sessionId();
+    Set<Long> ids = new HashSet<>();
     ids.add(baseEntryId);
     for (int i = 0; i < entries.size(); i++) {
       Entry entry = entries.get(i);

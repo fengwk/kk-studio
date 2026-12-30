@@ -15,7 +15,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 待处理 Interaction 与环境等待候选的只读分页投影。
@@ -34,7 +33,7 @@ final class InteractionPages {
   }
 
   /** 一页 {@code WAITING_INPUT} / {@code WAITING_APPROVAL} 调用，按 {@code (createdAt, id)} 稳定升序。 */
-  PendingInteractionPage pendingInteractions(Instant afterCreatedAt, UUID afterId, int limit) {
+  PendingInteractionPage pendingInteractions(Instant afterCreatedAt, Long afterId, int limit) {
     Objects.requireNonNull(afterCreatedAt, "afterCreatedAt");
     Objects.requireNonNull(afterId, "afterId");
     if (limit <= 0) {
@@ -79,7 +78,7 @@ final class InteractionPages {
    * <p>生产实现的 due / lease 判定使用数据库时钟。
    */
   PendingEnvironmentWaitPage environmentWaitCandidates(
-      Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
+      Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
     Objects.requireNonNull(afterRepresentativeCreatedAt, "afterRepresentativeCreatedAt");
     Objects.requireNonNull(afterRepresentativeInvocationId, "afterRepresentativeInvocationId");
     if (limit <= 0) {

@@ -12,8 +12,8 @@ import java.util.UUID;
  * decidedAt}，因此重试永不携带客户端时间戳。
  */
 public record ToolApprovalCommand(
-    UUID threadId,
-    UUID toolInvocationId,
+    Long threadId,
+    Long toolInvocationId,
     ToolApprovalDecision decision,
     UUID decisionId,
     String reason) {

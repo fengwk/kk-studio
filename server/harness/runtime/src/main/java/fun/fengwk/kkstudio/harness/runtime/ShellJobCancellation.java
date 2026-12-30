@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -17,8 +18,6 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.util.UUID;
-
 /** 单任务停止与已删除 shell 行的历史重放鉴权；调用方已取得树锁和线程锁。 */
 final class ShellJobCancellation {
   private ShellJobCancellation() {}
@@ -26,9 +25,9 @@ final class ShellJobCancellation {
   static boolean cancel(
       HarnessStore.Transaction tx,
       ThreadState thread,
-      UUID jobId,
-      UUID actorId,
-      UUID controlId,
+      Long jobId,
+      Long actorId,
+      Long controlId,
       DriverRegistry drivers) {
     var found = tx.shellJobs().find(jobId);
     if (found.isPresent()) {
@@ -46,7 +45,12 @@ final class ShellJobCancellation {
       ShellJobs.requestCancel(tx, jobId, JobCancelReason.USER);
       return true;
     }
-    var command = tx.commands().findByIdempotencyKey(thread.id(), jobId);
+    var command =
+        tx.commands()
+            .findByIdempotencyKey(
+                thread.id(),
+                CommandKeyKind.JOB_RESULT,
+                CommandKeyKind.JOB_RESULT.forInvocation(jobId));
     if (command.isEmpty()) {
       return false;
     }
@@ -92,7 +96,7 @@ final class ShellJobCancellation {
     return entry.payload() instanceof NotificationPayload notification ? notification.job() : null;
   }
 
-  private static void requireActor(TurnIdentity identity, UUID actorId) {
+  private static void requireActor(TurnIdentity identity, Long actorId) {
     if (identity == null || !actorId.equals(identity.actorId())) {
       throw notFound();
     }

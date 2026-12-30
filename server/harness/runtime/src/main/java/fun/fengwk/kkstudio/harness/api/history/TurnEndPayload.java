@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次 Model response turn 结束的 immutable durable 边界。
@@ -17,7 +16,7 @@ import java.util.UUID;
  * 回执表达，TURN_END 不重复携带。
  */
 public record TurnEndPayload(
-    UUID turnStartEntryId, TurnEndOutcome outcome, boolean continueModel, TurnEndReason reason)
+    Long turnStartEntryId, TurnEndOutcome outcome, boolean continueModel, TurnEndReason reason)
     implements EntryPayload {
 
   public TurnEndPayload {

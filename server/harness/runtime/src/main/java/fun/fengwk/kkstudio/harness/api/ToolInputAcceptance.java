@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次人工输入提交被接受后的权威事实。
@@ -13,7 +12,7 @@ import java.util.UUID;
  * 区分本次是否由已物化的历史回执 replay（true）还是由当前等待调用接受或 replay（false）。
  */
 public record ToolInputAcceptance(
-    UUID threadId, UUID toolInvocationId, ToolInputReceipt receipt, boolean materialized) {
+    Long threadId, Long toolInvocationId, ToolInputReceipt receipt, boolean materialized) {
 
   public ToolInputAcceptance {
     Objects.requireNonNull(threadId, "threadId");

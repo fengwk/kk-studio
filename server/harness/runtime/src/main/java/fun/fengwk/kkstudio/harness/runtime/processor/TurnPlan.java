@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次 turn 的不可变内存计划：在同一 store transaction 内锁 Thread、读取 queued Command 快照与 cutoff、校验 claim
@@ -24,16 +23,16 @@ import java.util.UUID;
  * 提交时同一事务把该坐标写入 Command、推进 head、输入水位与 Invocation。
  */
 record TurnPlan(
-    UUID threadId,
-    UUID sessionId,
+    Long threadId,
+    Long sessionId,
     long cutoffSequence,
     List<ThreadCommand> plannedCommands,
     List<ThreadCommand> consumedCommands,
-    Map<Long, UUID> appliedEntryIds,
+    Map<Long, Long> appliedEntryIds,
     List<Entry> candidateEntries,
     EntryPath candidatePath,
-    UUID turnStartEntryId,
-    UUID candidateHeadEntryId,
+    Long turnStartEntryId,
+    Long candidateHeadEntryId,
     TurnStartReason reason,
     String preparationJson) {
 
@@ -83,7 +82,7 @@ record TurnPlan(
   }
 
   /** 取该 sequence 已消费 Command 的物化坐标；未被消费返回 null。 */
-  UUID appliedEntryId(long sequence) {
+  Long appliedEntryId(long sequence) {
     return appliedEntryIds.get(sequence);
   }
 

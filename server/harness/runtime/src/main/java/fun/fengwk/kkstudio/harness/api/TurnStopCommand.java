@@ -5,7 +5,7 @@ import java.util.UUID;
 
 /** A stop scoped to the actor and turn that owns the execution. */
 public record TurnStopCommand(
-    UUID threadId, UUID actorId, UUID controlId, UUID stopRequestId, long expectedVersion) {
+    Long threadId, Long actorId, Long controlId, UUID stopRequestId, long expectedVersion) {
 
   public TurnStopCommand {
     Objects.requireNonNull(threadId, "threadId");

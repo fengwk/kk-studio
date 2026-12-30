@@ -22,7 +22,7 @@ public record ToolApproval(
     boolean required,
     ToolApprovalDecision decision,
     UUID decisionId,
-    UUID actorId,
+    Long actorId,
     String reason,
     Instant requestedAt,
     Instant decidedAt,
@@ -36,7 +36,7 @@ public record ToolApproval(
       boolean required,
       ToolApprovalDecision decision,
       UUID decisionId,
-      UUID actorId,
+      Long actorId,
       String reason,
       Instant requestedAt,
       Instant decidedAt) {
@@ -97,7 +97,7 @@ public record ToolApproval(
   public ToolApproval decide(
       ToolApprovalDecision decision,
       UUID decisionId,
-      UUID actorId,
+      Long actorId,
       String reason,
       Instant decidedAt) {
     Objects.requireNonNull(decision, "decision");

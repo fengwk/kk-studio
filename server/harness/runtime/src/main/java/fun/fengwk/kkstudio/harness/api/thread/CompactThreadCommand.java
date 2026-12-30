@@ -5,20 +5,19 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.AgentRef;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** A manual compaction intent with the qualification checked by the calling platform. */
 public sealed interface CompactThreadCommand
     permits CompactThreadCommand.Idle, CompactThreadCommand.Active {
-  UUID threadId();
+  Long threadId();
 
   record Idle(
-      UUID threadId,
-      UUID actorId,
-      UUID expectedHeadEntryId,
+      Long threadId,
+      Long actorId,
+      Long expectedHeadEntryId,
       AgentRef agent,
       Placement placement,
-      UUID spaceId,
+      Long spaceId,
       String preparationJson)
       implements CompactThreadCommand {
     public Idle {
@@ -30,7 +29,7 @@ public sealed interface CompactThreadCommand
     }
   }
 
-  record Active(UUID threadId, UUID actorId, UUID controlId, TurnIdentity authorizedTarget)
+  record Active(Long threadId, Long actorId, Long controlId, TurnIdentity authorizedTarget)
       implements CompactThreadCommand {
     public Active {
       Objects.requireNonNull(threadId, "threadId");

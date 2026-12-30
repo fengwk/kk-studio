@@ -22,10 +22,10 @@ import java.util.UUID;
  * 必须在每次 {@code update*} 写入前调用 {@link #validateTransition}。
  */
 public record ToolInvocation(
-    UUID id,
-    UUID threadId,
-    UUID turnStartEntryId,
-    UUID assistantEntryId,
+    Long id,
+    Long threadId,
+    Long turnStartEntryId,
+    Long assistantEntryId,
     int callIndex,
     ToolCall call,
     ToolBinding binding,
@@ -36,14 +36,15 @@ public record ToolInvocation(
     ToolInvocationError error,
     Instant createdAt,
     Instant updatedAt,
-    ToolInputReceipt inputReceipt) {
+    ToolInputReceipt inputReceipt,
+    Long taskChildThreadId) {
 
   /** 构造不携带人工输入回执的 invocation；普通 Tool 与非成功状态使用此便捷入口。 */
   public ToolInvocation(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       ToolCall call,
       ToolBinding binding,
@@ -53,7 +54,8 @@ public record ToolInvocation(
       ToolResult result,
       ToolInvocationError error,
       Instant createdAt,
-      Instant updatedAt) {
+      Instant updatedAt,
+      Long taskChildThreadId) {
     this(
         id,
         threadId,
@@ -69,11 +71,19 @@ public record ToolInvocation(
         error,
         createdAt,
         updatedAt,
-        null);
+        null,
+        taskChildThreadId);
   }
 
   public ToolInvocation {
     Objects.requireNonNull(id, "id");
+    if (taskChildThreadId != null
+        && (taskChildThreadId <= 0
+            || id.equals(taskChildThreadId)
+            || taskChildThreadId.equals(threadId))) {
+      throw new IllegalArgumentException(
+          "taskChildThreadId must be a separately allocated positive ID");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     Objects.requireNonNull(assistantEntryId, "assistantEntryId");
@@ -192,7 +202,7 @@ public record ToolInvocation(
   public ToolInvocation decideApproval(
       ToolApprovalDecision decision,
       UUID decisionId,
-      UUID actorId,
+      Long actorId,
       String reason,
       Instant decidedAt,
       Instant now) {
@@ -310,7 +320,8 @@ public record ToolInvocation(
             error,
             createdAt,
             now,
-            inputReceipt);
+            inputReceipt,
+            taskChildThreadId);
     validateTransition(this, next);
     return next;
   }

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Thread Join 聚合的事务内视图。
@@ -25,27 +24,27 @@ public interface JoinStore {
   void insert(ThreadJoin join);
 
   /** 按 invocationId 读取 Join。 */
-  Optional<ThreadJoin> find(UUID invocationId);
+  Optional<ThreadJoin> find(Long invocationId);
 
   /** 按源命令序号升序读取子线程的全部 Join。 */
-  List<ThreadJoin> loadByChild(UUID childThreadId);
+  List<ThreadJoin> loadByChild(Long childThreadId);
 
   /** 读取子 Thread 上尚未冻结结果的 Join。 */
-  List<ThreadJoin> loadIncomplete(UUID childThreadId);
+  List<ThreadJoin> loadIncomplete(Long childThreadId);
 
   /** 按创建时间、调用 ID 读取父线程尚未冻结的 NOTIFY_PARENT Join。 */
-  List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId);
+  List<ThreadJoin> loadIncompleteChildren(Long parentThreadId);
 
   /** 一次批量读取父线程的全部未冻结通知子任务展示事实。 */
-  List<ChildJobFacts> loadChildJobFacts(UUID parentThreadId);
+  List<ChildJobFacts> loadChildJobFacts(Long parentThreadId);
 
   /** 统计父 Thread 下未完成的通知子 Join 数量。 */
-  int countIncompleteChildren(UUID parentThreadId);
+  int countIncompleteChildren(Long parentThreadId);
 
   /** 批量统计各 parent 未完成通知子 Join 数（只含正计数键）；默认逐个回退，批量存储应覆盖。 */
-  default Map<UUID, Integer> countIncompleteChildrenByParent(Collection<UUID> parentIds) {
-    Map<UUID, Integer> result = new HashMap<>();
-    for (UUID parent : parentIds.stream().distinct().toList()) {
+  default Map<Long, Integer> countIncompleteChildrenByParent(Collection<Long> parentIds) {
+    Map<Long, Integer> result = new HashMap<>();
+    for (Long parent : parentIds.stream().distinct().toList()) {
       int count = countIncompleteChildren(parent);
       if (count > 0) {
         result.put(parent, count);
@@ -55,12 +54,12 @@ public interface JoinStore {
   }
 
   /** 判断父 Thread 是否存在未完成的 SETTLE_OWNER_TURN 子 Join。 */
-  boolean hasIncompleteOwnerChild(UUID parentThreadId);
+  boolean hasIncompleteOwnerChild(Long parentThreadId);
 
   /** 批量找出存在未完成 SETTLE_OWNER_TURN 子 Join 的 parent id；默认逐个回退。 */
-  default Set<UUID> parentIdsWithIncompleteOwnerChild(Collection<UUID> parentIds) {
-    Set<UUID> result = new HashSet<>();
-    for (UUID parent : parentIds.stream().distinct().toList()) {
+  default Set<Long> parentIdsWithIncompleteOwnerChild(Collection<Long> parentIds) {
+    Set<Long> result = new HashSet<>();
+    for (Long parent : parentIds.stream().distinct().toList()) {
       if (hasIncompleteOwnerChild(parent)) {
         result.add(parent);
       }
@@ -75,5 +74,5 @@ public interface JoinStore {
   void update(ThreadJoin join);
 
   /** 整体删除一批 Thread 涉及的 Join 并返回行数。 */
-  int deleteForThreads(List<UUID> threadIds);
+  int deleteForThreads(List<Long> threadIds);
 }

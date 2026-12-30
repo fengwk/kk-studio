@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * preflight 结果与重排的 durable 写入：把「工具肯定未执行」的决策固化为 Tool 行状态或 Work 延迟。
@@ -39,7 +38,7 @@ final class ToolWorkWrites {
    *
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
-  boolean allow(ClaimedWork claim, UUID threadId, int attempt) {
+  boolean allow(ClaimedWork claim, Long threadId, int attempt) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -58,7 +57,7 @@ final class ToolWorkWrites {
    *
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
-  boolean ask(ClaimedWork claim, UUID threadId, int attempt, ToolGateway.Ask ask) {
+  boolean ask(ClaimedWork claim, Long threadId, int attempt, ToolGateway.Ask ask) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -84,7 +83,7 @@ final class ToolWorkWrites {
    *
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
-  boolean fail(ClaimedWork claim, UUID threadId, int attempt, ToolInvocationError error) {
+  boolean fail(ClaimedWork claim, Long threadId, int attempt, ToolInvocationError error) {
     try {
       return Boolean.TRUE.equals(
           store.transaction(
@@ -121,7 +120,7 @@ final class ToolWorkWrites {
    * @return false 表示 claim 已丢失、线程已停止或状态被并发改写，完整 no-op
    */
   boolean registerBackgroundShell(
-      ClaimedWork claim, UUID threadId, int attempt, ToolInvocationRequest request) {
+      ClaimedWork claim, Long threadId, int attempt, ToolInvocationRequest request) {
     try {
       return Boolean.TRUE.equals(
           store.transaction(
@@ -174,7 +173,7 @@ final class ToolWorkWrites {
    *
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
-  boolean rescheduleReady(ClaimedWork claim, UUID threadId, int attempt, Duration delay) {
+  boolean rescheduleReady(ClaimedWork claim, Long threadId, int attempt, Duration delay) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -199,7 +198,7 @@ final class ToolWorkWrites {
    *
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
-  boolean rescheduleRunning(ClaimedWork claim, UUID threadId, int attempt, Duration delay) {
+  boolean rescheduleRunning(ClaimedWork claim, Long threadId, int attempt, Duration delay) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -221,7 +220,7 @@ final class ToolWorkWrites {
 
   /** 已锁定的未审批 READY 行：READY + 期望 attempt + approval null 且 claim 仍 owned 时返回，否则 null（完整 no-op）。 */
   private static ReadyRows lockUnapprovedReady(
-      HarnessStore.Transaction tx, ClaimedWork claim, UUID threadId, int attempt) {
+      HarnessStore.Transaction tx, ClaimedWork claim, Long threadId, int attempt) {
     Instant now = tx.now();
     ThreadState thread = tx.threads().lock(threadId).orElse(null);
     if (thread == null) {

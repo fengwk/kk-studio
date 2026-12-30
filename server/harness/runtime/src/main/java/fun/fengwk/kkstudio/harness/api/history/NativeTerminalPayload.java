@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 未开启任何模型回合的原生执行终止事实：独立闭合启动事实，不伪造 TURN_END 或空助手消息。
@@ -17,7 +16,7 @@ import java.util.UUID;
  */
 public record NativeTerminalPayload(
     @Nullable TurnIdentity identity,
-    UUID ownerThreadId,
+    Long ownerThreadId,
     NativeTerminalStatus status,
     @Nullable AssistantError error,
     List<AgentMessage> unansweredInput)
@@ -25,7 +24,7 @@ public record NativeTerminalPayload(
 
   public NativeTerminalPayload(
       @Nullable TurnIdentity identity,
-      UUID ownerThreadId,
+      Long ownerThreadId,
       NativeTerminalStatus status,
       @Nullable AssistantError error) {
     this(identity, ownerThreadId, status, error, List.of());
@@ -33,7 +32,7 @@ public record NativeTerminalPayload(
 
   public static NativeTerminalPayload execution(
       TurnIdentity identity,
-      UUID ownerThreadId,
+      Long ownerThreadId,
       NativeTerminalStatus status,
       @Nullable AssistantError error,
       List<AgentMessage> unansweredInput) {

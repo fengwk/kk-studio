@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次原生普通输入启动的不可变事实：它不是模型回合，引用分支设置、归属 Thread 与本次输入，并可在执行路径锚定控制身份。
@@ -21,14 +20,14 @@ import java.util.UUID;
 public record NativeLaunchPayload(
     @Nullable TurnIdentity identity,
     BranchSettings settings,
-    UUID ownerThreadId,
+    Long ownerThreadId,
     List<AgentMessage> input)
     implements EntryPayload, HistoryStartPayload {
 
   public static NativeLaunchPayload execution(
       TurnIdentity identity,
       BranchSettings settings,
-      UUID ownerThreadId,
+      Long ownerThreadId,
       List<AgentMessage> input) {
     return new NativeLaunchPayload(
         Objects.requireNonNull(identity, "identity"), settings, ownerThreadId, input);

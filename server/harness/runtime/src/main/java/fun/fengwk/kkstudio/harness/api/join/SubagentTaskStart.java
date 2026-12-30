@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.BiFunction;
 
 /**
@@ -14,8 +13,8 @@ import java.util.function.BiFunction;
  */
 public record SubagentTaskStart(
     SubagentTaskRequest request,
-    UUID parentHeadEntryId,
-    UUID agentId,
+    Long parentHeadEntryId,
+    Long agentId,
     Integer maxTurns,
     int maxDepth,
     int maxConcurrentChildren,
