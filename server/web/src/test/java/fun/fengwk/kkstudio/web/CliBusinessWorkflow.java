@@ -218,7 +218,7 @@ final class CliBusinessWorkflow {
         cli.ok("user", "inspect", environment.toString()).at("/item/name").asString());
   }
 
-  private String createAndMoveGroup(Long otherSpace, Long foreignGroup) throws Exception {
+  private void createAndMoveGroup(Long otherSpace, Long foreignGroup) throws Exception {
     String archive =
         cli.ok("group", "create", "--name", "Archive folder").required("groupId").asString();
     String group =
@@ -261,10 +261,18 @@ final class CliBusinessWorkflow {
                 foreignGroup.toString())
             .required("name")
             .asString());
-    JsonNode moved = treeItem("groups", group);
+    JsonNode groups = get(spacePath + "/tree").required("groups");
+    JsonNode moved = item(groups, "id", group);
     assertEquals("Review folder", moved.required("name").asString());
     assertEquals(archive, moved.required("parentId").asString());
-    return group;
+
+    rejects("GROUP_NOT_EMPTY", "group", "remove", archive);
+    assertEquals(groups, get(spacePath + "/tree").required("groups"));
+
+    assertEquals(group, cli.ok("group", "remove", group).required("groupId").asString());
+    JsonNode remaining = get(spacePath + "/tree").required("groups");
+    assertFalse(ids(remaining, "id").contains(group));
+    assertEquals("Archive folder", item(remaining, "id", archive).required("name").asString());
   }
 
   private JsonNode createSession(
