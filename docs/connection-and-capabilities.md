@@ -2,7 +2,7 @@
 
 浏览器（Client）和执行环境（Environment）上的 Daemon 分别主动连接 Server。Server 决定谁可以访问哪台主机、使用哪项能力，Daemon 在主机上执行。即使浏览器与 Daemon 已经直连，授权、信令和能力协商仍经过 Server。
 
-以打开 IDE 为例：浏览器从 Server 获取静态资源，Server 向 Daemon 请求动态页面，编辑器和终端的实时数据才走浏览器与 Daemon 之间的对等通道。五类长连接都使用 [Mux 线协议](mux.md)，按需在连接上开逻辑流，不必为每项能力重新握手。
+受管 IDE 可用时，浏览器从 Server 获取静态资源，Server 向 Daemon 请求动态页面，编辑器和终端的实时数据才走浏览器与 Daemon 之间的对等通道。五类长连接都使用 [Mux 线协议](mux.md)，按需在连接上开逻辑流，不必为每项能力重新握手。
 
 ## 1. 用户视角与运行表现
 
@@ -35,8 +35,8 @@ flowchart TD
 
 - **职责分离**：Server 负责决策（启用哪项能力、签发哪条授权、升级到哪个版本），Daemon 负责按本机单调时钟执行；Mux 只负责帧定界、流控与关闭，上层按流类型与授权裁决是否受理开流。
 - **四套互不耦合的版本边界**：
-  1. **控制协议版本**：当前固定 `1`，不匹配在注册阶段直接拒绝；
-  2. **能力契约版本**：每项能力独立维护整数版本（见 [`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json)），仅同名同版本且满足附加条件（如 `ide` 核对 `codeServerVersion`）才启用；
+  1. **控制协议版本**：当前固定 `2`，不匹配在注册阶段直接拒绝；Mux 帧版本 `1` 和 Noise prologue `kk-studio-mux/1` 不随之变化；
+  2. **能力契约版本**：每项能力独立维护整数版本（见 [`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json)），仅同名同版本且满足附加条件（如 `ide` 的 `runtime_build` 必须匹配 Server 的 `codeServerVersion`）才启用；
   3. **Daemon 发行版本**：仅用于展示与选择升级目标，不参与协议裁决；
   4. **Studio 构建版本**：浏览器连 `/ws/client?build=<version>` 不符时以 `4000 STUDIO_VERSION_CHANGED` 关闭并提示刷新；多节点集群要求所有 Server 节点版本一致。
 
@@ -64,7 +64,7 @@ flowchart TD
 | 连接 | 传输与加密 | 准入条件 | 建连时机 | 空闲释放 |
 | --- | --- | --- | --- | --- |
 | Client ↔ Server | `/ws/client` WS（明文 Mux，HTTPS 部署使用外层 TLS） | 登录 Cookie + 精确 Origin + 版本一致 | 会话打开 | 常驻 |
-| Environment ↔ Server | `/ws/daemon` WS + Noise IK | [`Register`](../server/platform/daemon-server/src/main/protocol/control.proto)（`environment_id`、`daemon_instance_id`、`token`、`protocol_version=1`） | Daemon 启动 | 常驻 |
+| Environment ↔ Server | `/ws/daemon` WS + Noise IK | [`Register`](../server/platform/daemon-server/src/main/protocol/control.proto)（`environment_id`、`daemon_instance_id`、`token`、`protocol_version=2`） | Daemon 启动 | 常驻 |
 | Client ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 客户端公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Environment ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 发起方公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Server ↔ Server | `/ws/cluster` WS（强制内部 TLS，明文 Mux） | 集群 HMAC + 同版本 | 首次按需 | 60 秒 |
@@ -109,7 +109,8 @@ stateDiagram-v2
 
 ## 4. 注册、心跳与受管升级
 
-- **注册就绪**：Daemon 连 `/ws/daemon` 完成 Noise IK 握手并在 `AUTH` 发 `REGISTER` → Server 回 `AUTH_ACK(routeGeneration)` → Daemon 开 `control` 流 → Server 下发基础配置 `ENVIRONMENT_CONFIG` → Daemon 上报 `READY`。
+- **注册就绪**：Daemon 连 `/ws/daemon` 完成 Noise IK 握手并在 `AUTH` 发 `REGISTER` → Server 回 `AUTH_ACK(RegisterAck)` → Daemon 核对部署后开 `control` 流 → Server 下发基础配置 `ENVIRONMENT_CONFIG` → Daemon 上报 `READY`。
+- **注册与路由身份**：`Register.environment_id`、`RelayOpen.environment_id` 及存在时的 `Envelope.environment_id` 在 Protobuf 中为正 `int64`，浏览器和 HTTP 中的业务 ID 使用规范正十进制字符串，不作为浮点数解析。`RegisterAck` 必须包含规范 UUID `route_generation` 与 `deployment_id`；后者来自 `system_identity.deployment_id`，用于隔离不同部署的同号对象，不是凭据。Daemon 拒绝与绑定卡片部署不一致的确认。`daemon_instance_id` 是进程 UUID，`route_generation` 是连接代次 UUID；注册凭据与 Noise 握手确认的公钥不由这些 ID 替代。
 - **控制连接重建**：普通连接故障默认从 **1 秒**开始退避，逐次翻倍至 **30 秒**，已发过 `READY` 的连接断开后重置退避。优雅 `GOAWAY` 或需切换连接的配置变化触发立即重连。注册被拒则停止重连。新连接重新注册并协商能力，旧授权表不沿用。
 - **双层心跳**：Mux 层连续 **15 秒**无帧发 `PING`、**45 秒**无收帧断连；应用层 Daemon 每 **15 秒**在 `control` 流发 `HEARTBEAT`。
 - **一键在线升级**：Daemon 下载官方脚本交由独立 OS 任务备份替换重启；新版本须在 **2 分钟内 READY** 且后续 **60 秒持续在线无重启**才算成功，否则自动回滚。存在在途调用或活动 IDE 视图时拒绝启动升级。
@@ -143,7 +144,7 @@ sequenceDiagram
   end
 ```
 
-- **授权键与租约**：键为 `(subject_key, stream_type, reference)`（连接授权后两项为空；`file`/`exec` 为操作 ID，`ide-data` 为视图 ID 并绑定 `binding_epoch`）。`subject_key` 为 Noise 握手确认的 32 字节 X25519 静态公钥。`GrantUpdate.sequence` 在每条控制连接内从正数严格递增，Daemon 按序应用再回同序号 ACK，**10 秒**未收到 ACK 即判本次请求不可用。
+- **授权键与租约**：键为 `(subject_key, stream_type, reference)`（连接授权后两项为空；`file`/`exec` 的 `reference` 为操作引用：已登记的跨环境复制或执行使用规范正十进制操作 ID，Temp 与技能文件操作使用请求 UUID；`ide-data` 使用视图 UUID 并绑定 `binding_epoch`）。`subject_key` 为 Noise 握手确认的 32 字节 X25519 静态公钥。`GrantUpdate.sequence` 在每条控制连接内从正数严格递增，Daemon 按序应用再回同序号 ACK，**10 秒**未收到 ACK 即判本次请求不可用。
 - **更新与到期**：同键更新替换授权范围，从 Daemon 应用时起计 **10 分钟**，未列出的键保留原期限。流授权撤销或过期会重置对应流；连接授权撤销或过期会关闭对应主体的对等连接。Server 每 **60 秒**安排续期，新连接协商 `Applied` 后重发该实例仍有效的授权。
 - **未确认授权的撤销**：撤销同样作用于已发送、尚未收到 ACK 的新增授权，撤销帧排在新增帧之后，该授权收到 ACK 后不保留、不续期。账号停用与执行结束在新增授权收到 ACK 后补发撤销。
 - **续期与撤权检查**：只为仍有持有者且没有待处理变更的流授权续期，并续期这些主体的连接授权。停止续期不等于立即撤销。
@@ -154,10 +155,16 @@ sequenceDiagram
 
 ## 6. 能力协商与契约版本
 
-- **协商流程**：Server 收到 `READY` 后在管理连接打开 `capabilities` 流 → Daemon 上报本机能力与整数版本 → Server 按自身实现核对并回发 `Select` 启用清单 → Daemon 回复 `Applied` → Server 持久化启用集合、下发 `CAPABILITY_CONFIG` 并重发有效 Grant。
-- **基础与能力配置分离**：`control` 流的 `ENVIRONMENT_CONFIG` 下发带 `version` 的完整配置快照，`config` 包含可选的 `proxy_url` 与 `bash_executable`（本地缓存）。`capabilities` 流的 `CAPABILITY_CONFIG` 独立配置 `mcp`、`lsp`、`local-agent`（单项报错只保留旧配置并回报诊断，不影响其他能力，单条消息上限 **16 MiB**）。
-- **LSP 功能与本机执行**：`lsp` 版本 3 用于协商本机语言服务是否启用及下发语言服务器配置，不是 Studio 远程调用的工具。Builtin 和 Local 只在活跃执行中通过 `kk-cli lsp` 请求所在 Daemon 查询，不经 Studio RPC。`local-agent` 版本为 5，控制协议版本仍为 1。
-- **17 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **17** 项能力版本，契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
+- **协商流程**：Server 收到 `READY` 后在管理连接打开 `capabilities` 流 → Daemon 上报本机能力与整数版本 → Server 按自身实现核对并回发 `CapabilitySelection` 启用清单 → Daemon 回复 `CapabilitySelectionApplied` → Server 持久化启用集合、下发 `CAPABILITY_CONFIG` 并重发有效 Grant。
+- **基础与能力配置分离**：`control` 流的 `ENVIRONMENT_CONFIG` 下发带 `version` 的完整配置快照，`config` 包含可选的 `proxy_url` 与 `bash_executable`（本地缓存）。`capabilities` 流向已启用的 `mcp` 和 `local-agent` 独立发送 `CAPABILITY_CONFIG`，Daemon 回 `CAPABILITY_CONFIG_RESULT`（`capability`、`version`、`code`、`field`）；单项失败不发布该项新配置，不影响其他能力。`lsp` 只参与启用协商，目录、安装和查询均由本机 Daemon 处理，不下发 LSP 配置或转发查询。
+- **17 项能力与 8 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 是版本与源文件摘要清单。契约变更须递增对应版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步生成物。未启用的协议流以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
+
+| 版本 | 能力 |
+| --- | --- |
+| 4 | `fs.read`、`fs.write`、`fs.write.preview`、`fs.edit`、`fs.edit.preview`、`fs.find-files`、`fs.grep`、`process.exec`、`host.directories`、`host.workspace`、`mcp` |
+| 5 | `agent.context`、`exec`、`file`、`lsp` |
+| 6 | `ide` |
+| 8 | `local-agent` |
 
 ## 7. 全仓 10 类逻辑流注册表
 
@@ -169,21 +176,17 @@ sequenceDiagram
 | `events` | 基础层 | Client → Server | `1` | 订阅、快照、增量、授权申请、P2P 信令与 IDE 使用证明 |
 | `relay` | 基础层 | 发起方 → Server / 下一跳 | `1` | 发起方用 `RelayOpen` 指定目标环境与实例 ID，Server 向目标 Daemon 开流时参数为空；原样传输内层 Noise 加密字节（实例不符回 `TARGET_CHANGED`） |
 | `rpc` | 基础层 | Server → Server | `1` | ASCII 过程名；单次有界 JSON 请求与响应 |
-| `capabilities` | 能力框架 | Server → Daemon | `0` | 能力清单协商、配置下发、原子工具调用与 IDE/Local 控制 |
-| `agent-turn` | `local-agent` | Server → Daemon | `1` | 原生进程与执行 ID、流代次与游标；回报原生事件流并接收游标 ACK |
-| `ide-http` | `ide` | Server → Daemon（可跨一跳） | `1` | `IdeStreamOpen`（文档请求附 `static_base` 与 `studio_origin`）；转发动态 HTTP 请求体与响应体 |
+| `capabilities` | 能力框架 | Server → Daemon | `0` | 能力清单协商、配置下发、原子能力调用、`EXECUTION_CALL`、资源上传、Temp 发布、操作回执查询与 IDE/Local 控制 |
+| `agent-turn` | `local-agent` | Server → Daemon | `1` | 正 `int64` 的本地运行和执行 ID、流代次 UUID 与游标；回报原生事件流并接收游标 ACK |
+| `ide-http` | `ide` | Server → Daemon（可跨一跳） | `1` | `IdeStreamOpen` 绑定视图和代次；文档请求附网关校验的 `static_base` 与 `studio_origin`。`content_length` 缺省表示长度未知，以 `FIN` 定界；零表示无请求体。空 `OPEN_ACK` 不是 HTTP 响应 |
 | `ide-data` | `ide` | Client → Daemon | `1` | `EndToEndOpen` 指定视图和绑定代次，`params` 为 [`IdeDataOpen`](../server/platform/daemon-server/src/main/protocol/ide.proto)（`reconnection_token`、`reconnect`）；双向 VS Code 原始协议字节 |
-| `file` | `file` | Client / Server / Daemon → Daemon | `2` | `EndToEndOpen.reference` 为操作 ID；上传/读取/状态查询文件字节与回执 |
+| `file` | `file` | Client / Server / Daemon → Daemon | `2` | `EndToEndOpen.reference` 为操作引用；按 `FileStreamGrant` 上传、读取、查询状态、跨环境复制或同步技能 |
 | `exec` | `exec` | Daemon → Daemon | `2` | `EndToEndOpen.reference` 为操作 ID；双向续租、标准输出/错误与退出结果 |
 
 ## 8. IDE 能力与多节点集群要点
 
-- **IDE 三路分离**：`ide` 能力仅在契约版本（4）与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器/终端/LSP 实时数据经 `ide-data` 端到端传输。
+- **IDE 三路分离**：`ide` 能力仅在契约版本（6）与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器与终端等工作台实时数据经 `ide-data` 端到端传输；这与 Agent 本机 LSP 查询是两条不同路径。共享文档的宿主接口不增加 Mux 流，不能据此判定工作台已支持协作编辑。
 - **多节点集群互联**：节点间按需经 `/ws/cluster`（强制内部 TLS（HTTPS/WSS 证书校验）+ HMAC 防重放，无 Noise）建立单条复用连接，校验双方构建版本完全一致，空闲 **60 秒**自动关闭，仅传输 `rpc`、`relay` 与 `ide-http` 三类流；滚动升级前须确认版本一致或停齐旧节点再起新节点。
-
-## 参考文档
-
-- [Mux](mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
 
 ---
 

@@ -1,6 +1,6 @@
 # Environment
 
-执行环境（Environment）决定文件读写和命令执行发生在哪台主机上。Studio 用环境卡片保存配置，目标主机上的守护进程（Daemon）主动连接 Server，按服务账号的真实权限操作文件、启动进程和提供 IDE。
+执行环境（Environment）决定文件读写和命令执行发生在哪台主机上。Studio 用环境卡片保存配置，目标主机上的守护进程（Daemon）主动连接 Server，按服务账号的真实权限操作文件、启动进程，并在受管运行时可用时提供 IDE。
 
 ```mermaid
 ---
@@ -18,9 +18,9 @@ flowchart TD
 
 ## 环境接入与会话创建
 
-1. **接入主机**。在 Studio 创建卡片，把一次性安装命令复制到目标主机执行。安装器绑定卡片并启动服务。目标主机无需预装 Go、JDK 或 Node。
-2. **确认就绪**。Daemon 向 Server 注册、接收基础配置并报告 `READY`。随后双方逐项协商能力，例如能否打开 IDE。断线后如何重新注册、哪些操作需要核对结果，见[运行时与宿主能力设计](runtime-and-capabilities.md)。
-3. **选择工作目录**。在协作空间新建会话时，选一个可用的 Agent 和已就绪的环境，再指定该主机上已有目录的绝对路径（cwd）。Agent 和环境都可以来自空间共享。
+1. **接入主机**。在 Studio 创建卡片，把一次性安装命令复制到目标主机执行。安装器按部署和环境编号定位卡片，绑定后启动服务。目标主机无需为 Daemon 预装 Go、JDK 或 Node。
+2. **确认就绪**。Daemon 向 Server 注册、接收基础配置并报告 `READY`。随后双方逐项协商能力；`READY` 不保证每项工具或 IDE 都可用。断线后如何重新注册、哪些操作需要核对结果，见[运行时与宿主能力设计](runtime-and-capabilities.md)。
+3. **选择工作目录**。在协作空间新建会话时，选一个可用的 Agent 和已就绪的环境。使用现有目录时，填写该主机上已有目录的绝对路径（cwd）；使用托管工作区时，由 Daemon 为公开 Thread 准备目录。Agent 和环境都可以来自空间共享。
 
 **共享前先核对服务账号**。工作目录只是操作起点，Daemon 不提供文件系统沙箱。共享环境意味着获准执行命令的人可以访问该账号能访问的其他目录。需要隔离时应使用不同的系统账号或容器。
 
@@ -57,6 +57,7 @@ block-beta
     H7["config"]
     H8["protocol"]
     H9["skillstore"]
+    H10["workspace"]
   end
 
   block:l1["L1 · 零内部依赖基础库"]
@@ -68,6 +69,7 @@ block-beta
     B5["textcodec"]:::ok
     B6["uuid"]:::ok
     B7["skillset"]:::ok
+    B8["id"]:::ok
   end
 
   L4 --> l3
@@ -77,13 +79,13 @@ block-beta
 
 ### L4 · `kk-cli` 入口与装配层
 
-[`environment/`](../../environment/README.md) 的 Go 入口 `cmd/kk-cli` 生成同一个跨平台程序 `kk-cli`。服务启动时由它组装宿主能力和传输会话。管理员用它绑定、维护卡片和安装语言服务器。Builtin 与 Local Agent 子进程用它调用执行期工具，其中语言服务查询由当前 Daemon 在本机处理。参数与退出码见 [kk-cli 命令参考](kk-cli.md)。
+[`environment/`](../../environment/README.md) 的 Go 入口 `cmd/kk-cli` 生成同一个跨平台程序 `kk-cli`。服务启动时由它组装宿主能力和传输会话。管理员用它绑定和维护卡片。Builtin 与 Local Agent 子进程用它调用执行期工具；语言服务器的查询和受管包操作由当前 Daemon 在本机处理。参数与退出码见 [kk-cli 命令参考](kk-cli.md)。
 
 ### L3 · 传输路由与宿主能力层
 
 请求到达 Daemon 后，先按流类型分发，再交给本机对应的服务：
 
-- **连接与编辑器**：`transport` 处理 Noise IK 握手、控制与能力消息、中继与 WebRTC 对等传输，以及对象存储直传。`ide` 管理 code-server 网关和编辑器视图。
+- **连接与编辑器**：`transport` 处理 Noise IK 握手、控制与能力消息、中继与 WebRTC 对等传输，以及对象存储直传。`ide` 管理受管 code-server 的网关和编辑器视图。
 - **工作区与代码引擎**：`coding`（文件读写、检索与命令执行，含 `image` / `keylock` / `search` 子包）、`lsp`（语言服务器共享池）与 `hostmcp`（宿主 MCP 运行时）。
 
 ### L2 · 能力框架与运行时核心
@@ -96,7 +98,7 @@ block-beta
 
 ### L1 · 零内部依赖基础库
 
-`mux` 提供双向多路复用与 Noise IK 加密，`native` 监管进程树和系统资源，`executionipc` 处理 `127.0.0.1` 上的本机调用。`toolcli` 解析命令行参数和输出，`textcodec` 检测并解码文本，`skillset` 负责受限目录扫描与技能元数据解析，`uuid` 生成和校验标识。
+`mux` 提供双向多路复用与 Noise IK 加密，`native` 监管进程树和系统资源，`executionipc` 处理 `127.0.0.1` 上的本机调用。`toolcli` 解析命令行参数和输出，`textcodec` 检测并解码文本，`skillset` 负责受限目录扫描与技能元数据解析，`id` 校验业务编号的正十进制表示，`uuid` 生成和校验部署、连接代次及其他非业务标识。
 
 发行基线、目录权限、各能力体积与超时限额、配额参数及跨语言验证命令见 [Daemon 规格契约](spec.md)。
 
