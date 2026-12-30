@@ -77,10 +77,19 @@ public final class DaemonConfigCodec {
     object(
         node,
         "daemonConfig",
-        Set.of("bashExecutable", "proxyUrl", "mcpServers", "builtinAgentsMdPaths", "localAgent"));
+        Set.of(
+            "bashExecutable",
+            "proxyUrl",
+            "variables",
+            "mcpServers",
+            "builtinAgentsMdPaths",
+            "localAgent"));
     DaemonConfigDTO config = new DaemonConfigDTO();
     config.setBashExecutable(text(node.get("bashExecutable"), "daemonConfig.bashExecutable"));
     config.setProxyUrl(text(node.get("proxyUrl"), "daemonConfig.proxyUrl"));
+    if (node.has("variables")) {
+      config.setEnvironmentVariables(stringMap(node.get("variables"), "variables"));
+    }
     JsonNode mcpServers = node.get("mcpServers");
     config.setMcpServers(absent(mcpServers) ? null : parseMcpServers(mcpServers));
     JsonNode builtinAgentsMdPaths = node.get("builtinAgentsMdPaths");
@@ -188,6 +197,8 @@ public final class DaemonConfigCodec {
     DaemonConfigDTO result = new DaemonConfigDTO();
     result.setBashExecutable(bashExecutable(config.getBashExecutable()));
     result.setProxyUrl(proxy(config.getProxyUrl()));
+    result.setEnvironmentVariables(variables(config.getEnvironmentVariables()));
+    result.setSkillVariables(variables(config.getSkillVariables()));
     result.setMcpServers(validateMcpServers(config.getMcpServers()));
     result.setBuiltinAgentsMdPaths(builtinAgentsMdPaths(config.getBuiltinAgentsMdPaths()));
     result.setLocalAgent(validateLocalAgent(config.getLocalAgent()));
@@ -576,6 +587,9 @@ public final class DaemonConfigCodec {
       requireNotView(config);
       DaemonConfigDTO validated = validate(config);
       ObjectNode tree = CANONICAL.valueToTree(validated);
+      if (!validated.getEnvironmentVariables().isEmpty()) {
+        tree.set("variables", CANONICAL.valueToTree(validated.getEnvironmentVariables()));
+      }
       if (validated.getMcpServers() != null) {
         JsonNode servers = tree.get("mcpServers");
         validated
@@ -652,6 +666,41 @@ public final class DaemonConfigCodec {
     return result;
   }
 
+  public static Map<String, String> patchVariables(
+      Map<String, String> previous, Map<String, SecretUpdate> updates) {
+    if (updates != null) {
+      updates.keySet().forEach(DaemonConfigCodec::variableName);
+    }
+    var result = applySecretMap(previous, updates, previous == null);
+    return result == null ? Map.of() : variables(result);
+  }
+
+  private static void variableName(String key) {
+    if (key == null || !key.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+      throw invalid("variables", "invalid variable name");
+    }
+  }
+
+  private static Map<String, String> variables(Map<String, String> values) {
+    if (values == null) {
+      throw invalid("variables", "must be an object");
+    }
+    values.keySet().forEach(DaemonConfigCodec::variableName);
+    return secretMap(values, "variables");
+  }
+
+  public static String writeServer(String name, DaemonMcpServerConfiguration server) {
+    var config = new DaemonConfigDTO();
+    config.setMcpServers(Map.of(name, server));
+    return MAPPER.readTree(write(config)).get("mcpServers").get(name).toString();
+  }
+
+  public static DaemonMcpServerConfiguration readServer(String name, String json) {
+    ObjectNode servers = MAPPER.createObjectNode();
+    servers.set(name, MAPPER.readTree(json));
+    return validateMcpServers(parseMcpServers(servers)).get(name);
+  }
+
   private static Map<String, String> applySecretMap(
       Map<String, String> previous, Map<String, SecretUpdate> updates, boolean creating) {
     Map<String, String> result = previous == null ? new LinkedHashMap<>() : copySecrets(previous);
@@ -695,6 +744,8 @@ public final class DaemonConfigCodec {
       throw invalid("daemonConfig", "must be an object");
     }
     DaemonConfigDTO result = new DaemonConfigDTO();
+    result.setEnvironmentVariables(new LinkedHashMap<>(input.getEnvironmentVariables()));
+    result.setSkillVariables(new LinkedHashMap<>(input.getSkillVariables()));
     result.setBashExecutable(input.getBashExecutable());
     result.setProxyUrl(input.getProxyUrl());
     result.setBuiltinAgentsMdPaths(copyList(input.getBuiltinAgentsMdPaths()));

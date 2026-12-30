@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment;
 
+import org.springframework.beans.BeanUtils;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository.Asset;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
@@ -21,11 +23,11 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCapabilityDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDefinitionDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConfigurationProblem;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
@@ -35,12 +37,12 @@ import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
+import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -81,25 +83,35 @@ public class EnvironmentService {
     if (request == null) {
       throw DomainException.validation(RESOURCE, "request body must not be null");
     }
+    var mcp = repository.lockSelection(owner, Asset.MCP, request.getMcpServerIds());
+    var skills = repository.lockSelection(owner, Asset.SKILL, request.getSkillPackageIds());
     Environment env = new Environment();
     env.setId(idGenerator.nextId());
     env.setOwnerUserId(owner);
     env.setName(validateName(request.getName()));
     env.setNote(validateNote(request.getNote()));
-    env.setConfigJson(
-        applyConfigJson(request.getDaemonConfig(), null, request.getMcpSecretPatch()));
+    env.setConfigJson(applyConfigJson(request.getDaemonConfig(), null, request.getVariables()));
     try {
       repository.create(env);
     } catch (DuplicateKeyException error) {
       throw DomainException.duplicate(RESOURCE, "environment name already exists", error);
     }
+    saveSelections(env, mcp, skills);
     return get(owner, EnvironmentId.of(env.getId()));
   }
 
+  private void saveSelections(Environment env, List<Long> mcp, List<Long> skills) {
+    repository.replaceSelection(env.getId(), Asset.MCP, mcp);
+    repository.replaceSelection(env.getId(), Asset.SKILL, skills);
+    repository.runtimeConfig(env);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public EnvironmentDTO get(Long owner, EnvironmentId id) {
     return toDto(requireOwned(owner, id, false));
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<EnvironmentDTO> list(Long owner) {
     return repository.listNewestFirst(owner).stream().map(this::toDto).toList();
   }
@@ -176,6 +188,8 @@ public class EnvironmentService {
     if (request == null || request.getExpectedVersion() == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
+    var mcp = repository.lockSelection(owner, Asset.MCP, request.getMcpServerIds());
+    var skills = repository.lockSelection(owner, Asset.SKILL, request.getSkillPackageIds());
     long version = request.getExpectedVersion();
     Environment env = lockVersion(owner, id, version);
     env.setNote(validateNote(request.getNote()));
@@ -184,8 +198,9 @@ public class EnvironmentService {
         applyConfigJson(
             request.getDaemonConfig(),
             DaemonConfigCodec.read(env.getConfigJson()),
-            request.getMcpSecretPatch()));
+            request.getVariables()));
     repository.updateById(env, version);
+    saveSelections(env, mcp, skills);
     return get(owner, id);
   }
 
@@ -242,6 +257,8 @@ public class EnvironmentService {
           "ENVIRONMENT_ONLINE",
           "Environment is currently online; uninstall or disconnect it before deleting");
     }
+    repository.replaceSelection(id.value(), Asset.MCP, List.of());
+    repository.replaceSelection(id.value(), Asset.SKILL, List.of());
     repository.deleteOrSoftDelete(owner, id.value(), expectedVersion);
     events.publishEvent(
         new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.ENVIRONMENT, id.value(), owner));
@@ -316,38 +333,27 @@ public class EnvironmentService {
   }
 
   private static String applyConfigJson(
-      DaemonConfigDTO config, DaemonConfigDTO current, Map<String, McpSecretUpdateDTO> patch) {
+      EnvironmentDefinitionDTO definition,
+      DaemonConfigDTO current,
+      Map<String, SecretUpdate> variables) {
+    if (definition == null) {
+      throw DomainException.validation(RESOURCE, "daemonConfig: must be an object");
+    }
+    if (definition instanceof DaemonConfigDTO projection
+        && (projection.getMcpServers() != null
+            || !projection.getEnvironmentVariables().isEmpty()
+            || !projection.getSkillVariables().isEmpty())) {
+      throw DomainException.validation(RESOURCE, "Runtime configuration cannot be submitted");
+    }
+    var config = new DaemonConfigDTO();
+    BeanUtils.copyProperties(definition, config, EnvironmentDefinitionDTO.class);
     try {
-      return DaemonConfigCodec.write(DaemonConfigCodec.applySecretUpdates(config, current, patch));
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage());
-    }
-  }
-
-  /** 完整存储值只在展示边界转换为管理面去敏视图，不反向写回 repository。 */
-  private static DaemonConfigDTO redactedConfig(DaemonConfigDTO config) {
-    DaemonConfigDTO view = DaemonConfigCodec.validate(config);
-    if (view.getMcpServers() != null) {
-      view.getMcpServers()
-          .values()
-          .forEach(
-              server -> {
-                Map<String, Boolean> secretConfigured = new LinkedHashMap<>();
-                addSecretStatus(secretConfigured, "env", server.getEnv());
-                addSecretStatus(secretConfigured, "headers", server.getHeaders());
-                server.setSecretConfigured(secretConfigured);
-                server.setEnv(null);
-                server.setHeaders(null);
-              });
-    }
-    return view;
-  }
-
-  private static void addSecretStatus(
-      Map<String, Boolean> status, String kind, Map<String, String> secrets) {
-    if (secrets != null) {
-      secrets.forEach(
-          (name, value) -> status.put(kind + "." + name, value != null && !value.isBlank()));
+      config.setEnvironmentVariables(
+          DaemonConfigCodec.patchVariables(
+              current == null ? null : current.getEnvironmentVariables(), variables));
+      return DaemonConfigCodec.write(config);
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation(RESOURCE, invalid.getMessage());
     }
   }
 
@@ -367,7 +373,15 @@ public class EnvironmentService {
     dto.setName(env.getName());
     dto.setNote(env.getNote());
     dto.setRelayOnly(env.isRelayOnly());
-    dto.setDaemonConfig(redactedConfig(DaemonConfigCodec.read(env.getConfigJson())));
+    var config = DaemonConfigCodec.read(env.getConfigJson());
+    var definition = new EnvironmentDefinitionDTO();
+    BeanUtils.copyProperties(config, definition);
+    dto.setDaemonConfig(definition);
+    dto.setVariables(
+        config.getEnvironmentVariables().keySet().stream()
+            .collect(Collectors.toMap(key -> key, key -> true)));
+    dto.setMcpServerIds(repository.selectedIds(env.getId(), Asset.MCP));
+    dto.setSkillPackageIds(repository.selectedIds(env.getId(), Asset.SKILL));
     dto.setVersion(env.getVersion());
     dto.setCreatedAt(env.getCreatedAt());
     dto.setUpdatedAt(env.getUpdatedAt());

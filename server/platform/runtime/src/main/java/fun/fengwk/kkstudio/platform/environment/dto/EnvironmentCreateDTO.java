@@ -3,6 +3,9 @@ package fun.fengwk.kkstudio.platform.environment.dto;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
+
+import java.util.List;
 import java.util.Map;
 
 /** 创建 Environment 卡片：完整 Daemon 配置必填，名称创建后不可变。 */
@@ -15,9 +18,11 @@ public class EnvironmentCreateDTO {
   /** 卡片备注；空白归一化为 null。 */
   private @Nullable String note;
 
-  /** 完整 Daemon 配置，可为空对象。MCP secret values 通过 mcpSecretPatch 单独提交。 */
-  private DaemonConfigDTO daemonConfig;
+  /** 完整 Daemon 配置，可为空对象。 */
+  private EnvironmentDefinitionDTO daemonConfig;
 
-  /** 按 MCP server id 提交的 secret 更新；不写入普通读取 DTO。 */
-  private @Nullable Map<String, McpSecretUpdateDTO> mcpSecretPatch;
+  private List<String> mcpServerIds = List.of();
+  private List<String> skillPackageIds = List.of();
+
+  private @Nullable Map<String, SecretUpdate> variables;
 }
