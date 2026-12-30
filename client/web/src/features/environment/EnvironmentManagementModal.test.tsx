@@ -38,7 +38,7 @@ interface ManageAction {
 
 function testEnvironment(overrides: Partial<EnvironmentDTO> = {}): EnvironmentDTO {
   return fixtureEnvironment({
-    id: 'env-test-1',
+    id: '30',
     name: 'test-environment',
     userName: 'dev-user',
     homeDirectory: '/home/dev',
@@ -137,7 +137,7 @@ describe('EnvironmentManagementModal', () => {
     expect(within(dialog).getByText('宿主信息')).toBeInTheDocument()
     expect(within(dialog).getByText('配置')).toBeInTheDocument()
     expect(within(dialog).getByText('事件记录')).toBeInTheDocument()
-    expect(environmentService.listEnvironmentEvents).toHaveBeenCalledWith('env-test-1')
+    expect(environmentService.listEnvironmentEvents).toHaveBeenCalledWith('30')
   })
 
   /** 测试意图：动作先关闭管理弹窗再打开原确认流，避免两层弹窗叠加。 */
@@ -155,7 +155,7 @@ describe('EnvironmentManagementModal', () => {
   })
 
   /**
-   * 测试意图：展开诊断后呈现宿主事实（含 UUID、最近一次 Daemon 版本、能力清单）
+   * 测试意图：展开诊断后呈现宿主事实（含环境号、最近一次 Daemon 版本、能力清单）
    * 与配置摘要，两者与连接状态是不同事实。
    */
   it('expands diagnostics with host facts and the configuration summary', async () => {
@@ -172,9 +172,9 @@ describe('EnvironmentManagementModal', () => {
 
     await expandDiagnostics(user)
 
-    // 宿主信息：UUID 是卡片身份，不冒充名称。
-    expect(screen.getByText('UUID')).toBeInTheDocument()
-    expect(screen.getByText('env-test-1')).toBeInTheDocument()
+    // 宿主信息：环境号是卡片身份，不冒充名称。
+    expect(screen.getByText('ID')).toBeInTheDocument()
+    expect(screen.getByText('30')).toBeInTheDocument()
     // 宿主信息展示最近一次 Daemon 版本，与 CAS 配置版本不是同一事实。
     expect(screen.getByText('上次 Daemon 版本')).toBeInTheDocument()
     expect(screen.getByText('1.2.3')).toBeInTheDocument()

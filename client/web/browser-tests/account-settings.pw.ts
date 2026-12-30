@@ -257,7 +257,7 @@ for (const width of [1440, 390]) {
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
     // Creating the card opens its install dialog; copying issues the code into one command.
     await dialog.getByRole('button', { name: '复制安装命令', exact: true }).click()
-    await expect(dialog.getByRole('textbox', { name: '安装命令' })).toHaveValue(/ \| KK_STUDIO_BIND_CODE=\$'mock-code' bash\)$/)
+    await expect(dialog.getByRole('textbox', { name: '安装命令' })).toHaveValue(/ \| KK_STUDIO_BIND_CODE=\$'mock-code' bash -s -- --env \$'abc00000-0000-4000-8000-000000000001\.4'\)$/)
     await capture('environment-install')
   })
 }

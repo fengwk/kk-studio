@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { expect, it } from 'vitest'
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { reconcileBindings } from '../pane-bindings'
 import { isPaneTarget, type PaneTarget } from '../pane-target'
 import { initialPaneState, splitPane } from './model'
@@ -9,7 +10,7 @@ it('restores a single focused IDE binding on refresh but no copied runtime IDs a
   const target = { kind: 'vscode', environmentId: '2701131776000000001', viewId: 'a1000000-0000-4000-8000-000000000001' } as const
   const first = initialPaneState<PaneTarget>()
   const split = splitPane(first, first.focusedPaneId, 'X')
-  const key = 'chat-space-panes:["101","201"]'
+  const key = scopedStorageKey('chat-space-panes:["101","201"]')
   const raw = JSON.stringify({ version: 2, ...split, bindings: { [first.focusedPaneId]: target, [split.focusedPaneId]: target } })
   sessionStorage.setItem(key, raw)
   const useRestoredState = () => reconcileBindings(usePaneState('101', '201', isPaneTarget)[0])

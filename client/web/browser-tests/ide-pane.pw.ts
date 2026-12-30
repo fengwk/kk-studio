@@ -405,7 +405,9 @@ test('a non-admin can see environments and open VS Code without querying the adm
   for (const name of ['local-node', 'remote-node', 'spare-node']) {
     await expect(sidebar.getByText(name, { exact: true })).toBeVisible()
   }
-  await expect(sidebar.getByRole('button')).toHaveCount(1)
+  const openButtons = sidebar.getByRole('button', { name: /打开 VS Code/ })
+  await expect(openButtons).toHaveCount(1)
+  await expect(openButtons).toHaveAccessibleName('在 local-node 打开 VS Code')
   expect(adminRequests).toEqual([])
 })
 

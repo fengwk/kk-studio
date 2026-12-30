@@ -59,7 +59,7 @@ describe('toUserFacingErrorMessage', () => {
 
   // 测试意图：重名冲突按 code='duplicate' 与后端真实 detail 前缀区分资源种类。
   it.each([
-    ['model name already exists: M', '当前提供商下已存在同名模型，请换一个名称'],
+    ['model name already exists: M', '已存在同名模型或模型组，请换一个名称'],
     ['provider name already exists: p', '提供商名称已存在，请换一个名称'],
     ['Agent name already exists', 'Agent 名称已存在，请换一个名称'],
   ])('localizes duplicate detail %s', (detail, zh) => {
