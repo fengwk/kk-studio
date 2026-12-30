@@ -292,6 +292,7 @@ func (s *Service) snapshot(out *p.LocalTurnResult, r *journalRecord) {
 		out.History = trimmed
 	}
 	out.StreamEpoch, out.AckedCursor, out.LastCursor = r.Epoch, r.Ack, r.Last
+	out.QuestionId = ""
 	if s.live[out.GetRunId()] != nil && r.Terminal == nil {
 		out.QuestionId = r.Question
 	}

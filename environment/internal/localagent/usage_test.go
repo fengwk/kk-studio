@@ -2,6 +2,7 @@ package localagent
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,7 +13,9 @@ import (
 
 func TestParallelStartsAreAdmitted(t *testing.T) {
 	cardRoot := t.TempDir()
-	host := &startTestHost{startCalled: make(chan struct{}, 2)}
+	host := &startTestHost{startCalled: make(chan struct{}, 2), startRelease: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(host.startRelease) })
+	defer release()
 	s, err := NewService(t.Context(), host, filepath.Join(cardRoot, "local-turns"), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 2 })
 	if err != nil {
 		t.Fatal(err)
@@ -32,5 +35,20 @@ func TestParallelStartsAreAdmitted(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		awaitFakeHostValue(t, host.startCalled, "parallel host start")
+	}
+	start := func() *p.LocalTurnResult {
+		return s.Control(t.Context(), route, startRequest(nextTestID(), cardRoot, route, time.Now(), false), true)
+	}
+	if got := start(); got.State != notStarted || got.ErrorCode != "CAPACITY" {
+		t.Fatalf("third START while both slots held: %v", got)
+	}
+	release()
+	s.work.Wait()
+	if got := start(); got.State != accepted || got.ErrorCode != "" {
+		t.Fatalf("START after release: %v", got)
+	}
+	s.work.Wait()
+	if calls := host.startCount.Load(); calls != 3 {
+		t.Fatalf("host starts=%d, want 3", calls)
 	}
 }

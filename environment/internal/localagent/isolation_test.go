@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -21,13 +22,14 @@ import (
 
 type trackedBridge struct {
 	*fakeBridge
-	stderrR        *io.PipeReader
-	stderrW        *io.PipeWriter
-	stdoutReading  atomic.Int32
-	stderrReading  atomic.Int32
-	stdinWriting   atomic.Int32
-	terminateCalls atomic.Int32
-	exitCode       int
+	stderrR                      *io.PipeReader
+	stderrW                      *io.PipeWriter
+	stdoutRelease, stderrRelease chan struct{}
+	stdoutReading                atomic.Int32
+	stderrReading                atomic.Int32
+	stdinWriting                 atomic.Int32
+	terminateCalls               atomic.Int32
+	exitCode                     int
 }
 
 func newTrackedBridge(t *testing.T) *trackedBridge {
@@ -43,13 +45,18 @@ func newTrackedBridge(t *testing.T) *trackedBridge {
 
 type trackedReader struct {
 	io.ReadCloser
-	active *atomic.Int32
+	active  *atomic.Int32
+	release <-chan struct{}
 }
 
 func (r *trackedReader) Read(b []byte) (int, error) {
 	r.active.Add(1)
 	defer r.active.Add(-1)
-	return r.ReadCloser.Read(b)
+	n, err := r.ReadCloser.Read(b)
+	if r.release != nil {
+		<-r.release
+	}
+	return n, err
 }
 
 type trackedWriter struct {
@@ -68,11 +75,11 @@ func (b *trackedBridge) Stdin() io.WriteCloser {
 }
 
 func (b *trackedBridge) Stdout() io.ReadCloser {
-	return &trackedReader{ReadCloser: b.fakeBridge.Stdout(), active: &b.stdoutReading}
+	return &trackedReader{ReadCloser: b.fakeBridge.Stdout(), active: &b.stdoutReading, release: b.stdoutRelease}
 }
 
 func (b *trackedBridge) Stderr() io.ReadCloser {
-	return &trackedReader{ReadCloser: b.stderrR, active: &b.stderrReading}
+	return &trackedReader{ReadCloser: b.stderrR, active: &b.stderrReading, release: b.stderrRelease}
 }
 
 func (b *trackedBridge) Wait(ctx context.Context) (native.ProcessExit, error) {
@@ -285,29 +292,91 @@ func TestOneShotCancellationJoinsAllReaderGoroutinesBeforeReturn(t *testing.T) {
 		}},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			cwd := t.TempDir()
-			bridge := newTrackedBridge(t)
-			sup := &routedSupervisor{fallback: bridge}
-			h, err := New(sup, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
-			defer cancel()
-			// Wait until both reader goroutines are actually blocked on Read before timeout triggers.
-			err = tc.call(ctx, h, cwd)
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("expected DeadlineExceeded, got %v", err)
-			}
-			if bridge.terminateCalls.Load() == 0 {
-				t.Fatal("cancelled one-shot did not terminate process")
-			}
-			if bridge.stdoutReading.Load() != 0 || bridge.stderrReading.Load() != 0 {
-				t.Fatalf("one-shot returned while reader goroutines were still active: stdout=%d stderr=%d",
-					bridge.stdoutReading.Load(), bridge.stderrReading.Load())
-			}
-		})
+		for _, first := range []string{"stdout", "stderr"} {
+			t.Run(tc.name+"/"+first+"First", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					cwd := t.TempDir()
+					bridge := newTrackedBridge(t)
+					bridge.stdoutRelease, bridge.stderrRelease = make(chan struct{}), make(chan struct{})
+					a, b := bridge.stdoutRelease, bridge.stderrRelease
+					if first == "stderr" {
+						a, b = b, a
+					}
+					releaseFirst := sync.OnceFunc(func() { close(a) })
+					releaseLast := sync.OnceFunc(func() { close(b) })
+					defer releaseFirst()
+					defer releaseLast()
+					sup := &routedSupervisor{fallback: bridge}
+					h, err := New(sup, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+					if err != nil {
+						t.Fatal(err)
+					}
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					done := make(chan error, 1)
+					go func() { done <- tc.call(ctx, h, cwd) }()
+					synctest.Wait()
+					if bridge.stdoutReading.Load() != 1 || bridge.stderrReading.Load() != 1 {
+						t.Fatal("both pipe reads must be blocked before cancellation")
+					}
+					cancel()
+					synctest.Wait()
+					releaseFirst()
+					synctest.Wait()
+					if len(done) != 0 || bridge.stdoutReading.Load()+bridge.stderrReading.Load() != 1 {
+						t.Fatal("call must wait for the last reader")
+					}
+					releaseLast()
+					synctest.Wait()
+					if len(done) != 1 {
+						t.Fatal("call did not return after both readers exited")
+					}
+					if err := <-done; !errors.Is(err, context.Canceled) {
+						t.Fatalf("expected Canceled, got %v", err)
+					}
+					if n := bridge.terminateCalls.Load(); n != 1 {
+						t.Fatalf("terminate calls=%d, want 1", n)
+					}
+					if bridge.stdoutReading.Load() != 0 || bridge.stderrReading.Load() != 0 {
+						t.Fatalf("one-shot returned while reader goroutines were still active: stdout=%d stderr=%d",
+							bridge.stdoutReading.Load(), bridge.stderrReading.Load())
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestHostReservationReleasedAfterLaunchPanic(t *testing.T) {
+	cwd := t.TempDir()
+	route := Route{uuid.New(), uuid.New()}
+	id := nextTestID()
+	start := startRequest(id, cwd, route, time.Now(), false)
+	var h *host
+	var reserved bool
+	attempts := 0
+	runtimeHost, err := New(new(fakeSupervisor), filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string {
+		attempts++
+		reserved = h.turns[id] != nil
+		panic("fixture path lookup failed")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = runtimeHost.(*host)
+	s := startTestService(t, h, 1)
+	if got := s.Control(t.Context(), route, start, true); got.State != accepted || got.ErrorCode != "" {
+		t.Fatalf("start: %v", got)
+	}
+	s.work.Wait()
+	if !reserved {
+		t.Fatal("expected host reservation before panic")
+	}
+	assertTurnReleased(t, h, id)
+	got := s.Control(t.Context(), route, start, true)
+	s.work.Wait()
+	if attempts != 1 || got.ErrorCode != "" || got.State != logicalEnd || !strings.Contains(got.Terminal.GetEventJson(), "runtime_exited") || got.Exit == nil || got.Exit.Confirmed {
+		t.Fatalf("attempts=%d replay=%v", attempts, got)
 	}
 }
 
@@ -375,17 +444,7 @@ func TestServiceLaunchAndProbePanicIsolation(t *testing.T) {
 		t.Fatalf("start admission failed: %+v", startRes)
 	}
 	// Wait for the panicked launch goroutine to finish and release the concurrency slot.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		service.mu.Lock()
-		liveCount := len(service.live)
-		rec := service.records[runID]
-		service.mu.Unlock()
-		if liveCount == 0 && rec != nil && rec.Terminal != nil {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	service.work.Wait()
 	service.mu.Lock()
 	liveCount := len(service.live)
 	rec := service.records[runID]

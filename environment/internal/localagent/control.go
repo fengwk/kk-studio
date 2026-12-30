@@ -114,7 +114,7 @@ func (s *Service) validateInteractionAction(q *p.LocalTurnControl, action *inter
 	switch a := q.Action.(type) {
 	case *p.LocalTurnControl_Answer:
 		var decoded QuestionAnswer
-		if len(a.Answer.GetAnswerJson()) > 16<<10 || json.Unmarshal([]byte(a.Answer.GetAnswerJson()), &decoded) != nil || decoded.Kind == "" {
+		if len(a.Answer.GetAnswerJson()) > 16<<10 || json.Unmarshal([]byte(a.Answer.GetAnswerJson()), &decoded) != nil || !decoded.validKind() {
 			out.ErrorCode = "INVALID_ANSWER"
 			return false
 		}

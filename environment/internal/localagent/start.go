@@ -223,6 +223,11 @@ func (s *Service) launch(id int64, r *journalRecord, plan Plan, compact bool, ha
 			close(live.ready)
 		}
 	}
+	releaseTurn := func() {
+		if h, ok := s.host.(interface{ releaseTurn(int64) }); ok {
+			h.releaseTurn(id)
+		}
+	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			slog.Error("Local turn launcher panicked", "runId", id, "panic", recovered)
@@ -233,11 +238,7 @@ func (s *Service) launch(id int64, r *journalRecord, plan Plan, compact bool, ha
 				s.observe(id, r, failedEvent(r.Epoch, "runtime_exited", fmt.Sprintf("local turn failed unexpectedly: %v", recovered)))
 				s.finish(id, r, &ScopeExit{Confirmed: false, Err: fmt.Errorf("local turn launcher panicked: %v", recovered)})
 			}
-			if h, ok := s.host.(*host); ok {
-				h.mu.Lock()
-				delete(h.turns, id)
-				h.mu.Unlock()
-			}
+			releaseTurn()
 		}
 	}()
 	plan.RunID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
@@ -248,6 +249,7 @@ func (s *Service) launch(id int64, r *journalRecord, plan Plan, compact bool, ha
 		s.observe(id, r, e)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startupBudget)
+	defer cancel()
 	invoke := s.host.StartTurn
 	if compact {
 		invoke = s.host.Compact
@@ -271,9 +273,5 @@ func (s *Service) launch(id int64, r *journalRecord, plan Plan, compact bool, ha
 	s.observe(id, r, *state.Terminal) // Covers launch and supervision errors without a bridge frame.
 	finished = true
 	s.finish(id, r, state.Scope)
-	if h, ok := s.host.(*host); ok {
-		h.mu.Lock()
-		delete(h.turns, id)
-		h.mu.Unlock()
-	}
+	releaseTurn()
 }
