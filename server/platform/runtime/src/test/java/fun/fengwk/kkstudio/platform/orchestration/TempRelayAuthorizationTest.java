@@ -216,6 +216,8 @@ class TempRelayAuthorizationTest {
             SHA256,
             expires);
     when(receipts.register(expected)).thenReturn(receiptId);
+    when(relations.lockPlacement(space, session))
+        .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     when(workspaces.find(root))
         .thenReturn(
             Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, "/moved")));
@@ -223,8 +225,6 @@ class TempRelayAuthorizationTest {
     verify(receipts, never()).register(any());
     when(workspaces.find(root))
         .thenReturn(Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, CWD)));
-    when(relations.lockPlacement(space, session))
-        .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     assertEquals(receiptId, authorization.register(daemon, report));
     assertNull(authorization.register(daemon, report));
     var registration = ArgumentCaptor.forClass(Registration.class);

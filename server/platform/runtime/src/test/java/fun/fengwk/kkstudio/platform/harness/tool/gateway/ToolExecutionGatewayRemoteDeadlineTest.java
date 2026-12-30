@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -202,9 +203,25 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         ToolGatewayTestSupport.admitted(gateway, request(catalog, "call-partial"));
     List<ToolResult> partials = new CopyOnWriteArrayList<>();
     AtomicReference<ToolGateway.Completion> completion = new AtomicReference<>();
-    Thread worker = Thread.ofVirtual().start(() -> completion.set(run.execute(partials::add)));
+    CountDownLatch delivered = new CountDownLatch(1);
+    Thread worker =
+        Thread.ofVirtual()
+            .start(
+                () ->
+                    completion.set(
+                        run.execute(
+                            partial -> {
+                              partials.add(partial);
+                              if (partial
+                                  .contents()
+                                  .equals(List.of(new TextResultContent("chunk-1")))) {
+                                assertTrue(completion.get() == null);
+                                delivered.countDown();
+                              }
+                            })));
 
     AtomicBoolean streaming = new AtomicBoolean(true);
+    FutureTask<Void> sender = null;
     Thread partialSender = null;
     try {
       assertTrue(transport.invoked.await(5, TimeUnit.SECONDS), "transport must be invoked");
@@ -215,8 +232,10 @@ class ToolExecutionGatewayRemoteDeadlineTest {
       assertFalse(partials.isEmpty(), "the first partial must be delivered synchronously");
 
       // 其余 partial 持续发送到调用结束，而不是固定次数
-      partialSender =
-          Thread.ofVirtual().start(() -> streamPartials(listener, capabilityCallId, streaming));
+      sender = new FutureTask<>(() -> streamPartials(listener, capabilityCallId, streaming), null);
+      partialSender = Thread.ofVirtual().start(sender);
+      assertTrue(
+          delivered.await(1, TimeUnit.SECONDS), "asynchronous progress must reach the consumer");
 
       // 宽松 watchdog：若 partial 续期 deadline，持续发送会让调用永不结束
       worker.join(5_000);
@@ -238,13 +257,16 @@ class ToolExecutionGatewayRemoteDeadlineTest {
           "deadline 到期必须发送 TIMED_OUT 终止");
     } finally {
       streaming.set(false);
-      if (partialSender != null) {
-        partialSender.interrupt();
-        partialSender.join(1_000);
+      try {
+        if (partialSender != null) {
+          partialSender.interrupt();
+          sender.get(1, TimeUnit.SECONDS);
+        }
+      } finally {
+        worker.interrupt();
+        worker.join(5_000);
+        run.close();
       }
-      worker.interrupt();
-      worker.join(5_000);
-      run.close();
     }
   }
 

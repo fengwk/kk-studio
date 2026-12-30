@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
@@ -107,6 +109,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -129,6 +132,45 @@ class PluginCliDaemonPeerInteropTest {
 
   @Test
   void goDaemonAndActualCliListAndCallOnlyTheAdmittedActorsPlugin() throws Exception {
+    runInterop((name, command, server, ledger) -> buildGoArtifact(name, command));
+  }
+
+  private interface ArtifactBuilder {
+    Path build(String name, List<String> command, HttpServer server, PluginTransferLedger ledger)
+        throws Exception;
+  }
+
+  @Test
+  void peerBuildFailureReleasesStorageAndStopsLedger() throws Exception {
+    var failure = new IOException("peer build failed");
+    var address = new AtomicReference<InetSocketAddress>();
+    var cleanup = new AtomicReference<ScheduledExecutorService>();
+    var attempted = new ArrayList<String>();
+    assertSame(
+        failure,
+        assertThrows(
+            IOException.class,
+            () ->
+                runInterop(
+                    (name, command, server, ledger) -> {
+                      attempted.add(name);
+                      if (name.equals("kk-cli")) {
+                        return workdir.resolve(name);
+                      }
+                      address.set(server.getAddress());
+                      var field = PluginTransferLedger.class.getDeclaredField("cleanup");
+                      field.setAccessible(true);
+                      cleanup.set((ScheduledExecutorService) field.get(ledger));
+                      throw failure;
+                    })));
+    assertEquals(List.of("kk-cli", "kk-cli-peer"), attempted);
+    try (var rebound = new ServerSocket()) {
+      rebound.bind(address.get());
+      assertTrue(cleanup.get().isShutdown());
+    }
+  }
+
+  private void runInterop(ArtifactBuilder builder) throws Exception {
     ObjectMapper json = new ObjectMapper();
     PluginCatalogRuntime catalog = mock(PluginCatalogRuntime.class);
     Lease lease = mock(Lease.class);
@@ -185,8 +227,6 @@ class PluginCliDaemonPeerInteropTest {
     var uploadId = nextId();
     var failingUploadId = nextId();
     var blobId = nextId();
-    HttpServer storageServer = createObjectStorage(uploadedContent, downloadContent);
-    String storageUrl = "http://127.0.0.1:" + storageServer.getAddress().getPort();
     String uploadDigest = sha256(uploadContent);
     String downloadDigest = sha256(downloadContent);
     var uploads = mock(StorageUploadService.class);
@@ -200,78 +240,83 @@ class PluginCliDaemonPeerInteropTest {
             new GlobalStorageToolResultHistoryMaterializer(
                 uploads, blobs, refs, mock(HarnessPlacementQuery.class), () -> 1 << 20, grants),
             grants);
-    when(uploads.reserveStaged(any()))
-        .thenAnswer(
-            call -> {
-              var request = call.<StorageUploadReserveRequestDTO>getArgument(0);
-              assertEquals(uploadContent.length, request.getSizeBytes());
-              assertEquals(uploadDigest, request.getSha256());
-              assertEquals("text/plain", request.getMediaType());
-              boolean valid = "upload.txt".equals(request.getFilename());
-              return new StorageUploadPendingDTO(
-                  (valid ? uploadId : failingUploadId).toString(),
-                  StoragePresignedUrlDTO.builder()
-                      .url(storageUrl + (valid ? "/upload" : "/bad-upload"))
-                      .headers(Map.of("X-Signed", "yes"))
-                      .build(),
-                  null,
-                  null,
-                  null,
-                  null,
-                  null);
-            });
-    when(uploads.complete(uploadId))
-        .thenAnswer(
-            ignored -> {
-              assertArrayEquals(uploadContent, uploadedContent.get());
-              assertEquals(uploadDigest, sha256(uploadedContent.get()));
-              return new StorageUploadReadyDTO(
-                  uploadId.toString(), blobId.toString(), null, null, null, null, null);
-            });
-    when(uploads.complete(failingUploadId))
-        .thenAnswer(
-            ignored -> {
-              assertFalse(uploadDigest.equals(sha256(uploadedContent.get())));
-              throw new IllegalStateException("verification failed");
-            });
-    when(blobs.getBlob(blobId)).thenReturn(blob(blobId, uploadContent, uploadDigest));
-    var outputId = nextId();
-    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(outputId));
-    when(blobs.getBlob(outputId)).thenReturn(blob(outputId, downloadContent, downloadDigest));
-    when(blobs.presignOriginalUrl(outputId))
-        .thenReturn(StoragePresignedUrlDTO.builder().url(storageUrl + "/download").build());
-    when(ownedTool.execute(any()))
-        .thenReturn(
-            new PluginTool.Result(
-                List.of(
-                    new TextResultContent("owner-plugin-result"),
-                    new ResourceResultContent(
-                        new ResourceRef(
-                            ResourceRef.sessionResourceUri(FILE_TOKEN),
-                            "text/plain",
-                            "output.txt",
-                            (long) downloadContent.length,
-                            downloadDigest))),
-                false));
-    PluginRegistry pluginRegistry = registry("owned-plugin", "hidden-plugin");
-    var ledger = new PluginTransferLedger(storage);
-    var pluginCall =
-        new PluginCallOperation(
-            new PluginCallService(catalog, pluginRegistry, json, storage, ledger), json);
-    ExecutionCallHandler calls =
-        new ExecutionOperations(
-            id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
-            List.of(
-                new PluginListOperation(
-                    new PluginDiscoveryService(catalog, pluginRegistry, environments, null), json),
-                pluginCall));
-    var leaseStore = new FakeLeaseStore();
-    var server = environmentServer(calls, leaseStore);
-    Path cli = buildGoArtifact("kk-cli", List.of("go", "build"));
-    Path peerBinary = buildGoArtifact("kk-cli-peer", List.of("go", "test", "-c"));
+    HttpServer storageServer = createObjectStorage(uploadedContent, downloadContent);
+    PluginTransferLedger ledger;
+    try (AutoCloseable stopStorage = () -> storageServer.stop(0);
+        AutoCloseable stopLedger = (ledger = new PluginTransferLedger(storage))::stop) {
+      storageServer.start();
+      String storageUrl = "http://127.0.0.1:" + storageServer.getAddress().getPort();
+      when(uploads.reserveStaged(any()))
+          .thenAnswer(
+              call -> {
+                var request = call.<StorageUploadReserveRequestDTO>getArgument(0);
+                assertEquals(uploadContent.length, request.getSizeBytes());
+                assertEquals(uploadDigest, request.getSha256());
+                assertEquals("text/plain", request.getMediaType());
+                boolean valid = "upload.txt".equals(request.getFilename());
+                return new StorageUploadPendingDTO(
+                    (valid ? uploadId : failingUploadId).toString(),
+                    StoragePresignedUrlDTO.builder()
+                        .url(storageUrl + (valid ? "/upload" : "/bad-upload"))
+                        .headers(Map.of("X-Signed", "yes"))
+                        .build(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+              });
+      when(uploads.complete(uploadId))
+          .thenAnswer(
+              ignored -> {
+                assertArrayEquals(uploadContent, uploadedContent.get());
+                assertEquals(uploadDigest, sha256(uploadedContent.get()));
+                return new StorageUploadReadyDTO(
+                    uploadId.toString(), blobId.toString(), null, null, null, null, null);
+              });
+      when(uploads.complete(failingUploadId))
+          .thenAnswer(
+              ignored -> {
+                assertFalse(uploadDigest.equals(sha256(uploadedContent.get())));
+                throw new IllegalStateException("verification failed");
+              });
+      when(blobs.getBlob(blobId)).thenReturn(blob(blobId, uploadContent, uploadDigest));
+      var outputId = nextId();
+      when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(outputId));
+      when(blobs.getBlob(outputId)).thenReturn(blob(outputId, downloadContent, downloadDigest));
+      when(blobs.presignOriginalUrl(outputId))
+          .thenReturn(StoragePresignedUrlDTO.builder().url(storageUrl + "/download").build());
+      when(ownedTool.execute(any()))
+          .thenReturn(
+              new PluginTool.Result(
+                  List.of(
+                      new TextResultContent("owner-plugin-result"),
+                      new ResourceResultContent(
+                          new ResourceRef(
+                              ResourceRef.sessionResourceUri(FILE_TOKEN),
+                              "text/plain",
+                              "output.txt",
+                              (long) downloadContent.length,
+                              downloadDigest))),
+                  false));
+      PluginRegistry pluginRegistry = registry("owned-plugin", "hidden-plugin");
+      var pluginCall =
+          new PluginCallOperation(
+              new PluginCallService(catalog, pluginRegistry, json, storage, ledger), json);
+      ExecutionCallHandler calls =
+          new ExecutionOperations(
+              id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
+              List.of(
+                  new PluginListOperation(
+                      new PluginDiscoveryService(catalog, pluginRegistry, environments, null),
+                      json),
+                  pluginCall));
+      var leaseStore = new FakeLeaseStore();
+      var server = environmentServer(calls, leaseStore);
+      Path cli = builder.build("kk-cli", List.of("go", "build"), storageServer, ledger);
+      Path peerBinary =
+          builder.build("kk-cli-peer", List.of("go", "test", "-c"), storageServer, ledger);
 
-    storageServer.start();
-    try {
       try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
         listener.setSoTimeout(10000);
         Path peerLog = workdir.resolve("peer.log");
@@ -403,9 +448,6 @@ class PluginCliDaemonPeerInteropTest {
           server.drain();
         }
       }
-    } finally {
-      storageServer.stop(0);
-      ledger.stop();
     }
   }
 

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -383,21 +384,50 @@ class RelayP2pSignalServiceTest {
             })
         .when(rpc)
         .register(any(), any());
-    new RelayP2pSignalService(
-        localNode,
-        rpc,
-        routes,
-        target,
-        environments(),
-        connections,
-        settings,
-        mock(ScheduledExecutorService.class));
-    var handler = answerHandler.get(5, TimeUnit.SECONDS);
-    var rejected =
-        handler.handle(
+    var rpcService =
+        new RelayP2pSignalService(
             localNode,
-            new RelayP2pSignalService.AnswerRequest(
-                UUID.randomUUID().toString(), environment, instance, null, "界".repeat(86)));
-    assertEquals(new RelayP2pSignalService.Ack(false, "UNAUTHORIZED"), rejected);
+            rpc,
+            routes,
+            target,
+            environments(),
+            connections,
+            settings,
+            mock(ScheduledExecutorService.class));
+    var handler = answerHandler.get(5, TimeUnit.SECONDS);
+    var rpcId = UUID.randomUUID();
+    var replies = new CopyOnWriteArrayList<P2pSignal>();
+    var rpcForwarded = new CompletableFuture<P2pSignal>();
+    doAnswer(
+            invocation -> {
+              rpcForwarded.complete(invocation.getArgument(1));
+              return true;
+            })
+        .when(connections)
+        .signal(eq(daemon), any(P2pSignal.class));
+    rpcService.offerBrowser(
+        new BrowserSource(user, UUID.randomUUID()),
+        rpcId,
+        environment,
+        instance,
+        RelayTypes.encodePublicKey(new byte[32]),
+        "offer-sdp",
+        replies::add);
+    assertEquals(rpcId.toString(), rpcForwarded.get(5, TimeUnit.SECONDS).getSignalId());
+    var tooLong =
+        new RelayP2pSignalService.AnswerRequest(
+            rpcId.toString(), environment, instance, null, maxFailure + "b");
+    var valid =
+        new RelayP2pSignalService.AnswerRequest(
+            rpcId.toString(), environment, instance, null, maxFailure);
+    var denied = new RelayP2pSignalService.Ack(false, "UNAUTHORIZED");
+    assertEquals(denied, handler.handle(localNode, tooLong));
+    assertTrue(replies.isEmpty());
+    assertEquals(new RelayP2pSignalService.Ack(true, null), handler.handle(localNode, valid));
+    assertEquals(denied, handler.handle(localNode, valid));
+    assertEquals(
+        List.of(
+            P2pSignal.newBuilder().setSignalId(rpcId.toString()).setFailure(maxFailure).build()),
+        replies);
   }
 }

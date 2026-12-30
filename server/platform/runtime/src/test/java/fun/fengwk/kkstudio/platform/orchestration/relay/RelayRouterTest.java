@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -400,14 +401,23 @@ class RelayRouterTest {
     when(source.parameters()).thenReturn(open);
     BrowserSource browser = new BrowserSource(nextId(), UUID.randomUUID());
 
+    var admission =
+        new RelayTarget.RelayAdmission(environmentId, instanceId, browser.userId(), null, null);
+    var first = ClusterOwnerRoute.remote(firstOwner);
+    var second = ClusterOwnerRoute.remote(secondOwner);
+    var rejected = mock(MuxException.class);
+    when(rejected.code()).thenReturn(MuxException.UNAUTHORIZED);
+    when(rejected.getMessage()).thenReturn("UNAUTHORIZED");
+    when(remote.openAdmission(first, admission)).thenReturn(null);
+    when(remote.openAdmission(second, admission)).thenThrow(rejected);
+
     router.serve(browser, source, () -> true);
 
-    verify(remote)
-        .openAdmission(
-            ClusterOwnerRoute.remote(firstOwner),
-            new RelayTarget.RelayAdmission(
-                environmentId, instanceId, browser.userId(), null, null));
-    verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
+    var order = inOrder(remote, source);
+    order.verify(remote).openAdmission(first, admission);
+    order.verify(remote).openAdmission(second, admission);
+    order.verify(source).reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
+    verifyNoMoreInteractions(remote);
   }
 
   @Test
