@@ -99,7 +99,7 @@ ${moduleCases}
           failures=1
           errors=0
           ;;
-        valid)
+        valid|truncated|wrong-class|hidden-skip|hidden-error|count-mismatch)
           tests=1
           skipped=0
           failures=0
@@ -118,11 +118,23 @@ ${moduleCases}
       errors=0
       ;;
   esac
+  case_class=$class_name
+  body=''
+  end='</testsuite>'
+  if [ "$class_name" = "$REGRESSION_FIXTURE_CLASS" ]; then
+    case "$REGRESSION_FIXTURE_MODE" in
+      truncated) end='' ;;
+      wrong-class) case_class=Other ;;
+      hidden-skip) body='<skipped/>' ;;
+      hidden-error) body='<error/>' ;;
+      count-mismatch) tests=2 ;;
+    esac
+  fi
   cat >"$report_dir/TEST-$class_name.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuite name="$class_name" tests="$tests" failures="$failures" errors="$errors" skipped="$skipped">
-  <testcase classname="$class_name" name="fixture"/>
-</testsuite>
+  <testcase classname="$case_class" name="fixture">$body</testcase>
+$end
 EOF
 done
 `,
@@ -278,6 +290,11 @@ for (const [mode, label] of [
   ['tests-zero', 'tests=0'],
   ['all-skipped', 'all tests skipped'],
   ['failure', 'failure XML'],
+  ['truncated', 'truncated XML'],
+  ['wrong-class', 'unrelated testcase'],
+  ['hidden-skip', 'unreported skip'],
+  ['hidden-error', 'unreported error'],
+  ['count-mismatch', 'inconsistent test count'],
 ]) {
   test(`regression fixture fails closed for ${label}`, () => {
     // Each malformed-success fixture must be classified invalid even though
@@ -320,8 +337,8 @@ test('regression source keeps the fail-closed evidence guards', () => {
   assert.match(RUNNER_SOURCE, /-Dsurefire\.failIfNoSpecifiedTests=false/)
   assert.match(RUNNER_SOURCE, /missingClasses/)
   assert.match(RUNNER_SOURCE, /invalidClasses/)
-  assert.match(RUNNER_SOURCE, /tests \+ 0 > 0/)
-  assert.match(RUNNER_SOURCE, /skipped \+ 0 < tests \+ 0/)
+  assert.match(RUNNER_SOURCE, /tests > 0/)
+  assert.match(RUNNER_SOURCE, /skipped < tests/)
   assert.match(RUNNER_SOURCE, /Surefire is going to kill/)
   assert.match(RUNNER_SOURCE, /\[ERROR\]/)
   assert.match(RUNNER_SOURCE, /ITERATION_STATUS\[\$index\]=fail/)

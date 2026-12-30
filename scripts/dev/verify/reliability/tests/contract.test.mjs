@@ -8,6 +8,7 @@ import {
   assertThreadSettings,
   createReliabilitySession,
   createReliabilitySpace,
+  prepareCase,
   startReliabilityTurn,
   stopReliabilityTurn,
 } from '../run-agent-matrix.mjs'
@@ -21,6 +22,44 @@ const created = { sessionId: '105', threadId: '106' }
 const controlId = '107'
 const threadPath = `/api/harness/threads/${created.threadId}`
 const uuid = /^[0-9a-f-]{36}$/
+
+for (const anchor of ['pi', 'pi-base']) {
+  const repair = CASES.find((item) => item.anchor === anchor && item.taskClass === 'repair')
+  const target = repair.targetTestArgs.at(-1)
+  const ok = { code: 0, stdout: '', stderr: '', timedOut: false, signal: null }
+  const failed = { ...ok, code: 1, stderr: `AssertionError: expected equality\n ❯ ${target}:42:3` }
+  function docker(result, baseline = ok) {
+    let seeded = false
+    return {
+      reset: () => ok,
+      installDependencies: () => ok,
+      gitStatus: () => ({ ...ok, stdout: seeded ? ` M ${repair.sourcePath}\n` : '' }),
+      inspectFiles: () => ({ files: [{
+        exists: true, path: repair.sourcePath,
+        counts: { [repair.correctSnippet]: 1, [repair.defectSnippet]: 0 },
+      }] }),
+      seedDefect: () => { seeded = true },
+      runTargetTest: () => seeded ? result : baseline,
+    }
+  }
+  test(`${anchor} repair confirms a new target assertion failure`, async () => {
+    const check = await prepareCase(docker(failed), repair)
+    assert.equal(check.targetTest.exitCode, 1)
+  })
+  for (const [reason, result, baseline] of [
+    ['timeout', { ...failed, timedOut: true }],
+    ['signal', { ...failed, signal: 'SIGTERM' }],
+    ['compose error', { ...failed, stderr: 'service is not running' }],
+    ['startup error', { ...failed, stderr: `npm test -- ${target}\nError: cannot load module` }],
+    ['other assertion', { ...failed, stderr: 'AssertionError: mismatch\n ❯ other.test.ts:42:3' }],
+    ['existing failure', failed, failed],
+    ['unexpected pass', ok],
+  ]) {
+    test(`${anchor} repair rejects ${reason}`, async () => {
+      await assert.rejects(prepareCase(docker(result, baseline), repair), { category: 'setup' })
+    })
+  }
+}
 
 function thread(overrides = {}) {
   return {

@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { parseArgs, formatCaseList, selectCases, usage } from './cli.mjs'
@@ -449,7 +450,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
   return result
 }
 
-async function prepareCase(docker, testCase) {
+export async function prepareCase(docker, testCase) {
   const reset = summarizeCommand(await docker.reset(testCase))
   const initialStatusResult = await docker.gitStatus(testCase)
   assertCommandSuccess(initialStatusResult, 'initial git status')
@@ -486,6 +487,11 @@ async function prepareCase(docker, testCase) {
   ) {
     throw new ReliabilityError('setup', 'source baseline does not contain the exact expected snippet')
   }
+  // Establish that the same target passes before changing the single source snippet.
+  const baselineTest = await docker.runTargetTest(testCase)
+  if (baselineTest.code !== 0 || baselineTest.timedOut || baselineTest.signal) {
+    throw new ReliabilityError('setup', 'repair target did not pass on the clean baseline')
+  }
   precheck.baselineSource = baselineSource
   precheck.seededSource = await docker.seedDefect(testCase)
 
@@ -498,11 +504,15 @@ async function prepareCase(docker, testCase) {
   )
   const targetTest = await docker.runTargetTest(testCase)
   precheck.targetTest = summarizeCommand(targetTest)
-  if (targetTest.code === 0) {
-    throw new ReliabilityError(
-      'setup',
-      'repair precheck unexpectedly passed after deterministic defect seed',
-    )
+  const target = RegExp.escape(testCase.targetTestArgs.at(-1))
+  const frame = new RegExp(`^\\s*(?:❯|at)\\s+(?:.*[/ (])?${target}:\\d+:\\d+`, 'm')
+  const assertion = [targetTest.stdout, targetTest.stderr].some((output) => {
+    const text = stripVTControlCharacters(output)
+    const start = text.search(/^\s*AssertionError\b/m)
+    return start !== -1 && frame.test(text.slice(start))
+  })
+  if (targetTest.code !== 1 || targetTest.timedOut || targetTest.signal || !assertion) {
+    throw new ReliabilityError('setup', 'repair seed did not produce a target assertion failure')
   }
   return precheck
 }

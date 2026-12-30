@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -89,6 +89,44 @@ test('reliability commands use the configured project and retain explicit volume
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+for (const mode of ['query-error', 'container', 'volume', 'network', 'after-build', 'empty']) {
+  test(`up only takes ownership of an empty project: ${mode}`, (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'reliability-up-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const bin = path.join(dir, 'bin')
+    mkdirSync(bin)
+    const stub = (name, body) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    stub('openssl', 'touch ca.crt server.crt')
+    stub('keytool', 'touch truststore.p12')
+    stub('docker', `
+      echo "$*" >> "$TMPDIR/calls"
+      case "$*" in
+        context*) echo unix:///fixture ;;
+        ps*|*' ps --all --quiet')
+          case "$MODE" in query-error) exit 2 ;; container) echo stopped ;; esac ;;
+        'volume ls'*)
+          case "$MODE" in volume) echo data ;; after-build) if [ -f "$TMPDIR/built" ]; then echo data; fi ;; esac ;;
+        'network ls'*) case "$MODE" in network) echo existing ;; esac ;;
+        *' config') printf 'source: %s/ca.crt\\ntarget: /run/kk-studio-ca/ca.crt\\ntarget: /workspace\\nsource: daemon-workspace\\n' "$STACK_TLS_DIR" ;;
+        *' build '*) touch "$TMPDIR/built" ;;
+        *' up '*) exit 23 ;;
+      esac`)
+    const result = runStack(['up'], {
+      PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, JAVA_HOME: dir, MODE: mode, DOCKER_HOST: '',
+    })
+    const calls = readFileSync(path.join(dir, 'calls'), 'utf8')
+    assert.notEqual(result.status, 0)
+    assert.equal(calls.includes(' build '), ['after-build', 'empty'].includes(mode), result.stderr)
+    if (mode === 'empty') {
+      assert.equal(result.status, 23)
+      assert.match(calls, / down --volumes/)
+    } else {
+      assert.doesNotMatch(calls, / (up|down) /)
+      assert.match(result.stderr, mode === 'query-error' ? /cannot check/ : /already has/)
+    }
+  })
+}
 
 test('MiniMax synchronization is opt-in and gated on credentials', () => {
   // Test intent: ordinary startup never copies provider credentials into the test Studio.
