@@ -321,6 +321,10 @@ func TestManagerRediscoversExpiredHTTPSession(t *testing.T) {
 	var expired atomic.Bool
 	var rejected atomic.Int32
 	var initialized atomic.Int32
+	// Force the client to finish both discoveries before the handlers record
+	// their flushed responses. An assertion in the test body would race them.
+	releaseResponses := make(chan struct{})
+	defer close(releaseResponses)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return backend }, nil)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -332,11 +336,11 @@ func TestManagerRediscoversExpiredHTTPSession(t *testing.T) {
 		}
 		handler.ServeHTTP(w, r)
 		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" && w.Header().Get("Mcp-Session-Id") != "" {
+			<-releaseResponses
 			initialized.Add(1)
 		}
 	}))
 	t.Cleanup(func() {
-		// The SDK flushes the initialize response before ServeHTTP returns.
 		// Join the handlers before checking the final response counts.
 		server.Close()
 		if initialized.Load() != 2 || rejected.Load() != 1 {
