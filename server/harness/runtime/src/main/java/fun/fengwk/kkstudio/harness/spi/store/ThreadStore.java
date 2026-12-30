@@ -9,7 +9,7 @@ import java.util.Optional;
 /**
  * Thread 聚合的事务内视图。
  *
- * <p>Thread 行携带当前 projection；更新必须已锁定且通过 {@link ThreadState#validateTransition}。批量删除同时清理其子事实。
+ * <p>Thread 行携带当前 projection；一般更新必须已锁定且通过 {@link ThreadState#validateTransition}。批量删除同时清理其子事实。
  */
 public interface ThreadStore {
 
@@ -29,6 +29,9 @@ public interface ThreadStore {
 
   /** 更新 Thread current state；要求行已在本事务锁定。 */
   void update(ThreadState thread);
+
+  /** Requires Session and Thread locks. Applies only {@link ThreadState#renameBranch}. */
+  void renameBranch(Long threadId, String name);
 
   /** 按 {@code (createdAt, id)} 升序读取 Session 的全部 Thread，供生命周期内部操作使用。 */
   List<ThreadState> listBySession(Long sessionId);

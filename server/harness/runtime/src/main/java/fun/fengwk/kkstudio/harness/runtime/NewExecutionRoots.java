@@ -200,13 +200,17 @@ final class NewExecutionRoots {
     Entry cut =
         requireTurnEndCut(
             tx, source, expectedHeadEntryId == null ? turnEndEntryId : expectedHeadEntryId);
-    if (tx.threads().listBySession(source.sessionId()).stream()
-        .anyMatch(t -> t.parentThreadId() == null && t.name().equals(name))) {
-      throw conflict(HarnessConflictReason.THREAD_NAME_CONFLICT, "thread name already exists");
-    }
+    requireAvailableName(tx, source.sessionId(), name);
     var thread = insertIdleRoot(tx, source.sessionId(), threadId, cut.id(), name, hash, tx.now());
     return TurnAdmission.submitFirst(
         tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers);
+  }
+
+  static void requireAvailableName(HarnessStore.Transaction tx, Long sessionId, String name) {
+    if (tx.threads().listBySession(sessionId).stream()
+        .anyMatch(t -> t.parentThreadId() == null && t.name().equals(name))) {
+      throw conflict(HarnessConflictReason.THREAD_NAME_CONFLICT, "thread name already exists");
+    }
   }
 
   private static String requireSha256(String value) {

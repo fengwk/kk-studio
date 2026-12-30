@@ -7,12 +7,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+
+import java.util.List;
 
 /** Serializes Session metadata changes with ChatSpace directory edits. */
 @Service
 public class ChatSpaceSessions {
+  private final SpaceRelations placements;
   private final ChatSpaceService spaces;
   private final JdbcClient jdbc;
   private final HarnessRuntime harness;
@@ -22,11 +27,30 @@ public class ChatSpaceSessions {
       ChatSpaceService spaces,
       JdbcClient jdbc,
       HarnessRuntime harness,
-      HarnessPlacementQuery harnessQueries) {
+      HarnessPlacementQuery harnessQueries,
+      SpaceRelations placements) {
+    this.placements = placements;
     this.spaces = spaces;
     this.jdbc = jdbc;
     this.harness = harness;
     this.harnessQueries = harnessQueries;
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void renameBranch(Long actor, Long space, ChatSpaceDirectory.Rename command) {
+    spaces.lockMember(actor, space);
+    Long thread = command.id();
+    var root =
+        harnessQueries.threadRoots(List.of(thread)).stream()
+            .filter(t -> t.kind() == ThreadKind.USER && thread.equals(t.rootId()))
+            .findFirst()
+            .orElseThrow(() -> DomainException.notFound("thread"));
+    placements
+        .lockPlacement(space, root.sessionId())
+        .orElseThrow(() -> DomainException.notFound("thread"));
+    if (harness.renameBranch(root.sessionId(), thread, command.value(), command.expectedValue())) {
+      spaces.directoryChanged(space);
+    }
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)

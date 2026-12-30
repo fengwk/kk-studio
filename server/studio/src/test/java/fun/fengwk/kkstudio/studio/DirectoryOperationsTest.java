@@ -49,15 +49,15 @@ class DirectoryOperationsTest {
           ChatSpaceTestIds.nextId(),
           "/work",
           ChatSpaceTestIds.nextId());
-  private final DirectoryOperations operations =
-      new DirectoryOperations(
-          new ExecutionTransactions(manager, directory, sessions, mock(ChatSpaceSchedules.class)),
-          json);
+  private final ExecutionTransactions transactions =
+      new ExecutionTransactions(manager, directory, sessions, mock(ChatSpaceSchedules.class));
+  private final DirectoryOperations operations = new DirectoryOperations(transactions, json);
   private final ExecutionOperations handler =
       new ExecutionOperations(
-          ExecutionTestRequests.grants("ORGANIZE", "DELETE"),
+          ExecutionTestRequests.grants("ORGANIZE", "DELETE", "COLLABORATE"),
           lookup,
           List.of(
+              new ExecutionThreadRenameOperation(transactions, json),
               operations.sessionMove(),
               operations.groupMove(),
               operations.groupCreate(),
@@ -82,6 +82,19 @@ class DirectoryOperationsTest {
   DirectoryOperationsTest() {
     when(manager.getTransaction(any())).thenReturn(status);
     when(lookup.find(executionId)).thenReturn(Optional.of(execution));
+  }
+
+  @Test
+  void renameBranchUsesActorAndSpaceFromExecutionAndRequiresOriginal() {
+    Long id = ChatSpaceTestIds.nextId();
+    dispatch("thread.rename", List.of(id.toString(), "--name", "new"));
+    verifyNoInteractions(sessions);
+    var result =
+        dispatch("thread.rename", List.of(id.toString(), "--name", "new", "--expect-name", "old"));
+    verify(sessions)
+        .renameBranch(
+            execution.actor(), execution.space(), new ChatSpaceDirectory.Rename(id, "new", "old"));
+    assertEquals("{\"threadId\":\"" + id + "\"}", result.getResultJson());
   }
 
   @Test

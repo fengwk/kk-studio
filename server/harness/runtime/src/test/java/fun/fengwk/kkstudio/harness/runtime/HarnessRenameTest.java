@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,34 @@ class HarnessRenameTest {
         ignored -> {},
         AcceptancePreflight.IDENTITY);
     return store.transaction(tx -> tx.sessions().find(sessionId).orElseThrow());
+  }
+
+  @Test
+  void renameBranchChecksOriginalAndSiblingNamesUnderLock() {
+    var seed = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
+    Long id = TestIds.id(900);
+    HarnessRuntimeTestSupport.createBranch(
+        runtime,
+        seed.threadId(),
+        seed.turnEndEntryId(),
+        id,
+        "branch",
+        HarnessRuntimeTestSupport.branchOpeningTurn(id));
+    var before = runtime.findThreadState(id).orElseThrow();
+    var session = before.sessionId();
+    String sibling = runtime.findThreadState(seed.threadId()).orElseThrow().name();
+    assertEquals(
+        "THREAD_NAME_CONFLICT",
+        assertThrows(
+                DomainException.class, () -> runtime.renameBranch(session, id, sibling, "branch"))
+            .reason());
+    assertTrue(runtime.renameBranch(session, id, " new  label ", "branch"));
+    assertFalse(runtime.renameBranch(session, id, "new label", "new label"));
+    assertThrows(DomainException.class, () -> runtime.renameBranch(session, id, "lost", "branch"));
+    var after = runtime.findThreadState(id).orElseThrow();
+    assertEquals("new label", after.name());
+    assertEquals(before.version() + 1, after.version());
+    assertEquals(before.renameBranch("new label", after.updatedAt()), after);
   }
 
   @Test

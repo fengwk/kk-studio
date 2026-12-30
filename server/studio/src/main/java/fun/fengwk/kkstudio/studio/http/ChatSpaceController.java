@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionPositionDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadPatchDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceTransferDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 
@@ -257,6 +258,20 @@ public class ChatSpaceController {
         receipt.threadId().toString(),
         receipt.commandSequence(),
         receipt.controlId().toString());
+  }
+
+  @PatchMapping("/{spaceId}/threads/{threadId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void renameBranch(
+      StudioPrincipal actor,
+      @PathVariable Long spaceId,
+      @PathVariable Long threadId,
+      @RequestBody ChatSpaceThreadPatchDTO request) {
+    ChatSpaceInput.requireId(threadId);
+    sessions.renameBranch(
+        actor.userId(),
+        spaceId,
+        new ChatSpaceDirectory.Rename(threadId, request.name(), request.expectedName()));
   }
 
   @PatchMapping("/{spaceId}/sessions/{id}")

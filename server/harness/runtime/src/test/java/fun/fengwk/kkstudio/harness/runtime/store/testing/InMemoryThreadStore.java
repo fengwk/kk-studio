@@ -133,6 +133,17 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
+  public void renameBranch(Long threadId, String name) {
+    tx.checkOpen();
+    tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
+    var stored = find(threadId).orElseThrow();
+    tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.session(stored.sessionId()));
+    var next = stored.renameBranch(name, tx.now());
+    requireUniqueRootThreadName(next);
+    state.threads.put(threadId, next);
+  }
+
+  @Override
   public void update(ThreadState thread) {
     tx.checkOpen();
     Objects.requireNonNull(thread, "thread");
