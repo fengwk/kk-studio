@@ -25,6 +25,7 @@
 
 - `ide-use.revision` 排序同一事件连接上的整份使用声明；`intentRevision` 标识其中某次开窗意图首次出现的位置。
 - Daemon 实例内的快照 `revision` 排序视图状态。`bindingEpoch` 只标识当前绑定，切目录不换代。重绑时不能假设新代次等于旧代次加一。
+- 同一 Daemon 实例的同一视图在本节点串行签发 `ide-data` 授权，等待 ACK 后再处理下一次签发。登记中已有更高的 `bindingEpoch` 时拒绝旧代次。收到已提交的环境删除通知后，节点仅在该环境没有本地 READY 实例时清除缓存快照。
 - [重绑注册](../../../environment/internal/ide/view_open.go)待确认时，Daemon 暂停旧绑定访问。若 code-server 未直接确认，核对同一进程代次的原生视图清单：同一工作区的 `OPEN` 记录已是新代次则提交，仍是旧代次则解除待定并返回注册错误；无法核实则保留为 `CLOSING`、`cleanupFailed=true`，等待显式关闭。
 - 共享文档的 `revision` 用于校验编辑所依据的内容，不可与上述任一版本比较。
 

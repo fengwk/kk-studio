@@ -186,6 +186,10 @@ flowchart TD
 
 ## 资源与 Temp 引用
 
+Daemon 独占清单目录，在启动加载时清理 `.record-<编号>.part` 遗留的普通文件。编号是 `uint32` 的规范十进制表示，不接受前导零。近似名称和同名目录不按暂存文件移除。
+
+`kk-cli` 将一次 MCP 调用的插件下载和内联结果作为一批交付。保存失败时释放本批未交付的条目，不重试工具，不按路径删除旧文件。仍被其他读取者持有或清理失败的条目留给后续回收；这不是跨进程崩溃的原子事务。
+
 - **上传引用**：Daemon 工具上传使用 [`host.proto`](../../server/platform/daemon-server/src/main/protocol/host.proto) 中的 `ResourceUploadRequest` / `ResourceUploadTicket` / `ResourceUploadCommit`。`transfer_id` 是传输关联键；上传单 `upload_id` 是正 `int64`，工具结果 `ResourceContent` 引用它。`blob-upload:<正十进制上传单号>` 是从工具结果到持久化历史之间使用的临时引用，不是下载链接。
 - **正式文件链接**：`resource://files/<fileToken>` 中的 `fileToken` 为规范小写 UUID，是读取凭据，不是数字 Blob ID。平台解析凭据后使用内部数字 Blob ID；对会话资源的普通访问仍按各入口验证权限。执行中的 `kk-cli resource download` 要求完整链接和有效执行，Server 核对文件凭据和 Blob 状态，将不超过 2 GiB 且符合卡片配额的原文件流式发布到冻结工作目录内的受管 Temp，不把对象存储地址返回给调用方。成功返回路径、媒体类型、字节数；不可用时先核查链接和执行状态。
 - **临时文件回执**：`FileReadGrant.managed_entry_id` 与 `TempPublication.managed_entry_id` 是卡片内条目 UUID；`TempPublicationResult.receipt_id` 与 Temp 上传或状态查询成功时的 `FileReply.receipt_id` 是 Studio 发布回执（`temp_upload.id`，正 `int64`）。二者不可互换；缺回执不表示宿主尚未写入。只有持有相应读取 Grant 才能通过文件流读取条目。
@@ -273,7 +277,9 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 只有 `answer` 和 `steer` 可设 `receipt_only=true`。其他操作带此标志时，在查询运行前返回 `INVALID_REQUEST`。
 
-通过请求校验的 `abort`、`answer`、`approve`、`steer`、`stop_job` 按 `run_id` 和 `execution_id` 查找执行，不匹配返回 `UNKNOWN_EXECUTION`。`answer_json` 最多 16 KiB，必须能解析且 `kind` 非空，否则返回 `INVALID_ANSWER`。追加输入不得全为空白，最多 16 KiB；任务 ID 非空，最多 256 字节，参数不符返回 `INVALID_INPUT`。
+通过请求校验的 `abort`、`answer`、`approve`、`steer`、`stop_job` 按 `run_id` 和 `execution_id` 查找执行，不匹配返回 `UNKNOWN_EXECUTION`。`answer_json` 最多 16 KiB，必须能解析且 `kind` 为 `answered` 或 `declined`，否则在派发前返回 `INVALID_ANSWER`。追加输入不得全为空白，最多 16 KiB；任务 ID 非空，最多 256 字节，参数不符返回 `INVALID_INPUT`。
+
+终态快照不再携带待答问题。运行结束前，未收到 `stop_job` 回执本身不会触发强停。收到终帧后若桥接进程仍无响应，Daemon 在 20 秒后请求终止，保留已收到的终态。
 
 1. 每次运行按 `request_id` 去重，摘要不计 `receipt_only`。同 ID 不同内容返回 `REQUEST_CONFLICT`，正在准备或投递返回 `DELIVERY_PENDING`，已完成则返回已记录的错误码与回执。只查回执且未命中时，活动运行返回 `DELIVERY_UNKNOWN`，非活动返回 `NOT_ACTIVE`，不派发命令。
 2. 新控制只接受活动运行。追加输入要求原 Daemon 实例；问卷 ID 必须匹配当前问题（`STALE_QUESTION`），同一问题不得重复提交（`ANSWER_ALREADY_SUBMITTED`）。已记录和准备中的请求合计上限 32，`abort` 可用第 33 个名额，超限返回 `CAPACITY`。

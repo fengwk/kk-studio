@@ -49,11 +49,15 @@ flowchart TD
 | `ANTHROPIC` | 用户与工具均支持图片、文档 | `max_tokens` |
 | `GOOGLE`（Gemini） | 用户图片、音频、文档、视频；工具内联 JPEG、PNG、WebP、PDF | `generationConfig.maxOutputTokens` |
 
+OpenAI Chat 的音频输入只接受可解码且非空的 Base64 数据，不下载远程音频。裸串用块的媒体类型判定 WAV 或 MP3；内联 `data:` URI 用自身的媒体类型，允许媒体参数，方案和 `;base64` 标记不区分大小写。
+
 ### 工具声明与历史回放
 
 Responses 将运行时函数工具编码为 `strict: true`。[严格 Schema 转换](../../../server/harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/impl/openai/responses/OpenAiResponsesStrictSchema.java)为对象设置 `additionalProperties: false`，把所有属性列入 `required`。原可选属性若不接受 `null`，用 `anyOf` 包裹原定义和空值分支。即使 `type` 已含 `null`，若 `enum` 排除了它，仍需包裹；必填枚举不因此放宽。转换只处理 Schema 位置，不改写枚举值和默认值。
 
 Anthropic 固定 `anthropic-version: 2023-06-01`，按需启用 `inline-tools-2026-09-15` 与思考、输出控制特性。`__kk_deferred_placeholder__` 是编码器保留的延迟加载占位工具，不可调用。
+
+Anthropic 的初始托管工具和历史中新增的托管工具都要有非空白 `name`，`type` 为 `web_search`、`web_fetch` 或 `code_execution` 加下划线和八位数字。定义的顶层不得设置 `cache_control`。历史中可以先移除再添加同名工具。
 
 - **历史回放**：响应保留推理签名和厂商原生数据块。只有 `providerName`、协议 `providerType` 和实际发给上游的模型标识 `modelId` 都与原调用一致时，才可回放兼容的原生块；不匹配时使用通用消息内容。目录中的 Provider 和模型记录 ID 采用数字身份，与厂商的模型标识、响应 ID 和工具调用 ID 分开；后者不按数字 ID 解析。
 - **顺序与裁剪**：按原位置替换历史工具调用，保留其与文本块的交错顺序。OpenAI Chat 流的工具 `type` 为标量，参数按片拼接；OpenAI Responses 优先显示非空 reasoning summary，否则使用 `reasoning_text`，不拼接两者。Anthropic 先按压缩边界裁剪有效历史，再从保留消息决定历史 effort 和内联工具变更所需的协议特性。[历史投影](../../../server/harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/model/ModelHistoryProjection.java)移除切点与压缩结果之间绑定旧前缀的思考块，跳过因此变空的助手消息；压缩后新产生的思考仍可回放。

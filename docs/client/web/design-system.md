@@ -60,6 +60,8 @@
 | `overlays/` | 模态对话框、危险确认弹窗、重命名弹窗、弹出菜单、未保存变更拦截与 Escape 层级协调 |
 | `markdown/` & `media/` | Markdown 渲染、带复制代码块、表格、受管资源 URI 渲染、图表块 `VizBlock` 与媒体灯箱 |
 
+图表前后的 Markdown 段共享顶层普通链接定义，同名时取首次定义。代码块、数学块里的同形文本不是定义，脚注和嵌套容器中的定义不跨段共享。流式追加改变链接定义时，含引用的旧段也会更新。
+
 表格按当前表格的源码范围复制 Markdown，不复制整条消息。流式追加后复制最新内容；没有源码范围时不显示复制按钮。
 
 [图表块 `VizBlock`](../../../client/web/src/shared/ui/markdown/VizBlock.tsx) 按需加载 `@fengwk/kchart` 渲染 `kchart` / `mermaid` / `layers` / `blocks` / `swimlane`，自动映射当前语义 Token 主题色并限制紧凑宽度不超过 **720 px**。相同源码、语法、界面语言和布局宽度可复用已生成的 SVG，避免窗格反复切换时重绘。
