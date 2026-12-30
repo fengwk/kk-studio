@@ -6,7 +6,7 @@ import { useI18n } from '@/shared/i18n'
 import './overlays.css'
 
 const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'button, [href], input, select, textarea, video[controls], [tabindex]'
 
 /** 过滤 hidden/inert 造成的“名义可聚焦”元素，避免 Tab 落入不可见控件。 */
 function focusableElements(card: HTMLElement | null): HTMLElement[] {
@@ -14,7 +14,9 @@ function focusableElements(card: HTMLElement | null): HTMLElement[] {
     return []
   }
   return Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => !element.hasAttribute('hidden') && element.closest('[inert]') === null,
+    (element) => (!element.hasAttribute('tabindex') || element.tabIndex >= 0)
+      && !element.matches(':disabled, input[type="hidden"]')
+      && element.closest('[hidden], [inert]') === null,
   )
 }
 

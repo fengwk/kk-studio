@@ -32,6 +32,28 @@ function ControlledNumberInput(props: {
 }
 
 describe('NumberInput', () => {
+  it.each([
+    ['9007199254740992', '{ArrowUp}', '增加', '9007199254740993', '9007199254740994'],
+    ['-9007199254740992', '{ArrowDown}', '减少', '-9007199254740993', '-9007199254740994'],
+  ])('steps controlled integer %s exactly by keyboard and button', async (initial, key, button, first, second) => {
+    const user = userEvent.setup()
+    const onValue = vi.fn()
+    render(<ControlledNumberInput initial={initial} onValue={onValue} />)
+    await user.tab()
+    await user.keyboard(key)
+    await user.click(screen.getByRole('button', { name: button }))
+    expect(onValue.mock.calls).toEqual([[first], [second]])
+    expect(screen.getByRole('textbox')).toHaveValue(second)
+  })
+
+  it.each([['1', 0.5, '1.5'], ['1.5', 1, '2.5']] as const)('preserves fractional stepping from %s by %s', async (initial, step, expected) => {
+    const user = userEvent.setup()
+    render(<ControlledNumberInput initial={initial} step={step} />)
+    await user.tab()
+    await user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('textbox')).toHaveValue(expected)
+  })
+
   it('sanitizes free-form typing to digits only', async () => {
     const user = userEvent.setup()
     render(<ControlledNumberInput initial="" />)
