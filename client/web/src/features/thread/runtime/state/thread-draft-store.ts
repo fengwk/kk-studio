@@ -1,4 +1,4 @@
-import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { isComposerPart } from './thread-message-validation'
 import {
   hasMessageContent,
   partsKey,
@@ -260,13 +260,5 @@ function normalizeRecord(value: unknown, threadId: string): ThreadDraftRecord {
 }
 
 function isPersistablePart(value: unknown): value is ComposerPart {
-  if (!isRecord(value) || typeof value.partId !== 'string' || !value.partId) {
-    return false
-  }
-  if (value.type === 'text') {
-    return typeof value.text === 'string'
-  }
-  return value.type === 'resource'
-    && isCanonicalUuid(value.fileToken)
-    && typeof value.name === 'string'
+  return isComposerPart(value) && value.type !== 'attachment'
 }

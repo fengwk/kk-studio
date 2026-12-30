@@ -51,9 +51,7 @@ export function useThreadDraftRecord({
   const initialPartsRef = useRef(initialParts)
   // 合并失败、尚未恢复的回执；仅由可见的手动重试再次投递，不做自动无限重试。
   const failedReceiptsRef = useRef<HarnessStoppedThreadReceiptDTO[]>([])
-  // 本标签页已经写进编辑区的回执身份：同一回执经响应与快照两个通道再次投递时不重复追加、也不回退用户随后的编辑。
-  const appliedReceiptKeysRef = useRef<Set<string>>(new Set())
-  // 本 UI 已观察到的恢复 generation（记录中已合并的 Stop 回执），只由 loadThreadDraft 与 applyStopReceipt 返回的 record 更新。
+  // 只记录编辑区实际采纳过的回执，同时用于重复投递去重和整稿写入的 generation 判定。
   const observedStopRequestIdsRef = useRef<readonly string[]>([])
   // 每个字段各自的「最新写入 token + 是否未落盘」：旧 completion 既不得把新编辑标成已保存，也不得清掉尚未落盘的编辑。
   const partsWriteRef = useRef({ token: 0, dirty: false })
@@ -72,7 +70,6 @@ export function useThreadDraftRecord({
       draftRevisionRef.current = 0
       submissionRef.current = null
       failedReceiptsRef.current = []
-      appliedReceiptKeysRef.current = new Set()
       observedStopRequestIdsRef.current = []
       partsWriteRef.current = { token: 0, dirty: false }
       attemptedReceiptSignatureRef.current = null
@@ -238,7 +235,6 @@ export function useThreadDraftRecord({
     const failed: HarnessStoppedThreadReceiptDTO[] = []
     for (const receipt of receipts) {
       const revisionBefore = draftRevisionRef.current
-      const key = `${receipt.threadId}:${receipt.stopRequestId}`
       try {
         const record = await applyStopReceipt(targetUserId, receipt)
         // await 之后重新校验绑定身份：旧 Thread 的合并结果绝不写进新 Thread 的编辑区。
@@ -247,22 +243,23 @@ export function useThreadDraftRecord({
           || bindingEpochRef.current !== epoch) {
           continue
         }
-        if (appliedReceiptKeysRef.current.has(key)) {
+        if (observedStopRequestIdsRef.current.includes(receipt.stopRequestId)) {
           // 本标签页此前已把这条回执写进编辑区：再次投递既不重复追加，也不回退用户随后的编辑。
           continue
         }
-        appliedReceiptKeysRef.current.add(key)
-        // 恢复内容已进入记录：本 UI 由此观察到这条回执的 generation。
-        observedStopRequestIdsRef.current = record.appliedStopRequestIds
         if (!hasUnsavedDraft() && draftRevisionRef.current === revisionBefore) {
           // 编辑区没有未落盘的输入：无论是本次事务合并还是别的标签页已合并，记录都是权威结果。
           applyRecordToEditor(record)
+          observedStopRequestIdsRef.current = record.appliedStopRequestIds
           partsWriteRef.current.dirty = false
           continue
         }
         // 合并期间用户又编辑过：不拿迟到结果覆盖用户输入，而是把回执内容与当前输入合并后沿同一条链落盘。
         const cancelledInputs = receipt.cancelledInputs ?? []
-        setDraft(prependCancelledMessages(cancelledInputs, draftRef.current))
+        const parts = prependCancelledMessages(cancelledInputs, draftRef.current)
+        // 其他标签已落盘的回执尚未进入本地输入，不能代为确认。
+        observedStopRequestIdsRef.current = [...observedStopRequestIdsRef.current, receipt.stopRequestId]
+        setDraft(parts)
       } catch {
         failed.push(receipt)
       }

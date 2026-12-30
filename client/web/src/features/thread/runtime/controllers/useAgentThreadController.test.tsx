@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { Activity, type ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useAgentThreadController } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { retireStaleStopPending } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
@@ -1086,7 +1086,13 @@ describe('useAgentThreadController', () => {
     expect(draftText(result.current.draft)).toBe('')
   })
 
-  it('stops the Thread with a stable stopRequestId across a retry after failure', async () => {
+  it.each([false, true])('stops and retries with a stable stopRequestId (storage denied: %s)', async (denied) => {
+    if (denied) {
+      const storage = vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Storage disabled', 'SecurityError')
+      })
+      onTestFinished(() => storage.mockRestore())
+    }
     vi.mocked(harnessService.stopThread)
       .mockRejectedValueOnce(new Error('network unavailable'))
       .mockResolvedValueOnce({
@@ -1112,6 +1118,8 @@ describe('useAgentThreadController', () => {
     })
     expect(harnessService.stopThread).toHaveBeenCalledTimes(2)
     const secondStopArg = vi.mocked(harnessService.stopThread).mock.calls[1]?.[1]
+    expect(result.current.actionError).toBeNull()
+    expect(secondStopArg).toEqual(firstStopArg)
     // 稳定的幂等键在瞬态失败后仍然保留。
     expect(secondStopArg?.stopRequestId).toBe(firstStopArg?.stopRequestId)
     expect(secondStopArg?.expectedVersion).toBe('0')

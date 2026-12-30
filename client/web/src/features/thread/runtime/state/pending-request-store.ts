@@ -1,8 +1,10 @@
 import type { HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import type { CommandBatchPlan } from '@/features/thread/thread-commands-plan'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
-import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
-import { isComposerPart } from './thread-message-validation'
+import { hasExactKeys, hasOnlyFields, isRecord, nonBlank } from '@/shared/lib/value'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { isComposerPart, isImageTier } from './thread-message-validation'
 import { openThreadDatabase, PENDING_STORE } from './thread-database'
 
 interface PendingWrite extends CommandBatchPlan {
@@ -30,8 +32,31 @@ function isStoredWrite(value: unknown): value is StoredWrite {
     && value.localDraft.every(isComposerPart)
 }
 
+function isMessageContent(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  switch (value.type) {
+    case 'TEXT':
+      return hasExactKeys(value, ['type', 'text']) && typeof value.text === 'string'
+    case 'TEMP_ATTACHMENT':
+      return hasExactKeys(value, ['type', 'receiptId']) && isCanonicalPositiveSigned64(value.receiptId)
+    case 'ATTACHMENT':
+      return hasOnlyFields(value, ['type', 'uploadId', 'imageTier']) && isCanonicalPositiveSigned64(value.uploadId)
+        && (value.imageTier == null || isImageTier(value.imageTier))
+    case 'RESOURCE':
+      return hasOnlyFields(value, ['type', 'fileToken', 'name', 'preview', 'imageTier'])
+        && isCanonicalUuid(value.fileToken) && nonBlank(value.name)
+        && (value.preview == null || typeof value.preview === 'string')
+        && (value.imageTier == null || isImageTier(value.imageTier))
+    default:
+      return false
+  }
+}
+
 function isThreadTurnRequest(value: unknown): value is HarnessThreadTurnRequest {
   if (!isRecord(value) || !Array.isArray(value.contents) || value.contents.length === 0) return false
+  for (const content of value.contents) {
+    if (!isMessageContent(content)) return false
+  }
   if (Object.hasOwn(value, 'controlId')) {
     return hasExactKeys(value, ['controlId', 'contents']) && nonBlank(value.controlId)
   }
