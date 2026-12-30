@@ -5,7 +5,7 @@ import { buildThreadEventTimeline } from '@/test-support/thread-events.fixture'
 let clock = 0
 function entry(entryId: string, entryType: string, payload: unknown = {}): HarnessSessionEntryDTO {
   clock += 1
-  return { sessionId: 'session', entryId, parentEntryId: null, entryType, payload, createdAt: clock } as unknown as HarnessSessionEntryDTO
+  return { sessionId: '1', entryId, parentEntryId: null, entryType, payload, createdAt: clock } as unknown as HarnessSessionEntryDTO
 }
 const turnStart = (id: string) => entry(id, 'TURN_START', { reason: 'USER_MESSAGE' })
 const turnEnd = (id: string, outcome = 'COMPLETED') => entry(id, 'TURN_END', { outcome })
@@ -32,7 +32,7 @@ function skillsByTurn(entries: HarnessSessionEntryDTO[]) {
   )
 }
 
-const at = (entryId: string) => ({ sessionId: 'session', entryId, bytes: 42 })
+const at = (entryId: string) => ({ sessionId: '1', entryId, bytes: 42 })
 
 it('uses the SYSTEM section inserted before each TURN_START, including inherited, updated and removed skills', () => {
   expect(skillsByTurn([
@@ -147,4 +147,13 @@ it('reports the skills of a turn whose answer was aborted', () => {
     turnStart('t1'), user('u1'), entry('x1', 'ASSISTANT_ABORTED', { message: { role: 'ASSISTANT', contents: [] } }),
     turnEnd('e1', 'CANCELLED'),
   ])).toEqual({ t1: at('s1') })
+})
+
+it.each([[1, 'partial'], [0, '']] as const)('attributes terminal failure skills only with stream progress (%i)', (sequence, text) => {
+  const skills = skillsByTurn([
+    system('1', true, ['4-skills']), turnStart('2'), user('3'),
+    entry('4', 'ASSISTANT_ERROR', { attempt: { attempt: 1, sequence, text, thinking: '' }, error: { code: 'INVALID_RESPONSE', message: 'failed' } }),
+    turnEnd('5', 'FAILED'),
+  ])
+  expect(skills['2']).toEqual(sequence ? at('1') : undefined)
 })

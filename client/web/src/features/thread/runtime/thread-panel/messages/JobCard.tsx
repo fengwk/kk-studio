@@ -64,7 +64,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
     finally { pendingRef.current = false; setPending(false) }
   }
-  return <div id={jobAnchorId(identity)} tabIndex={-1} className="thread-job-card">
+  return <div id={jobAnchorId(runtime.anchorScope, identity)} tabIndex={-1} className="thread-job-card">
     <span className="thread-job-announcement" aria-live="polite">{announcement}</span>
     <ThreadDisclosure expanded={expanded} onExpandedChange={setExpanded} tone={failed ? 'error' : 'neutral'}
       hasDetails={Boolean(job.report || job.error || (job.kind === 'SHELL' ? typeof command === 'string' && command.includes('\n') : call?.arguments))} label={`${agent} · ${job.title} · ${status}`}

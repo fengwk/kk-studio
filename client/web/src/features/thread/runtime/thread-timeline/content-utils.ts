@@ -106,7 +106,7 @@ export function toResourceAttachment(content: Record<string, unknown>): ToolAtta
         data: '',
         fileToken,
         preview: getString(content.preview) || undefined,
-        size: numberField(content, 'size', 'sizeBytes') || null,
+        size: null,
       },
     ]
   }
@@ -148,22 +148,6 @@ export function resourceAttachmentType(mediaType: string): ToolAttachmentType {
     return 'video'
   }
   return 'file'
-}
-
-export function numberField(record: Record<string, unknown>, ...keys: string[]): number {
-  for (const key of keys) {
-    const value = record[key]
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      return Math.max(0, value)
-    }
-    if (typeof value === 'string' && value.trim()) {
-      const parsed = Number(value)
-      if (Number.isFinite(parsed)) {
-        return Math.max(0, parsed)
-      }
-    }
-  }
-  return 0
 }
 
 export function formatCompactTokens(count: number): string {

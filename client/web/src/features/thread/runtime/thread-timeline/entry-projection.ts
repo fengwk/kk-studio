@@ -1,4 +1,4 @@
-import { LOCAL_STEP_ERROR_CODES, modelFailureKindKeys } from './model-failure-summary'
+import { localFailureKindKeys, modelFailureKindKeys } from './model-failure-summary'
 import { stepAgentLabel, stepModelLabel } from './step-footer'
 import {
   asRecord,
@@ -321,7 +321,7 @@ function projectAssistantError(
 ): void {
   const error = asRecord(payload.error)
   const attempt = parseAttemptSnapshot(payload.attempt)
-  if (attempt != null || LOCAL_STEP_ERROR_CODES.some(code => code === getString(error.code))) {
+  if (attempt != null || localFailureKindKeys.has(getString(error.code))) {
     messages.push(
       createModelAttemptFailureMessage({
         id: entry.entryId,

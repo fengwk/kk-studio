@@ -30,12 +30,27 @@ it('keeps notices once per step, around content and errors, across executions', 
   expect(screen.getAllByText('部分过程记录缺失')).toHaveLength(3)
   expect(screen.getAllByText('此步骤内容不完整')).toHaveLength(3)
 })
-it.each(['LOCAL_INPUT_UNCERTAIN', 'LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED', 'LAUNCH_FAILED'])('localizes %s and exposes raw details only when expanded', code => {
+it('keeps ordinary failures without attempts as summaries', () => {
+  const { messages, project } = fixture()
+  project('ASSISTANT_ERROR', { error: { code: 'AUTHENTICATION', message: 'raw English detail' } })
+  expect(messages).toMatchObject([{ role: 'assistant', text: '模型认证失败', status: 'error' }])
+})
+it.each([
+  ['LOCAL_INPUT_UNCERTAIN', '本机程序已结束，无法确认这条消息是否送达。'],
+  ['LOCAL_INPUT_UNANSWERED', '本机程序收到了这条消息，但在回复前已结束。'],
+  ['LOCAL_INPUT_HANDLED', '本机程序直接处理了这条输入，没有模型回复。'],
+  ['HISTORY_GAP', '过程记录缺失，无法确认最终结果。'],
+  ['LOCAL_PROTOCOL_ERROR', '本机程序返回了无法识别的内容，执行已停止。'],
+  ['RUNTIME_EXITED', '本机程序意外退出。'],
+  ['SESSION_OPEN_FAILED', '本机程序未能启动会话。请在该机器的终端中确认它已安装并完成登录。'],
+  ['LAUNCH_FAILED', '未能在该机器上启动本机程序。'],
+])('localizes %s and exposes raw details only when expanded', (code, title) => {
   const { messages, project } = fixture()
   project('ASSISTANT_ERROR', { error: { code, message: 'raw English detail' } })
   const failure = messages[0]
   if (failure.role !== 'model_attempt_failure') throw Error('Expected failure')
   render(<ModelAttemptFailureMessageBlock message={failure} />)
+  expect(screen.getByText(title)).toBeVisible()
   // 本地步骤不是模型请求，不得显示请求次数。
   expect(screen.queryByText(/请求 #/)).not.toBeInTheDocument()
   expect(screen.getByText('raw English detail', { exact: false })).not.toBeVisible()

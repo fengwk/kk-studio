@@ -319,3 +319,15 @@ it('tracks missing steps and excluded jobs without deriving a context window fro
   expect(result).toMatchObject({ input: 100, output: 10, missingSteps: 1, excludesJobs: true })
   expect(result?.contextWindow).toBeUndefined()
 })
+
+it.each([
+  [{ kind: 'job.started', jobId: '101', jobKind: 'SHELL', title: 'Build', deadlineAt: 1785232860000 }, true],
+  [{ exitCode: 0 }, false],
+] as const)('marks excluded jobs from tool results alone: %j', (details, excludesJobs) => {
+  const content = { type: 'tool_result', toolName: 'shell', toolCallId: 'c1', contents: [], detailsJson: JSON.stringify(details) }
+  const total = aggregateEntryUsage([
+    { ...assistantEntry('1', { inputTokens: 10, outputTokens: 5 }, { amount: '1', currency: 'USD', estimated: false }), sessionId: '3' },
+    { ...otherEntry('2', 'MESSAGE'), sessionId: '3', payload: { message: { role: 'TOOL', contents: [content] } } },
+  ])
+  expect(total).toMatchObject({ input: 10, output: 5, cost: { amount: '1', currency: 'USD' }, excludesJobs })
+})

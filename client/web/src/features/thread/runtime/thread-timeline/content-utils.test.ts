@@ -3,7 +3,6 @@ import {
   contentText,
   formatCompactTokens,
   formatJsonContent,
-  numberField,
   resourceAttachmentType,
   toResourceAttachment,
 } from '@/features/thread/runtime/thread-timeline/content-utils'
@@ -30,12 +29,13 @@ it('formats JSON nodes without reinterpreting string scalars as nested JSON', ()
 })
 
 describe('toResourceAttachment', () => {
-  it('projects the lowercase durable blob resource emitted by the runtime codec', () => {
+  it.each([{}, { totalBytes: 512, totalLines: 20 }])('projects durable blob references with optional external text facts %j', facts => {
     expect(
       toResourceAttachment({
         type: 'resource',
         fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'result.txt',
+        ...facts,
         preview: 'excerpt',
       }),
     ).toEqual([
@@ -96,16 +96,6 @@ describe('resource helpers', () => {
     expect(resourceAttachmentType('audio/mpeg')).toBe('audio')
     expect(resourceAttachmentType('video/mp4')).toBe('video')
     expect(resourceAttachmentType('application/pdf')).toBe('file')
-  })
-
-  it('reads finite numeric and numeric-string fields while clamping negatives', () => {
-    expect(numberField({ size: 5 }, 'size')).toBe(5)
-    expect(numberField({ size: -5 }, 'size')).toBe(0)
-    expect(numberField({ size: '7' }, 'size')).toBe(7)
-    expect(numberField({ size: '-7' }, 'size')).toBe(0)
-    expect(numberField({ size: 'bad', sizeBytes: '9' }, 'size', 'sizeBytes')).toBe(9)
-    expect(numberField({ size: Number.NaN, sizeBytes: {} }, 'size', 'sizeBytes')).toBe(0)
-    expect(numberField({}, 'size')).toBe(0)
   })
 
   it('formats every compact-token range', () => {

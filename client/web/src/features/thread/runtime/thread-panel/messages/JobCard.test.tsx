@@ -6,7 +6,7 @@ import type { DialogueMessage, ToolDialogueMessage } from '../../thread-timeline
 import { JobViewsProvider } from './JobViewsProvider'
 import { JobCard } from './JobCard'
 import { JobReceiptCard } from './JobReceiptCard'
-import { JobViewsContext, jobAnchorId } from './JobViewsContext'
+import { JobViewsContext } from './JobViewsContext'
 import { ThreadNavigationContext } from '../../panes/thread-navigation-context'
 import type { HarnessJobDTO } from '@/shared/api/generated/contracts'
 import type { JobIdentity } from '@/shared/api/job-identity'
@@ -63,9 +63,28 @@ describe('JobCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '停止' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '停止' })).toBeEnabled())
   })
-  it('shows the shell elapsed time and frozen deadline', () => {
-    mount({ ...job, kind: 'SHELL', startedAt: 0, endedAt: 5000, deadlineAt: 60000, status: 'COMPLETED' })
-    expect(screen.getByText('5s / 1m')).toBeVisible()
+  it('keeps the shell deadline and focuses only the dispatch in the clicked pane', () => {
+    const shell = { ...call, id: '1', subjectEntryId: '1', callIdentity: '1:0', toolName: 'shell', rendererKey: 'shell', arguments: '{"command":"npm test","background":true}' }
+    const result = { source: 'KK', jobId: '101', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: 'tool', agent: null, childThreadId: null, report: 'Hidden', error: null } as const
+    const messages: DialogueMessage[] = [shell,
+      { ...shell, phase: 'result', id: '2', subjectEntryId: '2', details: { kind: 'job.started', jobId: '101', jobKind: 'SHELL', title: 'Done', deadlineAt: 60100 } },
+      { id: '3', subjectEntryId: '3', createdAt: 5100, role: 'entry', kind: 'notification', title: '任务结果', text: '', notification: { kind: 'JOB_RESULT', sourceThreadId: null, waitReminder: null, job: result } },
+    ]
+    const view = resolveJobViews(messages, []).byToolCall.get(shell.callIdentity)!
+    const pane = <JobViewsProvider messages={messages}>
+      <JobCard job={view} call={shell} identity={shell.callIdentity} />
+      <JobReceiptCard messageId="3" job={result} />
+    </JobViewsProvider>
+    const { container } = render(<>{pane}{pane}</>)
+    const [first, second] = container.querySelectorAll<HTMLElement>('.thread-job-card')
+    first.scrollIntoView = vi.fn()
+    second.scrollIntoView = vi.fn()
+    fireEvent.click(screen.getAllByRole('button', { name: /Done/ })[1])
+    expect.soft(first.scrollIntoView).not.toHaveBeenCalled()
+    expect.soft(second.scrollIntoView).toHaveBeenCalledOnce()
+    expect.soft(second).toHaveFocus()
+    expect(screen.queryByText('Hidden')).not.toBeInTheDocument()
+    expect(screen.getAllByText('5s / 1m')[1]).toBeVisible()
   })
   it('ticks locally, pauses while hidden, and does not rerender the parent', () => {
     vi.useFakeTimers()
@@ -115,17 +134,7 @@ describe('JobCard', () => {
     expect(screen.getByText('任务')).toBeVisible()
     expect(screen.queryByText('已删除的 Agent')).not.toBeInTheDocument()
   })
-  it('renders shell identity and anchored receipts focus the dispatch', () => {
-    const scroll = vi.fn()
-    const element = document.createElement('div')
-    element.id = jobAnchorId('entry:0'); element.tabIndex = -1; element.scrollIntoView = scroll
-    document.body.append(element)
-    const { unmount } = render(<JobViewsContext.Provider value={{ jobs: [], byToolCall: new Map(), anchoredReceipts: new Set(['receipt']), receiptTargets: new Map([['receipt', 'entry:0']]) }}><JobReceiptCard messageId="receipt" job={{ source: 'KK', jobId: '101', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: 'tool', agent: null, childThreadId: null, report: 'Hidden', error: null }} /></JobViewsContext.Provider>)
-    fireEvent.click(screen.getByRole('button'))
-    expect(scroll).toHaveBeenCalledOnce()
-    expect(document.activeElement).toBe(element)
-    expect(screen.queryByText('Hidden')).not.toBeInTheDocument()
-    unmount(); element.remove()
+  it('renders shell identity', () => {
     render(<JobViewsProvider messages={[call]} runtime={{ jobs: [] }}><JobCard job={{ ...job, kind: 'SHELL', agent: null, status: 'COMPLETED', startedAt: null }} call={{ ...call, toolName: 'shell', arguments: '{"command":"npm test\\necho done"}' }} identity="shell" /></JobViewsProvider>)
     expect(screen.getByText('$ npm test')).toBeVisible()
   })

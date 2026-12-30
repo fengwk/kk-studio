@@ -123,18 +123,26 @@ export function accumulateTurnUsage(
  * contextInputTokens；测速样本仅累加有效样本分子与分母。
  */
 export function mergeTurnUsage(existing: TurnUsage, next: TurnUsage): TurnUsage {
-  const sum = (left: number | null, right: number | null) => left == null ? right : right == null ? left : addNullableSafeInteger(left, right)
-  const input = sum(existing.input, next.input)
-  const output = sum(existing.output, next.output)
-  const cacheRead = sum(existing.cacheRead, next.cacheRead)
-  const cacheWrite = sum(existing.cacheWrite, next.cacheWrite)
+  const overflow = { ...existing.overflow, ...next.overflow }
+  const sum = (key: Exclude<keyof typeof overflow, 'decode'>) => {
+    if (overflow[key]) return null
+    const left = existing[key], right = next[key]
+    if (left == null || right == null) return left ?? right
+    const total = addNullableSafeInteger(left, right)
+    if (total == null) overflow[key] = true
+    return total
+  }
+  const input = sum('input')
+  const output = sum('output')
+  const cacheRead = sum('cacheRead')
+  const cacheWrite = sum('cacheWrite')
 
-  let reasoning = sum(existing.reasoning, next.reasoning)
+  let reasoning = sum('reasoning')
   if (reasoning != null && output != null && reasoning > output) {
     reasoning = null
   }
 
-  const providerTotal = sum(existing.providerTotal, next.providerTotal)
+  const providerTotal = sum('providerTotal')
   const costs: UsageCost[] = []
   for (const item of [...(existing.costs ?? (existing.cost ? [existing.cost] : [])), ...(next.costs ?? (next.cost ? [next.cost] : []))]) {
     const index = costs.findIndex(cost => cost.currency === item.currency)
@@ -151,28 +159,24 @@ export function mergeTurnUsage(existing: TurnUsage, next: TurnUsage): TurnUsage 
   let decodeDurationMillis: number | null = null
 
   if (isValidDecodeSample(existing) && isValidDecodeSample(next)) {
-    const tokensSum = existing.decodeTokens + next.decodeTokens
-    const durationSum = existing.decodeDurationMillis + next.decodeDurationMillis
-    if (
-      isNonNegativeSafeInteger(tokensSum)
-      && Number.isSafeInteger(durationSum)
-      && durationSum > 0
-    ) {
-      decodeTokens = tokensSum
-      decodeDurationMillis = durationSum
+    const tokens = existing.decodeTokens + next.decodeTokens
+    const duration = existing.decodeDurationMillis + next.decodeDurationMillis
+    if (isNonNegativeSafeInteger(tokens) && Number.isSafeInteger(duration) && duration > 0) {
+      decodeTokens = tokens
+      decodeDurationMillis = duration
     } else {
-      decodeTokens = null
-      decodeDurationMillis = null
+      overflow.decode = true
     }
-  } else if (isValidDecodeSample(existing)) {
-    decodeTokens = existing.decodeTokens
-    decodeDurationMillis = existing.decodeDurationMillis
-  } else if (isValidDecodeSample(next)) {
-    decodeTokens = next.decodeTokens
-    decodeDurationMillis = next.decodeDurationMillis
+  } else if (!overflow.decode) {
+    const sample = isValidDecodeSample(existing) ? existing : next
+    if (isValidDecodeSample(sample)) {
+      decodeTokens = sample.decodeTokens
+      decodeDurationMillis = sample.decodeDurationMillis
+    }
   }
 
   return {
+    ...(Object.keys(overflow).length ? { overflow } : {}),
     input,
     output,
     cacheRead,
