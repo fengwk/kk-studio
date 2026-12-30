@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,7 +27,7 @@ class TempAttachmentArchiveController {
   private final TempAttachmentArchiveService archives;
   private final StorageBlobContentService blobs;
 
-  public record ArchiveStatus(@Nullable Long blobId) {}
+  public record ArchiveStatus(boolean archived) {}
 
   @GetMapping(ARCHIVE)
   public ArchiveStatus status(
@@ -36,7 +35,8 @@ class TempAttachmentArchiveController {
       @PathVariable Long sessionId,
       @PathVariable Long receiptId,
       StudioPrincipal principal) {
-    return new ArchiveStatus(archives.find(principal.userId(), spaceId, sessionId, receiptId));
+    return new ArchiveStatus(
+        archives.find(principal.userId(), spaceId, sessionId, receiptId) != null);
   }
 
   @PostMapping(ARCHIVE)
@@ -45,20 +45,21 @@ class TempAttachmentArchiveController {
       @PathVariable Long sessionId,
       @PathVariable Long receiptId,
       StudioPrincipal principal) {
-    return new ArchiveStatus(archives.archive(principal.userId(), spaceId, sessionId, receiptId));
+    archives.archive(principal.userId(), spaceId, sessionId, receiptId);
+    return new ArchiveStatus(true);
   }
 
-  @GetMapping("/api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download")
+  @GetMapping(ARCHIVE + "/download")
   public ResponseEntity<StreamingResponseBody> download(
       @PathVariable Long spaceId,
       @PathVariable Long sessionId,
-      @PathVariable Long blobId,
+      @PathVariable Long receiptId,
       StudioPrincipal principal) {
     Long actor = principal.userId();
-    archives.requireDownload(actor, spaceId, sessionId, blobId);
+    archives.requireDownload(actor, spaceId, sessionId, receiptId);
     StreamingResponseBody body =
         output -> {
-          archives.requireDownload(actor, spaceId, sessionId, blobId);
+          Long blobId = archives.requireDownload(actor, spaceId, sessionId, receiptId);
           blobs.withBlobStream(
               blobId,
               ReadDeadline.after(Duration.ofMinutes(5)),

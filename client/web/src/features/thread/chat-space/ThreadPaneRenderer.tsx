@@ -84,9 +84,9 @@ function LoadedPane(props: Props) {
       }
     },
     async readArchive(receiptId: string, signal: AbortSignal) {
-      const { blobId } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
+      const { archived } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
         { path: { spaceId: chatSpaceId, sessionId, receiptId } }, { signal })
-      if (!blobId) return null
+      if (!archived) return null
       const download = url('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download',
         { path: { spaceId: chatSpaceId, sessionId, receiptId } })
       return executeFetch<Blob>(download, { signal, responseType: 'blob' })

@@ -59,8 +59,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.work.WorkNotifications;
 
@@ -120,10 +120,10 @@ public class HarnessRuntimeConfiguration {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         transactionManager,
+        idGenerator,
         notificationBus,
         driverFactories,
-        checkpointHook,
-        idGenerator);
+        checkpointHook);
   }
 
   /**
@@ -165,17 +165,17 @@ public class HarnessRuntimeConfiguration {
         heartbeatWorker);
   }
 
-  /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
+  /** Plugin 资源端口需要 正式文件凭据与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
   @Bean
   @DependsOn("systemProxySelector")
   public PluginResourceGateway pluginResourceGateway(
-      SessionBlobRefManager sessionBlobRefManager,
+      StorageFileGrants storageFileGrants,
       StorageBlobManager storageBlobManager,
       StorageUploadService storageUploadService,
       PluginProperties properties,
       OutboundDestinationResolver destinationResolver) {
     return new StoragePluginResourceGateway(
-        sessionBlobRefManager,
+        storageFileGrants,
         storageBlobManager,
         storageUploadService,
         properties,
