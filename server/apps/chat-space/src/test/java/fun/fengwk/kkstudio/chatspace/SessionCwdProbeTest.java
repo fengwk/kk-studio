@@ -20,8 +20,7 @@ import java.util.UUID;
 
 class SessionCwdProbeTest {
 
-  private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.of(UUID.fromString("e30755ec-6f20-4a31-8a30-20d2c0304c5a"));
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(9007199254740993L);
   private static final HostStamp STAMP =
       new HostStamp(ENVIRONMENT_ID, UUID.fromString("11111111-1111-1111-1111-111111111111"));
   private static final String CWD = "/host/work space";
