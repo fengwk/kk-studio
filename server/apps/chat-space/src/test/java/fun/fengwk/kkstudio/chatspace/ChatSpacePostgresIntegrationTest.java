@@ -894,7 +894,8 @@ class ChatSpacePostgresIntegrationTest {
                           fixture.threadId(),
                           key,
                           hash,
-                          fixture.sessionId());
+                          fixture.sessionId(),
+                          null);
                   Long reservedThread = reservation.threadId();
                   var now = tx.now();
                   tx.threads()

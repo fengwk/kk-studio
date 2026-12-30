@@ -7,7 +7,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Kind;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.State;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleDefinition;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRun;
@@ -229,7 +231,9 @@ public class ChatSpaceScheduleDispatcher {
       initial = Objects.requireNonNull(preflight.preparation());
     } catch (ReceiptConflict conflict) {
       if (claim != null) {
-        finishDispatchClaim(claim, following(schedule, repository.now()));
+        if (!conflict.pendingCheckout) {
+          finishDispatchClaim(claim, following(schedule, repository.now()));
+        }
         return null;
       }
       throw conflict.failure;
@@ -348,7 +352,7 @@ public class ChatSpaceScheduleDispatcher {
               try {
                 creations.markAccepted(initial.reservation());
               } catch (DomainException lost) {
-                throw new ReceiptConflict(lost);
+                throw new ReceiptConflict(lost, initial.mode() == WorkspaceMode.MANAGED);
               }
             }
             Long output =
@@ -373,6 +377,9 @@ public class ChatSpaceScheduleDispatcher {
             return record;
           });
     } catch (ReceiptConflict lost) {
+      if (claim != null && lost.pendingCheckout) {
+        return null;
+      }
       throw lost.failure;
     } catch (DomainException rejected) {
       abortWithoutCheckout(initial);
@@ -470,9 +477,7 @@ public class ChatSpaceScheduleDispatcher {
                       schedule.agentId(),
                       ChatSpaceScheduleTargets.ownerOf(
                           templateGrants, AssetKind.AGENT, schedule.agentId()));
-          UUID key =
-              UUID.nameUUIDFromBytes(
-                  (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
+          UUID key = occurrenceKey(schedule, occurrence);
 
           WorkspaceMode mode =
               schedule.target().type() == ScheduleTargetType.NEW_SESSION
@@ -496,30 +501,43 @@ public class ChatSpaceScheduleDispatcher {
           if (current.target().type() == ScheduleTargetType.CONTINUE) {
             target = new Target(sessionId, current.target().threadId());
           } else {
+            Long managedEnvironment =
+                mode != WorkspaceMode.MANAGED
+                    ? null
+                    : sourceDirectory == null
+                        ? current.target().environmentId()
+                        : sourceDirectory.environmentId();
+            // Managed preparation is bound to the occurrence's effective schedule revision,
+            // including edits that leave the target and message unchanged.
             var intent =
                 List.of(
                     occurrence,
                     current.agentId(),
                     current.target(),
                     current.title(),
-                    current.message());
+                    current.message(),
+                    managedEnvironment == null ? 0L : current.version());
             String hash = Sha256.hex(StrictJson.standard().write(intent, "schedule occurrence"));
             try {
               reservation =
                   creations.reserve(
                       current.chatSpaceId(),
                       actor,
-                      ChatSpaceCreations.Kind.SCHEDULE,
+                      Kind.SCHEDULE,
                       current.id(),
                       key,
                       hash,
-                      sessionId);
-              if (!reservation.newlyReserved()) {
+                      sessionId,
+                      managedEnvironment);
+              if (reservation.state() == State.ACCEPTED) {
                 // A retained receipt outlives the bounded history; never synthesize a new run.
                 throw ChatSpaceScheduleRules.notFound();
               }
             } catch (DomainException failure) {
-              throw new ReceiptConflict(failure);
+              throw new ReceiptConflict(
+                  failure,
+                  "CREATION_IN_PROGRESS".equals(failure.reason())
+                      && hasPendingCheckout(current, actor, key));
             }
             target = new Target(reservation.sessionId(), reservation.threadId());
           }
@@ -556,11 +574,11 @@ public class ChatSpaceScheduleDispatcher {
             turnPreparation.prepare(initial.selection(), cwdStamp), null, null, cwdStamp);
       }
       HostStamp stamp = sessions.readyHost(target.environmentId());
-      HostWorkspace hostWorkspace = sessions.requireHostWorkspace(stamp);
+      var reservation = Objects.requireNonNull(initial.reservation());
+      HostWorkspace hostWorkspace = sessions.requireHostWorkspace(stamp, reservation);
       var checkout =
-          hostWorkspace.prepare(
-              new HostWorkspace.Target(
-                  stamp, initial.target().sessionId(), initial.target().threadId()));
+          ChatSpaceSessionCreation.prepareCheckout(
+              creations, reservation, hostWorkspace, stamp, null, null, false);
       String commit = ChatSpaceSessionCreation.checkoutCommit(checkout);
       var placement =
           new Placement(
@@ -569,6 +587,7 @@ public class ChatSpaceScheduleDispatcher {
               ChatSpaceSessionCreation.checkoutDirectory(checkout));
       var selection =
           select(actor, schedule.chatSpaceId(), initial.target(), placement, initial.agent());
+      creations.requireOwned(reservation);
       return new PreparedWorkspace(
           turnPreparation.prepare(selection, stamp), placement, commit, stamp);
     }
@@ -577,10 +596,10 @@ public class ChatSpaceScheduleDispatcher {
         && initial.sourceDirectory() != null) {
       var source = initial.sourceDirectory();
       Long sourceThread = target.threadId();
-      Long branchThread = initial.target().threadId();
+      var reservation = Objects.requireNonNull(initial.reservation());
       Long baselineHead = Objects.requireNonNull(initial.headEntryId());
       HostStamp stamp = sessions.readyHost(source.environmentId());
-      HostWorkspace hostWorkspace = sessions.requireHostWorkspace(stamp);
+      HostWorkspace hostWorkspace = sessions.requireHostWorkspace(stamp, reservation);
       // Recheck grant, stable head and idle state in a short transaction before host I/O.
       writes.executeWithoutResult(
           status -> {
@@ -598,14 +617,21 @@ public class ChatSpaceScheduleDispatcher {
                   "WORKSPACE_CHECKPOINT_PENDING", "Workspace checkpoint is still pending");
             }
           });
-      String snapshot =
-          ChatSpaceSessionCreation.snapshotCurrent(
-              hostWorkspace,
-              new HostWorkspace.Target(stamp, source.sessionId(), sourceThread),
-              initial.commandKey());
+      creations.requireOwned(reservation);
+      String snapshot = null;
+      if (!reservation.recovering()) {
+        snapshot =
+            ChatSpaceSessionCreation.snapshotCurrent(
+                hostWorkspace,
+                new HostWorkspace.Target(stamp, source.sessionId(), sourceThread),
+                initial.commandKey());
+        // Avoid issuing a checkout for an already obsolete snapshot. Admission still locks the
+        // head.
+        requireSourceHeadAndIdle(sourceThread, baselineHead);
+      }
       var checkout =
-          hostWorkspace.fork(
-              new HostWorkspace.Target(stamp, source.sessionId(), branchThread), snapshot);
+          ChatSpaceSessionCreation.prepareCheckout(
+              creations, reservation, hostWorkspace, stamp, baselineHead, snapshot, true);
       String commit = ChatSpaceSessionCreation.checkoutCommit(checkout);
       var branchPlacement =
           new Placement(
@@ -614,6 +640,7 @@ public class ChatSpaceScheduleDispatcher {
               ChatSpaceSessionCreation.checkoutDirectory(checkout));
       var selection =
           select(actor, schedule.chatSpaceId(), initial.target(), branchPlacement, initial.agent());
+      creations.requireOwned(reservation);
       return new PreparedWorkspace(
           turnPreparation.prepare(selection, stamp), branchPlacement, commit, stamp);
     }
@@ -683,6 +710,14 @@ public class ChatSpaceScheduleDispatcher {
             }
             throw DomainException.conflict(
                 "SCHEDULE_CHANGED", "Schedule changed before run result was recorded");
+          }
+          // Do not turn unknown host work into an occurrence result. For automatic dispatch,
+          // leave the claim to expire so only a still-eligible occurrence can reconcile it.
+          if (hasPendingCheckout(current, actor, occurrenceKey(current, occurrence))) {
+            if (claim != null) {
+              return null;
+            }
+            throw failure;
           }
           Instant started = repository.now();
           ScheduleRunOutcome result =
@@ -956,7 +991,7 @@ public class ChatSpaceScheduleDispatcher {
                     access.canUseEnv(
                         schedule.ownerUserId(), placement.environmentId(), schedule.chatSpaceId()))
             .isEmpty()) {
-      throw new ReceiptConflict(ChatSpaceScheduleRules.notFound());
+      throw new ReceiptConflict(ChatSpaceScheduleRules.notFound(), false);
     }
   }
 
@@ -968,13 +1003,27 @@ public class ChatSpaceScheduleDispatcher {
     }
   }
 
+  private static UUID occurrenceKey(ScheduleDefinition schedule, String occurrence) {
+    return UUID.nameUUIDFromBytes(
+        (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
+  }
+
+  private boolean hasPendingCheckout(ScheduleDefinition schedule, Long actor, UUID key) {
+    var reservation =
+        creations.find(schedule.chatSpaceId(), actor, Kind.SCHEDULE, schedule.id(), key);
+    return reservation != null && reservation.checkoutIntent() != null;
+  }
+
   // A competing reservation or lost lease must not write a failure over the owner's result.
   private static final class ReceiptConflict extends RuntimeException {
     private final DomainException failure;
 
-    private ReceiptConflict(DomainException failure) {
+    private final boolean pendingCheckout;
+
+    private ReceiptConflict(DomainException failure, boolean pendingCheckout) {
       super(failure);
       this.failure = failure;
+      this.pendingCheckout = pendingCheckout;
     }
   }
 

@@ -2496,6 +2496,11 @@ create table chat_space_creation (
     thread_id              bigint          not null check (thread_id > 0),
     owner_token            uuid,
     lease_until            timestamptz(3),
+    checkout_environment_id bigint        check (checkout_environment_id > 0),
+    checkout_daemon_instance_id uuid,
+    checkout_source_head   bigint          check (checkout_source_head > 0),
+    checkout_from_commit   varchar(64)     check (checkout_from_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'),
+    checkout_current_files boolean,
     state                  varchar(16)     not null,
     created_at             timestamptz(3)  not null default current_timestamp,
     updated_at             timestamptz(3)  not null default current_timestamp,
@@ -2507,6 +2512,15 @@ create table chat_space_creation (
     constraint ck_chat_space_creation_lease check (
         (state = 'PREPARING' and owner_token is not null and lease_until is not null) or
         (state <> 'PREPARING' and owner_token is null and lease_until is null)
+    ),
+    constraint ck_chat_space_creation_checkout check (
+        (checkout_environment_id is null and checkout_daemon_instance_id is null and
+         checkout_source_head is null and checkout_from_commit is null and checkout_current_files is null) or
+        (state = 'PREPARING' and checkout_environment_id is not null and
+         checkout_daemon_instance_id is not null and checkout_current_files is not null and
+         (kind <> 'SESSION' or checkout_source_head is null and checkout_from_commit is null) and
+         (kind not in ('FORK', 'BRANCH') or checkout_source_head is not null) and
+         (not checkout_current_files or checkout_source_head is not null and checkout_from_commit is not null))
     ),
     constraint fk_chat_space_creation_actor foreign key (actor_user_id) references studio_user (id) on delete restrict,
     constraint fk_chat_space_creation_space foreign key (space_id) references chat_space (id) on delete restrict
@@ -2524,6 +2538,11 @@ comment on column chat_space_creation.session_id is '无外键：接纳前预留
 comment on column chat_space_creation.thread_id is '无外键：接纳前首次预留的目标 Thread ID，永久删除后保留墓碑';
 comment on column chat_space_creation.owner_token is '准备持有者的随机票据';
 comment on column chat_space_creation.lease_until is '准备租期上界；过期不能自动重做';
+comment on column chat_space_creation.checkout_environment_id is '无外键：准备时托管目标环境，环境撤除后仍保留未知证据';
+comment on column chat_space_creation.checkout_daemon_instance_id is '无外键：准备时受信 Daemon 代次，只用于同代核实，不绑定连接行生命周期';
+comment on column chat_space_creation.checkout_source_head is '准备时来源头；无外键：保留历史证据，不绑定来源条目生命周期';
+comment on column chat_space_creation.checkout_from_commit is '发出托管 checkout 时选定的提交；非从版本分叉时为空';
+comment on column chat_space_creation.checkout_current_files is '是否按当前文件快照准备，接纳时仍需复核来源空闲';
 comment on column chat_space_creation.state is '准备中、已接纳、已终止、已永久删除';
 comment on column chat_space_creation.created_at is '预约时间';
 comment on column chat_space_creation.updated_at is '状态更新时间';

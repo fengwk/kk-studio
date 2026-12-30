@@ -9,6 +9,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.State;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -177,8 +178,11 @@ public class ChatSpaceForks {
                           target,
                           key,
                           request.hash(name),
-                          null);
-                  if (!reservation.newlyReserved()) {
+                          null,
+                          request.workspaceMode() == WorkspaceMode.MANAGED
+                              ? request.environmentId()
+                              : null);
+                  if (reservation.state() == State.ACCEPTED) {
                     access
                         .visiblePlacement(actor, reservation.sessionId())
                         .filter(p -> target.equals(p.spaceId()))
@@ -193,10 +197,10 @@ public class ChatSpaceForks {
     Reservation reservation = admission.reservation();
     Long session = reservation.sessionId();
     Long thread = reservation.threadId();
-    if (!reservation.newlyReserved()) {
+    if (reservation.state() == State.ACCEPTED) {
       return new Created(session, thread);
     }
-    Prepared prepared = prepare(reservation, request);
+    Prepared prepared = prepare(reservation, request, admission.head());
     try {
       write.executeWithoutResult(
           status -> {
@@ -272,7 +276,7 @@ public class ChatSpaceForks {
     return source;
   }
 
-  private Prepared prepare(Reservation reservation, Request request) {
+  private Prepared prepare(Reservation reservation, Request request, @Nullable Long sourceHead) {
     HostStamp stamp;
     HostWorkspace workspace;
     try {
@@ -286,26 +290,16 @@ public class ChatSpaceForks {
               .ready(EnvironmentId.of(request.environmentId()))
               .orElseThrow(
                   () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
-      workspace = hostWorkspaces.getIfAvailable();
-      if (workspace == null || !workspace.available(stamp)) {
-        throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
-      }
+      workspace = ChatSpaceSessionCreation.requireHostWorkspace(hostWorkspaces, stamp, reservation);
     } catch (RuntimeException failure) {
-      abort(reservation, failure);
+      if (!reservation.recovering()) {
+        abort(reservation, failure);
+      }
       throw failure;
     }
     Checkout checkout =
         ChatSpaceSessionCreation.prepareCheckout(
-            workspace,
-            new HostWorkspace.Target(stamp, reservation.sessionId(), reservation.threadId()),
-            null,
-            () -> creations.requireOwned(reservation));
-    if (checkout.directory() == null
-        || checkout.directory().isBlank()
-        || checkout.commit() == null
-        || checkout.commit().isBlank()) {
-      throw EnvironmentHostQueries.unavailable("Workspace preparation was incomplete");
-    }
+            creations, reservation, workspace, stamp, sourceHead, null, false);
     return new Prepared(stamp, checkout);
   }
 

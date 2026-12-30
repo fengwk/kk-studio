@@ -69,7 +69,7 @@ class ChatSpaceSessionCreationTest {
           new UUID(0, 2),
           Instant.MAX,
           State.PREPARING,
-          true);
+          null);
   private final JdbcClient.StatementSpec statement =
       mock(JdbcClient.StatementSpec.class, RETURNS_SELF);
   private ChatSpaceSessionCreation service;
@@ -96,7 +96,7 @@ class ChatSpaceSessionCreationTest {
     when(auth.lockNewSession(1L, 2L, 3L, "/repo", 4L))
         .thenReturn(new HarnessTurnAuthorization.Grant(1L, new Placement(3L, 1L, "/repo"), 2L));
     when(creations.reserve(
-            eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull()))
+            eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull(), isNull()))
         .thenReturn(reservation);
     var jdbc = mock(JdbcClient.class);
     when(jdbc.sql(anyString())).thenReturn(statement);
@@ -134,14 +134,17 @@ class ChatSpaceSessionCreationTest {
   void commitsReservationBeforeProbeAndUsesReservedTargetWithoutOpeningTurn() {
     when(probe.probe(EnvironmentId.of(3L), "/repo"))
         .thenReturn(new HostStamp(EnvironmentId.of(3L), new UUID(0, 3)));
-    var callbacks = new ArrayList<Long>();
-    var result = service.create(1L, 2L, KEY, REQUEST, callbacks::add, callbacks::add);
+    var guards = new ArrayList<Long>();
+    var admitted = new ArrayList<Long>();
+    var result = service.create(1L, 2L, KEY, REQUEST, guards::add, admitted::add);
     assertEquals(new ChatSpaceSessionCreatedDTO(5L, THREAD), result);
-    assertEquals(List.of(THREAD, THREAD), callbacks);
+    assertEquals(List.of(THREAD, THREAD), guards);
+    assertEquals(List.of(THREAD), admitted);
     var order = inOrder(creations, transactions, probe, acceptance);
     order
         .verify(creations)
-        .reserve(eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull());
+        .reserve(
+            eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull(), isNull());
     order.verify(transactions).commit(any());
     order.verify(probe).probe(EnvironmentId.of(3L), "/repo");
     order
@@ -167,16 +170,18 @@ class ChatSpaceSessionCreationTest {
             null,
             null,
             State.ACCEPTED,
-            false);
+            null);
     when(creations.reserve(
-            eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull()))
+            eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull(), isNull()))
         .thenReturn(accepted);
     rows(statement, Boolean.class, true);
-    var callbacks = new ArrayList<Long>();
+    var guards = new ArrayList<Long>();
+    var admitted = new ArrayList<Long>();
     assertEquals(
         new ChatSpaceSessionCreatedDTO(5L, THREAD),
-        service.create(1L, 2L, KEY, REQUEST, callbacks::add, callbacks::add));
-    assertEquals(List.of(), callbacks);
+        service.create(1L, 2L, KEY, REQUEST, guards::add, admitted::add));
+    assertEquals(List.of(THREAD), guards);
+    assertEquals(List.of(), admitted);
     rows(statement, Boolean.class, false);
     assertThrows(DomainException.class, () -> service.create(1L, 2L, KEY, REQUEST));
     verifyNoInteractions(probe, preparation, acceptance);

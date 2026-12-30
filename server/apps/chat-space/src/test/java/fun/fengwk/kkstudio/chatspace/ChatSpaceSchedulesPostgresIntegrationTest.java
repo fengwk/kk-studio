@@ -2241,7 +2241,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               assertEquals(source.sessionId(), target.sessionId());
               assertEquals(snapshotCommit, invocation.getArgument(1));
               return new HostWorkspace.Checkout(
-                  "/managed/branch-" + target.threadId(), "d".repeat(40));
+                  "/managed/branch-" + target.threadId(), snapshotCommit);
             });
     var schedule =
         schedules.create(
@@ -2353,7 +2353,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .update();
     when(hostWorkspace.snapshot(any(), any())).thenReturn("e".repeat(40));
     when(hostWorkspace.fork(any(), any()))
-        .thenAnswer(inv -> new HostWorkspace.Checkout("/managed/after-pending", "f".repeat(40)));
+        .thenAnswer(
+            inv -> new HostWorkspace.Checkout("/managed/after-pending", inv.getArgument(1)));
     var submitted = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
     assertEquals(ScheduleRunOutcome.SUBMITTED, submitted.result(), submitted::reason);
     verify(hostWorkspace, times(1)).snapshot(any(), any());
@@ -2389,7 +2390,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               return "c".repeat(40);
             });
     when(hostWorkspace.fork(any(), any()))
-        .thenReturn(new HostWorkspace.Checkout("/managed/discarded-branch", "d".repeat(40)));
+        .thenReturn(new HostWorkspace.Checkout("/managed/discarded-branch", "c".repeat(40)));
     var schedule =
         schedules.create(
             actor,
@@ -2426,7 +2427,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               return "c".repeat(40);
             });
     when(hostWorkspace.fork(any(), any()))
-        .thenReturn(new HostWorkspace.Checkout("/managed/revoked-branch", "d".repeat(40)));
+        .thenReturn(new HostWorkspace.Checkout("/managed/revoked-branch", "c".repeat(40)));
     var created =
         schedules.create(
             actor,

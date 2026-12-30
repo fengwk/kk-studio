@@ -79,7 +79,7 @@ class ChatSpaceForksTest {
 
   @Test
   void replayOnlyReturnsVisibleOriginalTargetWithoutPreparingOrCopying() {
-    when(creations.reserve(2L, 1L, Kind.FORK, 2L, key, request.hash("Fork"), null))
+    when(creations.reserve(2L, 1L, Kind.FORK, 2L, key, request.hash("Fork"), null, 6L))
         .thenReturn(
             new Reservation(
                 2L,
@@ -93,7 +93,7 @@ class ChatSpaceForksTest {
                 null,
                 null,
                 State.ACCEPTED,
-                false));
+                null));
     when(access.visiblePlacement(1L, session))
         .thenReturn(Optional.of(new Placement(2L, 6L, null)))
         .thenReturn(Optional.empty());
@@ -118,8 +118,8 @@ class ChatSpaceForksTest {
             new UUID(0, 2),
             Instant.MAX,
             State.PREPARING,
-            true);
-    when(creations.reserve(2L, 1L, Kind.FORK, 2L, key, request.hash("Fork"), null))
+            null);
+    when(creations.reserve(2L, 1L, Kind.FORK, 2L, key, request.hash("Fork"), null, 6L))
         .thenReturn(reservation)
         .thenThrow(DomainException.conflict("PREPARING", "pending"));
     ThreadState source = mock();

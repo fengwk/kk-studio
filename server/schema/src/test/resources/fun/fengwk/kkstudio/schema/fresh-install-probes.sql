@@ -52,7 +52,7 @@ values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) va
 
 values ('only non-business references and the worker token retain UUID types',
     (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
-        'chat_space_creation.owner_token', 'chat_space_creation.request_key', 'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
+        'chat_space_creation.checkout_daemon_instance_id', 'chat_space_creation.owner_token', 'chat_space_creation.request_key', 'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
         'chat_space_rebuild_confirmation.token', 'chat_space_schedule_creation.request_key', 'chat_space_trash_confirmation.token',
         'cluster_node.id', 'durable_work.lease_token',
         'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
@@ -545,6 +545,15 @@ values ('terminal creation cannot retain lease',
 values ('preparing creation needs an owner',
     $$update chat_space_creation set owner_token=null where thread_id=904$$,
     '23514', 'ck_chat_space_creation_lease');
+values ('checkout intent must identify the host generation',
+    $$update chat_space_creation set checkout_environment_id=40 where thread_id=904$$,
+    '23514', 'ck_chat_space_creation_checkout');
+update chat_space_creation set checkout_environment_id=999999,
+    checkout_daemon_instance_id='00000000-0000-0000-0000-000000000904', checkout_current_files=false
+    where thread_id=904;
+values ('terminal creation cannot retain checkout intent',
+    $$update chat_space_creation set state='ACCEPTED', owner_token=null, lease_until=null where thread_id=904$$,
+    '23514', 'ck_chat_space_creation_checkout');
 values ('creation digest not duplicated on placement',
     not exists(select from information_schema.columns where table_schema='public'
       and table_name='chat_space_session' and column_name='request_hash'));
