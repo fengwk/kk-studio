@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -151,7 +152,6 @@ class FileToolTest {
   @Test
   void absolutePathsWithoutEnvironmentAreNotExecuted() throws Exception {
     ResourceReadGateway gateway = mock(ResourceReadGateway.class);
-    BoundEnvironment environment = mock(BoundEnvironment.class);
     FileTool tool = new FileTool(FileTool.Operation.WRITE, gateway);
     ToolExecutionRequest request =
         request(tool, "{\"path\":\"/srv/repo/a.txt\",\"content\":\"x\"}", null);
@@ -161,7 +161,20 @@ class FileToolTest {
     String message = ((TextResultContent) result.contents().get(0)).text();
     assertTrue(message.contains("needs an Environment"), message);
     assertTrue(message.contains("The tool was not executed."), message);
-    verify(environment, never()).execute(any(), any(), any());
+    verifyNoInteractions(gateway);
+  }
+
+  @Test
+  void localReadWithoutEnvironmentMatchesCapabilityError() throws Exception {
+    ResourceReadGateway gateway = mock(ResourceReadGateway.class);
+    FileTool file = new FileTool(FileTool.Operation.READ, gateway);
+    var capability = new EnvironmentCapabilityTool(file.descriptor(), FS_READ);
+    var request = request(file, "{\"path\":\"/srv/repo/a.txt\"}", null);
+    var expected = capability.execute(request, partial -> {}).result();
+    assertEquals(request.call().id(), expected.toolCallId());
+    assertTrue(expected.error());
+    assertEquals(expected, file.execute(request, partial -> {}).result());
+    verifyNoInteractions(gateway);
   }
 
   /** 环境执行失败的文案若未带执行事实，则补足「结果无法确认」；已带事实的文案不重复包装。 */

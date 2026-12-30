@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.environment;
 
-import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
@@ -16,7 +15,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -86,20 +84,18 @@ public final class EnvironmentCapabilityTool implements Tool {
     Objects.requireNonNull(progress, "progress");
     Optional<BoundEnvironment> environment = request.context().environment();
     if (environment.isEmpty()) {
-      return new ToolOutcome(
-          new ToolResult(
-              request.call().id(),
-              List.of(
-                  new TextResultContent(
-                      ToolErrorGuidance.message(
-                          "This operation needs an Environment",
-                          ExecutionFact.NOT_EXECUTED,
-                          "Select an Environment for the branch and call "
-                              + descriptor.name()
-                              + " again"))),
-              true,
-              "{}"));
+      return noEnvironment(request.call().id(), descriptor.name());
     }
     return new ToolOutcome(environment.get().execute(capability, request, progress));
+  }
+
+  static ToolOutcome noEnvironment(String callId, String toolName) {
+    return new ToolOutcome(
+        ToolResult.error(
+            callId,
+            ToolErrorGuidance.message(
+                "This operation needs an Environment",
+                ExecutionFact.NOT_EXECUTED,
+                "Select an Environment for the branch and call " + toolName + " again")));
   }
 }

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
@@ -15,9 +16,12 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
+import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -30,51 +34,102 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
 
 /**
- * Tool admission 的冻结执行上下文事实：会话、执行根与其会话、该调用的 assistant 入口、assistant 分支视图与 TURN_START 冻结的消费者媒体能力都来自
- * Processor 已锁定的 Thread 与该调用的 assistant path，平台无需为此查询 Harness 存储。
+ * Tool admission 的冻结执行上下文事实：会话、执行根与其会话、该调用的 assistant 入口、assistant 分支视图来自已锁定的 Thread 与该调用的
+ * assistant path；消费者媒体能力来自触发本批工具的冻结模型请求，平台无需为此查询 Harness 存储。
  *
  * <p>同时钉住两条恢复语义：远端重新挂接只连接既有远端执行、不读取这些事实；READY prepare 内读取这些事实失败时事务完整回滚并按 admission 失败路径有界重排。
  */
 class ToolProcessorExecutionScopeTest {
 
-  /** 执行根上的 Tool：rootSessionId 为自身会话，媒体能力来自该 Turn 冻结的 TURN_START。 */
+  /** 相同 TURN_START 身份下，网关应分别收到发起请求的图片与纯文本能力。 */
   @Test
   void rootExecutionScopeCarriesRootSessionAndMediaCapabilities() {
-    Fixture fixture = ToolProcessorTestSupport.fixture();
-    ToolProcessorTestSupport.toApproved(
-        fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.succeeded("call-1"));
+    Fixture image = ToolProcessorTestSupport.fixture();
+    var first = executeRoot(image);
+    assertTrue(first.mediaCapabilities().declares(ModelInputModality.IMAGE));
+    assertTrue(first.mediaCapabilities().acceptsProtocolPosition(ModelInputModality.IMAGE));
+    var original =
+        ToolProcessorTestSupport.model(image.store, image.modelInvocationId).requestSpec();
+    var m = original.model();
+    var text =
+        new ModelDescriptor(
+            m.providerRef(),
+            m.modelRef(),
+            m.modelId(),
+            Set.of(ModelInputModality.TEXT),
+            m.tools(),
+            m.reasoning(),
+            m.midConversationSystemMessages(),
+            m.messageLevelEffort());
+    var request =
+        new ModelRequestSpec(
+            original.providerType(),
+            text,
+            original.variant(),
+            original.outputTokens(),
+            original.toolBindings(),
+            original.subagentBindings(),
+            original.groupExecution(),
+            original.systemSections(),
+            original.imageInputTier());
+    Fixture textOnly;
+    // 只替换播种请求的测试工厂；入库、Driver 锁定与执行均走真实路径。
+    try (var factory =
+        Mockito.mockStatic(ModelRequestSpecTestSupport.class, invocation -> request)) {
+      textOnly = ToolProcessorTestSupport.fixture();
+    }
+    var second = executeRoot(textOnly);
+    assertEquals(first.identity(), second.identity());
+    assertFalse(second.mediaCapabilities().declares(ModelInputModality.IMAGE));
+  }
 
-    assertEquals(
-        ProcessResult.STARTED,
-        fixture.processor.process(
-            ToolProcessorTestSupport.claim(
-                fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW)));
+  private static ToolGateway.ExecutionScope executeRoot(Fixture fixture) {
+    try (var scheduler = fixture.scheduler;
+        var processor = fixture.processor) {
+      var request =
+          ToolProcessorTestSupport.model(fixture.store, fixture.modelInvocationId).requestSpec();
+      ToolProcessorTestSupport.toApproved(
+          fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
+      fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.succeeded("call-1"));
 
-    ToolGateway.ExecutionScope scope = fixture.gateway.executions.get(0).scope();
-    ThreadState thread =
-        ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId());
-    assertEquals(thread.id(), scope.threadId());
-    assertEquals(thread.sessionId(), scope.rootSessionId());
-    Long turnStartId =
-        ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).turnStartEntryId();
-    var start =
-        fixture.store.transaction(
-            tx -> (TurnStartPayload) tx.entries().find(turnStartId).orElseThrow().payload());
-    assertEquals(start.identity(), scope.identity());
-    // 媒体能力唯一来源是该调用 TURN_START 的冻结快照，而不是实时模型。
-    assertTrue(scope.mediaCapabilities().declares(ModelInputModality.IMAGE));
-    assertTrue(scope.mediaCapabilities().acceptsProtocolPosition(ModelInputModality.IMAGE));
+      assertEquals(
+          ProcessResult.STARTED,
+          fixture.processor.process(
+              ToolProcessorTestSupport.claim(
+                  fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW)));
+
+      ToolGateway.ExecutionScope scope = fixture.gateway.executions.get(0).scope();
+      ThreadState thread =
+          ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId());
+      assertEquals(thread.id(), scope.threadId());
+      assertEquals(thread.sessionId(), scope.rootSessionId());
+      Long turnStartId =
+          ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).turnStartEntryId();
+      var start =
+          fixture.store.transaction(
+              tx -> (TurnStartPayload) tx.entries().find(turnStartId).orElseThrow().payload());
+      assertEquals(start.identity(), scope.identity());
+      var protocol = request.providerType().mediaCapabilities();
+      assertEquals(
+          new TurnMediaCapabilities(
+              request.model().inputModalities(),
+              protocol.userModalities(),
+              protocol.toolResultModalities()),
+          scope.mediaCapabilities());
+      return scope;
+    }
   }
 
   /** 子代理 Tool：rootSessionId 来自真实根 Thread 行，与本 Thread 自身的会话不同，绝不按当前 Thread 合成。 */

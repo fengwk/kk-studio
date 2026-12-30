@@ -83,10 +83,11 @@ class AgentToolDefinitionJsonCodecTest {
     String valid = codec.encodeNode(definition(ToolVisibility.SELECTABLE)).toString();
     String descriptor = descriptorCodec.encodeNode(DESCRIPTOR).toString();
 
-    // 未知字段
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> codec.decodeNode(JsonValues.readTree(valid.replace("}", ",\"extra\":true}"))));
+    var original = definition(ToolVisibility.SELECTABLE);
+    var root = codec.encodeNode(original);
+    assertEquals(original, codec.decodeNode(root));
+    root.put("extra", true);
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(root));
 
     // 缺少字段
     assertThrows(
