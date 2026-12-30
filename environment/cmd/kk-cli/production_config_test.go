@@ -23,32 +23,38 @@ func TestCapabilityConfigurationApplierRetriesFailureAndSkipsReconnectReplay(t *
 	var applier capabilityConfigurationApplier
 	payload := &protocol.LocalAgentConfiguration{MaxConcurrentSessions: proto.Uint32(8)}
 	var applies atomic.Int32
-	code, field := applier.apply(context.Background(), "lsp", payload, func() (string, string) {
+	code, field := applier.apply(context.Background(), "local-agent", payload, func() (string, string) {
 		applies.Add(1)
-		return "VALIDATION_FAILED", "lsp.servers"
+		return "VALIDATION_FAILED", "localAgent.maxConcurrentSessions"
 	})
-	if code != "VALIDATION_FAILED" || field != "lsp.servers" || applies.Load() != 1 {
+	if code != "VALIDATION_FAILED" || field != "localAgent.maxConcurrentSessions" || applies.Load() != 1 {
 		t.Fatalf("failed config result = %q %q; applications=%d", code, field, applies.Load())
 	}
-	code, field = applier.apply(context.Background(), "lsp", payload, func() (string, string) {
+	code, field = applier.apply(context.Background(), "local-agent", payload, func() (string, string) {
 		applies.Add(1)
 		return "", ""
 	})
 	if code != "" || field != "" || applies.Load() != 2 {
 		t.Fatalf("repaired config result = %q %q; applications=%d", code, field, applies.Load())
 	}
-	code, field = applier.apply(context.Background(), "lsp", payload, func() (string, string) {
+	code, field = applier.apply(context.Background(), "local-agent", payload, func() (string, string) {
 		applies.Add(1)
 		return "", ""
 	})
 	if code != "" || field != "" || applies.Load() != 2 {
 		t.Fatalf("identical reconnect replay = %q %q; applications=%d", code, field, applies.Load())
 	}
-	if code, field = applier.apply(context.Background(), "local-agent", payload, func() (string, string) {
+	if code, field = applier.apply(context.Background(), "mcp", &protocol.McpConfiguration{}, func() (string, string) {
 		applies.Add(1)
 		return "", ""
 	}); code != "" || field != "" || applies.Load() != 3 {
 		t.Fatalf("separate capability application = %q %q; applications=%d", code, field, applies.Load())
+	}
+	if code, field = applier.apply(context.Background(), "local-agent", payload, func() (string, string) {
+		applies.Add(1)
+		return "", ""
+	}); code != "" || field != "" || applies.Load() != 3 {
+		t.Fatalf("LocalAgent replay after applying MCP = %q %q; applications=%d", code, field, applies.Load())
 	}
 }
 
