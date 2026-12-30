@@ -54,6 +54,8 @@ const executionOperation = /\bExecutionOperations\s*\.\s*Operation\b/u
 const operationImplementation = /\b(?:implements|new|extends)\s+(?:[\w.]+\s*,\s*)*(?:ExecutionOperations\s*\.\s*)?Operation\b|\bOperation\s+\w+\s*\(/u
 const operationSubclass = /\bextends\s+(?:ExecutionThreadOperation|ChatSpaceDelegationOperation)\b/u
 const persistenceApi = /\b(?:org\.springframework\.(?:jdbc|transaction)|java\.sql\.(?:Connection|DriverManager|\w*Statement)|Transactional|TransactionTemplate|PlatformTransactionManager|JdbcClient|JdbcTemplate|DataSource|DriverManager)\b/u
+// A nested value type such as PluginTransferLedger.Receipt is not a store dependency.
+const persistenceType = /\b[A-Z]\w*(?:Repository|Ledger)\b(?!\s*\.)/u
 const webHarnessProcessorReference = /\bfun\s*\.\s*fengwk\s*\.\s*kkstudio\s*\.\s*harness\s*\.\s*runtime\s*\.\s*processor\s*\./gu
 const webForbiddenPomArtifacts = ['kk-studio-common']
 const webRequiredPomArtifacts = [
@@ -190,6 +192,10 @@ function checkAdapterBoundary(context, file) {
   const adapter = operationSubclass.test(code) || (executionOperation.test(code) && operationImplementation.test(code))
   if (!controllerAnnotation.test(code) && !adapter) return
 
+  const directStore = persistenceType.exec(code)
+  if (directStore) {
+    context.addError(`${file}:${lineNumberAt(code, directStore.index)}: protocol adapters must not depend directly on repositories or ledgers`)
+  }
   const persistence = persistenceApi.exec(code)
   if (persistence) {
     context.addError(`${file}:${lineNumberAt(code, persistence.index)}: protocol adapters must delegate JDBC and transactions to application services`)

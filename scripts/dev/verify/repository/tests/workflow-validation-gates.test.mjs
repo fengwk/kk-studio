@@ -258,6 +258,21 @@ test('Docker pull requests reuse Java and Web gates without entering the publish
   assert.match(publish, /if: >-\n      \$\{\{\n        always\(\)\n        && !cancelled\(\)\n        && \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\)\n/)
 })
 
+test('full validation runs the two-server matrix on this run’s verified JAR and Linux Daemon before publishing', () => {
+  const job = dockerJob('distributed_e2e')
+  assert.match(job, /^    if: github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)$/m)
+  assert.match(job, /^    needs: \[validate, daemon_ci\]$/m)
+  assert.match(job, /npm ci\s+npx --no-install playwright install --with-deps chromium/)
+  assert.doesNotMatch(job, /run-id:|continue-on-error:|--real|--only|--with-branch/)
+  for (const name of ['kk-studio-app', 'daemon-release']) {
+    assert.ok(job.includes(`name: ${name}-\${{ github.sha }}`))
+  }
+  assert.ok(job.includes('JAVA_HOME="${JAVA_HOME_21_X64:?}" bash scripts/dev/ci/distributed-e2e.sh "$RUNNER_TEMP/verified-app" "$RUNNER_TEMP/daemon-release/linux-amd64"'))
+  const publish = dockerJob('publish')
+  assert.match(publish, /^      - distributed_e2e$/m)
+  assert.match(publish, /github\.ref_name == 'main'[\s\S]*needs\.distributed_e2e\.result == 'success'[\s\S]*github\.ref_name != 'main'[\s\S]*needs\.distributed_e2e\.result == 'skipped'/)
+})
+
 test('parallel Java gates merge all shards before handing the smoke-tested JAR to publish', () => {
   // Keep the scheduling and failure gates explicit: publishing never races test or coverage completion.
   const shard = dockerJob('java_shard')
@@ -419,7 +434,7 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
     }
   }
   assert.deepEqual(checked, [
-    'docker-publish repository_tests', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser',
+    'docker-publish repository_tests', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser', 'docker-publish distributed_e2e',
     'daemon-ci quality', 'daemon-ci mux-interop', 'daemon-ci test',
   ])
 })
@@ -546,6 +561,7 @@ test('production IDE runs real lease expiry alongside the main chain in separate
   assert.ok(tests.includes('IdeProductionChainAcceptanceTest'))
   assert.ok(tests.includes('IdeSharedDocumentsProductionChainAcceptanceTest'))
   assert.ok(tests.includes('ChatSpaceCollaborationAcceptanceTest'))
+  assert.ok(tests.includes('ChatSpaceDeploymentIsolationAcceptanceTest'))
   assert.ok(args.includes('-Dkk-studio.it.ide.studio-ui=true'))
   assert.ok(args.includes('-Dkk-studio.it.ide.lease-expiry=true'))
   assert.ok(args.includes('-DforkCount=2'))

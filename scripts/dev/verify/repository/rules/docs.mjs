@@ -67,6 +67,7 @@ const devDocuments = [
   'first-change.md',
   'architecture-rules.md',
   'testing-and-ci.md',
+  'distributed-e2e.md',
   'docs-guide.md',
 ]
 
@@ -113,6 +114,7 @@ export const documentNodes = {
   'docs/dev/first-change.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/docs-guide.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/testing-and-ci.md': { role: 'design', parent: 'docs/dev/README.md' },
+  'docs/dev/distributed-e2e.md': { role: 'spec', parent: 'docs/dev/README.md' },
   'docs/server/chat-space/access-and-revocation.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
   'docs/server/chat-space/directory-and-resources.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
   'docs/server/chat-space/membership-and-sharing.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },

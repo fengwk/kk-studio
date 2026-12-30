@@ -53,7 +53,7 @@ Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释�
 
 [`IdeSharedDocumentsProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java) 由环境所有者和通过协作空间获授权的普通成员分别登录，在两个独立 Chromium 工作台中编辑同一文件。验证共享草稿先于通知落盘，两人分别撤销与重做时保留对方的修改，保存前宿主文件不变，成员显式保存保留 BOM。再次编辑并关闭两个工作台后，用原卡片重启 Daemon，在第三个工作台从未保存入口取回草稿并保存。测试还从 IDE 独立源读取差异模块，与发行包逐字节核对。
 
-[`ChatSpaceCollaborationAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java) 使用同一打包 SPA、真实 Jetty 和两个独立的 Chromium 用户上下文。它验证跨用户改名时草稿与焦点不丢、旧名称提交返回 409、离线期间的改动在重连后恢复，以及垃圾箱仅对空间所有者可用。
+[`ChatSpaceCollaborationAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java) 使用打包 SPA、共享数据库的两个 Jetty 节点、两个账号和三个独立 Chromium 上下文。它核对事件节点身份、跨节点增量、编辑冲突、同一账号多端在线、断网换节点和撤权。另由 `ChatSpaceDeploymentIsolationAcceptanceTest` 在同源浏览器中切换两套独立数据库，检查同号用户与空间的本地状态互不覆盖。
 
 生产链脚本将 Studio SPA 构建到独立临时目录，通过 `kk-studio.it.ide.studio-dist` 激活 Maven 测试资源配置，排除回退首页并将真实 SPA 复制到测试类路径，保留正常 `test` 生命周期。失败时，job 上传三类 IDE records 目录及 Surefire 报告到 `production-interop-diagnostics`，保留浏览器错误、截图、trace 和 Daemon 日志。
 
@@ -115,6 +115,8 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 ## E2E
 
+跨端改动按[端到端验收矩阵](distributed-e2e.md)选择拓扑、故障注入点与业务断言。单节点 UI、跨节点协议、独立部署和原生平台验证不能相互替代。
+
 端到端回归入口为 [`./scripts/dev/verify/e2e/run.sh`](../../scripts/dev/verify/e2e/run.sh)（用例清单以 `--list` / `--docs` 输出为准）：
 
 ```bash
@@ -127,9 +129,9 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 - **用例选择**：`--only` 和 `--level`（`L1` 至 `L5`）可重复指定。选择 UI 用例还须加 `--ui`。单实例模式已有后端 JAR 时默认复用，修改 Java 后加 `--rebuild` 强制重建。
 - **付费调用**：`--real` 默认启用全部真实模型，`--real-model` 限定一个模型（`google_gemini`、`openai_responses`、`minimax_anthropic` 或 `deepseek_chat`）。**`--real-model` 和 `--with-branch` 都隐含 `--real`**。所选 Provider 的 URL 和密钥必须成对非空。`--results-only` 仅用于真实模型单实例测试，要求前后端均使用脚本启动的 `127.0.0.1` 地址，报告只保留结果与耗时。
 - **执行环境与存储**：真实模型、`--ui` 或 `--with-tools` 都会启动 Daemon。工具用例需 `--with-tools`，依赖存储的真实用例另加 `--with-storage`，默认 L1 Blob 用例不需要该开关。
-- **双节点**：`--distributed` 使用[独立模拟栈](../../scripts/dev/verify/e2e/distributed.sh)，默认应用端口 `18082`、`18083`，退出时清理数据卷。不能与真实模型、工具、分支、存储或 UI 开关组合。
+- **双节点**：`--distributed` 使用[独立容器栈](../../scripts/dev/verify/e2e/distributed.sh)，默认应用端口 `18082`、`18083`，退出时清理数据卷。并行运行要为 `DISTRIBUTED_PROJECT_NAME`、应用与 Daemon 镜像名以及所有宿主端口指定独立值。不能与真实模型、工具、分支、存储或 UI 开关组合。
 - **端口、报告与凭据**：默认端口 `18081` / `5173`，工作目录 `runtime/e2e`，最新报告写入 `reports/e2e/latest/report.md`；真实模型凭据经 `TEST_*` 环境变量传入（查看清单：`node scripts/dev/verify/e2e/sync-provider-credentials.mjs --list-env`）。
-- **其他专项烟测**：离线隔离栈见 [`offline-workspace.sh`](../../scripts/dev/verify/smoke/offline-workspace.sh)。Anthropic 缓存真机探针跑 `AnthropicHistoryCacheLiveProbeTest`（需 `KK_STUDIO_REAL_CACHE_PROBE=true`）。
+- **其他专项烟测**：离线隔离栈见 [`offline-workspace.sh`](../../scripts/dev/verify/smoke/offline-workspace.sh)。`--with-app` 检查部署身份、Blob、OpenCLI 和无版本目录。`--with-session` 还需要本次隔离部署中已绑定的 READY 环境和可用的 `/workspace`。Anthropic 缓存真机探针跑 `AnthropicHistoryCacheLiveProbeTest`（需 `KK_STUDIO_REAL_CACHE_PROBE=true`）。
 
 ## 可靠性、性能与供应链验证
 
@@ -146,10 +148,12 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
-| **`main` push** | preflight + 仓库脚本测试 + npm 依赖审计 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web 覆盖率、静态检查与构建 + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
+| **`main` push** | preflight + 仓库脚本测试 + npm 依赖审计 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web 覆盖率、静态检查与构建 + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ 双节点容器验收 + Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
 | **PR → `main` / `dev`** | preflight + 仓库脚本测试 + npm 依赖审计 + Java 分片 + 发行包门禁 + Client Web 静态检查、生产与测试类型检查、构建、Vitest 覆盖率及 2 个 Playwright 分片（不推送镜像或发布物） | 验证通过状态 |
 | **`dev` push** | 基础 preflight + npm 依赖审计 + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 与 commit SHA 镜像（push） |
 | **手动 `validate_only=true`** | 执行与 `main` 相同的验证和归档任务，跳过镜像发布 | 验证报告、应用与 Daemon 归档 |
+
+`distributed_e2e` 在 `main` 和手动完整验证中等待应用包验证与 Daemon CI 成功，下载本次运行、同一提交的应用包和 Daemon 归档。核对版本、提交和摘要后，使用发行 JAR 与 Linux amd64 Daemon 运行免费双节点矩阵。失败、取消或跳过均阻止 `main` 发布。PR 与常规 `dev` 推送不启动该栈。
 
 `main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、npm 依赖审计、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。`native-coverage` 在平台测试成功后合并 Go `internal/native` 覆盖率。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。`main` 发布只使用同一次运行、同一提交的已验证 JAR，`dev` 从源码构建；两者均发布 `linux/amd64` 镜像。
 

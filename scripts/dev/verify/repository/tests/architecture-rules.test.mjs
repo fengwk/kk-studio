@@ -59,7 +59,11 @@ test('HTTP and execution entry points delegate persistence and transaction bound
       List<ExecutionOperations.Operation> operations;
       @Transactional void refresh() {}
     }`,
-    [`${platform}/Allowed.java`]: `@Controller class Allowed {
+    [`${app}/Reader.java`]: `import example.EnvironmentRepository;
+      class Reader implements ExecutionOperations.Operation { EnvironmentRepository environments; }`,
+    [`${platform}/Writer.java`]: '@RestController class Writer { SessionLedger sessions; }',
+    [`${platform}/Allowed.java`]: `import example.PluginTransferLedger.Receipt;
+    @Controller class Allowed {
       // @Transactional belongs on the service, not here.
       String label = "JdbcClient";
     }`,
@@ -72,7 +76,10 @@ test('HTTP and execution entry points delegate persistence and transaction bound
   try {
     const errors = diagnostics(root).filter(line => line.includes('protocol adapters'))
     const persistence = 'protocol adapters must delegate JDBC and transactions to application services'
+    const store = 'protocol adapters must not depend directly on repositories or ledgers'
     assert.deepEqual(errors.sort(), [
+      `${app}/Reader.java:1: ${store}`,
+      `${platform}/Writer.java:1: ${store}`,
       `${app}/Members.java:2: ${persistence}`,
       `${app}/Commands.java:2: ${persistence}`,
       `${platform}/Lookup.java:2: protocol adapters must not contain business SQL`,

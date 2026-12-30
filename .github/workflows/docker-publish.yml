@@ -525,6 +525,41 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
+  distributed_e2e:
+    name: distributed E2E with verified artifacts
+    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    needs: [validate, daemon_ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/web/package-lock.json
+      - uses: ./.github/actions/ubuntu-mirror
+      - name: Install the Chromium RTC client
+        working-directory: client/web
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: kk-studio-app-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-app
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: daemon-release-${{ github.sha }}
+          path: ${{ runner.temp }}/daemon-release
+      - name: Run the free two-server matrix
+        env:
+          COMPOSE_DISABLE_ENV_FILE: '1'
+        # Only keytool is needed for the private test CA. No Java or Go sources are rebuilt here.
+        run: JAVA_HOME="${JAVA_HOME_21_X64:?}" bash scripts/dev/ci/distributed-e2e.sh "$RUNNER_TEMP/verified-app" "$RUNNER_TEMP/daemon-release/linux-amd64"
+
   publish:
     name: build and push image
     needs:
@@ -536,6 +571,7 @@ jobs:
       - validate_frontend
       - frontend_browser
       - daemon_ci
+      - distributed_e2e
       - npm_audit
     # `main` 必须 preflight、Java、前端与五平台 Daemon 矩阵全部成功才发布；其他分支的
     # 重门禁按设计为 skipped，preflight 与 npm_audit 仍必须成功。失败、取消或混合状态绝不能被
@@ -556,7 +592,8 @@ jobs:
             && needs.java_shard.result == 'success'
             && needs.validate_frontend.result == 'success'
             && needs.frontend_browser.result == 'success'
-            && needs.daemon_ci.result == 'success')
+            && needs.daemon_ci.result == 'success'
+            && needs.distributed_e2e.result == 'success')
           || (github.ref_name != 'main'
               && needs.repository_tests.result == 'skipped'
               && needs.frontend_coverage.result == 'skipped'
@@ -564,7 +601,8 @@ jobs:
               && needs.java_shard.result == 'skipped'
               && needs.validate_frontend.result == 'skipped'
               && needs.frontend_browser.result == 'skipped'
-              && needs.daemon_ci.result == 'skipped')
+              && needs.daemon_ci.result == 'skipped'
+              && needs.distributed_e2e.result == 'skipped')
         )
       }}
     runs-on: ubuntu-latest

@@ -53,7 +53,7 @@ project 名：
 
 ## 一键验证
 
-**脚本会在启动和退出时无提示删除 `kk-studio-offline-test` 项目的卷，包括手动验证留下的数据。** 只在隔离环境执行，不要接入共享数据库或存储桶。
+**只在隔离环境执行。** 脚本拒绝使用已有容器、网络或卷的项目，退出时删除本次创建的栈和卷。并行运行时给 `OFFLINE_TEST_PROJECT_NAME`、`OFFLINE_TEST_APP_IMAGE`、`BUILDKIT_CACHE_MOUNT_NS` 和四个 `OFFLINE_TEST_*_PORT` 分别指定未占用的值。
 
 ```bash
 ./scripts/dev/verify/smoke/offline-workspace.sh
@@ -63,7 +63,7 @@ project 名：
 [scripts/dev/verify/smoke/offline-workspace.sh](../../scripts/dev/verify/smoke/offline-workspace.sh) 依次执行：
 
 1. 以 `offline-test` 和 `app` profile 分别校验 Compose 配置；
-2. 无确认提示地销毁同名隔离栈及其 PostgreSQL/MinIO volumes，从空数据启动；
+2. 确认没有同名项目资源，从空数据启动；
 3. 用显式 `docker build` 构建当前应用 Dockerfile（不委托 Compose 构建），更新本机同名镜像 tag；
 4. 启动依赖并等待 healthcheck（基础设施按服务名显式启动，app 走 `--profile app`）；
 5. 在应用 runtime image 中确认非 root `kkstudio` 用户以及 媒体处理使用的 `ffmpeg` / `ffprobe` / `kk-studio-heif-probe`；
@@ -78,6 +78,7 @@ project 名：
 - 全局 Blob `reserve -> checksummed create-only PUT -> complete`，验证首次写入成功、不同内容的
   重复写入被 MinIO 拒绝、original 字节不变、URL DTO 不暴露 bucket/key；
 - 配置 OpenCLI 并检查连接。HTTP mock 仅在指定 `--opencli-bearer-token` 时提供只读 `GET /api/resources/dates`，缺少或使用错误的 Bearer 密钥时返回 401；
+- 确认部署号为 UUID、用户号和空间号为正十进制字符串，新空间的目录恰好是 `{groups: [], sessions: []}`；
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
 这条 smoke 使用容器内 mock，不需要浏览器登录或真实 Provider 凭据，也不提交付费请求。

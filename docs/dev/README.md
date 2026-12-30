@@ -15,6 +15,7 @@ flowchart TD
 - 第一次改代码，跟着[第一个改动](first-change.md)走一遍接口、类型生成、页面和测试。
 - 新增模块、依赖或数据表前，先核对[架构规则与边界](architecture-rules.md)。
 - 选择定向测试或排查 CI 失败，查[测试、E2E 与 CI](testing-and-ci.md)。
+- 验证多客户端协作、跨节点接管与部署隔离，按[端到端验收矩阵](distributed-e2e.md)核对操作与结果。
 - 改动文档或构建离线阅读版，查[文档维护规范](docs-guide.md)。
 
 ## 前置条件与工具链
