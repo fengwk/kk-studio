@@ -30,9 +30,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
@@ -95,6 +92,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.net.URI;
@@ -593,35 +593,49 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void httpStopTargetsOnlyTheDelegatedChildAndReplaysWhileShellExitIsPending() throws Exception {
-    start("ASYNC_TASK|%s|BG_SHELL|nested", true);
-    Long jobId = onlyJob();
-    Long childId =
-        store.readSnapshot(
-            tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    String close = "close:reply:BG_SHELL|nested";
+    echoGateway.hold(close);
+    Long jobId;
+    Long childId;
+    long earlyVersion;
+    try {
+      start("ASYNC_TASK|%s|BG_SHELL|nested", true);
+      jobId = onlyJob();
+      childId =
+          store.readSnapshot(
+              tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+      // 模型结果已物化时可以显示 WAITING，但 close 返回后的退出确认仍会推进版本。
+      awaitTrue(
+          () -> {
+            var snapshot = runtime.getThreadSnapshot(childId);
+            return echoGateway.started(close)
+                && snapshot.runtimeStatus() == ThreadRuntimeStatus.WAITING
+                && snapshot.unconfirmedExecutions().size() == 2;
+          },
+          "child waits for its shell before model exit confirmation");
+      var early = runtime.getThreadSnapshot(childId);
+      assertTrue(
+          early.unconfirmedExecutions().stream()
+              .anyMatch(exit -> exit.kind() == ExecutionExitKind.DRIVER));
+      earlyVersion = early.thread().version();
+    } finally {
+      echoGateway.release(close);
+    }
     awaitTrue(
-        () -> runtime.getThreadSnapshot(childId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
-        "child waits for its shell");
-    awaitTrue(
-        () ->
-            runtime.getThreadHistory(childId).path().entries().stream()
-                    .map(Entry::payload)
-                    .filter(MessagePayload.class::isInstance)
-                    .map(MessagePayload.class::cast)
-                    .anyMatch(message -> message.toolResultMetadata() != null)
-                && store.readSnapshot(
-                    tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, childId)).isEmpty()),
-        "background shell tool result is materialized and its checkpoint work is complete");
+        () -> runtime.getThreadSnapshot(childId).unconfirmedExecutions().size() == 1,
+        "only shell exit remains pending");
+    var child = runtime.getThreadSnapshot(childId);
+    assertEquals(ThreadRuntimeStatus.WAITING, child.runtimeStatus());
+    assertEquals(jobId, child.unconfirmedExecutions().getFirst().executionId());
+    assertEquals(earlyVersion + 1, child.thread().version());
     var identity = activeIdentity(jobId).orElseThrow();
     UUID stopRequestId = UUID.randomUUID();
     try (var client = HttpClient.newHttpClient()) {
-      // WAITING is only the shell-job projection.  The tool result checkpoint must be materialized
-      // first; that is the final child-version transition before stop is admitted.
-      var child = runtime.getThreadSnapshot(childId).thread();
       String body =
           HarnessJson.STRICT.writeValueAsString(
               Map.of(
                   "controlId", identity.controlId().toString(),
-                  "expectedVersion", Long.toString(child.version()),
+                  "expectedVersion", Long.toString(child.thread().version()),
                   "stopRequestId", stopRequestId.toString()));
       var request =
           adminRequest(

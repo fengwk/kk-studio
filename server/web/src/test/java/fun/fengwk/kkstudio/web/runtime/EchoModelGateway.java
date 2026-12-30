@@ -107,18 +107,7 @@ public final class EchoModelGateway extends SingleModelGateway {
       @Override
       public Outcome run(Sink sink) {
         String key = (returnedTool(request) ? "reply:" : "") + lastUserText(request);
-        started.add(key);
-        CountDownLatch gate = gates.get(key);
-        if (gate != null) {
-          try {
-            if (!gate.await(45, TimeUnit.SECONDS)) {
-              throw new IllegalStateException("timed out awaiting controlled child release");
-            }
-          } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("controlled child interrupted", interrupted);
-          }
-        }
+        awaitGate(key);
         if (contextLimits.remove(lastUserText(request))) {
           return new Failed(
               new ModelInvocationError(
@@ -133,8 +122,27 @@ public final class EchoModelGateway extends SingleModelGateway {
       }
 
       @Override
-      public void close() {}
+      public void close() {
+        if (returnedTool(request)) {
+          awaitGate("close:reply:" + lastUserText(request));
+        }
+      }
     };
+  }
+
+  private void awaitGate(String key) {
+    started.add(key);
+    CountDownLatch gate = gates.get(key);
+    if (gate != null) {
+      try {
+        if (!gate.await(45, TimeUnit.SECONDS)) {
+          throw new IllegalStateException("timed out awaiting controlled child release");
+        }
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("controlled child interrupted", interrupted);
+      }
+    }
   }
 
   private static ProviderResponse respond(ProviderRequest request) {
