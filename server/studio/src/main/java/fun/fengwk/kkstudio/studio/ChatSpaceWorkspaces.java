@@ -341,8 +341,7 @@ public class ChatSpaceWorkspaces {
         target.cwd(),
         status.commit(),
         status.unavailableReason(),
-        invalidated(status)
-            && relations.isOwner(spaceId, actor));
+        invalidated(status) && relations.isOwner(spaceId, actor));
   }
 
   ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, Long entryId) {
