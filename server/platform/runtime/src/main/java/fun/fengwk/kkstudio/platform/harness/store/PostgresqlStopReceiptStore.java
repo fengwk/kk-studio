@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.SqlArrayValue;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -16,8 +17,11 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.StopReceiptStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -233,8 +237,8 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   public List<StoppedThreadReceipt> loadByThread(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
-    return tx
-        .queryList(
+    return toReceipts(
+        tx.queryList(
             """
             select thread_id, stop_request_id, stop_boundary_entry_id, cancel_reason, actor_id, control_id
             from harness_thread_stop_receipt
@@ -242,10 +246,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
             order by created_at, stop_request_id
             """,
             STOP_RECEIPT_IDENTITY,
-            threadId)
-        .stream()
-        .map(this::toReceipt)
-        .toList();
+            threadId));
   }
 
   @Override
@@ -253,8 +254,8 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(rootStopRequestId, "rootStopRequestId");
-    return tx
-        .queryList(
+    return toReceipts(
+        tx.queryList(
             """
             select thread_id, stop_request_id, stop_boundary_entry_id, cancel_reason, actor_id, control_id
             from harness_thread_stop_receipt
@@ -263,15 +264,51 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
             """,
             STOP_RECEIPT_IDENTITY,
             rootThreadId,
-            rootStopRequestId)
-        .stream()
-        .map(this::toReceipt)
+            rootStopRequestId));
+  }
+
+  private List<StoppedThreadReceipt> toReceipts(List<StopReceiptIdentity> identities) {
+    if (identities.isEmpty()) {
+      return List.of();
+    }
+    // Pair the keys positionally; the same request UUID can belong to different threads.
+    List<ThreadCommand> cancelled =
+        TurnAuthorizationStore.queryCommands(
+            tx,
+            """
+            select c.* from harness_thread_command c
+            join unnest(?::bigint[], ?::uuid[]) as r(thread_id, stop_request_id)
+              using (thread_id, stop_request_id)
+            order by c.thread_id, c.sequence
+            """,
+            new SqlArrayValue(
+                "bigint", identities.stream().map(StopReceiptIdentity::threadId).toArray()),
+            new SqlArrayValue(
+                "uuid", identities.stream().map(StopReceiptIdentity::stopRequestId).toArray()));
+    Map<StopReceiptKey, List<ThreadCommand>> byReceipt = new HashMap<>();
+    for (ThreadCommand command : cancelled) {
+      var key = new StopReceiptKey(command.threadId(), command.stopRequestId());
+      byReceipt.computeIfAbsent(key, ignored -> new ArrayList<>()).add(command);
+    }
+    return identities.stream()
+        .map(
+            identity ->
+                toReceipt(
+                    identity,
+                    byReceipt.getOrDefault(
+                        new StopReceiptKey(identity.threadId(), identity.stopRequestId()),
+                        List.of())))
         .toList();
   }
 
   private StoppedThreadReceipt toReceipt(StopReceiptIdentity identity) {
-    List<ThreadCommand> cancelled =
-        tx.commands().loadCancelledByRequest(identity.threadId(), identity.stopRequestId());
+    return toReceipt(
+        identity,
+        tx.commands().loadCancelledByRequest(identity.threadId(), identity.stopRequestId()));
+  }
+
+  private static StoppedThreadReceipt toReceipt(
+      StopReceiptIdentity identity, List<ThreadCommand> cancelled) {
     return new StoppedThreadReceipt(
         identity.threadId(),
         identity.stopRequestId(),
