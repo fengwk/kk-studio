@@ -28,6 +28,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.hash.Sha256;
@@ -1221,6 +1222,34 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(relayOpenCountBeforeRevoked, relayOpens.size());
       assertEquals(List.of("accepted"), Files.readAllLines(revokedMarker));
     }
+  }
+
+  @Test
+  void realCliManagedWorkspaceReadsSavedCheckpointsAndDiff(@TempDir Path temp) throws Exception {
+    managedWorkspaceScenario().checkpointsAndDiff(temp);
+  }
+
+  @Test
+  void realCliManagedWorkspaceRequiresScopedRebuildConfirmation(@TempDir Path temp)
+      throws Exception {
+    managedWorkspaceScenario().rebuild(temp);
+  }
+
+  @Test
+  void realCliManagedSessionForkCopiesOnlyHistoryThroughTheCut(@TempDir Path temp)
+      throws Exception {
+    managedWorkspaceScenario().fork(temp);
+  }
+
+  @Test
+  void realCliManagedMergePreparesGitMaterialsAndRejectsStaleHeads(
+      @TempDir Path temp, @Autowired ChatSpaceMerges merges) throws Exception {
+    managedWorkspaceScenario().merge(temp, merges);
+  }
+
+  private RealManagedWorkspaceScenario managedWorkspaceScenario() {
+    return new RealManagedWorkspaceScenario(
+        this, accounts, chatSpaces, jdbc, store, defaultAgentId());
   }
 
   @Test
