@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,7 @@ class PluginCredentialMaterialTest {
 
   private static PluginCredentialMaterial material(String region, String payloadJson) {
     return new PluginCredentialMaterial(
-        PluginCredentialKind.DEEP_LINK, region, EXPIRES_AT, NEXT_REFRESH_AT, payloadJson);
+        PluginCredentialKind.INTERACTIVE, region, EXPIRES_AT, NEXT_REFRESH_AT, payloadJson);
   }
 
   @Test
@@ -30,7 +31,7 @@ class PluginCredentialMaterialTest {
 
     PluginCredentialMaterial material = material("CN", payloadJson);
 
-    assertEquals(PluginCredentialKind.DEEP_LINK, material.kind());
+    assertEquals(PluginCredentialKind.INTERACTIVE, material.kind());
     assertEquals("CN", material.region());
     assertEquals(EXPIRES_AT, material.expiresAt());
     assertEquals(NEXT_REFRESH_AT, material.nextRefreshAt());
@@ -47,7 +48,6 @@ class PluginCredentialMaterialTest {
 
   @Test
   void rejectsBlankOrPaddedRegion() {
-    assertThrows(IllegalArgumentException.class, () -> material(null, "{}"));
     assertThrows(IllegalArgumentException.class, () -> material("", "{}"));
     assertThrows(IllegalArgumentException.class, () -> material(" CN ", "{}"));
   }
@@ -67,7 +67,7 @@ class PluginCredentialMaterialTest {
     assertTrue(material("CN", "{}").interactive());
   }
 
-  /** 种类与生命周期组合必须严格匹配：静态密钥不能携带时限或区域，DEEP_LINK 必须带全。 */
+  /** 种类与生命周期组合必须严格匹配：静态密钥不能携带时限或区域，交互凭据只有已调度刷新才要求过期时刻。 */
   @Test
   void rejectsMixedKindAndRouteMetadata() {
     assertThrows(
@@ -83,17 +83,13 @@ class PluginCredentialMaterialTest {
         IllegalArgumentException.class,
         () ->
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK, "CN", null, NEXT_REFRESH_AT, "{}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK, "CN", EXPIRES_AT, null, "{}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK, null, EXPIRES_AT, NEXT_REFRESH_AT, "{}"));
+                PluginCredentialKind.INTERACTIVE, "CN", null, NEXT_REFRESH_AT, "{}"));
+    assertTrue(
+        new PluginCredentialMaterial(PluginCredentialKind.INTERACTIVE, null, EXPIRES_AT, null, "{}")
+            .usable(
+                new PluginAuthSpec.Interactive(List.of(), mock(AuthProvider.class)),
+                null,
+                EXPIRES_AT.minusSeconds(1)));
     assertThrows(
         NullPointerException.class,
         () -> new PluginCredentialMaterial(null, "CN", EXPIRES_AT, NEXT_REFRESH_AT, "{}"));
@@ -109,10 +105,11 @@ class PluginCredentialMaterialTest {
   @Test
   void usableChecksPolicyKindRegionCandidatesAndLifetime() {
     Instant now = EXPIRES_AT.minusSeconds(3600);
-    PluginAuthSpec.DeepLink deepLink = new PluginAuthSpec.DeepLink(List.of("CN", "US"));
+    PluginAuthSpec.Interactive deepLink =
+        new PluginAuthSpec.Interactive(List.of("CN", "US"), mock(AuthProvider.class));
     PluginCredentialMaterial valid =
         new PluginCredentialMaterial(
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "CN",
             now.plusSeconds(1800),
             now.plusSeconds(600),
@@ -121,18 +118,20 @@ class PluginCredentialMaterialTest {
     assertTrue(valid.usable(deepLink, "CN", now));
     assertTrue(
         new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK, "CN", now.plusSeconds(1800), now, "{}")
+                PluginCredentialKind.INTERACTIVE, "CN", now.plusSeconds(1800), now, "{}")
             .usable(deepLink, "CN", now));
     assertFalse(valid.usable(deepLink, "US", now));
-    assertFalse(valid.usable(new PluginAuthSpec.DeepLink(List.of("US")), "CN", now));
+    assertFalse(
+        valid.usable(
+            new PluginAuthSpec.Interactive(List.of("US"), mock(AuthProvider.class)), "CN", now));
     assertFalse(valid.usable(new PluginAuthSpec.StaticKey("key", Set.of()), "CN", now));
     assertFalse(
         new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK, "CN", now, now.plusSeconds(60), "{}")
+                PluginCredentialKind.INTERACTIVE, "CN", now, now.plusSeconds(60), "{}")
             .usable(deepLink, "CN", now));
     assertFalse(
         new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "CN",
                 now.plusSeconds(1800),
                 now.minusSeconds(1),

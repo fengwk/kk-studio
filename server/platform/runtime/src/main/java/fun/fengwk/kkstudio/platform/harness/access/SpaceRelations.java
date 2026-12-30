@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /** Product facts. Lock methods require a transaction and the preceding locks in §5.4. */
 public interface SpaceRelations extends SharedAssetUsageQuery {
@@ -26,11 +25,11 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   record Membership(Role role, boolean archived) {}
 
   /** An existing session's space, environment and shared cwd (null for MANAGED placements). */
-  record Placement(UUID spaceId, UUID environmentId, @Nullable String cwd) {}
+  record Placement(Long spaceId, Long environmentId, @Nullable String cwd) {}
 
-  Optional<Role> membership(UUID spaceId, UUID userId);
+  Optional<Role> membership(Long spaceId, Long userId);
 
-  boolean isActive(UUID spaceId);
+  boolean isActive(Long spaceId);
 
   enum GrantKind {
     MEMBER,
@@ -38,50 +37,50 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
     ENVIRONMENT
   }
 
-  record GrantKey(GrantKind kind, UUID space, UUID subject) {}
+  record GrantKey(GrantKind kind, Long space, Long subject) {}
 
   /** Existing grants only, including archived spaces. */
   Map<GrantKey, Long> grantEpochs(Set<GrantKey> keys);
 
   /** Display title of an already authorized space. */
-  Optional<String> title(UUID spaceId);
+  Optional<String> title(Long spaceId);
 
   /**
    * Locks space, then the caller's member row. An exclusive space lock guards structure changes.
    */
-  Optional<Membership> lockMembership(UUID spaceId, UUID userId, boolean exclusiveSpace);
+  Optional<Membership> lockMembership(Long spaceId, Long userId, boolean exclusiveSpace);
 
-  boolean shared(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
+  boolean shared(Long spaceId, AssetKind kind, Long assetId, Long ownerId);
 
   /** Counts active spaces visible to the user that share the user's Agent. */
   @Override
-  int visibleSharedAgentCount(UUID userId, UUID agentId);
+  int visibleSharedAgentCount(Long userId, Long agentId);
 
   /** Members of active spaces sharing this environment, independent of who shared an Agent. */
-  List<UUID> environmentMembers(UUID environmentId);
+  List<Long> environmentMembers(Long environmentId);
 
   /** Environments shared to active spaces where the member belongs. */
-  List<UUID> memberEnvironments(UUID memberId);
+  List<Long> memberEnvironments(Long memberId);
 
   /** Members of a space, including when it is archived. */
-  List<UUID> spaceMembers(UUID spaceId);
+  List<Long> spaceMembers(Long spaceId);
 
   /** Agents shared in active spaces where the member belongs. */
-  List<UUID> sharedAgentIds(UUID memberId);
+  List<Long> sharedAgentIds(Long memberId);
 
   /** Members of active spaces where any of the owner's Agents is shared. */
-  List<UUID> sharedAgentSpaceMembers(UUID ownerId);
+  List<Long> sharedAgentSpaceMembers(Long ownerId);
 
   /** Members of active spaces where any of the given Agents is shared. */
-  List<UUID> agentShareSpaceMembers(Collection<UUID> agentIds);
+  List<Long> agentShareSpaceMembers(Collection<Long> agentIds);
 
-  boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
+  boolean lockShare(Long spaceId, AssetKind kind, Long assetId, Long ownerId);
 
   /** An actorless placement describes scope, not permission. */
-  Optional<Placement> placement(UUID sessionId);
+  Optional<Placement> placement(Long sessionId);
 
   /** Placements in spaces where the actor is a member, including archived spaces. */
-  Map<UUID, Placement> visiblePlacements(UUID actor, Collection<UUID> sessionIds);
+  Map<Long, Placement> visiblePlacements(Long actor, Collection<Long> sessionIds);
 
-  Optional<Placement> lockPlacement(UUID spaceId, UUID sessionId);
+  Optional<Placement> lockPlacement(Long spaceId, Long sessionId);
 }

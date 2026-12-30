@@ -7,7 +7,7 @@ import type { AgentDTO, SkillPreviewDTO, SkillRepositorySaveRequestDTO } from '@
 import { expect, test } from './fixture'
 
 const shotsDir = process.env.KK_SKILLS_SHOTS_DIR
-const MODEL_UUID = '00000000-0000-4000-8000-000000000301'
+const MODEL_UUID = '769'
 const COMMIT = 'bbbbbbb2222222222222222222222222222222bb'
 const LONG_AGENT = 'release-coordinator-with-a-deliberately-long-agent-name'
 
@@ -45,6 +45,26 @@ async function expectContained(page: Page, width: number) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   expect(await page.locator('.modal-body').evaluateAll(bodies => bodies.every(body => body.scrollWidth <= body.clientWidth))).toBe(true)
 }
+
+test('closes an existing repository dialog while its preview is still pending', async ({ page }) => {
+  await page.route('**/api/platform/skill-repositories', route => route.fulfill({ json: [testSkillRepository()] }))
+  let finishPreview!: () => void
+  const preview = new Promise<void>(resolve => { finishPreview = resolve })
+  await page.route('**/api/platform/skill-repositories/preview', async route => {
+    await preview
+    await route.abort()
+  })
+  try {
+    await page.goto('/browser-tests/skills-harness.html?locale=en-US')
+    await page.getByRole('button', { name: 'Check for updates: acme/skills' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Check for updates: acme/skills' })
+    await expect(dialog.getByText('Reading repository')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    finishPreview()
+  }
+})
 
 for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390]) {
   const text = copy[locale]
@@ -231,7 +251,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
       let forbidden = false
       await page.route('**/api/harness/sessions/*/entries/*/system/4-skills', route => forbidden
         ? route.fulfill({ status: 403, contentType: 'application/problem+json', body: JSON.stringify({ code: 'forbidden', reason: 'SYSTEM_SECTION_PRIVATE' }) })
-        : route.fulfill({ json: { text: '[4-skills]\n<available_skills>\n  <skill>\n    <name>review</name>\n    <description>Review code changes</description>\n    <location>/home/dev/.kk/environment/skills/00000000-0000-4000-8000-000000000201/SKILL.md</location>\n  </skill>\n</available_skills>' } }))
+        : route.fulfill({ json: { text: '[4-skills]\n<available_skills>\n  <skill>\n    <name>review</name>\n    <description>Review code changes</description>\n    <location>/home/dev/.kk/environment/skills/513/SKILL.md</location>\n  </skill>\n</available_skills>' } }))
       const open = async () => {
         await page.goto(`/browser-tests/debug-harness.html?locale=${locale}`)
         if (width === 390) await page.getByRole('tab').nth(1).click()

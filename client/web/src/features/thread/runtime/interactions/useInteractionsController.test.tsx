@@ -98,8 +98,8 @@ describe('useInteractionsController', () => {
 
   it('refetches its own root list on a pending change event and ignores other roots', async () => {
     // 测试意图：待处理变化由服务端按真实根推送——本根事件触发一次权威回读，其他根的事件不触发无谓回读。
-    const rootThreadId = '11111111-2222-4333-8444-555555555555'
-    const otherRootThreadId = '99999999-2222-4333-8444-555555555555'
+    const rootThreadId = '286424977992236885'
+    const otherRootThreadId = '2577074201992236885'
     const listSpy = vi
       .spyOn(interactionService, 'listInteractions')
       .mockResolvedValueOnce(mockPage([mockItem1], null))
@@ -139,7 +139,7 @@ describe('useInteractionsController', () => {
 
   it('falls back to refetching its scoped list when a changed event carries no recognizable rootThreadId', async () => {
     // 契约：readInteractionsChangedRoot 返回 null 时，调用方必须退化为回读，绝不静默跳过。
-    const rootThreadId = '11111111-2222-4333-8444-555555555555'
+    const rootThreadId = '286424977992236885'
     let listener: { onEvent?: (name: string, data: unknown) => void } | undefined
     const appEvents = await import('@/platform/app-events')
     const manager = {
@@ -620,7 +620,7 @@ describe('useInteractionsController', () => {
   it('reads back its own root list on resync and after a reconnect re-subscribe', async () => {
     // 测试意图：resync 与重连后的重新订阅都表示本地分页可能已经不是权威事实，
     // 必须主动回读本根的待处理列表，而不是停在断线前的页。
-    const rootThreadId = '11111111-2222-4333-8444-555555555555'
+    const rootThreadId = '286424977992236885'
     const listSpy = vi
       .spyOn(interactionService, 'listInteractions')
       .mockResolvedValue(mockPage([mockItem1], null))

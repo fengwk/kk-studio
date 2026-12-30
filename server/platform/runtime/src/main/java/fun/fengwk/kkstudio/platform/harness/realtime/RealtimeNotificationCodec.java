@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -41,7 +42,7 @@ public final class RealtimeNotificationCodec {
   }
 
   /** 编码 canonical RESYNC envelope，并标记判断该 Thread 需要恢复的节点。 */
-  public String encodeResync(UUID originNodeId, UUID threadId, String reason) {
+  public String encodeResync(UUID originNodeId, Long threadId, String reason) {
     Envelope.Resync resync = new Envelope.Resync(originNodeId, threadId, reason);
     ObjectNode node = NODES.objectNode();
     node.put("kind", Kind.RESYNC.name());
@@ -51,8 +52,8 @@ public final class RealtimeNotificationCodec {
     return write(node);
   }
 
-  /** 编码 origin 短期 buffer 的 REFERENCE；只含回拉所需的三个 UUID，不携带事件内容或 URL。 */
-  public String encodeReference(UUID originNodeId, UUID threadId, UUID payloadId) {
+  /** 编码 origin 短期 buffer 的 REFERENCE；只含回拉所需的三个 Long，不携带事件内容或 URL。 */
+  public String encodeReference(UUID originNodeId, Long threadId, UUID payloadId) {
     Envelope.Reference reference = new Envelope.Reference(originNodeId, threadId, payloadId);
     ObjectNode node = NODES.objectNode();
     node.put("kind", Kind.REFERENCE.name());
@@ -104,14 +105,14 @@ public final class RealtimeNotificationCodec {
       envelope =
           new Envelope.Reference(
               requiredCanonicalUuid(node, "originNodeId", "notification"),
-              requiredCanonicalUuid(node, "threadId", "notification"),
+              requiredEntityId(node, "threadId", "notification"),
               requiredCanonicalUuid(node, "payloadId", "notification"));
     } else {
       JsonCodecSupport.requireFields(node, RESYNC_FIELDS, "notification");
       envelope =
           new Envelope.Resync(
               requiredCanonicalUuid(node, "originNodeId", "notification"),
-              requiredCanonicalUuid(node, "threadId", "notification"),
+              requiredEntityId(node, "threadId", "notification"),
               JsonCodecSupport.requiredText(node, "reason", "notification"));
     }
     if (!encode(envelope).equals(payload)) {
@@ -141,13 +142,17 @@ public final class RealtimeNotificationCodec {
     return (ObjectNode) value;
   }
 
+  private static Long requiredEntityId(ObjectNode node, String field, String path) {
+    return DecimalLongs.parsePositive(
+        JsonCodecSupport.requiredText(node, field, path), path + "." + field);
+  }
+
   private static UUID requiredCanonicalUuid(ObjectNode node, String field, String path) {
     String text = JsonCodecSupport.requiredText(node, field, path);
     try {
       return Uuids.parseCanonical(text, path + "." + field);
     } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(
-          path + "." + field + " must use canonical UUID text", error);
+      throw new IllegalArgumentException(path + "." + field + " must use 规范正十进制字符串 text", error);
     }
   }
 
@@ -192,7 +197,7 @@ public final class RealtimeNotificationCodec {
     }
 
     /** 指示接收方从 origin 的短期 buffer 回拉完整事件；不携带事件内容或 URL。 */
-    record Reference(UUID originNodeId, UUID threadId, UUID payloadId) implements Envelope {
+    record Reference(UUID originNodeId, Long threadId, UUID payloadId) implements Envelope {
       public Reference {
         Objects.requireNonNull(originNodeId, "originNodeId");
         Objects.requireNonNull(threadId, "threadId");
@@ -201,7 +206,7 @@ public final class RealtimeNotificationCodec {
     }
 
     /** 指示指定 Thread 必须从 durable snapshot 恢复。 */
-    record Resync(UUID originNodeId, UUID threadId, String reason) implements Envelope {
+    record Resync(UUID originNodeId, Long threadId, String reason) implements Envelope {
       public Resync {
         Objects.requireNonNull(originNodeId, "originNodeId");
         Objects.requireNonNull(threadId, "threadId");

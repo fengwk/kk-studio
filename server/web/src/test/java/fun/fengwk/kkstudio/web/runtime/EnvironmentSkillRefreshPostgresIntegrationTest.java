@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -96,41 +97,41 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   private final List<SyncCall> calls = new CopyOnWriteArrayList<>();
 
-  private UUID alice;
-  private UUID bob;
-  private UUID carol;
-  private UUID dave;
-  private UUID frank;
-  private UUID erin;
-  private UUID aliceHome;
-  private UUID aliceExtra;
-  private UUID aliceOffline;
-  private UUID bobHome;
-  private UUID bobOffline;
-  private UUID carolHome;
-  private UUID daveHome;
-  private UUID frankHome;
-  private UUID erinHome;
-  private UUID aliceSkill;
-  private UUID bobSkillK;
-  private UUID bobSkillL;
-  private UUID bobSkillK2;
-  private UUID bobSkillK3;
-  private UUID bobSkillM;
-  private UUID carolSkill;
-  private UUID daveSkill;
-  private UUID agentB;
-  private UUID agentC;
-  private UUID agentB2;
-  private UUID agentB3;
-  private UUID agentC1;
-  private UUID agentD;
-  private UUID bobModel;
-  private UUID space1;
-  private UUID space2;
-  private UUID space3;
+  private Long alice;
+  private Long bob;
+  private Long carol;
+  private Long dave;
+  private Long frank;
+  private Long erin;
+  private Long aliceHome;
+  private Long aliceExtra;
+  private Long aliceOffline;
+  private Long bobHome;
+  private Long bobOffline;
+  private Long carolHome;
+  private Long daveHome;
+  private Long frankHome;
+  private Long erinHome;
+  private Long aliceSkill;
+  private Long bobSkillK;
+  private Long bobSkillL;
+  private Long bobSkillK2;
+  private Long bobSkillK3;
+  private Long bobSkillM;
+  private Long carolSkill;
+  private Long daveSkill;
+  private Long agentB;
+  private Long agentC;
+  private Long agentB2;
+  private Long agentB3;
+  private Long agentC1;
+  private Long agentD;
+  private Long bobModel;
+  private Long space1;
+  private Long space2;
+  private Long space3;
 
-  private record SyncCall(UUID environment, boolean refresh) {}
+  private record SyncCall(Long environment, boolean refresh) {}
 
   @BeforeEach
   void setUp() throws Exception {
@@ -141,7 +142,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         .thenAnswer(
             invocation -> {
               HostStamp stamp = invocation.getArgument(0);
-              List<UUID> required = invocation.getArgument(1);
+              List<Long> required = invocation.getArgument(1);
               boolean refreshInstalled = invocation.getArgument(2);
               assertEquals(List.of(), required);
               calls.add(new SyncCall(stamp.environmentId().value(), refreshInstalled));
@@ -182,7 +183,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
   @Test
   void skillDeletionRefreshesWithCleanupOnly() throws Exception {
     SkillRepositoryDTO saved = createLibrary();
-    UUID second = idOf(saved, "b");
+    Long second = idOf(saved, "b");
     skills.save(
         bob,
         new SkillRepositorySaveRequestDTO(
@@ -350,7 +351,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         .orElseThrow();
   }
 
-  private Set<UUID> allowed(UUID environment) {
+  private Set<Long> allowed(Long environment) {
     return plans.allowed(environment).stream()
         .map(SkillPlanSource.Asset::id)
         .collect(Collectors.toSet());
@@ -375,7 +376,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     frankHome = environment(frank, "frank-home", true);
     erinHome = environment(erin, "erin-home", true);
 
-    UUID providerId = UUID.randomUUID();
+    Long providerId = nextId();
     bobModel = UUID.randomUUID();
     jdbc.update(
         "insert into provider(id,owner_user_id,name,kind)"
@@ -443,7 +444,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         .orElseThrow();
   }
 
-  private static UUID idOf(SkillRepositoryDTO repository, String path) {
+  private static Long idOf(SkillRepositoryDTO repository, String path) {
     return repository.skills().stream()
         .filter(skill -> skill.path().equals(path))
         .findFirst()
@@ -451,7 +452,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         .id();
   }
 
-  private AgentUpdateDTO update(AgentDTO current, List<UUID> skillIds, List<UUID> subagentIds) {
+  private AgentUpdateDTO update(AgentDTO current, List<Long> skillIds, List<Long> subagentIds) {
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(current.getVersion());
     update.setDriver(current.getDriver());
@@ -470,8 +471,8 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     return update;
   }
 
-  private UUID environment(UUID owner, String name, boolean ready) {
-    UUID id = UUID.randomUUID();
+  private Long environment(Long owner, String name, boolean ready) {
+    Long id = nextId();
     jdbc.update(
         "insert into environment(id,owner_user_id,name,config) values (?,?,?,'{}'::jsonb)",
         id,
@@ -483,7 +484,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     return id;
   }
 
-  private void environmentConnection(UUID environment) {
+  private void environmentConnection(Long environment) {
     String metadata =
         "{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\","
             + "\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/srv/fixture-home\","
@@ -503,9 +504,9 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         metadata);
   }
 
-  private UUID localAgent(
-      UUID owner, UUID environment, String name, List<UUID> skillIds, List<UUID> subagentIds) {
-    UUID id = UUID.randomUUID();
+  private Long localAgent(
+      Long owner, Long environment, String name, List<Long> skillIds, List<Long> subagentIds) {
+    Long id = nextId();
     jdbc.update(
         "insert into agent(id,owner_user_id,name,driver,environment_id,runtime)"
             + " values (?,?,?,'local',?,'claude')",
@@ -517,8 +518,8 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     return id;
   }
 
-  private UUID builtinAgent(UUID owner, String name, List<UUID> skillIds, List<UUID> subagentIds) {
-    UUID id = UUID.randomUUID();
+  private Long builtinAgent(Long owner, String name, List<Long> skillIds, List<Long> subagentIds) {
+    Long id = nextId();
     jdbc.update(
         "insert into agent(id,owner_user_id,name,driver,default_model_id,variant)"
             + " values (?,?,?,'builtin',?,'default')",
@@ -530,7 +531,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     return id;
   }
 
-  private void linkAgent(UUID owner, UUID id, List<UUID> skillIds, List<UUID> subagentIds) {
+  private void linkAgent(Long owner, Long id, List<Long> skillIds, List<Long> subagentIds) {
     for (int position = 0; position < skillIds.size(); position++) {
       jdbc.update(
           "insert into agent_skill(agent_id,skill_id,owner_user_id,position) values (?,?,?,?)",
@@ -539,7 +540,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
           owner,
           position);
     }
-    for (UUID subagent : subagentIds) {
+    for (Long subagent : subagentIds) {
       jdbc.update(
           "insert into agent_subagent(agent_id,subagent_id,owner_user_id) values (?,?,?)",
           id,
@@ -548,12 +549,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     }
   }
 
-  private void member(UUID space, UUID user) {
+  private void member(Long space, Long user) {
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
   }
 
-  private void shareEnvironment(UUID space, UUID environment, UUID owner) {
+  private void shareEnvironment(Long space, Long environment, Long owner) {
     jdbc.update(
         "insert into chat_space_environment(space_id,environment_id,shared_by_user_id)"
             + " values (?,?,?)",
@@ -562,7 +563,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         owner);
   }
 
-  private void shareAgent(UUID space, UUID agent, UUID owner) {
+  private void shareAgent(Long space, Long agent, Long owner) {
     jdbc.update(
         "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
@@ -570,7 +571,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         owner);
   }
 
-  private void assertCalls(Set<UUID> expected, boolean refreshInstalled) {
+  private void assertCalls(Set<Long> expected, boolean refreshInstalled) {
     assertThat(calls).hasSize(expected.size());
     assertThat(calls).allSatisfy(call -> assertThat(call.refresh()).isEqualTo(refreshInstalled));
     assertThat(calls.stream().map(SyncCall::environment).collect(Collectors.toSet()))

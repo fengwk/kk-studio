@@ -91,14 +91,14 @@ class HarnessRuntimeStopModelTest {
   void readyModelStopWritesErrorBarrierKeepsAttemptAndCancelsCommands() {
     HarnessRuntimeTestSupport.ModelBaseline baseline =
         seedModel(store, ModelInvocationStatus.READY);
-    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("hi"), TestIds.id(1));
+    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("hi"), TestIds.key(1));
     seedThreadWork(store, baseline.threadId());
     seedModelWork(store, baseline.modelId());
 
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertStopped(result);
     assertEquals(1, targetReceipt(result).cancelledCommandCount());
     // Model row 在 stopModel 同一事务内被物理删除；改用 Entry path 验证 barrier 与 STOPPED TURN_END。
@@ -115,13 +115,13 @@ class HarnessRuntimeStopModelTest {
     AssistantError error = ((AssistantErrorPayload) barrier.payload()).error();
     assertEquals("CANCELLED", error.code());
     assertEquals("Cancelled by user", error.message());
-    assertStoppedEnd(turnEnd, path, barrier, TestIds.id(1));
+    assertStoppedEnd(turnEnd, path, barrier, TestIds.key(1));
 
     ThreadCommand command =
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                     .orElseThrow());
     assertEquals(ThreadCommandState.CANCELLED, command.state());
     assertFalse(
@@ -143,7 +143,7 @@ class HarnessRuntimeStopModelTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertStopped(result);
     assertTrue(
         store
@@ -194,7 +194,7 @@ class HarnessRuntimeStopModelTest {
             () ->
                 missingBarrier.stopTurn(
                     TurnControlCommands.stop(
-                        missingBarrier, new StopCommand(baseline.threadId(), TestIds.id(1), 0))));
+                        missingBarrier, new StopCommand(baseline.threadId(), TestIds.key(1), 0))));
     assertTrue(error.getMessage().contains("must provide a stop barrier"));
     assertEquals(
         before, store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow()));
@@ -219,7 +219,7 @@ class HarnessRuntimeStopModelTest {
                       new StreamCheckpoint(1, 1, "partial text", "  partial thinking  "), T5));
         });
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     // Model row 在 stopModel 同一事务内被物理删除；改用 Entry path 校验 barrier 内容。
     assertTrue(
         store
@@ -253,7 +253,7 @@ class HarnessRuntimeStopModelTest {
         });
     runtime.stopTurn(
         TurnControlCommands.stop(
-            runtime, new StopCommand(thinkingOnly.threadId(), TestIds.id(1), 0)));
+            runtime, new StopCommand(thinkingOnly.threadId(), TestIds.key(1), 0)));
     EntryPath thinkingPath = pathOf(thinkingOnly.threadId());
     AssistantAbortedPayload thinkingBarrier =
         (AssistantAbortedPayload) thinkingPath.entries().get(3).payload();
@@ -272,7 +272,7 @@ class HarnessRuntimeStopModelTest {
                   model.checkpoint(new StreamCheckpoint(1, 1, "only text", ""), T5));
         });
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(textOnly.threadId(), TestIds.id(1), 0)));
+        TurnControlCommands.stop(runtime, new StopCommand(textOnly.threadId(), TestIds.key(1), 0)));
     EntryPath textPath = pathOf(textOnly.threadId());
     AssistantAbortedPayload textBarrier =
         (AssistantAbortedPayload) textPath.entries().get(3).payload();
@@ -288,7 +288,7 @@ class HarnessRuntimeStopModelTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertStopped(result);
     EntryPath path = pathOf(baseline.threadId());
     assertEquals(4, path.entries().size());
@@ -306,7 +306,7 @@ class HarnessRuntimeStopModelTest {
   void driverFailureRollsBackSettledToolChildren() {
     // Driver 在工具收敛后失败时，不能留下部分历史或删除的子行。
     var baseline = HarnessRuntimeTestSupport.seedToolBaseline(store, 1);
-    UUID tool = baseline.toolIds().getFirst();
+    Long tool = baseline.toolIds().getFirst();
     HarnessRuntimeTestSupport.seedToolWork(store, tool);
     AgentDriver delegate =
         new BuiltinAgentDriver(
@@ -339,7 +339,7 @@ class HarnessRuntimeStopModelTest {
             failingRuntime.stopTurn(
                 TurnControlCommands.stop(
                     failingRuntime,
-                    new StopCommand(baseline.threadId(), TestIds.id(1), before.version()))));
+                    new StopCommand(baseline.threadId(), TestIds.key(1), before.version()))));
     assertEquals(
         before, store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow()));
     assertEquals(
@@ -360,8 +360,8 @@ class HarnessRuntimeStopModelTest {
   void stopSettlesActiveToolsBeforeDeletingTheirModel() {
     // 真正附着 Model 的批次：在途副作用未知，而未执行的 sibling 被取消。
     var baseline = HarnessRuntimeTestSupport.seedToolBaseline(store, 2);
-    UUID ready = baseline.toolIds().get(0);
-    UUID running = baseline.toolIds().get(1);
+    Long ready = baseline.toolIds().get(0);
+    Long running = baseline.toolIds().get(1);
     HarnessRuntimeTestSupport.approveTool(store, running);
     HarnessRuntimeTestSupport.markRunningTool(store, running);
     seedThreadWork(store, baseline.threadId());
@@ -372,7 +372,7 @@ class HarnessRuntimeStopModelTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
     assertStopped(result);
     assertEquals(0, targetReceipt(result).cancelledCommandCount());
     List<ToolResultStatus> statuses =
@@ -403,12 +403,12 @@ class HarnessRuntimeStopModelTest {
     HarnessRuntimeTestSupport.ModelBaseline baseline =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
-              UUID turnStartEntryId = tx.nextId();
-              UUID threadId = tx.nextId();
-              UUID userId = tx.nextId();
-              UUID modelId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
+              Long turnStartEntryId = tx.nextId();
+              Long threadId = tx.nextId();
+              Long userId = tx.nextId();
+              Long modelId = tx.nextId();
               var request = HarnessRuntimeTestSupport.tooledModelRequest(List.of("bash"));
               tx.sessions().insert(HarnessRuntimeTestSupport.session(sessionId));
               tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(rootId, sessionId));
@@ -441,7 +441,7 @@ class HarnessRuntimeStopModelTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertStopped(result);
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -513,7 +513,7 @@ class HarnessRuntimeStopModelTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertStopped(result);
     // Model 行在物化/停止后物理删除。
     assertTrue(
@@ -559,7 +559,7 @@ class HarnessRuntimeStopModelTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
 
     assertStopped(result);
     assertTrue(
@@ -580,7 +580,7 @@ class HarnessRuntimeStopModelTest {
     assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
   }
 
-  private EntryPath pathOf(UUID threadId) {
+  private EntryPath pathOf(Long threadId) {
     ThreadState thread = store.transaction(tx -> tx.threads().lock(threadId).orElseThrow());
     return store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()));
   }

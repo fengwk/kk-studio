@@ -10,9 +10,17 @@ import java.util.Optional;
  */
 public interface PluginInstance extends AutoCloseable {
 
-  /** 配置时冻结的工具，按声明顺序返回。 */
-  default List<PluginTool> tools() {
+  /** Top-level contributions, frozen when the instance is configured. */
+  default List<PluginCapability> capabilities() {
     return List.of();
+  }
+
+  /** Direct tools only. MCP tools are not top-level contributions. */
+  default List<PluginTool> tools() {
+    return capabilities().stream()
+        .filter(PluginTool.class::isInstance)
+        .map(PluginTool.class::cast)
+        .toList();
   }
 
   /**
@@ -21,7 +29,10 @@ public interface PluginInstance extends AutoCloseable {
    * <p>宿主只在一次显式管理面检查请求内调用它，绝不因此重新 configure 或另建实例。
    */
   default Optional<PluginConnectionCheck> connectionCheck() {
-    return Optional.empty();
+    return capabilities().stream()
+        .filter(PluginConnectionCheck.class::isInstance)
+        .map(PluginConnectionCheck.class::cast)
+        .findFirst();
   }
 
   /** 释放实例拥有的资源；不抛 checked exception。 */

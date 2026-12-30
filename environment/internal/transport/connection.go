@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -89,7 +90,10 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		}
 		return nil, fmt.Errorf("daemon Noise registration failed: %w", err)
 	}
-	generation, err := parseRegistrationAck(session.AuthAck())
+	generation, deploymentID, err := parseRegistrationAck(session.AuthAck())
+	if err == nil && deploymentID != c.Applied.DeploymentID {
+		err = runtimeapi.ErrRegistrationRejected
+	}
 	if err != nil {
 		_ = session.Close()
 		client.CloseIdleConnections()
@@ -115,7 +119,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		session: session, control: control, client: client, observer: c.Observer,
 		ready: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
-		generation: generation, localKey: localKey,
+		generation: generation, deploymentID: deploymentID, localKey: localKey,
 		ctx: connectionCtx, cancel: cancel, temporary: c.Temp, skills: c.Skills,
 		business: make(chan *protocol.Envelope),
 	}
@@ -134,28 +138,28 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 	return connection, nil
 }
 
-func parseRegistrationAck(payload []byte) (string, error) {
+func parseRegistrationAck(payload []byte) (string, string, error) {
 	var ack protocol.RegisterAck
-	if err := proto.Unmarshal(payload, &ack); err != nil || !uuid.Canonical(ack.GetRouteGeneration()) {
-		return "", errors.New("invalid registration acknowledgement")
+	if err := proto.Unmarshal(payload, &ack); err != nil || !uuid.Canonical(ack.GetRouteGeneration()) || !uuid.Canonical(ack.GetDeploymentId()) {
+		return "", "", errors.New("invalid registration acknowledgement")
 	}
-	return ack.GetRouteGeneration(), nil
+	return ack.GetRouteGeneration(), ack.GetDeploymentId(), nil
 }
 
-func registrationPayload(environmentID, instanceID, token string) ([]byte, error) {
+func registrationPayload(environmentID int64, instanceID, token string) ([]byte, error) {
 	return proto.Marshal(&protocol.Register{
 		EnvironmentId: environmentID, DaemonInstanceId: instanceID, Token: token,
 		ProtocolVersion: protocol.ControlProtocolVersion,
 	})
 }
 
-func daemonWebSocketURL(studioURL, environmentID string) (string, error) {
+func daemonWebSocketURL(studioURL string, environmentID int64) (string, error) {
 	studio, err := url.Parse(studioURL)
 	if err != nil || studio.Host == "" || studio.Opaque != "" {
 		return "", errors.New("invalid Studio URL")
 	}
-	if !uuid.Canonical(environmentID) {
-		return "", errors.New("environment ID must be a canonical UUID")
+	if environmentID <= 0 {
+		return "", errors.New("environment ID must be positive")
 	}
 	scheme := "ws"
 	switch strings.ToLower(studio.Scheme) {
@@ -165,7 +169,7 @@ func daemonWebSocketURL(studioURL, environmentID string) (string, error) {
 	default:
 		return "", errors.New("invalid Studio URL")
 	}
-	return scheme + "://" + studio.Host + "/ws/daemon?environmentId=" + url.QueryEscape(environmentID), nil
+	return scheme + "://" + studio.Host + "/ws/daemon?environmentId=" + strconv.FormatInt(environmentID, 10), nil
 }
 
 var processKey struct {
@@ -180,6 +184,9 @@ func processNoiseKey() (noise.DHKey, error) {
 }
 
 const controlStreamTimeout = 10 * time.Second
+
+// DeploymentID is the authenticated deployment scope of this connection.
+func (c *ControlConnection) DeploymentID() string { return c.deploymentID }
 
 var _ runtimeapi.Connection = (*ControlConnection)(nil)
 
@@ -205,7 +212,8 @@ type ControlConnection struct {
 	ideLeaseMu          sync.RWMutex
 	ideLeaseHandler     func(view string, epoch uint64)
 	closeOnce           sync.Once
-	environmentID       string
+	environmentID       int64
+	deploymentID        string
 	instanceID          string
 	generation          string
 	localKey            noise.DHKey

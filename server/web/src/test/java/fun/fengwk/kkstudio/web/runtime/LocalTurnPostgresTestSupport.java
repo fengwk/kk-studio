@@ -82,6 +82,7 @@ import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.WebTestIds;
 
 import java.io.IOException;
 import java.net.URI;
@@ -145,10 +146,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     registry.add("kk-studio.harness.dispatcher.poll-interval", () -> "20ms");
   }
 
-  void submitCloud(UUID thread, UUID agent, String text) throws Exception {
-    UUID head =
+  void submitCloud(Long thread, Long agent, String text) throws Exception {
+    Long head =
         jdbc.queryForObject(
-            "select head_entry_id from harness_thread where id=?", UUID.class, thread);
+            "select head_entry_id from harness_thread where id=?", Long.class, thread);
     String body =
         json.writeValueAsString(
             Map.of(
@@ -182,14 +183,14 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     assertEquals(ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(thread).runtimeStatus());
   }
 
-  void assertPrivateSections(UUID actor, UUID space, UUID session, UUID thread) throws Exception {
-    UUID entry =
+  void assertPrivateSections(Long actor, Long space, Long session, Long thread) throws Exception {
+    Long entry =
         jdbc.queryForObject(
             "select id from harness_entry where session_id=? and kind='SYSTEM' order by created_at desc limit 1",
-            UUID.class,
+            Long.class,
             session);
     String user = "platform-section-reader";
-    UUID member = accounts.create(user, "test-password", StudioRole.USER).id();
+    Long member = accounts.create(user, "test-password", StudioRole.USER).id();
     spaces.putMember(actor, space, member, Role.MEMBER);
     String cookie =
         StudioBrowserSession.COOKIE + "=" + accounts.login(user, "test-password").token();
@@ -231,7 +232,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     assertFalse(snapshot.body().contains("You are working in a shared ChatSpace"));
   }
 
-  void assertBaseline(UUID thread, int count) {
+  void assertBaseline(Long thread, int count) {
     var entries =
         store.transaction(
             tx -> {
@@ -253,14 +254,14 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     }
   }
 
-  UUID submitIdle(UUID threadId, UUID agent, String text) throws Exception {
+  Long submitIdle(Long threadId, Long agent, String text) throws Exception {
     return submitIdle(threadId, agent, text, "null");
   }
 
-  UUID submitIdle(UUID threadId, UUID agent, String text, String override) throws Exception {
-    UUID currentHead =
+  Long submitIdle(Long threadId, Long agent, String text, String override) throws Exception {
+    Long currentHead =
         jdbc.queryForObject(
-            "select head_entry_id from harness_thread where id = ?", UUID.class, threadId);
+            "select head_entry_id from harness_thread where id = ?", Long.class, threadId);
     var response =
         http.send(
             HttpRequest.newBuilder(
@@ -276,10 +277,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
-    UUID controlId = UUID.fromString(json.readTree(response.body()).path("controlId").asString());
+    Long controlId = Long.valueOf(json.readTree(response.body()).path("controlId").asString());
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
-      UUID runId =
+      Long runId =
           jdbc.query(
               "select candidate.id from ("
                   + " select l.id from local_execution l join harness_entry e on e.id = l.launch_entry_id"
@@ -288,7 +289,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                   + " select x.execution_id from harness_execution_exit x join harness_entry e on e.id = x.turn_start_entry_id"
                   + " where x.thread_id = ? and x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?"
                   + ") candidate limit 1",
-              result -> result.next() ? result.getObject(1, UUID.class) : null,
+              result -> result.next() ? result.getObject(1, Long.class) : null,
               threadId,
               controlId.toString(),
               threadId,
@@ -302,15 +303,15 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     throw new AssertionError("Local execution did not allocate a run: " + controlId);
   }
 
-  UUID fixtureActor() {
+  Long fixtureActor() {
     return jdbc.queryForObject(
         "select id from studio_user where username = ?",
-        UUID.class,
+        Long.class,
         WebAccountTestFixture.ADMIN_USERNAME);
   }
 
   ChatSpaceSessionCreatedDTO createOpening(
-      UUID actor, UUID space, UUID environment, UUID agent, String text) {
+      Long actor, Long space, Long environment, Long agent, String text) {
     return sessions.create(
         actor,
         space,
@@ -325,7 +326,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
             List.of(new TextDTO(text))));
   }
 
-  UUID latestTurn(UUID threadId) {
+  Long latestTurn(Long threadId) {
     return jdbc.queryForObject(
         """
         select candidate.id from (
@@ -335,12 +336,12 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
             where x.thread_id = ? and x.kind = 'LOCAL_EXECUTION'
         ) candidate order by candidate.created_at desc limit 1
         """,
-        UUID.class,
+        Long.class,
         threadId,
         threadId);
   }
 
-  void awaitThreadWorkCleared(UUID threadId) throws Exception {
+  void awaitThreadWorkCleared(Long threadId) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
       Integer workCount =
@@ -361,10 +362,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
             threadId));
   }
 
-  UUID awaitTurnEnd(UUID threadId) throws Exception {
+  Long awaitTurnEnd(Long threadId) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
-      UUID turnEnd =
+      Long turnEnd =
           jdbc.query(
               """
               select e.id from harness_execution_exit x
@@ -372,11 +373,11 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
               join harness_entry s on s.session_id = start.session_id and s.kind = 'TURN_START'
                 and s.payload ->> 'identity' = start.payload ->> 'identity'
               join harness_entry e on e.kind = 'TURN_END'
-                and (e.payload ->> 'turnStartEntryId')::uuid = s.id
+                and (e.payload ->> 'turnStartEntryId')::bigint = s.id
               where x.thread_id = ? and x.kind = 'LOCAL_EXECUTION'
               order by x.created_at desc, e.sequence desc limit 1
               """,
-              result -> result.next() ? result.getObject(1, UUID.class) : null,
+              result -> result.next() ? result.getObject(1, Long.class) : null,
               threadId);
       if (turnEnd != null) {
         return turnEnd;
@@ -386,7 +387,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     throw new AssertionError("Local turn did not reach its durable end for thread " + threadId);
   }
 
-  void awaitConfirmedExit(UUID runId) throws Exception {
+  void awaitConfirmedExit(Long runId) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
       String state =
@@ -415,7 +416,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     return "http://127.0.0.1:" + port;
   }
 
-  String awaitRuntimeEvidence(UUID threadId) throws Exception {
+  String awaitRuntimeEvidence(Long threadId) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
       String preparation =
@@ -439,7 +440,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         "TURN_START with Local probe evidence was not persisted for thread " + threadId);
   }
 
-  UUID createLocalAgent(UUID owner, UUID environment) {
+  Long createLocalAgent(Long owner, Long environment) {
     jdbc.update(
         "insert into environment(id,owner_user_id,name,registration_token_hash,config) values (?,?,'Local preparation fixture',repeat('a',64),'{}'::jsonb)",
         environment,
@@ -457,13 +458,13 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   }
 
   void insertFixture(
-      UUID actor,
-      UUID environment,
+      Long actor,
+      Long environment,
       UUID daemon,
       UUID node,
       UUID generation,
-      UUID space,
-      UUID agent) {
+      Long space,
+      Long agent) {
     jdbc.update(
         "insert into environment_connection(environment_id,cluster_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/srv/fixture-home\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
         environment,
@@ -471,6 +472,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         daemon,
         generation);
     jdbc.update("insert into chat_space(id,title) values (?, 'Turn preparation fixture')", space);
+    WebTestIds.groups(jdbc, space);
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
@@ -486,7 +488,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   }
 
   // The host owner answers every directory probe (session creation, Fork, turn) for /work.
-  void stubDirectoryProbe(UUID environment, UUID daemonId) {
+  void stubDirectoryProbe(Long environment, UUID daemonId) {
     when(daemon.invokeOnReadyInstance(
             eq(EnvironmentId.of(environment)), eq(daemonId), any(), any()))
         .thenAnswer(
@@ -542,7 +544,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     final FakeEnvironmentLocalTurnClients owner;
 
     FakeLocalTurnClient(
-        UUID environment, UUID daemon, UUID generation, FakeEnvironmentLocalTurnClients owner) {
+        Long environment, UUID daemon, UUID generation, FakeEnvironmentLocalTurnClients owner) {
       route = new LocalTurnRouteIdentity(environment, daemon.toString(), generation);
       this.owner = owner;
     }

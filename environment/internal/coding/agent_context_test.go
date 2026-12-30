@@ -157,8 +157,8 @@ func TestAgentContextSelection(t *testing.T) {
 		t.Fatalf("agent context without project skills = %#v, want %#v", got, want)
 	}
 	args["useProjectSkills"] = true
-	args["skillIds"] = []string{firstSkillID, "44444444-4444-4444-8444-444444444444"}
-	assertContextError(t, fixture.invoke(args), "skill 44444444-4444-4444-8444-444444444444 is not installed")
+	args["skillIds"] = []string{firstSkillID, "9007199254740995"}
+	assertContextError(t, fixture.invoke(args), "skill 9007199254740995 is not installed")
 
 	override := filepath.Join(t.TempDir(), "custom.md")
 	writeContextFile(t, override, "override\n")
@@ -208,7 +208,7 @@ func TestAgentContextSkillsOnlyArgumentValidation(t *testing.T) {
 func TestAgentContextSkillSelectionValidation(t *testing.T) {
 	unique := make([]string, maxAgentSkills+1)
 	for index := range unique {
-		unique[index] = fmt.Sprintf("11111111-1111-4111-8111-%012x", index)
+		unique[index] = fmt.Sprintf("%d", index+1)
 	}
 	for _, tc := range []struct {
 		name    string
@@ -219,9 +219,12 @@ func TestAgentContextSkillSelectionValidation(t *testing.T) {
 		{"maximum", unique[:maxAgentSkills], false, ""},
 		{"too many", unique, false, "at most 128 IDs"},
 		{"missing IDs", nil, false, "skillIds must be an array"},
-		{"name", []string{"review"}, false, "canonical lowercase UUIDs"},
-		{"traversal", []string{"../../etc"}, false, "canonical lowercase UUIDs"},
-		{"uppercase", []string{"AAAAAAAA-1111-4111-8111-111111111111"}, false, "canonical lowercase UUIDs"},
+		{"name", []string{"review"}, false, "canonical positive decimal IDs"},
+		{"traversal", []string{"../../etc"}, false, "canonical positive decimal IDs"},
+		{"legacy UUID", []string{"aaaaaaaa-1111-4111-8111-111111111111"}, false, "canonical positive decimal IDs"},
+		{"leading zero", []string{"01"}, false, "canonical positive decimal IDs"},
+		{"overflow", []string{"9223372036854775808"}, false, "canonical positive decimal IDs"},
+		{"numeric JSON", []int64{9007199254740993}, false, "must be an array"},
 		{"duplicate", []string{firstSkillID, firstSkillID}, false, "duplicates"},
 		{"missing project switch", []string{}, nil, "useProjectSkills must be a boolean"},
 		{"non-boolean project switch", []string{}, "true", "useProjectSkills must be a boolean"},
@@ -615,9 +618,9 @@ func contextSkillPath(root, directory string) string {
 }
 
 const (
-	firstSkillID  = "11111111-1111-4111-8111-111111111111"
-	secondSkillID = "22222222-2222-4222-8222-222222222222"
-	thirdSkillID  = "33333333-3333-4333-8333-333333333333"
+	firstSkillID  = "9007199254740993"
+	secondSkillID = "9007199254740994"
+	thirdSkillID  = "9223372036854775807"
 )
 
 func installContextSkill(t *testing.T, cardRoot, id, name, description string) string {

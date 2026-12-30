@@ -3,8 +3,11 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -35,7 +38,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
     }
 
     default ExecutionResult execute(
-        Execution execution, UUID executionId, List<String> args, String invocationId) {
+        Execution execution, Long executionId, List<String> args, String invocationId) {
       return execute(execution, args, invocationId);
     }
 
@@ -47,7 +50,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
         Execution execution,
         List<String> args,
         String operationId,
-        UUID executionId,
+        Long executionId,
         PluginTransfer transfer,
         BooleanSupplier authorized) {
       return transfer == null
@@ -57,7 +60,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
     /** Handles only receipt messages from an authenticated source daemon, without active lookup. */
     default ExecutionResult receipt(
-        EnvironmentId source, UUID sourceExecutionId, UUID controlId, List<String> args) {
+        EnvironmentId source, Long sourceExecutionId, Long controlId, List<String> args) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
   }
@@ -88,12 +91,9 @@ public class ExecutionOperations implements ExecutionCallHandler {
       return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
     }
     var identity = call.getExecution();
-    UUID executionId;
-    UUID controlId;
-    try {
-      executionId = UUID.fromString(identity.getExecutionId());
-      controlId = UUID.fromString(identity.getControlId());
-    } catch (IllegalArgumentException invalidIdentity) {
+    Long executionId = identity.getExecutionId();
+    Long controlId = identity.getControlId();
+    if (executionId <= 0 || controlId <= 0) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     var args = call.getArgsList();
@@ -124,8 +124,50 @@ public class ExecutionOperations implements ExecutionCallHandler {
     return args.size() == 2 && "not-started".equals(args.getFirst());
   }
 
-  static UUID operationId(List<String> args) {
-    return args.size() == 2 ? Uuids.parseCanonicalOrNull(args.get(1)) : null;
+  static Long operationId(List<String> args) {
+    return args.size() == 2 ? parseId(args.get(1)) : null;
+  }
+
+  static Long parseId(String value) {
+    try {
+      return DecimalLongs.parsePositive(value, "id");
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
+  }
+
+  static String requestHash(ObjectMapper json, String kind, List<String> args) {
+    return Sha256.hex(json.writeValueAsBytes(List.of(kind, args.subList(2, args.size()))));
+  }
+
+  static Long resolveOperationId(
+      PostgresqlEnvOperationLedger ledger, Long source, List<String> args) {
+    Long id = operationId(args);
+    if (id != null || args.size() != 2) {
+      return id;
+    }
+    UUID key = Uuids.parseCanonicalOrNull(args.get(1));
+    return key == null
+        ? null
+        : ledger.findByRequest(source, key).map(op -> op.key().getOperationId()).orElse(null);
+  }
+
+  static ExecutionResult replay(
+      ObjectMapper json,
+      PostgresqlEnvOperationLedger ledger,
+      PostgresqlEnvOperationLedger.Operation op,
+      Kind kind,
+      Long source,
+      Execution execution,
+      String requestHash) {
+    if (!op.matches(kind, source, execution.environment(), execution.controlId())
+        || !requestHash.equals(op.requestHash())) {
+      return invalid();
+    }
+    return ledger
+        .visible(op.key().getOperationId())
+        .map(visible -> outcome(json, visible))
+        .orElseGet(ExecutionOperations::forbidden);
   }
 
   static ExecutionResult invalid() {
@@ -145,8 +187,14 @@ public class ExecutionOperations implements ExecutionCallHandler {
     return success(
         json,
         op.exitCode() == null
-            ? Map.of("status", state)
-            : Map.of("status", state, "exitCode", op.exitCode()));
+            ? Map.of("operationId", Long.toString(op.key().getOperationId()), "status", state)
+            : Map.of(
+                "operationId",
+                Long.toString(op.key().getOperationId()),
+                "status",
+                state,
+                "exitCode",
+                op.exitCode()));
   }
 
   public static ExecutionResult failure(ExecutionErrorCode code) {

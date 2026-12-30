@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,11 +62,11 @@ class TurnAuthorizationStorePostgresTest {
             PostgresqlEntryPathCteCounter.countingDataSource(
                 PostgresqlHarnessStoreFixture.dataSource(), snapshotReads, snapshotLookup));
     var baseline = seedThreadBaseline(store);
-    TurnIdentity first = identity(UUID.randomUUID(), 7);
-    TurnIdentity second = identity(UUID.randomUUID(), 9);
+    TurnIdentity first = identity(nextFixtureId(), 7);
+    TurnIdentity second = identity(nextFixtureId(), 9);
     UUID commandIdempotency = UUID.randomUUID();
 
-    UUID firstEntryId =
+    Long firstEntryId =
         store.transaction(
             tx -> {
               tx.threads().lock(baseline.threadId());
@@ -85,15 +86,15 @@ class TurnAuthorizationStorePostgresTest {
                               null,
                               T1,
                               null)));
-              UUID e1 = tx.nextId();
-              UUID u1 = tx.nextId();
-              UUID asst1 = tx.nextId();
-              UUID end1 = tx.nextId();
-              UUID e2 = tx.nextId();
-              UUID u2 = tx.nextId();
-              UUID asst2 = tx.nextId();
-              UUID end2 = tx.nextId();
-              UUID e3 = tx.nextId();
+              Long e1 = tx.nextId();
+              Long u1 = tx.nextId();
+              Long asst1 = tx.nextId();
+              Long end1 = tx.nextId();
+              Long e2 = tx.nextId();
+              Long u2 = tx.nextId();
+              Long asst2 = tx.nextId();
+              Long end2 = tx.nextId();
+              Long e3 = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -178,10 +179,10 @@ class TurnAuthorizationStorePostgresTest {
             Integer.class,
             baseline.sessionId()));
 
-    UUID lastEntryId =
+    Long lastEntryId =
         jdbc.queryForObject(
             "select id from harness_entry where session_id = ? and kind = 'TURN_START' order by sequence desc limit 1",
-            UUID.class,
+            Long.class,
             baseline.sessionId());
     snapshotReads.set(0);
     List<TurnIdentity> identities =
@@ -212,8 +213,8 @@ class TurnAuthorizationStorePostgresTest {
   void rollbackAndConflictingReuseRollBackAtomicallyAndMissingSnapshotFailsClosed() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var baseline = seedThreadBaseline(store);
-    TurnIdentity original = identity(UUID.randomUUID(), 3);
-    UUID entryId =
+    TurnIdentity original = identity(nextFixtureId(), 3);
+    Long entryId =
         store.transaction(
             tx -> {
               tx.threads().lock(baseline.threadId());
@@ -233,7 +234,7 @@ class TurnAuthorizationStorePostgresTest {
                               null,
                               T1,
                               null)));
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -286,7 +287,7 @@ class TurnAuthorizationStorePostgresTest {
         new TurnIdentity(
             original.controlId(),
             original.actorId(),
-            UUID.randomUUID(),
+            nextFixtureId(),
             original.agent(),
             original.placement(),
             original.delegationPath(),
@@ -336,8 +337,8 @@ class TurnAuthorizationStorePostgresTest {
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID input = tx.nextId();
-          UUID answer = tx.nextId();
+          Long input = tx.nextId();
+          Long answer = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -347,7 +348,7 @@ class TurnAuthorizationStorePostgresTest {
           return null;
         });
     runtime.stopRoot(baseline.threadId());
-    UUID cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
+    Long cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
     TurnIdentity original =
         store.readSnapshot(
             tx ->
@@ -368,8 +369,8 @@ class TurnAuthorizationStorePostgresTest {
                 original.controlId()));
     var fork =
         runtime.createForkedSession(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextFixtureId(),
+            nextFixtureId(),
             "fork",
             baseline.threadId(),
             cut,
@@ -403,7 +404,7 @@ class TurnAuthorizationStorePostgresTest {
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var firstBaseline = seedThreadBaseline(store);
     var secondBaseline = seedThreadBaseline(store);
-    TurnIdentity original = identity(UUID.randomUUID(), 11);
+    TurnIdentity original = identity(nextFixtureId(), 11);
     UUID firstCmdIdempotency = UUID.randomUUID();
 
     store.transaction(
@@ -459,7 +460,7 @@ class TurnAuthorizationStorePostgresTest {
         store.transaction(tx -> tx.commands().listQueued(secondBaseline.threadId()).size()));
 
     // Same Session but an unrelated execution root cannot borrow it either.
-    UUID unrelatedId = UUID.randomUUID();
+    Long unrelatedId = nextFixtureId();
     store.transaction(
         tx -> {
           tx.threads()
@@ -499,7 +500,7 @@ class TurnAuthorizationStorePostgresTest {
 
     // Persist a legitimate snapshot in the second Session, then tamper the first command's ref to
     // it.
-    TurnIdentity secondIdentity = identity(UUID.randomUUID(), 12);
+    TurnIdentity secondIdentity = identity(nextFixtureId(), 12);
     store.transaction(
         tx -> {
           tx.threads().lock(secondBaseline.threadId());
@@ -533,7 +534,7 @@ class TurnAuthorizationStorePostgresTest {
     // Pointing at an unknown control target fails closed as well.
     jdbc.update(
         "update harness_thread_command set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where thread_id = ? and sequence = 1",
-        UUID.randomUUID().toString(),
+        nextFixtureId().toString(),
         firstBaseline.threadId());
     assertThrows(
         IllegalStateException.class,
@@ -544,7 +545,7 @@ class TurnAuthorizationStorePostgresTest {
   void compactionStyleSameRootChildReusesAuthorizationWithoutBorrowingAcrossRoot() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var baseline = seedThreadBaseline(store);
-    TurnIdentity inherited = identity(UUID.randomUUID(), 21);
+    TurnIdentity inherited = identity(nextFixtureId(), 21);
     store.transaction(
         tx -> {
           tx.entries()
@@ -562,8 +563,8 @@ class TurnAuthorizationStorePostgresTest {
           return null;
         });
 
-    UUID childThread = UUID.randomUUID();
-    UUID childHead = UUID.randomUUID();
+    Long childThread = nextFixtureId();
+    Long childHead = nextFixtureId();
     store.transaction(
         tx -> {
           tx.entries()
@@ -628,7 +629,7 @@ class TurnAuthorizationStorePostgresTest {
   void forgedControlRowsViolateAccountOrOriginThreadForeignKeys() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var baseline = seedThreadBaseline(store);
-    TurnIdentity seedIdentity = identity(UUID.randomUUID(), 31);
+    TurnIdentity seedIdentity = identity(nextFixtureId(), 31);
     store.transaction(
         tx -> {
           var payload =
@@ -651,12 +652,12 @@ class TurnAuthorizationStorePostgresTest {
           return null;
         });
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID knownUser =
+    Long knownUser =
         jdbc.queryForObject(
-            "select actor_id from harness_control_authorization limit 1", UUID.class);
+            "select actor_id from harness_control_authorization limit 1", Long.class);
     String insertSql =
         "insert into harness_control_authorization (control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id, delegation_path, authorization_epoch) "
-            + "values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)";
+            + "values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::bigint[], 0)";
 
     // Nonexistent account rejected by actor_id FK.
     assertThrows(
@@ -664,12 +665,12 @@ class TurnAuthorizationStorePostgresTest {
         () ->
             jdbc.update(
                 insertSql,
-                UUID.randomUUID(),
+                nextFixtureId(),
                 baseline.sessionId(),
                 baseline.threadId(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                nextFixtureId(),
+                nextFixtureId(),
+                nextFixtureId(),
                 knownUser));
 
     // Valid accounts but nonexistent (session_id, thread_id) rejected by deferred FK at commit.
@@ -678,12 +679,12 @@ class TurnAuthorizationStorePostgresTest {
         () ->
             jdbc.update(
                 insertSql,
-                UUID.randomUUID(),
+                nextFixtureId(),
                 baseline.sessionId(),
-                UUID.randomUUID(),
+                nextFixtureId(),
                 knownUser,
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                nextFixtureId(),
+                nextFixtureId(),
                 knownUser));
   }
 
@@ -691,15 +692,15 @@ class TurnAuthorizationStorePostgresTest {
     return new BranchSettings(identity.agent().agentId(), null);
   }
 
-  private static TurnIdentity identity(UUID controlId, long epoch) {
+  private static TurnIdentity identity(Long controlId, long epoch) {
     TurnIdentity identity =
         new TurnIdentity(
             controlId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),
-            new TurnIdentity.Placement(UUID.randomUUID(), UUID.randomUUID(), "/work/" + epoch),
-            List.of(UUID.randomUUID(), UUID.randomUUID()),
+            nextFixtureId(),
+            nextFixtureId(),
+            new TurnIdentity.AgentRef(branchSettings().agentId(), nextFixtureId(), "builtin"),
+            new TurnIdentity.Placement(nextFixtureId(), nextFixtureId(), "/work/" + epoch),
+            List.of(nextFixtureId(), nextFixtureId()),
             epoch);
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
     return identity;

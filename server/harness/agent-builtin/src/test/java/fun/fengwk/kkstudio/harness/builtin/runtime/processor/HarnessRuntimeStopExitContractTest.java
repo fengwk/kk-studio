@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,13 +64,13 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 class HarnessRuntimeStopExitContractTest {
 
-  private static final EnvironmentId TEST_ENV = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId TEST_ENV = EnvironmentId.of(id(1001));
 
   @Test
   void stopProjectsExitPendingAndWithholdsJoinUntilTheEnteredToolExits() throws Exception {
-    UUID joinId = UUID.randomUUID();
-    UUID parentId;
-    UUID[] executionSeen = new UUID[1];
+    Long joinId = id(1002);
+    Long parentId;
+    Long[] executionSeen = new Long[1];
     HarnessRuntime runtime;
     Fixture fixture = ToolProcessorTestSupport.childFixture(false, 1);
     try (AutoCloseable scheduler = schedulerCleanup(fixture.scheduler);
@@ -135,7 +136,7 @@ class HarnessRuntimeStopExitContractTest {
             TurnControlCommands.stop(
                 runtime,
                 new StopCommand(
-                    fixture.baseline.threadId(), TestIds.id(71), before.thread().version())));
+                    fixture.baseline.threadId(), TestIds.key(71), before.thread().version())));
 
         assertTrue(interrupted.await(5, TimeUnit.SECONDS), "Stop must reach the entered tool");
         assertEquals(
@@ -178,12 +179,12 @@ class HarnessRuntimeStopExitContractTest {
   @Test
   void remoteAttemptUsesItsOwnIdentityAndAMismatchedAcknowledgementDoesNotConfirmIt()
       throws Exception {
-    // 测试意图：每次远端调用使用独立 UUID；身份不符的 ACK 抛出且不改行，匹配 ACK 幂等。
+    // 测试意图：每次远端调用使用独立 Long；身份不符的 ACK 抛出且不改行，匹配 ACK 幂等。
     Fixture fixture = ToolProcessorTestSupport.childFixture(false, 1);
     try (AutoCloseable scheduler = schedulerCleanup(fixture.scheduler);
         AutoCloseable fixtureProcessor = fixture.processor) {
       fixture.gateway.queuePreflightAllow();
-      UUID remoteId = UUID.randomUUID();
+      Long remoteId = id(1003);
       AtomicReference<Boolean> started = new AtomicReference<>();
       FakeRun run =
           fixture.gateway.queueRun(
@@ -251,8 +252,8 @@ class HarnessRuntimeStopExitContractTest {
     try (AutoCloseable scheduler = schedulerCleanup(fixture.scheduler);
         AutoCloseable fixtureProcessor = fixture.processor) {
       fixture.gateway.queuePreflightAllow();
-      UUID acknowledgedRemote = UUID.randomUUID();
-      UUID notStartedRemote = UUID.randomUUID();
+      Long acknowledgedRemote = id(1004);
+      Long notStartedRemote = id(1005);
       CountDownLatch registered = new CountDownLatch(1);
       CountDownLatch interrupted = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
@@ -299,10 +300,10 @@ class HarnessRuntimeStopExitContractTest {
                 ignored -> {},
                 fixture.processor::cancel,
                 ignored -> {});
-        UUID leafId = fixture.baseline.threadId();
-        UUID joinId = UUID.randomUUID();
-        UUID parentId = insertSourceAndJoin(fixture, joinId);
-        UUID localExecutionId;
+        Long leafId = fixture.baseline.threadId();
+        Long joinId = id(1006);
+        Long parentId = insertSourceAndJoin(fixture, joinId);
+        Long localExecutionId;
         ClaimedWork claim =
             ToolProcessorTestSupport.claim(fixture.store, fixture.toolInvocationId, NOW);
         assertEquals(ProcessResult.STARTED, fixture.processor.process(claim));
@@ -328,7 +329,7 @@ class HarnessRuntimeStopExitContractTest {
 
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(leafId, TestIds.id(71), before.thread().version())));
+                runtime, new StopCommand(leafId, TestIds.key(71), before.thread().version())));
 
         assertTrue(interrupted.await(5, TimeUnit.SECONDS), "Stop must reach the remote tool body");
         release.countDown();
@@ -435,7 +436,7 @@ class HarnessRuntimeStopExitContractTest {
                     notificationCount(fixture, parentId),
                     "the parent is notified exactly once"));
 
-        UUID afterStopRemote = UUID.randomUUID();
+        Long afterStopRemote = id(1007);
         assertFalse(
             observer.get().tryStart(afterStopRemote, TEST_ENV, "fs.read"),
             "Stop already won; no remote may start");
@@ -449,8 +450,8 @@ class HarnessRuntimeStopExitContractTest {
       throws Exception {
     // 测试意图：observer 只能确认本代次登记的 remote；未登记 ACK 或挂到另一合法父代次的 ACK 必须抛且不改任何已有事实。
     AtomicReference<Boolean> released = new AtomicReference<>(false);
-    UUID localExecutionId = null;
-    UUID legalRemoteId = UUID.randomUUID();
+    Long localExecutionId = null;
+    Long legalRemoteId = id(1008);
     Fixture fixture = ToolProcessorTestSupport.childFixture(false, 1);
     try (AutoCloseable scheduler = schedulerCleanup(fixture.scheduler);
         AutoCloseable fixtureProcessor = fixture.processor) {
@@ -482,7 +483,7 @@ class HarnessRuntimeStopExitContractTest {
               });
       try (AutoCloseable execution =
           executionCleanup(release, run, "released remote execution must exit")) {
-        UUID leafId = fixture.baseline.threadId();
+        Long leafId = fixture.baseline.threadId();
         assertEquals(
             ProcessResult.STARTED,
             fixture.processor.process(
@@ -502,7 +503,7 @@ class HarnessRuntimeStopExitContractTest {
         // 另一份来源合法的同代 TOOL/REMOTE 事实：identity 相同但 executionId 与父执行不同，用于构造错误 parent 的 ACK。
         ExecutionExitFact foreignParent =
             ExecutionExitFixtures.fact(
-                UUID.randomUUID(),
+                id(2201),
                 leafId,
                 local.invocationId(),
                 local.attempt(),
@@ -516,7 +517,7 @@ class HarnessRuntimeStopExitContractTest {
                 null);
         ExecutionExitFact foreignRemote =
             ExecutionExitFixtures.fact(
-                UUID.randomUUID(),
+                id(2202),
                 leafId,
                 local.invocationId(),
                 local.attempt(),
@@ -536,7 +537,7 @@ class HarnessRuntimeStopExitContractTest {
               return null;
             });
 
-        UUID unknown = UUID.randomUUID();
+        Long unknown = id(1009);
         IllegalStateException missing =
             assertThrows(
                 IllegalStateException.class,
@@ -591,7 +592,7 @@ class HarnessRuntimeStopExitContractTest {
     };
   }
 
-  private static UUID insertSourceAndJoin(Fixture fixture, UUID joinId) {
+  private static Long insertSourceAndJoin(Fixture fixture, Long joinId) {
     return fixture.store.transaction(
         tx -> {
           ThreadState child = tx.threads().lock(fixture.baseline.threadId()).orElseThrow();
@@ -603,7 +604,7 @@ class HarnessRuntimeStopExitContractTest {
                   child.id(),
                   1L,
                   new UserMessageCommandPayload(input.message()),
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   CREATION_REQUEST_HASH,
                   null,
                   null,
@@ -638,12 +639,12 @@ class HarnessRuntimeStopExitContractTest {
         });
   }
 
-  private static boolean parentNotified(Fixture fixture, UUID parentId) {
+  private static boolean parentNotified(Fixture fixture, Long parentId) {
     return notificationCount(fixture, parentId) > 0;
   }
 
   /** 父线程上的通知命令与已物化通知各计一次，用来确认 Join 只交付一次。 */
-  private static int notificationCount(Fixture fixture, UUID parentId) {
+  private static int notificationCount(Fixture fixture, Long parentId) {
     return fixture.store.transaction(
         tx -> {
           int count = 0;
@@ -663,20 +664,20 @@ class HarnessRuntimeStopExitContractTest {
         });
   }
 
-  private static ExecutionExitFact execution(Fixture fixture, UUID executionId) {
+  private static ExecutionExitFact execution(Fixture fixture, Long executionId) {
     return fixture.store.transaction(tx -> tx.exits().find(executionId).orElseThrow());
   }
 
-  private static ExecutionExitState executionState(Fixture fixture, UUID executionId) {
+  private static ExecutionExitState executionState(Fixture fixture, Long executionId) {
     return execution(fixture, executionId).state();
   }
 
-  private static long version(HarnessStore store, UUID threadId) {
+  private static long version(HarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().version());
   }
 
   /** 当前 THREAD Work 的唤醒代次；不存在时用 -1 表示，便于确认重复 ACK 不产生 wake。 */
-  private static long threadWakeVersion(HarnessStore store, UUID threadId) {
+  private static long threadWakeVersion(HarnessStore store, Long threadId) {
     return store.transaction(
         tx ->
             tx.work()

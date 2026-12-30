@@ -4,7 +4,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -45,7 +44,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
-import java.util.UUID;
 
 /** Builds a Builtin request from the current Agent and the accepted turn identity. */
 @Component
@@ -89,7 +87,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   @Override
-  public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+  public Result resolve(Long threadId, Long rootSessionId, EntryPath path, String preparationJson) {
     Objects.requireNonNull(path, "path");
     try {
       Objects.requireNonNull(threadId, "threadId");
@@ -123,7 +121,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   @Override
-  public Result resolveCompactionBranch(UUID threadId, UUID rootSessionId, EntryPath path) {
+  public Result resolveCompactionBranch(Long threadId, Long rootSessionId, EntryPath path) {
     Objects.requireNonNull(path, "path");
     try {
       return resolveCompactionBranch(path);
@@ -199,7 +197,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   private RequestPlan planRequest(
-      UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+      Long threadId, Long rootSessionId, EntryPath path, String preparationJson) {
     TurnIdentity identity = requiredIdentity(path);
     AgentRuntime runtime = currentAgent(path, identity);
     Model model = runtime.model();
@@ -305,7 +303,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
     ModelSelection previous = lastAssistantModelSelection(path);
     if (previous != null) {
       try {
-        UUID previousModelId = Uuids.parseCanonical(previous.modelRef(), "modelRef");
+        Long previousModelId = previous.modelRef();
         Model previousModel = modelRepository.getById(runtime.ownerId(), previousModelId);
         if (previousModel != null) {
           SelectionSnapshot previousResolved =

@@ -1,6 +1,4 @@
 package fun.fengwk.kkstudio.chatspace.dto;
 
-import java.util.UUID;
-
 public record ChatSpaceMergeCreateDTO(
-    UUID sourceThreadId, UUID sourceHeadEntryId, UUID targetHeadEntryId, String instructions) {}
+    Long sourceThreadId, Long sourceHeadEntryId, Long targetHeadEntryId, String instructions) {}

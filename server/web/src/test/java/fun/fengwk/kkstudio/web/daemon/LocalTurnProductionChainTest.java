@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -145,7 +146,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     }
   }
 
-  private record CopyRelay(UUID source, UUID target, Answer<MuxStream> open) {}
+  private record CopyRelay(Long source, Long target, Answer<MuxStream> open) {}
 
   static final class CopyRelayHooks implements BeanPostProcessor {
     private final AtomicReference<CopyRelay> copy = new AtomicReference<>();
@@ -231,7 +232,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         workers.start();
         String failed = startAtHead(thread, fixture.agent());
         question(root.thread(), failed);
-        UUID run = localRunId(failed);
+        Long run = localRunId(failed);
         String original = activeNativeSession(failed);
         assertNotNull(original);
         link.holdDaemonReplies();
@@ -319,7 +320,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     Path source = Files.writeString(workdir.resolve("Sample.java"), "class Sample {}\n");
     var languageServer = new FakeLanguageServer(files, localAgentTestNode());
     var fixture = registerLocalFixture("lsp-fixture");
-    UUID environment = fixture.environment();
+    Long environment = fixture.environment();
     jdbc.update(
         "update environment set config = cast(? as jsonb) where id = ?",
         json.writeValueAsString(languageServer.daemonConfig()),
@@ -354,7 +355,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   /** HTTP discovery must probe the runtimes installed on this card's host. */
-  private void assertEnvironmentDiscovery(UUID environment) throws Exception {
+  private void assertEnvironmentDiscovery(Long environment) throws Exception {
     var runtimes =
         request("/api/platform/environments/" + environment + "/local-runtimes", null, null, 200);
     assertTrue(
@@ -371,8 +372,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     Path repo = DaemonBinary.repositoryRoot();
     Path cwd = Files.createDirectory(files.resolve("work"));
     var fixture = registerLocalFixture("local-fixture");
-    UUID environment = fixture.environment();
-    UUID actor = fixture.actor();
+    Long environment = fixture.environment();
+    Long actor = fixture.actor();
     String agent = fixture.agent();
     var root = place(actor, environment, cwd);
     String thread = "/api/harness/threads/" + root.thread();
@@ -392,7 +393,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                   }
                 },
                 () -> {})) {
-      UUID remoteOwner =
+      Long remoteOwner =
           accounts
               .create(
                   "copy-" + UUID.randomUUID().toString().substring(0, 20),
@@ -400,8 +401,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                   StudioRole.USER)
               .id();
       chatSpaces.putMember(actor, root.space(), remoteOwner, Role.MEMBER);
-      UUID secondaryEnvironment = UUID.randomUUID();
-      UUID publicationEnvironment = UUID.randomUUID();
+      Long secondaryEnvironment = nextId();
+      Long publicationEnvironment = nextId();
       String secondaryToken = RegistrationTokens.generate();
       String publicationToken = RegistrationTokens.generate();
       jdbc.update(
@@ -479,10 +480,9 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       var unrelated = new EnvironmentCreateDTO();
       unrelated.setName("Unrelated COPY fixture");
       unrelated.setDaemonConfig(new DaemonConfigDTO());
-      UUID unrelatedEnvironment =
-          UUID.fromString(environments.create(remoteOwner, unrelated).getId());
+      Long unrelatedEnvironment = Long.valueOf(environments.create(remoteOwner, unrelated).getId());
       chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, unrelatedEnvironment);
-      UUID otherSpace = chatSpaces.create(remoteOwner, "unrelated-copy-space").id();
+      Long otherSpace = chatSpaces.create(remoteOwner, "unrelated-copy-space").id();
       chatSpaceShares.share(remoteOwner, otherSpace, AssetKind.ENVIRONMENT, secondaryEnvironment);
       for (var revoked : List.of(secondaryEnvironment, publicationEnvironment)) {
         assertRevokedCopy(
@@ -540,7 +540,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           assertSupportedSteer(
               thread, turn, cwd, steerAttachment, startResource.blobId(), steerResource);
       AnswerSubmission answer = answerAndWait(thread, turn, question);
-      UUID appliedStep = applied(root, steerSequence);
+      Long appliedStep = applied(root, steerSequence);
       assertNotNull(appliedStep);
       assertNotEquals(localTurnStart(turn), appliedStep);
       assertEquals(
@@ -757,7 +757,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           List.of(original, original, original), Files.readAllLines(cwd.resolve("fixture-inputs")));
 
       var member = createMember();
-      share(root.space(), actor, member.id(), environment, UUID.fromString(agent));
+      share(root.space(), actor, member.id(), environment, Long.valueOf(agent));
       assertRejectedCompactionWithoutWrites(
           thread, root.thread(), "NO_RESOLVED_CONTEXT", member.cookie(), nativeCompactions);
 
@@ -874,7 +874,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       var update = new AgentUpdateDTO();
       update.setExpectedVersion(builtinAgent.required("version").asLong());
       update.setDriver("builtin");
-      update.setDefaultModelId(UUID.fromString(builtinAgent.required("defaultModelId").asString()));
+      update.setDefaultModelId(Long.valueOf(builtinAgent.required("defaultModelId").asString()));
       update.setTools(List.of("task"));
       agents.updateAgent(
           actor,
@@ -942,7 +942,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private String startAndObserveRuntimeCapabilities(
-      Root root, String thread, String agent, Publication attachment, UUID resource)
+      Root root, String thread, String agent, Publication attachment, Long resource)
       throws Exception {
     try (var socket =
         MuxWebSocketTestClient.connect(
@@ -1008,9 +1008,9 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       Path cwd,
       Path sourceCwd,
       Path targetCwd,
-      UUID sourceEnvironment,
-      UUID targetEnvironment,
-      UUID revokedEnvironment,
+      Long sourceEnvironment,
+      Long targetEnvironment,
+      Long revokedEnvironment,
       Runnable unrelatedRevocation,
       Runnable endpointRevocation)
       throws Exception {
@@ -1020,7 +1020,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     var outputRequested = new CountDownLatch(1);
     var observedOpens = new ConcurrentLinkedQueue<String>();
     var priorOperations = copyOperationIds(localRunId(turn));
-    var operationId = new AtomicReference<UUID>();
+    var operationId = new AtomicReference<Long>();
     Answer<MuxStream> observeOpen =
         call -> {
           Daemon target = call.getArgument(0);
@@ -1104,7 +1104,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             return null;
           },
           "E3 has accepted and staged COPY bytes");
-      UUID id = awaitCopyOperationId(turn, priorOperations, targetEnvironment);
+      Long id = awaitCopyOperationId(turn, priorOperations, targetEnvironment);
       operationId.set(id);
       var pending = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
       assertEquals(ExecutionExitState.UNCONFIRMED, pending.state());
@@ -1113,13 +1113,13 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           sourceEnvironment,
           jdbc.queryForObject(
               "select copy_from_environment_id from harness_env_operation_exit where execution_id = ?",
-              UUID.class,
+              Long.class,
               id));
       assertEquals(
           targetEnvironment,
           jdbc.queryForObject(
               "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
-              UUID.class,
+              Long.class,
               id));
 
       unrelatedRevocation.run();
@@ -1170,7 +1170,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     hooks.copy.set(null);
     assertNotEquals(0, result.exitCode(), "revoking a COPY dependency must prevent publication");
     assertFalse(Files.exists(destination), "the revoked COPY must not publish its destination");
-    UUID id = operationId.get();
+    Long id = operationId.get();
     String outcome =
         await(
             () ->
@@ -1197,19 +1197,19 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         "E1 must remain qualified after COPY-only revocation");
   }
 
-  private Set<UUID> copyOperationIds(UUID sourceExecution) {
+  private Set<Long> copyOperationIds(Long sourceExecution) {
     return Set.copyOf(
         jdbc.query(
             "select execution_id from harness_env_operation_exit where source_execution_id = ? and kind = 'COPY'",
-            (rs, rowNum) -> rs.getObject("execution_id", UUID.class),
+            (rs, rowNum) -> rs.getObject("execution_id", Long.class),
             sourceExecution));
   }
 
-  private UUID awaitCopyOperationId(String turn, Set<UUID> priorOperations, UUID targetEnvironment)
+  private Long awaitCopyOperationId(String turn, Set<Long> priorOperations, Long targetEnvironment)
       throws Exception {
     return await(
         () -> {
-          List<UUID> operations =
+          List<Long> operations =
               copyOperationIds(localRunId(turn)).stream()
                   .filter(operation -> !priorOperations.contains(operation))
                   .toList();
@@ -1217,12 +1217,12 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             return null;
           }
           assertEquals(1, operations.size(), "COPY must register one new operation");
-          UUID operation = operations.getFirst();
+          Long operation = operations.getFirst();
           assertEquals(
               targetEnvironment,
               jdbc.queryForObject(
                   "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
-                  UUID.class,
+                  Long.class,
                   operation));
           return operation;
         },
@@ -1305,10 +1305,10 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   private void assertLocalCliOperations(
       String turn,
       Root root,
-      UUID environment,
+      Long environment,
       Path cwd,
       Path secondaryCwd,
-      UUID secondaryEnvironment)
+      Long secondaryEnvironment)
       throws Exception {
     String session = activeNativeSession(turn);
     Path authFile = cwd.resolve("fixture-cli-auth-" + session + ".json");
@@ -1416,7 +1416,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       String turn,
       Path cwd,
       Publication attachment,
-      UUID startResource,
+      Long startResource,
       UploadedResource resource)
       throws Exception {
     String key = UUID.randomUUID().toString();
@@ -1440,7 +1440,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertOversizedSteerQueuesAndBlocksLater(
-      Path files, UUID actor, UUID environment, String agent) throws Exception {
+      Path files, Long actor, Long environment, String agent) throws Exception {
     // 超长明确未投递的 B 标记 QUEUED 后阻塞后续短消息 C；回合边界后按序进入下一回合且不重复。
     Path cwd = Files.createDirectory(files.resolve("steer-queue-oversized"));
     Path inputs = Files.createFile(cwd.resolve("fixture-steer-queue-inputs"));
@@ -1448,7 +1448,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     String thread = "/api/harness/threads/" + root.thread();
     String turn = start(thread, agent, root.head().toString());
     JsonNode question = question(root.thread(), turn);
-    UUID firstRun = localRunId(turn);
+    Long firstRun = localRunId(turn);
 
     // Leave room for the Server's attachment label, but not the Daemon's resolved path.
     String text = "queued steer " + "x".repeat(16 * 1024 - 64);
@@ -1491,7 +1491,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         "new local run for queued steer");
     assertEquals(turn, request(thread, null, null, 200).required("activeControlId").asString());
     answerAndWait(thread, turn, question(root.thread(), turn));
-    UUID secondStart = localTurnStart(turn);
+    Long secondStart = localTurnStart(turn);
     assertEquals(secondStart, applied(root, queued));
     assertEquals(secondStart, applied(root, later));
     assertEquals(
@@ -1513,7 +1513,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertUnknownSteerBlocksLaterUntilTurnEnd(
-      Path files, UUID actor, UUID environment, String agent) throws Exception {
+      Path files, Long actor, Long environment, String agent) throws Exception {
     // 结果未知的 B 未决期间阻塞 C 的 steer 且不新投递；B 在边界对账一次，C 随后进入下一回合。
     Path cwd = Files.createDirectory(files.resolve("steer-queue-unknown"));
     Path inputs = Files.createFile(cwd.resolve("fixture-steer-queue-inputs"));
@@ -1521,7 +1521,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     String thread = "/api/harness/threads/" + root.thread();
     String turn = start(thread, agent, root.head().toString());
     JsonNode question = question(root.thread(), turn);
-    UUID firstRun = localRunId(turn);
+    Long firstRun = localRunId(turn);
 
     String unknownText = "fixture unknown steer";
     long unknown =
@@ -1547,7 +1547,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             "select count(*) from harness_entry where session_id = ? and kind = 'ASSISTANT_ERROR' and payload #>> '{error,code}' = 'LOCAL_INPUT_UNCERTAIN'",
             Long.class,
             root.session()));
-    UUID unknownApplied = applied(root, unknown);
+    Long unknownApplied = applied(root, unknown);
     assertNotNull(unknownApplied);
 
     await(
@@ -1574,8 +1574,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   private void assertNeverSteeredWhileBlocked(
       Path files,
-      UUID environment,
-      UUID firstRun,
+      Long environment,
+      Long firstRun,
       Root root,
       long earlier,
       long later,
@@ -1592,7 +1592,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     assertFalse(steerReceipt(firstRun, earlier).isEmpty());
   }
 
-  private String steerReceipt(UUID runId, long sequence) {
+  private String steerReceipt(Long runId, long sequence) {
     return jdbc.queryForObject(
         "select journal #>> array['steerReceipts', ?] from local_execution where id = ?",
         String.class,
@@ -1600,7 +1600,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         runId);
   }
 
-  private JsonNode daemonReceipts(Path files, UUID environment, UUID runId) throws Exception {
+  private JsonNode daemonReceipts(Path files, Long environment, Long runId) throws Exception {
     return json.readTree(
             Files.readString(
                 files
@@ -1625,15 +1625,15 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         expected + " receipt for steer " + sequence);
   }
 
-  private UUID applied(Root root, long sequence) {
+  private Long applied(Root root, long sequence) {
     return jdbc.queryForObject(
         "select applied_entry_id from harness_thread_command where thread_id = ? and sequence = ?",
-        UUID.class,
+        Long.class,
         root.thread(),
         sequence);
   }
 
-  private void assertOpenCodeCapabilities(UUID actor, UUID environment, Path cwd, Path v1)
+  private void assertOpenCodeCapabilities(Long actor, Long environment, Path cwd, Path v1)
       throws Exception {
     String agent =
         request(
@@ -1723,7 +1723,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertRejectedCompactionWithoutWrites(
-      String thread, UUID threadId, String disabledReason, String cookie, Path nativeCompactions)
+      String thread, Long threadId, String disabledReason, String cookie, Path nativeCompactions)
       throws Exception {
     Map<String, Object> before = settledFacts(threadId);
     JsonNode availability = request(thread + "/compaction-availability", null, null, 200, cookie);
@@ -1755,7 +1755,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private JsonNode appendWithAttachment(
-      String thread, String turn, String text, Publication attachment, UUID resource, String key)
+      String thread, String turn, String text, Publication attachment, Long resource, String key)
       throws Exception {
     return request(
         thread + "/turns",
@@ -1798,10 +1798,10 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertDelegation(
-      UUID owner, Member member, UUID environment, Path cwd, String builtin, String local)
+      Long owner, Member member, Long environment, Path cwd, String builtin, String local)
       throws Exception {
     var parent = place(owner, environment, cwd);
-    share(parent.space(), owner, member.id(), environment, UUID.fromString(builtin));
+    share(parent.space(), owner, member.id(), environment, Long.valueOf(builtin));
     String parentThread = "/api/harness/threads/" + parent.thread();
     String head = parent.head().toString();
     requestStart(parentThread, local, head, member.cookie(), 404);
@@ -1835,7 +1835,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         """,
             Integer.class,
             parent.thread(),
-            UUID.fromString(childThreadId),
+            Long.valueOf(childThreadId),
             environment,
             member.id(),
             cwd.toString()));
@@ -1885,7 +1885,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertCancelledAndExited(String turn) throws Exception {
-    UUID runId = localRunId(turn);
+    Long runId = localRunId(turn);
     await(
         () ->
             "REMOTE_ACKNOWLEDGED".equals(exitState(runId)) && localCleaned(runId)
@@ -1923,7 +1923,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   private AnswerSubmission answerAndWait(
       String thread, String turn, JsonNode question, String cookie) throws Exception {
-    UUID runId = localRunId(turn);
+    Long runId = localRunId(turn);
     var submission = answerSubmission(question);
     JsonNode admitted =
         request(
@@ -1969,10 +1969,10 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             null,
             409);
     assertEquals("LOCAL_QUESTION_NOT_ACTIVE", conflict.required("reason").asString());
-    assertNoPendingQuestion(UUID.fromString(thread.substring(thread.lastIndexOf('/') + 1)), turn);
+    assertNoPendingQuestion(Long.valueOf(thread.substring(thread.lastIndexOf('/') + 1)), turn);
   }
 
-  private static void assertRootInteractionNotice(PGConnection notices, UUID root)
+  private static void assertRootInteractionNotice(PGConnection notices, Long root)
       throws Exception {
     boolean found = false;
     for (var notice : notices.getNotifications(5_000)) {
@@ -1983,7 +1983,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertQuestionStatus(
-      UUID threadId, String turn, String status, String requestId, String cookie) throws Exception {
+      Long threadId, String turn, String status, String requestId, String cookie) throws Exception {
     JsonNode interaction =
         await(
             () -> {
@@ -2008,7 +2008,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     assertEquals(requestId, interaction.required("answerRequestId").asString());
   }
 
-  private void assertNoPendingQuestion(UUID threadId, String turn) throws Exception {
+  private void assertNoPendingQuestion(Long threadId, String turn) throws Exception {
     JsonNode items =
         request("/api/harness/interactions?rootThreadId=" + threadId, null, null, 200)
             .required("items");
@@ -2032,8 +2032,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void assertProjectedAssistantOutput(String turn) throws Exception {
-    UUID start = localTurnStart(turn);
-    UUID end = localTurnEnd(turn);
+    Long start = localTurnStart(turn);
+    Long end = localTurnEnd(turn);
     var payloads =
         jdbc.queryForList(
             """
@@ -2133,16 +2133,16 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             .required("id")
             .asString();
     uploads.putUploadContent(uploadId, content, "text/plain");
-    UUID blobId =
-        UUID.fromString(
+    Long blobId =
+        Long.valueOf(
             request(uploadPath + "/" + uploadId + "/complete", "", null, 200)
                 .required("blobId")
                 .asString());
-    return new UploadedResource(UUID.fromString(uploadId), blobId);
+    return new UploadedResource(Long.valueOf(uploadId), blobId);
   }
 
   private Publication publishAttachment(
-      Root root, UUID actor, UUID environment, Path cwd, String filename, String text) {
+      Root root, Long actor, Long environment, Path cwd, String filename, String text) {
     byte[] contents = text.getBytes(StandardCharsets.UTF_8);
     return tempPublisher.publish(
         new TempExecutionTarget(
@@ -2152,7 +2152,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private String startWithAttachment(
-      String thread, String agent, String head, Publication attachment, UUID resource)
+      String thread, String agent, String head, Publication attachment, Long resource)
       throws Exception {
     return request(
             thread + "/turns",
@@ -2187,11 +2187,11 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         cookie);
   }
 
-  private JsonNode question(UUID thread, String turn) throws Exception {
+  private JsonNode question(Long thread, String turn) throws Exception {
     return question(thread, turn, adminCookieHeader());
   }
 
-  private JsonNode question(UUID thread, String turn, String cookie) throws Exception {
+  private JsonNode question(Long thread, String turn, String cookie) throws Exception {
     return await(
         () -> {
           for (var item :
@@ -2207,7 +2207,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         "pending Local question");
   }
 
-  private UUID localRunId(String turn) {
+  private Long localRunId(String turn) {
     return jdbc.queryForObject(
         """
         select x.execution_id from harness_execution_exit x
@@ -2215,11 +2215,11 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
-        UUID.class,
+        Long.class,
         turn);
   }
 
-  private UUID localRunIdOrNull(String turn) {
+  private Long localRunIdOrNull(String turn) {
     return jdbc
         .query(
             """
@@ -2228,7 +2228,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
-            (rs, row) -> rs.getObject(1, UUID.class),
+            (rs, row) -> rs.getObject(1, Long.class),
             turn)
         .stream()
         .findFirst()
@@ -2251,7 +2251,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         .orElse("");
   }
 
-  private UUID localTurnStart(String turn) {
+  private Long localTurnStart(String turn) {
     return jdbc.queryForObject(
         """
         select x.turn_start_entry_id from harness_execution_exit x
@@ -2259,11 +2259,11 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
-        UUID.class,
+        Long.class,
         turn);
   }
 
-  private UUID localTurnEnd(String turn) {
+  private Long localTurnEnd(String turn) {
     return LocalRunOutcomes.find(jdbc, localRunId(turn)).orElseThrow().endEntryId();
   }
 
@@ -2271,16 +2271,16 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return localTerminalStatus(localRunId(turn));
   }
 
-  private String localTerminalStatus(UUID runId) {
+  private String localTerminalStatus(Long runId) {
     return LocalRunOutcomes.find(jdbc, runId).orElseThrow().status();
   }
 
   private boolean localCleaned(String turn) {
-    UUID runId = localRunIdOrNull(turn);
+    Long runId = localRunIdOrNull(turn);
     return runId != null && localCleaned(runId);
   }
 
-  private boolean localCleaned(UUID runId) {
+  private boolean localCleaned(Long runId) {
     Boolean cleaned =
         jdbc.queryForObject(
             """
@@ -2293,7 +2293,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return Boolean.TRUE.equals(cleaned);
   }
 
-  private String exitState(UUID runId) {
+  private String exitState(Long runId) {
     return jdbc
         .query(
             "select status from harness_execution_exit where execution_id = ?",
@@ -2346,14 +2346,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return directory;
   }
 
-  private Path daemonLog(Path recordsDir, UUID environment) throws IOException {
+  private Path daemonLog(Path recordsDir, Long environment) throws IOException {
     Path log = recordsDir.resolve("local-turn-daemon-" + environment + ".log");
     Files.createFile(
         log, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
     return log;
   }
 
-  private void recordReadyDaemon(Path recordsDir, UUID environment, Process daemon, Path log)
+  private void recordReadyDaemon(Path recordsDir, Long environment, Process daemon, Path log)
       throws IOException {
     UUID instanceId =
         jdbc.queryForObject(
@@ -2382,7 +2382,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private Process launchDaemon(
-      Path repo, Path files, UUID environment, String token, Path log, String daemonOrigin)
+      Path repo, Path files, Long environment, String token, Path log, String daemonOrigin)
       throws Exception {
     Path distribution = Files.createDirectory(files.resolve("distribution"));
     Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
@@ -2464,7 +2464,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         cookie);
   }
 
-  private Map<String, Object> settledFacts(UUID threadId) throws Exception {
+  private Map<String, Object> settledFacts(Long threadId) throws Exception {
     return await(
         () -> {
           var facts = persistedFacts(threadId);
@@ -2473,7 +2473,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         "settled compaction target Work");
   }
 
-  private Map<String, Object> persistedFacts(UUID threadId) {
+  private Map<String, Object> persistedFacts(Long threadId) {
     return jdbc.queryForMap(
         """
         select version, head_entry_id,
@@ -2508,7 +2508,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   private Member createMember() {
     String fixturePassword = UUID.randomUUID().toString();
-    UUID user = accounts.create("local-fixture-member", fixturePassword, StudioRole.USER).id();
+    Long user = accounts.create("local-fixture-member", fixturePassword, StudioRole.USER).id();
     return new Member(
         user,
         StudioBrowserSession.COOKIE
@@ -2516,7 +2516,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             + accounts.login("local-fixture-member", fixturePassword).token());
   }
 
-  private void share(UUID space, UUID owner, UUID user, UUID environment, UUID agent) {
+  private void share(Long space, Long owner, Long user, Long environment, Long agent) {
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
     jdbc.update(
@@ -2531,11 +2531,11 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         owner);
   }
 
-  private record Member(UUID id, String cookie) {}
+  private record Member(Long id, String cookie) {}
 
   private record AnswerSubmission(String requestId, String questionId, JsonNode answer) {}
 
-  private record UploadedResource(UUID uploadId, UUID blobId) {}
+  private record UploadedResource(Long uploadId, Long blobId) {}
 
   static class FakeModelConfiguration {
     @Bean

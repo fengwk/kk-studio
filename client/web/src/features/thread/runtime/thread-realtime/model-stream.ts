@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import {
   isPositiveInteger,
   nullableString,
@@ -6,7 +7,6 @@ import {
   hasOnlyFields,
   isNonNegativeSafeInteger,
   isRecord,
-  nonBlank as isNonBlankString,
 } from '@/shared/lib/value'
 import { parseCodecInstantMillis } from '@/shared/lib/date-format'
 import type {
@@ -83,8 +83,8 @@ export function parseRealtimeModelDelta(data: unknown): RealtimeModelDelta | nul
   if (
     envelope.type !== 'MODEL_DELTA'
     || envelope.subjectKind !== 'MODEL_INVOCATION'
-    || !isNonBlankString(envelope.threadId)
-    || !isNonBlankString(envelope.subjectId)
+    || !isCanonicalPositiveSigned64(envelope.threadId)
+    || !isCanonicalPositiveSigned64(envelope.subjectId)
     || !isPositiveInteger(envelope.attempt)
     || !isPositiveInteger(envelope.sequence)
     || createdAt == null
@@ -152,8 +152,8 @@ export function parseRealtimeModelCheckpoint(data: unknown): RealtimeModelCheckp
   if (
     envelope.type !== 'MODEL_CHECKPOINT'
     || envelope.subjectKind !== 'MODEL_INVOCATION'
-    || !isNonBlankString(envelope.threadId)
-    || !isNonBlankString(envelope.subjectId)
+    || !isCanonicalPositiveSigned64(envelope.threadId)
+    || !isCanonicalPositiveSigned64(envelope.subjectId)
     || !isPositiveInteger(envelope.attempt)
     || !isPositiveInteger(envelope.sequence)
     || createdAt == null

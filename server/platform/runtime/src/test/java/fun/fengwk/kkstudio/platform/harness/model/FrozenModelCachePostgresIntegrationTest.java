@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.mock;
@@ -48,12 +49,11 @@ import javax.sql.DataSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** PostgreSQL 上的已冻结调用不应跟随模型目录的后续变更。 */
 class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport {
 
-  private static final UUID SPACE = new UUID(0L, 999L);
+  private static final Long SPACE = 999L;
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private SpaceRelations relations;
@@ -65,13 +65,13 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
 
   @Test
   void inFlightInvocationRetainsFrozenVariantAfterModelConfigChanges() {
-    UUID session = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
-    UUID ownerUserId = UUID.randomUUID();
-    UUID providerId = UUID.randomUUID();
-    UUID modelId = UUID.randomUUID();
-    UUID agentId = UUID.randomUUID();
+    Long session = nextTestId();
+    Long thread = nextTestId();
+    Long invocationId = nextTestId();
+    Long ownerUserId = nextTestId();
+    Long providerId = nextTestId();
+    Long modelId = nextTestId();
+    Long agentId = nextTestId();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role)"
             + " values (?, ?, 'test', 'USER')",
@@ -98,7 +98,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
 
     HarnessStore store =
         new PostgresqlBuiltinHarnessStore(
-            dataSource, transactionManager, UUID::randomUUID, notificationBus);
+            dataSource, transactionManager, () -> nextTestId(), notificationBus);
     HarnessRuntime runtime =
         new HarnessRuntime(
             store,
@@ -123,7 +123,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
           tx.entries().insert(path.head());
           return null;
         });
-    UUID turnStartEntryId = path.head().id();
+    Long turnStartEntryId = path.head().id();
     ModelRequestSpecJsonCodec codec = new ModelRequestSpecJsonCodec();
     jdbc.update(
         "insert into builtin_model_invocation (id,thread_id,turn_start_entry_id,"
@@ -140,8 +140,8 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         config("LONG"),
         modelId);
     // Resolve a different admitted turn while the original invocation is still in flight.
-    UUID nextThread = UUID.randomUUID();
-    UUID nextSession = UUID.randomUUID();
+    Long nextThread = nextTestId();
+    Long nextSession = nextTestId();
     EntryPath nextPath = admit(runtime, store, nextSession, nextThread, agentId, ownerUserId);
 
     ModelRequestSpec durable =
@@ -177,10 +177,10 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
   private EntryPath admit(
       HarnessRuntime runtime,
       HarnessStore store,
-      UUID sessionId,
-      UUID threadId,
-      UUID agentId,
-      UUID actorId) {
+      Long sessionId,
+      Long threadId,
+      Long agentId,
+      Long actorId) {
     AgentRuntime agent =
         new TransactionTemplate(transactionManager)
             .execute(status -> agentSnapshots.resolve(agentId, null));
@@ -191,7 +191,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         new BranchSettings(agent.agentId(), agent.executionOverride()),
         new OpeningTurn(
             actorId,
-            UUID.randomUUID(),
+            nextTestId(),
             agent.executionOverride(),
             AgentMessage.user("Cache test"),
             AgentRuntimeAdapter.ref(agent),

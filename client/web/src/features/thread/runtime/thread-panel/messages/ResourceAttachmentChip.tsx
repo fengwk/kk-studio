@@ -23,26 +23,26 @@ export function ResourceAttachmentChip({ attachment }: { attachment: ToolAttachm
   useEffect(() => {
     setUrls(null)
     setFailed(false)
-    if (!attachment.blobId || !resolveBlobUrls) {
+    if (!attachment.fileToken || !resolveBlobUrls) {
       setFailed(true)
       return
     }
-    let cancelled = false
-    resolveBlobUrls(attachment.blobId)
+    const controller = new AbortController()
+    resolveBlobUrls(attachment.fileToken, { signal: controller.signal })
       .then((resolved) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setUrls(resolved)
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setFailed(true)
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [attachment.blobId, resolveBlobUrls])
+  }, [attachment.fileToken, resolveBlobUrls])
 
   const authoritativeMediaType = urls?.mediaType?.trim() || null
   const mediaType = authoritativeMediaType ?? attachment.mime
@@ -54,11 +54,8 @@ export function ResourceAttachmentChip({ attachment }: { attachment: ToolAttachm
     attachment.name
     || mediaType
     || t('ai.runtime.message.attachment', { type: attachment.type })
-  if (
-    type === 'file'
-    && /^resource:\/\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(attachment.data)
-  ) {
-    return <ResourceUri uri={attachment.data} label={label} />
+  if (!attachment.fileToken && attachment.data.startsWith('resource://files/')) {
+    return <ResourceUri uri={attachment.data} label={label} image={type === 'image'} />
   }
   const downloadUrl = urls?.original.trim() || null
   const previewUrl = urls?.preview?.trim() || null

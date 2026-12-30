@@ -32,7 +32,6 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -49,9 +48,9 @@ import java.util.function.BooleanSupplier;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class HarnessRuntimePostgresqlLifecycleIntegrationTest {
 
-  private static final UUID SESSION_ID = new UUID(0L, 9_900_000L);
-  private static final UUID ROOT_ENTRY_ID = new UUID(0L, 9_900_001L);
-  private static final UUID THREAD_ID = new UUID(0L, 9_900_002L);
+  private static final Long SESSION_ID = 9_900_000L;
+  private static final Long ROOT_ENTRY_ID = 9_900_001L;
+  private static final Long THREAD_ID = 9_900_002L;
   private static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -159,8 +158,8 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   // ROOT payload 必须是 canonical 完整快照。
   private static final String ROOT_PAYLOAD_JSON =
       """
-      {"settings": {"agentId": "00000000-0000-0000-0000-0000000000ac", "execution": \
-      {"driver": "builtin", "settings": {"modelId": "00000000-0000-0000-0000-0000000000ad", "variant": "default"}}}}
+      {"settings": {"agentId": "9007199254741163", "execution": \
+      {"driver": "builtin", "settings": {"modelId": "9007199254741164", "variant": "default"}}}}
       """;
 
   private void seedDueThreadWork() {
@@ -191,7 +190,7 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
         THREAD_ID);
   }
 
-  private int workRowCount(UUID threadId) {
+  private int workRowCount(Long threadId) {
     return jdbc.queryForObject(
         "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
         Integer.class,

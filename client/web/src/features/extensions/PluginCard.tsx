@@ -57,7 +57,7 @@ export function PluginCard({
   const { t } = useI18n()
   const statusLabel = plugin.status ? t(PLUGIN_STATUS_LABEL_KEYS[plugin.status]) : null
 
-  const isDeepLink = plugin.authKind?.type === 'DEEP_LINK'
+  const isDeepLink = plugin.authKind?.type === 'INTERACTIVE'
   const isConnected = plugin.status === 'CONNECTED'
   const isNotConnected = plugin.status === 'NOT_CONNECTED'
 
@@ -96,7 +96,7 @@ export function PluginCard({
     })
   }
 
-  // 只有 DEEP_LINK 展示 region/token/refresh 元数据
+  // 只有 INTERACTIVE 展示 region/token/refresh 元数据
   if (isDeepLink) {
     rows.push(
       [t('plugins.region'), plugin.region || '—'],

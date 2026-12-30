@@ -22,8 +22,7 @@ import java.util.UUID;
 /** Verifies that IDE paths stay off the Studio origin and ordinary logout remains usable. */
 class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
 
-  private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("11111111-1111-4111-8111-111111111111");
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
   @LocalServerPort private int port;

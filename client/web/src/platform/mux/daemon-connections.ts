@@ -1,4 +1,5 @@
 import { create, toBinary } from '@bufbuild/protobuf'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { RelayOpenSchema } from '@/shared/api/generated/control_pb'
 import { ErrorCode } from './frame'
 import { daemonNoiseOptions, relaySession } from './relay'
@@ -26,8 +27,9 @@ type Connect = (target: DaemonTarget, events: DaemonEvents, signal: AbortSignal)
 
 const connectRelay: Connect = async (target, events, signal) => {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+  if (!isCanonicalPositiveSigned64(target.environmentId)) throw new Error('Invalid environment ID')
   const params = toBinary(RelayOpenSchema, create(RelayOpenSchema, {
-    environmentId: target.environmentId, daemonInstanceId: target.daemonInstanceId,
+    environmentId: BigInt(target.environmentId), daemonInstanceId: target.daemonInstanceId,
   }))
   const options = daemonNoiseOptions(target.daemonPublicKey)
   let relay: MuxStream

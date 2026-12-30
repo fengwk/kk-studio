@@ -5,7 +5,7 @@ import java.util.UUID;
 
 /** Identity and lease route generation of one READY daemon connection. */
 public record LocalTurnRouteIdentity(
-    UUID environmentId, String daemonInstanceId, UUID routeGeneration) {
+    Long environmentId, String daemonInstanceId, UUID routeGeneration) {
   public LocalTurnRouteIdentity {
     environmentId = Objects.requireNonNull(environmentId, "environmentId");
     daemonInstanceId = Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");

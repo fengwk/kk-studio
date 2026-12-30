@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
-import java.util.UUID;
-
 /**
  * 一个未冻结子任务的批量展示事实。
  *
@@ -12,7 +10,7 @@ import java.util.UUID;
  * <p>{@code childJoins} 与 {@code shellJobs} 分别是子 Thread 直接未完成的通知子 Join 数和未完成后台 Shell 数，不做活动状态裁剪。
  */
 public record ChildJobFacts(
-    UUID childThreadId,
+    Long childThreadId,
     boolean stopped,
     int turns,
     int toolCalls,

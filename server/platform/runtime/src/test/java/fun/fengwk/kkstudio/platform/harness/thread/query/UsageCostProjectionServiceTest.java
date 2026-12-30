@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.thread.query;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -60,7 +61,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
@@ -68,7 +68,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 读取时费用投影契约：按每个 ASSISTANT 结果 metadata 记录的真实型号取<b>当前</b> catalog 价格并现算，且整次投影只读。
@@ -79,35 +78,34 @@ import java.util.UUID;
 class UsageCostProjectionServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-08-17T00:00:00Z");
-  private static final UUID THREAD_ID = new UUID(0L, 1L);
-  private static final UUID OWNER_ID = new UUID(0L, 90L);
-  private static final UUID SESSION_ID = new UUID(0L, 100L);
-  private static final UUID ROOT_ID = new UUID(0L, 2L);
-  private static final UUID TURN_A_ID = new UUID(0L, 3L);
-  private static final UUID USER_A_ID = new UUID(0L, 4L);
-  private static final UUID ASSISTANT_A_ID = new UUID(0L, 5L);
-  private static final UUID TURN_END_A_ID = new UUID(0L, 9L);
-  private static final UUID TURN_B_ID = new UUID(0L, 6L);
-  private static final UUID USER_B_ID = new UUID(0L, 7L);
-  private static final UUID ASSISTANT_B_ID = new UUID(0L, 8L);
+  private static final Long THREAD_ID = 1L;
+  private static final Long OWNER_ID = 90L;
+  private static final Long SESSION_ID = 100L;
+  private static final Long ROOT_ID = 2L;
+  private static final Long TURN_A_ID = 3L;
+  private static final Long USER_A_ID = 4L;
+  private static final Long ASSISTANT_A_ID = 5L;
+  private static final Long TURN_END_A_ID = 9L;
+  private static final Long TURN_B_ID = 6L;
+  private static final Long USER_B_ID = 7L;
+  private static final Long ASSISTANT_B_ID = 8L;
 
   private static final BranchSettings LOCAL_SETTINGS =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("local-agent".getBytes(StandardCharsets.UTF_8)),
-          new ExecutionSelection("local", "{\"runtime\":\"pi\"}"));
+          Long.valueOf(995L), new ExecutionSelection("local", "{\"runtime\":\"pi\"}"));
 
   private static final ModelSelection MODEL_A = executionModel(OWNER_ID, "model-a");
   private static final ModelSelection MODEL_B = executionModel(OWNER_ID, "model-b");
 
   private final ModelRepository modelRepository = mock(ModelRepository.class);
-  private final Map<UUID, Model> modelsById = new HashMap<>();
+  private final Map<Long, Model> modelsById = new HashMap<>();
 
   @BeforeEach
   void stubCatalogReads() {
     when(modelRepository.listByIds(anyCollection()))
         .thenAnswer(
             invocation -> {
-              Collection<UUID> ids = invocation.getArgument(0);
+              Collection<Long> ids = invocation.getArgument(0);
               return ids.stream().map(modelsById::get).filter(Objects::nonNull).toList();
             });
   }
@@ -133,7 +131,7 @@ class UsageCostProjectionServiceTest {
         "model-b",
         pricing(new BigDecimal("1"), new BigDecimal("2"), BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -208,12 +206,12 @@ class UsageCostProjectionServiceTest {
                 MODEL_B,
                 new ModelUsage(2_000_000, 0, 0, 0, Map.of(), 0L, 2_000_000L)));
 
-    Map<UUID, HarnessUsageCostDTO> before = service.project(entries);
+    Map<Long, HarnessUsageCostDTO> before = service.project(entries);
     assertEquals("18.3", before.get(ASSISTANT_A_ID).getAmount());
     assertEquals("2", before.get(ASSISTANT_B_ID).getAmount());
 
     putModel(modelId("model-b"), null);
-    Map<UUID, HarnessUsageCostDTO> afterDelete = service.project(entries);
+    Map<Long, HarnessUsageCostDTO> afterDelete = service.project(entries);
     assertEquals("18.3", afterDelete.get(ASSISTANT_A_ID).getAmount());
     assertFalse(afterDelete.get(ASSISTANT_A_ID).isEstimated());
     assertNull(afterDelete.get(ASSISTANT_B_ID));
@@ -232,7 +230,7 @@ class UsageCostProjectionServiceTest {
         "member-a",
         pricing(new BigDecimal("1"), BigDecimal.ZERO, BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-group")),
@@ -256,7 +254,7 @@ class UsageCostProjectionServiceTest {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
     putModel(modelId("model-b"), null);
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -294,7 +292,7 @@ class UsageCostProjectionServiceTest {
             .name("model-b")
             .build());
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -330,7 +328,7 @@ class UsageCostProjectionServiceTest {
         "provider-a", "model-a", pricing(new BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO));
     stubModel("provider-b", "model-b", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -357,7 +355,7 @@ class UsageCostProjectionServiceTest {
         "provider-a", "model-a", pricing(new BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO));
     stubModel("provider-b", "model-b", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -382,7 +380,7 @@ class UsageCostProjectionServiceTest {
   void pricesAssistantWithoutTurnContextByItsOwnModel() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-b")),
@@ -414,7 +412,7 @@ class UsageCostProjectionServiceTest {
 
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> service.project(entries));
-    assertEquals("modelRef must be a canonical UUID: model-a", error.getMessage());
+    assertEquals("modelRef must be a canonical Long: model-a", error.getMessage());
     verifyNoInteractions(modelRepository);
   }
 
@@ -462,7 +460,7 @@ class UsageCostProjectionServiceTest {
   void readsEachModelAtMostOncePerProjection() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -498,7 +496,7 @@ class UsageCostProjectionServiceTest {
         "model-a",
         pricing(new BigDecimal("0.0000001"), BigDecimal.ZERO, BigDecimal.ZERO));
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -548,7 +546,7 @@ class UsageCostProjectionServiceTest {
                 new TurnIdentity(
                     TURN_A_ID,
                     OWNER_ID,
-                    new UUID(0L, 999L),
+                    Long.valueOf(999L),
                     new TurnIdentity.AgentRef(LOCAL_SETTINGS.agentId(), OWNER_ID, "local"),
                     null,
                     List.of(),
@@ -682,9 +680,9 @@ class UsageCostProjectionServiceTest {
     stubModel("provider-a", "model-a", pricing);
 
     ModelUsage usage = new ModelUsage(1_000_000, 0, 0, 0, Map.of(), null, null);
-    Entry assistant = assistantWithPricing(new UUID(0L, 20L), USER_A_ID, usage);
+    Entry assistant = assistantWithPricing(Long.valueOf(20L), USER_A_ID, usage);
 
-    Map<UUID, HarnessUsageCostDTO> costs =
+    Map<Long, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
                 root(settings("model-a")),
@@ -707,7 +705,7 @@ class UsageCostProjectionServiceTest {
 
     EntryCurrentState state =
         new EntryCurrentState(assistant, assistant, start, null, null, null, settings);
-    Map<UUID, HarnessUsageCostDTO> fullCosts = service.project(full, state);
+    Map<Long, HarnessUsageCostDTO> fullCosts = service.project(full, state);
     assertEquals("1", fullCosts.get(ASSISTANT_A_ID).getAmount());
     assertEquals(fullCosts, service.project(delta, state));
   }
@@ -744,7 +742,7 @@ class UsageCostProjectionServiceTest {
     EntryCurrentState state =
         new EntryCurrentState(assistantB, assistantB, startB, null, null, null, settings);
 
-    Map<UUID, HarnessUsageCostDTO> costs = service.project(delta, state);
+    Map<Long, HarnessUsageCostDTO> costs = service.project(delta, state);
     assertEquals(2, costs.size());
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertEquals("1", costs.get(ASSISTANT_B_ID).getAmount());
@@ -754,7 +752,7 @@ class UsageCostProjectionServiceTest {
     return new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L);
   }
 
-  private static Entry turnEnd(UUID id, UUID parentEntryId, UUID turnStartId) {
+  private static Entry turnEnd(Long id, Long parentEntryId, Long turnStartId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -763,7 +761,7 @@ class UsageCostProjectionServiceTest {
         NOW);
   }
 
-  private static Entry assistantWithPricing(UUID id, UUID parentEntryId, ModelUsage usage) {
+  private static Entry assistantWithPricing(Long id, Long parentEntryId, ModelUsage usage) {
     return new Entry(
         id,
         SESSION_ID,
@@ -789,7 +787,7 @@ class UsageCostProjectionServiceTest {
     putModel(modelId(modelName), model);
   }
 
-  private void putModel(UUID id, Model model) {
+  private void putModel(Long id, Model model) {
     if (model == null) {
       modelsById.remove(id);
     } else {
@@ -839,8 +837,7 @@ class UsageCostProjectionServiceTest {
 
   private static BranchSettings settings(String modelName) {
     return new BranchSettings(
-        UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(modelId(modelName), "default"));
+        Long.valueOf(993L), BuiltinExecution.of(modelId(modelName), "default"));
   }
 
   private static Entry root(BranchSettings settings) {
@@ -848,7 +845,7 @@ class UsageCostProjectionServiceTest {
   }
 
   /** COMPACTION Turn：settings 仍是用户所选 model，实际调用型号由当前 Agent 的模型决定。 */
-  private static Entry compactionTurnStart(UUID id, UUID parentEntryId) {
+  private static Entry compactionTurnStart(Long id, Long parentEntryId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -858,15 +855,15 @@ class UsageCostProjectionServiceTest {
                 CompactionMode.SUMMARY,
                 CompactionTrigger.THRESHOLD,
                 ROOT_ID,
-                new UUID(0L, 50L),
-                new UUID(0L, 51L)),
+                Long.valueOf(50L),
+                Long.valueOf(51L)),
             settings("model-a"),
             THREAD_ID,
             turnIdentity(settings("model-b"))),
         NOW);
   }
 
-  private static Entry turnStart(UUID id, UUID parentEntryId, BranchSettings settings) {
+  private static Entry turnStart(Long id, Long parentEntryId, BranchSettings settings) {
     return new Entry(
         id,
         SESSION_ID,
@@ -878,18 +875,18 @@ class UsageCostProjectionServiceTest {
   private static TurnIdentity turnIdentity(BranchSettings settings) {
     TurnIdentity.AgentRef agent =
         new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin");
-    return new TurnIdentity(TURN_A_ID, OWNER_ID, new UUID(0L, 999L), agent, null, List.of(), 0);
+    return new TurnIdentity(TURN_A_ID, OWNER_ID, Long.valueOf(999L), agent, null, List.of(), 0);
   }
 
-  private static ModelSelection executionModel(UUID owner, String name) {
+  private static ModelSelection executionModel(Long owner, String name) {
     return new ModelSelection(modelId(name).toString(), "default");
   }
 
-  private static UUID modelId(String name) {
-    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+  private static Long modelId(String name) {
+    return nextTestId();
   }
 
-  private static Entry user(UUID id, UUID parentEntryId) {
+  private static Entry user(Long id, Long parentEntryId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -902,7 +899,7 @@ class UsageCostProjectionServiceTest {
   }
 
   private static Entry assistant(
-      UUID id, UUID parentEntryId, ModelSelection model, ModelUsage usage) {
+      Long id, Long parentEntryId, ModelSelection model, ModelUsage usage) {
     return new Entry(
         id,
         SESSION_ID,
@@ -915,7 +912,7 @@ class UsageCostProjectionServiceTest {
         NOW);
   }
 
-  private static Entry assistantWithoutModel(UUID id, UUID parentEntryId) {
+  private static Entry assistantWithoutModel(Long id, Long parentEntryId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -930,7 +927,7 @@ class UsageCostProjectionServiceTest {
 
   /** COMPACTION 结果 Entry：真实模型输出携带 canonical metadata；纯摘要 usage 为 null。 */
   private static Entry compactionResult(
-      UUID id, UUID parentEntryId, ModelSelection model, ModelUsage usage) {
+      Long id, Long parentEntryId, ModelSelection model, ModelUsage usage) {
     return new Entry(
         id,
         SESSION_ID,

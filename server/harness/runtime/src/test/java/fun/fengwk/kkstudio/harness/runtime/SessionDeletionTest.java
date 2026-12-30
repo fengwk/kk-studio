@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREA
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.command;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,7 +41,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -54,7 +54,7 @@ import java.util.function.Consumer;
  */
 class SessionDeletionTest {
 
-  private static final UUID JOIN_ID = id(900L);
+  private static final Long JOIN_ID = id(900L);
 
   /** Command 行锁与 Join 删除的记录名，只保留锁定与删除调用，闭包发现期的读取不进入事件流。 */
   private static final Set<String> RECORDED_METHODS =
@@ -76,7 +76,7 @@ class SessionDeletionTest {
                           baseline.threadId(),
                           id(902L),
                           1,
-                          id(903L),
+                          key(903L),
                           ExecutionExitKind.DRIVER,
                           null,
                           null,
@@ -133,17 +133,17 @@ class SessionDeletionTest {
     List<String> events = new ArrayList<>();
     store.transaction(
         tx -> {
-          Consumer<List<UUID>> deleteRelations =
+          Consumer<List<Long>> deleteRelations =
               ids -> {
                 events.add(line("callback.deleteRelations", ids));
                 // 归属关系必须先于 harness Thread 行删除：回调执行时整棵待删树仍然完整。
-                for (UUID threadId : List.of(owned.threadId(), child.threadId(), fork.threadId())) {
+                for (Long threadId : List.of(owned.threadId(), child.threadId(), fork.threadId())) {
                   assertTrue(tx.threads().find(threadId).isPresent());
                 }
                 assertTrue(tx.entries().find(child.rootEntryId()).isPresent());
                 assertTrue(tx.joins().find(JOIN_ID).isPresent());
               };
-          Consumer<List<UUID>> releaseRefs =
+          Consumer<List<Long>> releaseRefs =
               ids -> {
                 events.add(line("callback.releaseRefs", ids));
                 // Thread 行已经删除，但整批 Session 的 Entry/Session 行都尚未删除。
@@ -165,7 +165,7 @@ class SessionDeletionTest {
           return null;
         });
 
-    List<UUID> deletedThreads = List.of(owned.threadId(), child.threadId(), fork.threadId());
+    List<Long> deletedThreads = List.of(owned.threadId(), child.threadId(), fork.threadId());
     assertEquals(
         List.of(
             line("threads.lockTree", owned.threadId()),
@@ -191,7 +191,7 @@ class SessionDeletionTest {
     assertFalse(entryExists(store, child.rootEntryId()));
     assertFalse(commandExists(store, child.threadId(), 1L));
     assertFalse(joinExists(store, JOIN_ID));
-    for (UUID threadId : deletedThreads) {
+    for (Long threadId : deletedThreads) {
       assertFalse(threadExists(store, threadId));
     }
     // 生存者：另一个执行树完全不受影响。
@@ -242,7 +242,7 @@ class SessionDeletionTest {
     SessionThread child = seedChildThread(store, owned.threadId());
     seedSettledCommandAndJoin(store, owned.threadId(), child.threadId());
 
-    List<List<UUID>> released = new ArrayList<>();
+    List<List<Long>> released = new ArrayList<>();
     IllegalStateException thrown =
         assertThrows(
             IllegalStateException.class,
@@ -275,7 +275,7 @@ class SessionDeletionTest {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
     List<String> events = new ArrayList<>();
-    List<UUID> injected = new ArrayList<>();
+    List<Long> injected = new ArrayList<>();
 
     IllegalStateException thrown =
         assertThrows(
@@ -323,7 +323,7 @@ class SessionDeletionTest {
     // 测试意图：未匹配的 Session ID 不会被静默跳过；闭包发现阶段即失败，失败前不进入删除与回调。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
-    List<List<UUID>> received = new ArrayList<>();
+    List<List<Long>> received = new ArrayList<>();
 
     IllegalArgumentException thrown =
         assertThrows(
@@ -354,7 +354,7 @@ class SessionDeletionTest {
     // 测试意图：重复入参只推进一次闭包，回调各收到一次且行只删除一次（重复删除会让 store 返回 false）。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
-    List<List<UUID>> received = new ArrayList<>();
+    List<List<Long>> received = new ArrayList<>();
 
     store.transaction(
         tx -> {
@@ -382,7 +382,7 @@ class SessionDeletionTest {
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
     SessionThread child = seedChildThread(store, owned.threadId());
     List<HarnessStore.Transaction> handles = new ArrayList<>();
-    List<List<UUID>> received = new ArrayList<>();
+    List<List<Long>> received = new ArrayList<>();
 
     store.transaction(
         tx -> {
@@ -398,10 +398,10 @@ class SessionDeletionTest {
         });
 
     assertEquals(2, received.size());
-    List<UUID> relations = received.get(0);
+    List<Long> relations = received.get(0);
     assertEquals(List.of(owned.sessionId(), child.sessionId()), relations);
     assertThrows(UnsupportedOperationException.class, () -> relations.add(id(999L)));
-    List<UUID> releasedSessions = received.get(1);
+    List<Long> releasedSessions = received.get(1);
     assertEquals(List.of(owned.sessionId(), child.sessionId()), releasedSessions);
     assertThrows(UnsupportedOperationException.class, () -> releasedSessions.add(id(999L)));
 
@@ -433,14 +433,14 @@ class SessionDeletionTest {
   // ---------- fixtures ----------
 
   /** 同一执行树内的 Session + ROOT + Thread：子 Thread 位于独立 Session，父 Thread 指向 {@code parentThreadId}。 */
-  private record SessionThread(UUID sessionId, UUID rootEntryId, UUID threadId) {}
+  private record SessionThread(Long sessionId, Long rootEntryId, Long threadId) {}
 
-  private static SessionThread seedChildThread(InMemoryHarnessStore store, UUID parentThreadId) {
+  private static SessionThread seedChildThread(InMemoryHarnessStore store, Long parentThreadId) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(HarnessRuntimeTestSupport.session(sessionId));
           tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(rootEntryId, sessionId));
           tx.threads()
@@ -468,10 +468,10 @@ class SessionDeletionTest {
 
   /** 在已有 Session 内写入另一条无父执行根 Thread（同一 Session 的多入口 fork）。 */
   private static SessionThread seedRootThreadIn(
-      InMemoryHarnessStore store, UUID sessionId, UUID headEntryId, String name) {
+      InMemoryHarnessStore store, Long sessionId, Long headEntryId, String name) {
     return store.transaction(
         tx -> {
-          UUID threadId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.threads()
               .insert(
                   new ThreadState(
@@ -497,13 +497,13 @@ class SessionDeletionTest {
 
   /** 子 Thread 上的已取消命令与已结算 Join 仍需按 FK 顺序清理。 */
   private static void seedSettledCommandAndJoin(
-      InMemoryHarnessStore store, UUID parentThreadId, UUID childThreadId) {
+      InMemoryHarnessStore store, Long parentThreadId, Long childThreadId) {
     store.transaction(
         tx -> {
           ThreadState child = tx.threads().lock(childThreadId).orElseThrow();
-          tx.commands().insert(List.of(command(childThreadId, 1L, id(90L))));
+          tx.commands().insert(List.of(command(childThreadId, 1L, key(90L))));
           tx.commands().loadQueued(childThreadId);
-          tx.commands().update(List.of(command(childThreadId, 1L, id(90L)).cancel(id(92L), T0)));
+          tx.commands().update(List.of(command(childThreadId, 1L, key(90L)).cancel(key(92L), T0)));
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -528,10 +528,10 @@ class SessionDeletionTest {
   }
 
   /** 模拟并发接受在 Session 行锁期间为 {@code parentThreadId} 新增子 Session Thread；返回其 Session 与 Thread id。 */
-  private static List<UUID> seedChildOf(HarnessStore.Transaction tx, UUID parentThreadId) {
-    UUID sessionId = tx.nextId();
-    UUID rootEntryId = tx.nextId();
-    UUID threadId = tx.nextId();
+  private static List<Long> seedChildOf(HarnessStore.Transaction tx, Long parentThreadId) {
+    Long sessionId = tx.nextId();
+    Long rootEntryId = tx.nextId();
+    Long threadId = tx.nextId();
     tx.sessions().insert(HarnessRuntimeTestSupport.session(sessionId));
     tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(rootEntryId, sessionId));
     tx.threads()
@@ -569,23 +569,23 @@ class SessionDeletionTest {
     assertTrue(joinExists(store, JOIN_ID));
   }
 
-  private static boolean hasSession(InMemoryHarnessStore store, UUID sessionId) {
+  private static boolean hasSession(InMemoryHarnessStore store, Long sessionId) {
     return store.transaction(tx -> tx.sessions().find(sessionId).isPresent());
   }
 
-  private static boolean entryExists(InMemoryHarnessStore store, UUID entryId) {
+  private static boolean entryExists(InMemoryHarnessStore store, Long entryId) {
     return store.transaction(tx -> tx.entries().find(entryId)).isPresent();
   }
 
-  private static boolean threadExists(InMemoryHarnessStore store, UUID threadId) {
+  private static boolean threadExists(InMemoryHarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId)).isPresent();
   }
 
-  private static boolean commandExists(InMemoryHarnessStore store, UUID threadId, long sequence) {
+  private static boolean commandExists(InMemoryHarnessStore store, Long threadId, long sequence) {
     return store.transaction(tx -> tx.commands().find(threadId, sequence)).isPresent();
   }
 
-  private static boolean joinExists(InMemoryHarnessStore store, UUID invocationId) {
+  private static boolean joinExists(InMemoryHarnessStore store, Long invocationId) {
     return store.transaction(tx -> tx.joins().find(invocationId)).isPresent();
   }
 
@@ -659,15 +659,10 @@ class SessionDeletionTest {
     return name + "(" + String.join(",", rendered) + ")";
   }
 
-  /** 事件渲染：UUID 收敛为测试 id 序号，List 按顺序展开，保证断言可读且确定性。 */
+  /** 事件渲染：Long 收敛为测试 id 序号，List 按顺序展开，保证断言可读且确定性。 */
   private static String render(Object value) {
     if (value == null) {
       return "null";
-    }
-    if (value instanceof UUID uuid) {
-      return uuid.getMostSignificantBits() == 0L
-          ? Long.toString(uuid.getLeastSignificantBits())
-          : uuid.toString();
     }
     if (value instanceof List<?> list) {
       List<String> rendered = new ArrayList<>(list.size());

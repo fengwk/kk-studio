@@ -6,21 +6,20 @@ import org.jspecify.annotations.Nullable;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /** User-owned Agent row with common facts, driver configuration and delegation/skill edges. */
 @Builder(toBuilder = true)
 public record Agent(
-    UUID id,
-    UUID ownerUserId,
+    Long id,
+    Long ownerUserId,
     String name,
     String description,
     AgentConfig config,
-    List<UUID> skillIds,
+    List<Long> skillIds,
     List<String> skillNames,
     boolean useProjectSkills,
     boolean allowDelegation,
-    List<UUID> subagentIds,
+    List<Long> subagentIds,
     @Nullable Instant deletedAt,
     Long version,
     Instant createdAt,

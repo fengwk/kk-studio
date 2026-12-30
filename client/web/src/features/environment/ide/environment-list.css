@@ -13,12 +13,11 @@
   color: var(--fg-muted); font-size: var(--font-size-xs);
 }
 .environment-list__actions { display: flex; align-items: center; }
-.environment-list__views-trigger { justify-self: start; }
 .environment-list__status {
   width: var(--space-2); height: var(--space-2); flex: 0 0 var(--space-2);
   border-radius: var(--radius-pill); background: var(--fg-muted);
 }
 .environment-list__status.is-ready { background: var(--success); }
 @media (max-width: 760px) {
-  .environment-list__open, .environment-list__views-trigger { min-width: var(--touch-target); min-height: var(--touch-target); }
+  .environment-list__actions > button { min-width: var(--touch-target); min-height: var(--touch-target); }
 }

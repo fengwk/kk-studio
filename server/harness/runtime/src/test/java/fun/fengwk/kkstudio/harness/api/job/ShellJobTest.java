@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
-import java.util.UUID;
 
 class ShellJobTest {
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
@@ -17,11 +17,15 @@ class ShellJobTest {
   }
 
   private ShellJob ready(String title) {
+    return ready(TestIds.id(25001L), title);
+  }
+
+  private ShellJob ready(Long jobId, String title) {
     return new ShellJob(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new EnvironmentId(UUID.randomUUID()),
+        jobId,
+        TestIds.id(25002L),
+        TestIds.id(25003L),
+        new EnvironmentId(TestIds.id(25004L)),
         "call",
         title,
         "{}",
@@ -116,7 +120,9 @@ class ShellJobTest {
     assertThrows(
         IllegalStateException.class, () -> ready.finish(ShellJobStatus.SUCCEEDED, "{}", NOW));
     assertThrows(IllegalArgumentException.class, () -> ready.start(NOW.plusSeconds(1800)));
-    assertThrows(IllegalArgumentException.class, () -> ready.validateUpdateFrom(ready()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ready.validateUpdateFrom(ready(TestIds.id(25005L), "Build")));
     assertEquals(16, ShellJobLimits.PER_THREAD);
     assertEquals(32, ShellJobLimits.PER_ENVIRONMENT);
     assertEquals(NOW, ready.toJobView().startedAt());

@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
@@ -39,7 +40,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -58,7 +58,7 @@ final class LocalTurnWork {
   record StartPreparation(
       Execution execution,
       LocalTurnPlan plan,
-      UUID cut,
+      Long cut,
       String summary,
       List<LocalTurnPlan.Input> history) {}
 
@@ -119,7 +119,8 @@ final class LocalTurnWork {
         thread.rootThreadId(),
         identity.spaceId(),
         placement.environmentId(),
-        placement.cwd());
+        placement.cwd(),
+        identity.agent().agentId());
   }
 
   LocalTurnPlan decodePlan() {
@@ -229,7 +230,7 @@ final class LocalTurnWork {
   }
 
   LocalStepProjector projector() {
-    return new LocalStepProjector(turn.id(), decodePlan().runtime());
+    return new LocalStepProjector(decodePlan().runtime());
   }
 
   void writeProjection(LocalStepProjector.Projection projection) {
@@ -252,12 +253,14 @@ final class LocalTurnWork {
                           .orElseThrow(),
                   null,
                   TurnEndReason.USER_STOP,
-                  runtime);
+                  runtime,
+                  data);
       thread = result.thread();
       turn = local.find(turn.id()).orElseThrow();
     }
     var liveIds =
         projection.checkpoint().liveJobs().stream()
+            .filter(job -> job.source() == JobSource.NATIVE)
             .map(job -> job.jobId())
             .collect(Collectors.toSet());
     if (data.has("jobStops")) {
@@ -282,7 +285,7 @@ final class LocalTurnWork {
   }
 
   void terminateWithoutPlan(String code, String message, String runtime) {
-    terminateWithProjector(code, message, new LocalStepProjector(turn.id(), runtime), runtime);
+    terminateWithProjector(code, message, new LocalStepProjector(runtime), runtime);
   }
 
   private void terminateWithProjector(String code, String message, LocalStepProjector projector) {

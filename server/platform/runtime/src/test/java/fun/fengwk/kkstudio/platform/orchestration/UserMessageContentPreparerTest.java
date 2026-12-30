@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,26 +25,38 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.ReadyUpload;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.TreeSet;
 import java.util.UUID;
 
 class UserMessageContentPreparerTest {
+  private final StorageFileGrants grants = mock(StorageFileGrants.class);
+
+  private UUID issued(Long blobId) {
+    UUID token = UUID.randomUUID();
+    when(grants.resolve(token)).thenReturn(Optional.of(blobId));
+    return token;
+  }
 
   @Test
   void truncatesOnlyTheIncomingMessageToTheStricterImageLimitAndAddsModelVisibleNote() {
-    UUID sessionId = UUID.randomUUID();
-    UUID firstImage = UUID.randomUUID();
-    UUID secondImage = UUID.randomUUID();
-    UUID thirdImage = UUID.randomUUID();
+    Long sessionId = nextId();
+    Long firstImage = nextId();
+    Long secondImage = nextId();
+    Long thirdImage = nextId();
+    UUID firstToken = issued(firstImage);
+    UUID secondToken = issued(secondImage);
+    UUID thirdToken = issued(thirdImage);
     SessionBlobRefManager refManager = mock(SessionBlobRefManager.class);
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
-    for (UUID blobId : List.of(firstImage, secondImage, thirdImage)) {
-      when(refManager.contains(sessionId, blobId)).thenReturn(true);
+    for (Long blobId : List.of(firstImage, secondImage, thirdImage)) {
       StorageBlob blob = mock(StorageBlob.class);
       when(blob.getState()).thenReturn(StorageBlobState.ACTIVE);
       when(blob.getMediaType()).thenReturn("image/png");
@@ -55,7 +68,8 @@ class UserMessageContentPreparerTest {
             blobManager,
             mock(StorageUploadService.class),
             () -> ImageInputTier.P720,
-            () -> 2);
+            () -> 2,
+            grants);
     UserMessageCommandPayload command =
         new UserMessageCommandPayload(
             new AgentMessage(
@@ -63,32 +77,36 @@ class UserMessageContentPreparerTest {
                 List.of(
                     new TextMessageContent("Inspect these."),
                     ResourceMessageContent.media(
-                        firstImage, "first.png", null, ImageInputTier.P720),
+                        firstToken, "first.png", null, ImageInputTier.P720),
                     ResourceMessageContent.media(
-                        secondImage, "second.png", null, ImageInputTier.P720),
+                        secondToken, "second.png", null, ImageInputTier.P720),
                     ResourceMessageContent.media(
-                        thirdImage, "third.png", null, ImageInputTier.P720))));
+                        thirdToken, "third.png", null, ImageInputTier.P720))));
 
-    AgentMessage prepared = preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), 1);
+    AgentMessage prepared = preparer.prepare(nextId(), sessionId, messageOf(command), 1);
     List<AgentMessageContent> contents = prepared.contents();
 
     assertEquals(3, contents.size());
     assertInstanceOf(TextMessageContent.class, contents.get(0));
-    assertEquals(firstImage, ((ResourceMessageContent) contents.get(1)).blobId());
+    assertEquals(firstToken, ((ResourceMessageContent) contents.get(1)).fileToken());
+    verify(refManager).retainRef(sessionId, firstImage);
+    verify(refManager, never()).retainRef(sessionId, secondImage);
     TextMessageContent note = assertInstanceOf(TextMessageContent.class, contents.get(2));
     assertTrue(note.text().contains("kept the first 1 images and omitted 2 additional image(s)"));
   }
 
   @Test
   void userSettingCapsImagesWhenProtocolLimitIsHigherOrUnknown() {
-    UUID sessionId = UUID.randomUUID();
-    UUID firstImage = UUID.randomUUID();
-    UUID secondImage = UUID.randomUUID();
-    UUID thirdImage = UUID.randomUUID();
+    Long sessionId = nextId();
+    Long firstImage = nextId();
+    Long secondImage = nextId();
+    Long thirdImage = nextId();
+    UUID firstToken = issued(firstImage);
+    UUID secondToken = issued(secondImage);
+    UUID thirdToken = issued(thirdImage);
     SessionBlobRefManager refManager = mock(SessionBlobRefManager.class);
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
-    for (UUID blobId : List.of(firstImage, secondImage, thirdImage)) {
-      when(refManager.contains(sessionId, blobId)).thenReturn(true);
+    for (Long blobId : List.of(firstImage, secondImage, thirdImage)) {
       StorageBlob blob = mock(StorageBlob.class);
       when(blob.getState()).thenReturn(StorageBlobState.ACTIVE);
       when(blob.getMediaType()).thenReturn("image/png");
@@ -100,21 +118,22 @@ class UserMessageContentPreparerTest {
             blobManager,
             mock(StorageUploadService.class),
             () -> ImageInputTier.P720,
-            () -> 2);
+            () -> 2,
+            grants);
     UserMessageCommandPayload command =
         new UserMessageCommandPayload(
             new AgentMessage(
                 AgentMessageRole.USER,
                 List.of(
                     ResourceMessageContent.media(
-                        firstImage, "first.png", null, ImageInputTier.P720),
+                        firstToken, "first.png", null, ImageInputTier.P720),
                     ResourceMessageContent.media(
-                        secondImage, "second.png", null, ImageInputTier.P720),
+                        secondToken, "second.png", null, ImageInputTier.P720),
                     ResourceMessageContent.media(
-                        thirdImage, "third.png", null, ImageInputTier.P720))));
+                        thirdToken, "third.png", null, ImageInputTier.P720))));
 
     List<AgentMessageContent> contents =
-        preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), null).contents();
+        preparer.prepare(nextId(), sessionId, messageOf(command), null).contents();
 
     assertEquals(3, contents.size());
     assertTrue(((TextMessageContent) contents.getLast()).text().contains("omitted 1 additional"));
@@ -122,33 +141,35 @@ class UserMessageContentPreparerTest {
 
   @Test
   void ownedImageUsesTheBudgetAndOmittedUploadCannotAuthorizeLaterReferences() {
-    UUID user = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID held = UUID.randomUUID();
-    UUID omitted = UUID.randomUUID();
-    UUID upload = UUID.randomUUID();
+    Long user = nextId();
+    Long session = nextId();
+    Long held = nextId();
+    UUID heldToken = issued(held);
+    UUID unknownToken = UUID.randomUUID();
+    Long omitted = nextId();
+    Long upload = nextId();
     for (AgentMessageContent reference :
         List.of(
-            new TextMessageContent(ResourceRef.sessionResourceUri(omitted)),
-            ResourceMessageContent.media(omitted, "other.png", null, null))) {
+            new TextMessageContent(ResourceRef.sessionResourceUri(unknownToken)),
+            ResourceMessageContent.media(unknownToken, "other.png", null, null))) {
       var refs = mock(SessionBlobRefManager.class);
       var blobs = mock(StorageBlobManager.class);
       var uploads = mock(StorageUploadService.class);
-      when(refs.contains(session, held)).thenReturn(true);
       when(uploads.lockReady(upload, user)).thenReturn(new ReadyUpload(omitted, "other.png"));
-      for (UUID id : List.of(held, omitted)) {
+      for (Long id : List.of(held, omitted)) {
         StorageBlob image = mock(StorageBlob.class);
         when(image.getState()).thenReturn(StorageBlobState.ACTIVE);
         when(image.getMediaType()).thenReturn("image/png");
         when(blobs.getBlob(id)).thenReturn(image);
       }
       var preparer =
-          new UserMessageContentPreparer(refs, blobs, uploads, () -> ImageInputTier.P720, () -> 1);
+          new UserMessageContentPreparer(
+              refs, blobs, uploads, () -> ImageInputTier.P720, () -> 1, grants);
       var message =
           new AgentMessage(
               AgentMessageRole.USER,
               List.of(
-                  ResourceMessageContent.media(held, "held.png", null, null),
+                  ResourceMessageContent.media(heldToken, "held.png", null, null),
                   new AttachmentMessageContent(upload, null),
                   reference));
       var command = new UserMessageCommandPayload(message);
@@ -156,41 +177,75 @@ class UserMessageContentPreparerTest {
       assertThrows(
           DomainException.class, () -> preparer.prepare(user, session, messageOf(command), null));
       verify(refs, never()).retainRef(session, omitted);
-      verify(uploads).delete(upload);
-      verify(refs).contains(session, omitted);
+      verify(uploads, never()).delete(upload);
+      verify(grants, never()).issue(omitted);
     }
   }
 
   @Test
-  void rejectsUnheldTextReferenceBeforeBlobLookup() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+  void rejectsUnknownTextTokenBeforeBlobLookup() {
+    Long sessionId = nextId();
+    UUID token = UUID.randomUUID();
+    Long blobId = nextId();
     SessionBlobRefManager refs = mock(SessionBlobRefManager.class);
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            refs, blobs, mock(StorageUploadService.class), () -> ImageInputTier.P720, () -> 2);
+            refs,
+            blobs,
+            mock(StorageUploadService.class),
+            () -> ImageInputTier.P720,
+            () -> 2,
+            grants);
     UserMessageCommandPayload command =
         new UserMessageCommandPayload(
             new AgentMessage(
                 AgentMessageRole.USER,
-                List.of(new TextMessageContent("See " + ResourceRef.sessionResourceUri(blobId)))));
+                List.of(new TextMessageContent("See " + ResourceRef.sessionResourceUri(token)))));
 
     assertThrows(
         DomainException.class,
-        () -> preparer.prepare(UUID.randomUUID(), sessionId, messageOf(command), null));
+        () -> preparer.prepare(nextId(), sessionId, messageOf(command), null));
 
-    verify(refs).contains(sessionId, blobId);
+    verify(grants).resolve(token);
     verify(blobs, never()).getBlob(blobId);
+  }
+
+  @Test
+  void retainsBlobReferencedByBodyWithoutRequiringAnExistingSessionHold() {
+    Long blobId = nextId();
+    Long session = nextId();
+    UUID token = issued(blobId);
+    var refs = mock(SessionBlobRefManager.class);
+    var blobs = mock(StorageBlobManager.class);
+    var blob = mock(StorageBlob.class);
+    when(blob.getState()).thenReturn(StorageBlobState.ACTIVE);
+    when(blobs.getBlob(blobId)).thenReturn(blob);
+    var preparer =
+        new UserMessageContentPreparer(
+            refs,
+            blobs,
+            mock(StorageUploadService.class),
+            () -> ImageInputTier.P720,
+            () -> 2,
+            grants);
+    var input = AgentMessage.user("See " + ResourceRef.sessionResourceUri(token));
+
+    assertEquals(input, preparer.prepare(nextId(), session, input, null));
+    var order = inOrder(blobs, refs);
+    order.verify(blobs).lockBlobs(new TreeSet<>(List.of(blobId)));
+    order.verify(refs).retainRef(session, blobId);
   }
 
   /** 缺省图片档位在命令接受准备阶段来自当前系统设置，并被冻结进 durable resource。 */
   @Test
   void unspecifiedAttachmentTierUsesConfiguredSystemDefault() {
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
+    Long uploadId = nextId();
+    Long blobId = nextId();
+    UUID token = UUID.randomUUID();
+    when(grants.issue(blobId)).thenReturn(token);
+    Long sessionId = nextId();
+    Long userId = nextId();
     StorageBlob blob = mock(StorageBlob.class);
     when(blob.getState()).thenReturn(StorageBlobState.ACTIVE);
     when(blob.getMediaType()).thenReturn("image/png");
@@ -202,7 +257,7 @@ class UserMessageContentPreparerTest {
     when(uploads.lockReady(uploadId, userId)).thenReturn(new ReadyUpload(blobId, "photo.png"));
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            refs, blobManager, uploads, () -> ImageInputTier.ORIGINAL, () -> 20);
+            refs, blobManager, uploads, () -> ImageInputTier.ORIGINAL, () -> 20, grants);
     UserMessageCommandPayload command =
         new UserMessageCommandPayload(
             new AgentMessage(
@@ -221,10 +276,12 @@ class UserMessageContentPreparerTest {
 
   @Test
   void copiesAuthoritativeUploadDimensionsIntoDurableResource() {
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
+    Long uploadId = nextId();
+    Long blobId = nextId();
+    UUID token = UUID.randomUUID();
+    when(grants.issue(blobId)).thenReturn(token);
+    Long sessionId = nextId();
+    Long userId = nextId();
     StorageBlob blob = mock(StorageBlob.class);
     when(blob.getState()).thenReturn(StorageBlobState.ACTIVE);
     when(blob.getMediaType()).thenReturn("image/png");
@@ -237,7 +294,7 @@ class UserMessageContentPreparerTest {
         .thenReturn(new ReadyUpload(blobId, "scan.png", 4032, 3024, 1280, 960));
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            refs, blobManager, uploads, () -> ImageInputTier.P1080, () -> 20);
+            refs, blobManager, uploads, () -> ImageInputTier.P1080, () -> 20, grants);
     UserMessageCommandPayload command =
         new UserMessageCommandPayload(
             new AgentMessage(
@@ -251,7 +308,7 @@ class UserMessageContentPreparerTest {
     verify(uploads).lockReady(uploadId, userId);
     verify(refs).retainRef(sessionId, blobId);
     assertEquals("scan.png", resource.name());
-    assertEquals(blobId, resource.blobId());
+    assertEquals(token, resource.fileToken());
     assertEquals(4032, resource.originalWidth());
     assertEquals(3024, resource.originalHeight());
     assertEquals(1280, resource.displayWidth());

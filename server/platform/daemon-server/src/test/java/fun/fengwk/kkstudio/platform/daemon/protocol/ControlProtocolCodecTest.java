@@ -70,9 +70,7 @@ class ControlProtocolCodecTest {
                     .build()));
 
     Envelope openWithScope =
-        command.toBuilder()
-            .setIdeCommand(open.toBuilder().setChatSpaceId("11111111-2222-3333-4444-555555555555"))
-            .build();
+        command.toBuilder().setIdeCommand(open.toBuilder().setChatSpaceId(9101L)).build();
     assertEquals(
         openWithScope,
         ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(openWithScope)));
@@ -81,16 +79,14 @@ class ControlProtocolCodecTest {
         () ->
             ControlProtocolCodec.encodeBinary(
                 openWithScope.toBuilder()
-                    .setIdeCommand(openWithScope.getIdeCommand().toBuilder().setChatSpaceId("bad"))
+                    .setIdeCommand(openWithScope.getIdeCommand().toBuilder().setChatSpaceId(0L))
                     .build()));
     assertThrows(
         ControlProtocolException.class,
         () ->
             ControlProtocolCodec.encodeBinary(
                 revoke.toBuilder()
-                    .setIdeCommand(
-                        revoke.getIdeCommand().toBuilder()
-                            .setChatSpaceId("11111111-2222-3333-4444-555555555555"))
+                    .setIdeCommand(revoke.getIdeCommand().toBuilder().setChatSpaceId(9101L))
                     .build()));
     assertThrows(
         ControlProtocolException.class,
@@ -100,7 +96,7 @@ class ControlProtocolCodecTest {
                     .setIdeCommand(
                         IdeCommand.newBuilder()
                             .setAction(IdeAction.LIST_VIEWS)
-                            .setChatSpaceId("11111111-2222-3333-4444-555555555555"))
+                            .setChatSpaceId(9101L))
                     .build()));
 
     Envelope result =
@@ -111,8 +107,7 @@ class ControlProtocolCodecTest {
         result.toBuilder()
             .setIdeResult(
                 result.getIdeResult().toBuilder()
-                    .setViews(
-                        0, view.toBuilder().setChatSpaceId("11111111-2222-3333-4444-555555555555")))
+                    .setViews(0, view.toBuilder().setChatSpaceId(9101L)))
             .build();
     assertEquals(
         scopedSnapshot,
@@ -124,7 +119,7 @@ class ControlProtocolCodecTest {
                 scopedSnapshot.toBuilder()
                     .setIdeResult(
                         scopedSnapshot.getIdeResult().toBuilder()
-                            .setViews(0, view.toBuilder().setChatSpaceId("bad")))
+                            .setViews(0, view.toBuilder().setChatSpaceId(0L)))
                     .build()));
   }
 
@@ -469,12 +464,7 @@ class ControlProtocolCodecTest {
                                 progress.getProgress().getResult().toBuilder()
                                     .addContents(
                                         ControlProtocolFixtures.resource(
-                                            "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-                                            "text/plain",
-                                            null,
-                                            0,
-                                            "b".repeat(64),
-                                            null))))
+                                            9105L, "text/plain", null, 0, "b".repeat(64), null))))
                     .build()));
 
     Envelope ticket =
@@ -794,6 +784,8 @@ class ControlProtocolCodecTest {
                     .build()));
 
     Envelope invoke = ControlProtocolFixtures.invokeEnvelope();
+    Envelope numericInvoke =
+        invoke.toBuilder().setInvocationId(ControlProtocolFixtures.EXECUTION_ID.toString()).build();
     Invoke scoped =
         invoke.getInvoke().toBuilder()
             .setCapabilityId("process.exec")
@@ -804,12 +796,26 @@ class ControlProtocolCodecTest {
                     .setControlId(ControlProtocolFixtures.CONTROL_ID)
                     .setCwd(ControlProtocolFixtures.CWD))
             .build();
+    for (String invalidId :
+        List.of(
+            ControlProtocolFixtures.INVOCATION_ID,
+            "01",
+            "0",
+            "9223372036854775808",
+            "9007199254740994")) {
+      assertThrows(
+          ControlProtocolException.class,
+          () ->
+              ControlProtocolValidator.validate(
+                  invoke.toBuilder().setInvocationId(invalidId).setInvoke(scoped).build()));
+    }
     assertDoesNotThrow(
-        () -> ControlProtocolValidator.validate(invoke.toBuilder().setInvoke(scoped).build()));
+        () ->
+            ControlProtocolValidator.validate(numericInvoke.toBuilder().setInvoke(scoped).build()));
     assertDoesNotThrow(
         () ->
             ControlProtocolValidator.validate(
-                invoke.toBuilder()
+                numericInvoke.toBuilder()
                     .setInvoke(
                         scoped.toBuilder()
                             .setExecution(
@@ -819,7 +825,7 @@ class ControlProtocolCodecTest {
         ControlProtocolException.class,
         () ->
             ControlProtocolValidator.validate(
-                invoke.toBuilder()
+                numericInvoke.toBuilder()
                     .setInvoke(
                         scoped.toBuilder().setExecution(ExecutionIdentity.getDefaultInstance()))
                     .build()));
@@ -1071,7 +1077,7 @@ class ControlProtocolCodecTest {
                             .setDetailsJson("{}")
                             .addContents(
                                 ControlProtocolFixtures.resource(
-                                    "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                                    9105L,
                                     "text/plain",
                                     "x".repeat(ResourceRef.MAX_NAME_UTF8_BYTES + 1),
                                     0,
@@ -1091,7 +1097,7 @@ class ControlProtocolCodecTest {
                             .setDetailsJson("{}")
                             .addContents(
                                 ControlProtocolFixtures.resource(
-                                    "not-a-uuid", "TEXT/PLAIN", null, 0, "not-sha", null))))
+                                    0L, "TEXT/PLAIN", null, 0, "not-sha", null))))
             .build();
     assertThrows(
         ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(badResource));
@@ -1135,7 +1141,7 @@ class ControlProtocolCodecTest {
     }
 
     Envelope invalidEnvironment =
-        ControlProtocolFixtures.invokeEnvelope().toBuilder().setEnvironmentId("not-a-uuid").build();
+        ControlProtocolFixtures.invokeEnvelope().toBuilder().setEnvironmentId(0L).build();
     assertThrows(
         ControlProtocolException.class,
         () -> ControlProtocolCodec.encodeBinary(invalidEnvironment));
@@ -1370,7 +1376,7 @@ class ControlProtocolCodecTest {
                                     .setDetailsJson("{}")
                                     .addContents(
                                         ControlProtocolFixtures.resource(
-                                            "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                                            9105L,
                                             "text/plain",
                                             "a\u0000b",
                                             0,
@@ -1393,7 +1399,7 @@ class ControlProtocolCodecTest {
                                       .setDetailsJson("{}")
                                       .addContents(
                                           ControlProtocolFixtures.resource(
-                                              "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                                              9105L,
                                               "text/plain",
                                               invalidName,
                                               0,
@@ -1416,12 +1422,7 @@ class ControlProtocolCodecTest {
                                     .setDetailsJson("{}")
                                     .addContents(
                                         ControlProtocolFixtures.resource(
-                                            "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-                                            "TEXT/PLAIN",
-                                            null,
-                                            0,
-                                            "b".repeat(64),
-                                            null))))
+                                            9105L, "TEXT/PLAIN", null, 0, "b".repeat(64), null))))
                     .build()));
 
     assertThrows(
@@ -1459,12 +1460,7 @@ class ControlProtocolCodecTest {
                                     .setDetailsJson("{}")
                                     .addContents(
                                         ControlProtocolFixtures.resource(
-                                            "7C9E6679-7425-40DE-944B-E07FC1F90AE7",
-                                            "text/plain",
-                                            null,
-                                            0,
-                                            "b".repeat(64),
-                                            null))))
+                                            -1L, "text/plain", null, 0, "b".repeat(64), null))))
                     .build()));
   }
 
@@ -1565,7 +1561,7 @@ class ControlProtocolCodecTest {
   @Test
   void validatesP2pOfferDirectionsAndAnswerFailureControlMessages() {
     String signalId = "11111111-1111-4111-8111-111111111111";
-    String environmentId = "22222222-2222-4222-8222-222222222222";
+    Long environmentId = 9104L;
     String instanceId = "33333333-3333-4333-8333-333333333333";
     Envelope forwardedOffer =
         Envelope.newBuilder()
@@ -1615,12 +1611,12 @@ class ControlProtocolCodecTest {
   private static Envelope uploadTicket(Map<String, String> headers) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.RESOURCE_UPLOAD_TICKET)
-        .setEnvironmentId("11111111-1111-4111-8111-111111111111")
+        .setEnvironmentId(9102L)
         .setInvocationId("22222222-2222-4222-8222-222222222222")
         .setResourceUploadTicket(
             ResourceUploadTicket.newBuilder()
                 .setTransferId("33333333-3333-4333-8333-333333333333")
-                .setUploadId("44444444-4444-4444-8444-444444444444")
+                .setUploadId(9103L)
                 .setState(TicketState.TICKET_PENDING)
                 .setPresignedPut(
                     PresignedPut.newBuilder()

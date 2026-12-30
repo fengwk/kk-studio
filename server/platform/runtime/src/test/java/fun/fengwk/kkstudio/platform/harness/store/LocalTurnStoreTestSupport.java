@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -35,7 +37,7 @@ import java.util.UUID;
 public final class LocalTurnStoreTestSupport {
   private LocalTurnStoreTestSupport() {}
 
-  public static void seedEnvironment(UUID id) {
+  public static void seedEnvironment(Long id) {
     PostgresqlHarnessStoreFixture.seedEnvironment(id);
   }
 
@@ -68,7 +70,7 @@ public final class LocalTurnStoreTestSupport {
         List.of(PostgresqlLocalTurnStorage.factory()));
   }
 
-  public static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID runId) {
+  public static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, Long runId) {
     return seedLocalTurn(store, env, runId, localPreparation(env));
   }
 
@@ -82,12 +84,12 @@ public final class LocalTurnStoreTestSupport {
       new ExecutionSelection("local", "{\"runtime\":\"claude\"}");
 
   public static Seed seedLocalTurn(
-      HarnessStore store, EnvironmentId env, UUID runId, String preparationJson) {
-    return seedLocalTurn(store, env, runId, preparationJson, UUID.randomUUID());
+      HarnessStore store, EnvironmentId env, Long runId, String preparationJson) {
+    return seedLocalTurn(store, env, runId, preparationJson, nextFixtureId());
   }
 
   public static Seed seedLocalTurn(
-      HarnessStore store, EnvironmentId env, UUID runId, String preparationJson, UUID controlId) {
+      HarnessStore store, EnvironmentId env, Long runId, String preparationJson, Long controlId) {
     return seedLocalTurn(
         store,
         env,
@@ -100,9 +102,9 @@ public final class LocalTurnStoreTestSupport {
   public static Seed seedLocalTurn(
       HarnessStore store,
       EnvironmentId env,
-      UUID runId,
+      Long runId,
       String preparationJson,
-      UUID controlId,
+      Long controlId,
       String configHash) {
     if (runId.equals(controlId)) {
       throw new IllegalArgumentException("runId and controlId must differ");
@@ -118,18 +120,18 @@ public final class LocalTurnStoreTestSupport {
             "",
             "",
             "",
-            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "fixture")),
             false);
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
+    Long actor = nextFixtureId();
+    Long agent = nextFixtureId();
     var settings =
         new BranchSettings(agent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
-        actor.toString().replace("-", ""));
-    UUID agentEnvironment = UUID.randomUUID();
+        actor.toString());
+    Long agentEnvironment = nextFixtureId();
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
         agentEnvironment,
@@ -139,21 +141,21 @@ public final class LocalTurnStoreTestSupport {
         agent,
         actor,
         agentEnvironment);
-    UUID environmentOwner =
+    Long environmentOwner =
         jdbc.queryForObject(
-            "select owner_user_id from environment where id = ?", UUID.class, env.value());
+            "select owner_user_id from environment where id = ?", Long.class, env.value());
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID root = tx.nextId();
-          UUID start = tx.nextId();
-          UUID input = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long root = tx.nextId();
+          Long start = tx.nextId();
+          Long input = tx.nextId();
           var identity =
               new TurnIdentity(
                   controlId,
                   actor,
-                  new UUID(0L, 999L),
+                  TestIds.id(999),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
                   new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
                   List.of(),
@@ -216,8 +218,8 @@ public final class LocalTurnStoreTestSupport {
    * Seeds a pre-model native launch whose anchor is an independent NATIVE_LAUNCH fact, not an open
    * TURN_START.
    */
-  public static Seed seedLocalLaunch(HarnessStore store, EnvironmentId env, UUID runId) {
-    UUID controlId = UUID.randomUUID();
+  public static Seed seedLocalLaunch(HarnessStore store, EnvironmentId env, Long runId) {
+    Long controlId = nextFixtureId();
     var plan =
         new LocalTurnPlan(
             "claude",
@@ -229,20 +231,20 @@ public final class LocalTurnStoreTestSupport {
             "",
             "",
             "",
-            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "fixture")),
             false);
     String preparationJson = localPreparation(env);
     String configHash = LocalAgentDriver.configHash(preparationJson, LOCAL_EXECUTION);
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
+    Long actor = nextFixtureId();
+    Long agent = nextFixtureId();
     var settings =
         new BranchSettings(agent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
-        actor.toString().replace("-", ""));
-    UUID agentEnvironment = UUID.randomUUID();
+        actor.toString());
+    Long agentEnvironment = nextFixtureId();
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
         agentEnvironment,
@@ -252,20 +254,20 @@ public final class LocalTurnStoreTestSupport {
         agent,
         actor,
         agentEnvironment);
-    UUID environmentOwner =
+    Long environmentOwner =
         jdbc.queryForObject(
-            "select owner_user_id from environment where id = ?", UUID.class, env.value());
+            "select owner_user_id from environment where id = ?", Long.class, env.value());
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID root = tx.nextId();
-          UUID start = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long root = tx.nextId();
+          Long start = tx.nextId();
           var identity =
               new TurnIdentity(
                   controlId,
                   actor,
-                  new UUID(0L, 999L),
+                  TestIds.id(999),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
                   new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
                   List.of(),
@@ -324,7 +326,7 @@ public final class LocalTurnStoreTestSupport {
   }
 
   public static void setNativeSessionId(
-      HarnessStore.Transaction tx, UUID runId, String nativeSessionId) {
+      HarnessStore.Transaction tx, Long runId, String nativeSessionId) {
     ((PostgresqlHarnessTransaction) tx)
         .updateJdbc(
             "update local_execution set native_session_id = ? where id = ?",
@@ -332,5 +334,5 @@ public final class LocalTurnStoreTestSupport {
             runId);
   }
 
-  public record Seed(UUID threadId, UUID start, UUID input, UUID actor, UUID controlId) {}
+  public record Seed(Long threadId, Long start, Long input, Long actor, Long controlId) {}
 }

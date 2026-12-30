@@ -13,6 +13,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedEnvironment;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -48,6 +49,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
@@ -85,19 +87,19 @@ class PostgresqlGenerationAttemptTest {
   @Test
   void builtinNarrowAttemptMatchesSnapshotAcrossStatusesRetriesResultsAndHeadMoves() {
     // READY 无失败记录
-    UUID readyModel = UUID.randomUUID();
+    Long readyModel = nextFixtureId();
     Seed readySeed = seedBuiltinModel(readyModel);
     assertAttemptMatches(builtinRuntime, readySeed.threadId(), GenerationStatus.READY, readyModel);
 
     // RUNNING
-    UUID runningModel = UUID.randomUUID();
+    Long runningModel = nextFixtureId();
     Seed runningSeed = seedBuiltinModel(runningModel);
     updateModel(runningModel, model -> model.markRunning(T1));
     assertAttemptMatches(
         builtinRuntime, runningSeed.threadId(), GenerationStatus.RUNNING, runningModel);
 
     // READY + 非空 failedAttempts -> WAITING_RETRY
-    UUID retryModel = UUID.randomUUID();
+    Long retryModel = nextFixtureId();
     Seed retrySeed = seedBuiltinModel(retryModel);
     store.transaction(
         tx -> {
@@ -110,7 +112,7 @@ class PostgresqlGenerationAttemptTest {
                   1L,
                   "partial",
                   "",
-                  ModelSelection.model("model", "v1"),
+                  ModelSelection.model(101L, "v1"),
                   T1,
                   new ModelInvocationError(ProviderErrorKind.TRANSIENT, "transient"),
                   T2,
@@ -122,7 +124,7 @@ class PostgresqlGenerationAttemptTest {
         builtinRuntime, retrySeed.threadId(), GenerationStatus.WAITING_RETRY, retryModel);
 
     // FAILED（无结果 Entry，head 仍在 requestHead）
-    UUID failedModel = UUID.randomUUID();
+    Long failedModel = nextFixtureId();
     Seed failedSeed = seedBuiltinModel(failedModel);
     updateModel(
         failedModel,
@@ -132,7 +134,7 @@ class PostgresqlGenerationAttemptTest {
         builtinRuntime, failedSeed.threadId(), GenerationStatus.FAILED, failedModel);
 
     // CANCELLED
-    UUID cancelledModel = UUID.randomUUID();
+    Long cancelledModel = nextFixtureId();
     Seed cancelledSeed = seedBuiltinModel(cancelledModel);
     updateModel(
         cancelledModel,
@@ -141,7 +143,7 @@ class PostgresqlGenerationAttemptTest {
         builtinRuntime, cancelledSeed.threadId(), GenerationStatus.CANCELLED, cancelledModel);
 
     // UNKNOWN -> BLOCKED
-    UUID unknownModel = UUID.randomUUID();
+    Long unknownModel = nextFixtureId();
     Seed unknownSeed = seedBuiltinModel(unknownModel);
     store.transaction(
         tx -> {
@@ -162,12 +164,12 @@ class PostgresqlGenerationAttemptTest {
         builtinRuntime, unknownSeed.threadId(), GenerationStatus.BLOCKED, unknownModel);
 
     // SUCCEEDED 且 resultEntryId 已写入：窄查询与原快照投影都不再返回 live generation
-    UUID succeededModel = UUID.randomUUID();
+    Long succeededModel = nextFixtureId();
     Seed succeededSeed = seedBuiltinModel(succeededModel);
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(succeededSeed.threadId()).orElseThrow();
-          UUID assistantResult = tx.nextId();
+          Long assistantResult = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -193,13 +195,13 @@ class PostgresqlGenerationAttemptTest {
     assertAttemptMatches(builtinRuntime, succeededSeed.threadId(), null, null);
 
     // head 已前移离开 requestHeadEntryId，即使 RUNNING 且未产出结果也不准入
-    UUID movedModel = UUID.randomUUID();
+    Long movedModel = nextFixtureId();
     Seed movedSeed = seedBuiltinModel(movedModel);
     updateModel(movedModel, model -> model.markRunning(T1));
     store.transaction(
         tx -> {
           ThreadState current = tx.threads().lock(movedSeed.threadId()).orElseThrow();
-          UUID notice = tx.nextId();
+          Long notice = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -221,7 +223,7 @@ class PostgresqlGenerationAttemptTest {
 
   @Test
   void localNarrowAttemptMatchesSnapshotAcrossJournalStatesAndMultipleOpenRuns() {
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextFixtureId());
     seedEnvironment(env.value());
     HarnessRuntime localRuntime =
         new HarnessRuntime(
@@ -230,7 +232,7 @@ class PostgresqlGenerationAttemptTest {
             () -> null);
 
     // 1. 无 stop 且有 openStep
-    UUID activeRun = UUID.fromString("30000000-0000-0000-0000-000000000001");
+    Long activeRun = TestIds.id(108086391056891905L);
     var seed = seedLocalTurn(store, env, activeRun);
     setJournal(activeRun, journal(true, null));
     assertAttemptMatches(localRuntime, seed.threadId(), GenerationStatus.RUNNING, activeRun);
@@ -254,25 +256,11 @@ class PostgresqlGenerationAttemptTest {
     assertAttemptMatches(localRuntime, seed.threadId(), GenerationStatus.RUNNING, activeRun);
 
     // 6. 多个打开的回合：按 openTurns 的 id 顺序跳过无 openStep、布尔 stop、字符串 stop 后选中首个有效 run
-    UUID firstUnstopped = UUID.fromString("00000000-0000-0000-0000-000000000013");
+    Long firstUnstopped = TestIds.id(19L);
+    insertOpenRunRow(seed.threadId(), insertSiblingStart(seed), "10", env, journal(false, null));
     insertOpenRunRow(
-        seed.threadId(),
-        insertSiblingStart(seed),
-        "00000000-0000-0000-0000-000000000010",
-        env,
-        journal(false, null));
-    insertOpenRunRow(
-        seed.threadId(),
-        insertSiblingStart(seed),
-        "00000000-0000-0000-0000-000000000011",
-        env,
-        journal(true, Boolean.TRUE));
-    insertOpenRunRow(
-        seed.threadId(),
-        insertSiblingStart(seed),
-        "00000000-0000-0000-0000-000000000012",
-        env,
-        journal(true, "true"));
+        seed.threadId(), insertSiblingStart(seed), "11", env, journal(true, Boolean.TRUE));
+    insertOpenRunRow(seed.threadId(), insertSiblingStart(seed), "12", env, journal(true, "true"));
     insertOpenRunRow(
         seed.threadId(),
         insertSiblingStart(seed),
@@ -282,28 +270,26 @@ class PostgresqlGenerationAttemptTest {
     insertOpenRunRow(
         seed.threadId(),
         insertSiblingStart(seed),
-        "ffffffff-ffff-ffff-ffff-ffffffffffff",
+        Long.toString(Long.MAX_VALUE),
         env,
         journal(true, null));
     assertAttemptMatches(localRuntime, seed.threadId(), GenerationStatus.RUNNING, firstUnstopped);
 
     // 7. 全部未终止行均 stop / 无 openStep 时两者均为空
     jdbc.update("delete from local_execution where id = ?", firstUnstopped);
-    jdbc.update(
-        "delete from local_execution where id = ?",
-        UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+    jdbc.update("delete from local_execution where id = ?", Long.MAX_VALUE);
     setJournal(activeRun, journal(true, true));
     assertAttemptMatches(localRuntime, seed.threadId(), null, null);
   }
 
-  private Seed seedBuiltinModel(UUID modelId) {
+  private Seed seedBuiltinModel(Long modelId) {
     var baseline = seedThreadBaseline(store);
     return store.transaction(
         tx -> {
-          UUID sessionId = baseline.sessionId();
-          UUID threadId = baseline.threadId();
-          UUID startId = tx.nextId();
-          UUID userId = tx.nextId();
+          Long sessionId = baseline.sessionId();
+          Long threadId = baseline.threadId();
+          Long startId = tx.nextId();
+          Long userId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -342,7 +328,7 @@ class PostgresqlGenerationAttemptTest {
     ModelInvocation apply(ModelInvocation model);
   }
 
-  private void updateModel(UUID modelId, ModelUpdate update) {
+  private void updateModel(Long modelId, ModelUpdate update) {
     store.transaction(
         tx -> {
           ModelInvocation model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
@@ -351,16 +337,16 @@ class PostgresqlGenerationAttemptTest {
         });
   }
 
-  private void setJournal(UUID runId, String json) {
+  private void setJournal(Long runId, String json) {
     jdbc.update("update local_execution set journal = cast(? as jsonb) where id = ?", json, runId);
   }
 
-  private UUID insertSiblingStart(LocalTurnStoreTestSupport.Seed seed) {
-    UUID id = UUID.randomUUID();
+  private Long insertSiblingStart(LocalTurnStoreTestSupport.Seed seed) {
+    Long id = nextFixtureId();
     store.transaction(
         tx -> {
           ThreadState threadState = tx.threads().lock(seed.threadId()).orElseThrow();
-          UUID rootId = tx.entries().findRoot(threadState.sessionId()).orElseThrow().id();
+          Long rootId = tx.entries().findRoot(threadState.sessionId()).orElseThrow().id();
           tx.entries()
               .insert(
                   new Entry(
@@ -380,15 +366,15 @@ class PostgresqlGenerationAttemptTest {
   }
 
   private void insertOpenRunRow(
-      UUID threadId, UUID startEntryId, String rowId, EnvironmentId env, String journal) {
+      Long threadId, Long startEntryId, String rowId, EnvironmentId env, String journal) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID sessionId = tx.threads().find(threadId).orElseThrow().sessionId();
+          Long sessionId = tx.threads().find(threadId).orElseThrow().sessionId();
           privateStore(tx)
               .insert(
                   new LocalExecutionStore.Execution(
-                      UUID.fromString(rowId),
+                      Long.valueOf(rowId),
                       sessionId,
                       threadId,
                       startEntryId,
@@ -441,7 +427,7 @@ class PostgresqlGenerationAttemptTest {
   }
 
   private static void assertAttemptMatches(
-      HarnessRuntime runtime, UUID threadId, GenerationStatus expectedStatus, UUID expectedId) {
+      HarnessRuntime runtime, Long threadId, GenerationStatus expectedStatus, Long expectedId) {
     GenerationProjection generation = runtime.getCurrentThreadSnapshot(threadId).generation();
     var attempt = runtime.generationAttempt(threadId);
     if (expectedStatus == null) {
@@ -460,5 +446,5 @@ class PostgresqlGenerationAttemptTest {
     }
   }
 
-  private record Seed(UUID threadId, UUID startId, UUID userId) {}
+  private record Seed(Long threadId, Long startId, Long userId) {}
 }

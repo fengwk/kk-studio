@@ -115,9 +115,7 @@ public class IdeRemoteDataPlaneForwarder {
         try {
           stream.mux().awaitAcknowledgment();
           OutputStream muxOutput = stream.mux().output();
-          boolean hasBody =
-              request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
-          if (hasBody) {
+          if (request.getContentLengthLong() != 0) {
             upload = startRequestUpload(request, muxOutput, stream, uploadFailure);
           } else {
             muxOutput.close();

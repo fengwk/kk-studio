@@ -21,7 +21,7 @@ import java.util.UUID;
 class RealtimeNotificationCodecTest {
 
   private static final Instant NOW = Instant.parse("2026-08-05T00:00:00Z");
-  private static final UUID ORIGIN = id(900L);
+  private static final UUID ORIGIN = new UUID(0, 900L);
 
   private final RealtimeEventJsonCodec eventCodec = new RealtimeEventJsonCodec();
   private final RealtimeNotificationCodec codec = new RealtimeNotificationCodec();
@@ -50,7 +50,7 @@ class RealtimeNotificationCodecTest {
   /** TOOL_PARTIAL 复用同一 EVENT envelope：携带 eventId 的 canonical 事件稳定往返。 */
   @Test
   void toolPartialEnvelopeRoundTripsEventIdentity() {
-    RealtimeEvent.ToolPartial event = toolPartial(id(99L));
+    RealtimeEvent.ToolPartial event = toolPartial(new UUID(0, 99L));
     String expected =
         "{\"kind\":\"EVENT\",\"originNodeId\":\""
             + ORIGIN
@@ -64,7 +64,7 @@ class RealtimeNotificationCodecTest {
     RealtimeNotificationCodec.Envelope.Event decoded =
         assertInstanceOf(RealtimeNotificationCodec.Envelope.Event.class, codec.decode(encoded));
     assertEquals(event, decoded.event());
-    assertEquals(id(99L), ((RealtimeEvent.ToolPartial) decoded.event()).eventId());
+    assertEquals(new UUID(0, 99L), ((RealtimeEvent.ToolPartial) decoded.event()).eventId());
   }
 
   /** RESYNC 携带 origin、canonical threadId 与非空 reason，保持固定字段顺序。 */
@@ -75,7 +75,7 @@ class RealtimeNotificationCodecTest {
     assertEquals(
         "{\"kind\":\"RESYNC\",\"originNodeId\":\""
             + ORIGIN
-            + "\",\"threadId\":\"00000000-0000-0000-0000-000000000007\","
+            + "\",\"threadId\":\"7\","
             + "\"reason\":\"EVENT_TOO_LARGE\"}",
         encoded);
     RealtimeNotificationCodec.Envelope.Resync decoded =
@@ -88,13 +88,13 @@ class RealtimeNotificationCodecTest {
   /** REFERENCE 只携带 origin/Thread/payloadId，固定顺序且不包含事件内容或 URL。 */
   @Test
   void referenceEnvelopeIsCanonicalAndRoundTrips() {
-    UUID payloadId = id(77L);
+    UUID payloadId = new UUID(0, 77L);
     String encoded = codec.encodeReference(ORIGIN, id(7L), payloadId);
 
     assertEquals(
         "{\"kind\":\"REFERENCE\",\"originNodeId\":\""
             + ORIGIN
-            + "\",\"threadId\":\"00000000-0000-0000-0000-000000000007\","
+            + "\",\"threadId\":\"7\","
             + "\"payloadId\":\""
             + payloadId
             + "\"}",
@@ -109,7 +109,7 @@ class RealtimeNotificationCodecTest {
   /** 回拉的 canonical event 必须严格 canonical；非 canonical 文本与额外空白都拒绝。 */
   @Test
   void fetchedEventPayloadMustBeCanonical() {
-    RealtimeEvent event = toolPartial(id(99L));
+    RealtimeEvent event = toolPartial(new UUID(0, 99L));
     String canonical = eventCodec.encode(event);
 
     assertEquals(event, codec.decodeEvent(canonical));

@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
@@ -91,7 +90,7 @@ public class IdeViewService {
     Objects.requireNonNull(studioOrigin, "studioOrigin");
     Objects.requireNonNull(ideOrigin, "ideOrigin");
     UUID parsedViewId = IdeInputs.requireViewId(viewId);
-    UUID userId = principal.userId();
+    Long userId = principal.userId();
     UUID browserSessionId = IdeUuids.requireInput(request.browserSessionId(), "browserSessionId");
     ConnectionIdentity connection =
         new ConnectionIdentity(
@@ -99,7 +98,7 @@ public class IdeViewService {
             IdeUuids.requireInput(request.connectionId(), "connectionId"));
     UUID claimId = IdeUuids.requireInput(request.claimId(), "claimId");
     IdeOpenIntent intent;
-    UUID chatSpaceId;
+    Long chatSpaceId;
     long intentRevision;
     try {
       intentRevision = DecimalLongs.parsePositive(request.intentRevision(), "intentRevision");
@@ -201,7 +200,7 @@ public class IdeViewService {
   }
 
   private IdeCommand prepareOpenCommand(
-      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity, UUID chatSpaceId) {
+      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity, Long chatSpaceId) {
     if (admission.intent() instanceof IdeOpenIntent.Resume resume) {
       requireResumableView(admission, identity, resume.expectedBindingEpoch(), chatSpaceId);
       return openCommand(
@@ -224,7 +223,7 @@ public class IdeViewService {
       IdeOpenAdmission.Request admission,
       DaemonConnectionIdentity identity,
       long expectedEpoch,
-      UUID chatSpaceId) {
+      Long chatSpaceId) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, admission.viewId());
     IdeViewSnapshotStore.View existing =
         snapshotBoundary
@@ -253,7 +252,7 @@ public class IdeViewService {
       IdeOpenMode mode,
       long expectedBindingEpoch,
       String directory,
-      UUID chatSpaceId) {
+      Long chatSpaceId) {
     IdeCommand.Builder commandBuilder =
         IdeCommand.newBuilder()
             .setAction(IdeAction.OPEN_VIEW)
@@ -269,7 +268,7 @@ public class IdeViewService {
       commandBuilder.setDirectory(directory);
     }
     if (chatSpaceId != null) {
-      commandBuilder.setChatSpaceId(chatSpaceId.toString());
+      commandBuilder.setChatSpaceId(chatSpaceId);
     }
     return commandBuilder.build();
   }
@@ -279,7 +278,7 @@ public class IdeViewService {
       IdeOpenAdmission.Request admission,
       DaemonConnectionIdentity identity,
       IdeCommandCaller.IdeOutcomeUnknownException unknown,
-      UUID chatSpaceId,
+      Long chatSpaceId,
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin,
@@ -320,7 +319,9 @@ public class IdeViewService {
         admission,
         identity,
         view,
-        unknown == null ? OwnerEvidence.EXISTING : OwnerEvidence.VERIFIED,
+        admission.intent() instanceof IdeOpenIntent.Recover
+            ? OwnerEvidence.EXISTING
+            : OwnerEvidence.VERIFIED,
         chatSpaceId,
         studioSessionDigest,
         studioOrigin,
@@ -362,7 +363,7 @@ public class IdeViewService {
       DaemonConnectionIdentity identity,
       IdeViewSnapshotStore.View view,
       OwnerEvidence evidence,
-      UUID chatSpaceId,
+      Long chatSpaceId,
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin,
@@ -370,7 +371,7 @@ public class IdeViewService {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, view.viewId());
     requireOpenResult(admission, view);
     IdeBindings.requireSameScope(view, chatSpaceId);
-    UUID userId = admission.userId();
+    Long userId = admission.userId();
     view = bindings.confirmUser(identity, view, userId, evidence);
     boolean requiresResume =
         !admission.identity().eventNodeId().equals(view.eventNodeId())
@@ -440,7 +441,7 @@ public class IdeViewService {
     if (directory == null) {
       throw DomainException.validation("environment", "directory must not be blank");
     }
-    UUID userId = Objects.requireNonNull(principal, "principal").userId();
+    Long userId = Objects.requireNonNull(principal, "principal").userId();
     Binding binding =
         requireAuthorizedBinding(
             environmentId,
@@ -490,7 +491,7 @@ public class IdeViewService {
     UUID browserSessionId =
         IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
     long bindingEpoch = IdeInputs.requireEpoch(request.getBindingEpoch());
-    UUID userId = Objects.requireNonNull(principal, "principal").userId();
+    Long userId = Objects.requireNonNull(principal, "principal").userId();
     Binding binding =
         requireAuthorizedBinding(
             environmentId,
@@ -522,7 +523,7 @@ public class IdeViewService {
         IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
     long bindingEpoch = IdeInputs.requireEpoch(request.getBindingEpoch());
     boolean discard = request.isDiscard();
-    UUID userId = Objects.requireNonNull(principal, "principal").userId();
+    Long userId = Objects.requireNonNull(principal, "principal").userId();
     Binding binding =
         requireAuthorizedBinding(
             environmentId,
@@ -571,30 +572,13 @@ public class IdeViewService {
 
   IdeViewSnapshotStore.Snapshot leaseSnapshot(DaemonConnectionIdentity identity) {
     snapshotBoundary.requireCurrentGeneration(identity);
-    return snapshotBoundary.refresh(identity.environmentId(), identity);
-  }
-
-  /** 只列出本账号已确认的绑定；未知窗口留给既有开窗和租约证明流程，不在请求里逐个查询。 */
-  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
-      EnvironmentId environmentId, UUID userId) {
-    Objects.requireNonNull(userId, "userId");
-    DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
-    IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.refresh(environmentId, identity);
-    List<EnvironmentIdeManagedWindowDTO> windows =
-        snapshot.views().stream()
-            .filter(
-                view ->
-                    userId.equals(bindings.boundUser(identity, view.viewId(), view.bindingEpoch())))
-            .filter(
-                view ->
-                    chatSpaceAccess.canUseEnv(userId, environmentId.value(), view.chatSpaceId()))
-            .map(IdeProtocol::toManagedWindow)
-            .toList();
+    IdeViewSnapshotStore.Snapshot snapshot =
+        snapshotBoundary.refresh(identity.environmentId(), identity);
     snapshotBoundary.requireCurrentGeneration(identity);
-    return windows;
+    return snapshot;
   }
 
-  private void requireEnvironmentUse(UUID userId, EnvironmentId environmentId, UUID chatSpaceId) {
+  private void requireEnvironmentUse(Long userId, EnvironmentId environmentId, Long chatSpaceId) {
     if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), chatSpaceId)) {
       throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
     }
@@ -606,7 +590,7 @@ public class IdeViewService {
       UUID browserSessionId,
       long bindingEpoch,
       String expectedDaemonInstanceId,
-      UUID userId) {
+      Long userId) {
     Binding binding =
         bindings.requireBinding(
             environmentId,
@@ -690,12 +674,12 @@ public class IdeViewService {
         Math.floorMod(Objects.hash(environment, connection), bindingOffers.size()));
   }
 
-  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+  Long boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
     return bindings.boundUser(identity, viewId, epoch);
   }
 
   IdeViewSnapshotStore.View confirmProvenUser(
-      DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view, UUID userId) {
+      DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view, Long userId) {
     return bindings.confirmUser(identity, view, userId, OwnerEvidence.VERIFIED);
   }
 

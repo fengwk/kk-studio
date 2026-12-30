@@ -5,6 +5,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.codec.InvocationJsonSupport;
@@ -120,7 +121,7 @@ public final class ModelRequestSpecJsonCodec {
 
   private static ObjectNode encodeGroup(ModelGroupExecution group) {
     ObjectNode node = InvocationJsonSupport.NODES.objectNode();
-    node.put("groupRef", group.groupRef());
+    node.put("groupRef", group.groupRef().toString());
     node.put("groupVersion", group.groupVersion());
     ArrayNode codes = node.putArray("fallbackStatusCodes");
     group.fallbackStatusCodes().stream().sorted().forEach(codes::add);
@@ -178,7 +179,8 @@ public final class ModelRequestSpecJsonCodec {
                       memberNode, "variant", "groupExecution.members[]"))));
     }
     return new ModelGroupExecution(
-        JsonCodecSupport.requiredText(node, "groupRef", "groupExecution"),
+        DecimalLongs.parsePositive(
+            JsonCodecSupport.requiredText(node, "groupRef", "groupExecution"), "groupRef"),
         JsonCodecSupport.requiredNonNegativeLong(node, "groupVersion", "groupExecution"),
         members,
         codes,

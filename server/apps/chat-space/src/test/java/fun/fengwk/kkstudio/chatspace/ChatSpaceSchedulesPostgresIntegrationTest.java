@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,6 +40,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
@@ -54,6 +58,7 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -98,12 +103,14 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -120,6 +127,7 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
+import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
@@ -128,7 +136,6 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -146,6 +153,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 @Testcontainers
@@ -167,12 +175,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private ChatSpaceService spaces;
   private ChatSpaceSchedules schedules;
   private ChatSpaceScheduleDispatcher dispatcher;
-  private UUID actor;
-  private UUID space;
-  private UUID agent;
-  private UUID thread;
-  private UUID environment;
-  private UUID rootEntry;
+  private Long actor;
+  private Long space;
+  private Long agent;
+  private Long thread;
+  private Long environment;
+  private Long rootEntry;
 
   @BeforeAll
   static void migrate() {
@@ -197,6 +205,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
+        PublicThreadHistoryQuery.class,
         ChatSpaceThreadWorkspaces.class,
         WorkspaceMergeRuntimeQuery.class,
         BuiltinActiveRoots.class,
@@ -206,8 +215,17 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         HarnessTurnAuthorization.class,
         ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
+    context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
-    context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
+    context.registerBean(
+        ObjectMapper.class,
+        () ->
+            JsonMapper.builder()
+                .addModule(
+                    new SimpleModule()
+                        .addSerializer(Long.class, new ToStringSerializer(Long.class))
+                        .addSerializer(Long.TYPE, new ToStringSerializer(Long.TYPE)))
+                .build());
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
     context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(transactions));
     context.registerBean(
@@ -228,7 +246,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     harnessStore =
         new PostgresqlBuiltinHarnessStore(
-            dataSource, transactions, UUID::randomUUID, mock(NotificationBus.class));
+            dataSource, transactions, ChatSpaceTestIds::nextId, mock(NotificationBus.class));
     harness =
         new HarnessRuntime(
             harnessStore,
@@ -257,8 +275,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     assertEquals(
                         false, TransactionSynchronizationManager.isActualTransactionActive());
                     var environmentId = invocation.getArgument(0, EnvironmentId.class);
-                    return new HostStamp(
-                        environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+                    return new HostStamp(environmentId, new UUID(0, 1));
                   });
           return probe;
         });
@@ -286,17 +303,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     space = spaces.create(actor, "Schedules").id();
     agent = agent(actor);
     environment = environment(actor);
-    thread = UUID.randomUUID();
-    rootEntry = UUID.randomUUID();
-    BranchSettings branch =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("scheduled-agent".getBytes(StandardCharsets.UTF_8)),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
+    thread = nextId();
+    rootEntry = nextId();
+    BranchSettings branch = new BranchSettings(nextId(), BuiltinExecution.of(nextId(), null));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
             "insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " values('EXISTING',:space,null,0,:session,:environment,'/schedule-work',:actor)")
+                + " values('EXISTING',:space,(select id from chat_space_group where space_id=:space and kind='ROOT'),0,:session,:environment,'/schedule-work',:actor)")
         .param("space", space)
         .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
         .param("environment", environment)
@@ -321,12 +334,113 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   @Test
+  void scheduleCommandsShareWebIdentityVersionsAndAuthorization() {
+    var cli = context.getBean(ExecutionScheduleOperations.class);
+    var session = harness.findThreadState(thread).orElseThrow().sessionId();
+    var execution =
+        new Execution(
+            nextId(), actor, session, session, thread, space, environment, "/schedule-work", null);
+    var create =
+        List.of(
+            "--key",
+            UUID.randomUUID().toString(),
+            "--agent",
+            agent.toString(),
+            "--target",
+            "CONTINUE",
+            "--thread",
+            thread.toString(),
+            "--title",
+            "test",
+            "--message",
+            "input",
+            "--time-zone",
+            "UTC",
+            "--trigger",
+            "{\"type\":\"ONCE\",\"localDate\":\"2099-01-01\",\"time\":\"12:00\"}");
+    var response = cli.scheduleCreate().execute(execution, create);
+    var row = schedules.list(actor, space).getFirst();
+    String id = row.id().toString();
+    assertTrue(response.getResultJson().contains("\"id\":\"" + id + "\""));
+    assertEquals(actor, row.ownerUserId());
+    assertEquals(response, cli.scheduleCreate().execute(execution, create));
+    assertEquals(response, cli.scheduleInfo().execute(execution, List.of(id)));
+    assertTrue(
+        cli.scheduleList()
+            .execute(execution, List.of("--limit", "1"))
+            .getResultJson()
+            .contains(response.getResultJson()));
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        cli.scheduleInfo().execute(execution, List.of("0" + id)).getErrorCode());
+    var change = List.of(id, "--expect-version", "1", "--title", "changed");
+    var valid = new AtomicBoolean(true);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        cli.scheduleModify()
+            .execute(execution, change, "op", nextId(), null, () -> valid.getAndSet(false))
+            .getErrorCode());
+    assertEquals(row, schedules.info(actor, space, row.id()));
+    cli.scheduleModify().execute(execution, change);
+    assertEquals("changed", schedules.info(actor, space, row.id()).title());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        cli.scheduleRemove()
+            .execute(execution, List.of(id, "--expect-version", "1"))
+            .getErrorCode());
+    cli.scheduleDisable().execute(execution, List.of(id, "--expect-version", "2"));
+    assertNull(workDue(row.id()));
+    cli.scheduleEnable().execute(execution, List.of(id, "--expect-version", "3"));
+    assertNotNull(workDue(row.id()));
+    var member =
+        new Execution(
+            nextId(),
+            addMember("MEMBER"),
+            session,
+            session,
+            thread,
+            space,
+            environment,
+            "/schedule-work",
+            null);
+    var remove = List.of(id, "--expect-version", "4");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        cli.scheduleRemove().execute(member, remove).getErrorCode());
+    cli.scheduleRemove().execute(execution, remove);
+    assertTrue(schedules.list(actor, space).isEmpty());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        cli.scheduleCreate().execute(execution, create).getErrorCode());
+  }
+
+  @Test
+  void trashedThreadCannotBeScheduledOrReenabled() {
+    var created = create(once("2099-01-01"));
+    schedules.patch(actor, space, created.id(), pause("1"));
+    jdbc.sql(
+            "update chat_space_session set group_id=(select id from chat_space_group where space_id=:space and kind='TRASH') where space_id=:space")
+        .param("space", space)
+        .update();
+    assertThrows(DomainException.class, () -> create(once("2099-01-01")));
+    assertThrows(
+        DomainException.class,
+        () ->
+            schedules.patch(
+                actor,
+                space,
+                created.id(),
+                new ChatSpaceSchedulePatchDTO("2", null, null, true, null, null, null, null)));
+    assertNull(workDue(created.id()));
+  }
+
+  @Test
   void liveChildJobMakesScheduledConversationBusy() {
     harnessStore.transaction(
         tx -> {
           var parent = tx.threads().lock(thread).orElseThrow();
           var session = tx.nextId();
-          var child = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+          Long child = tx.nextId();
           var head = tx.nextId();
           tx.sessions().insert(new Session(session, "child", tx.now()));
           tx.entries()
@@ -363,7 +477,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                           child,
                           1,
                           new CustomMessageCommandPayload(AgentMessage.user("child")),
-                          tx.nextId(),
+                          new UUID(0, 1),
                           "0".repeat(64),
                           null,
                           null,
@@ -541,7 +655,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             List.of(new HarnessUserMessageContentDTO.TextDTO("first")));
     var created = service.create(actor, space, key, request);
     assertEquals(created, service.create(actor, space, key, request));
-    assertEquals(key, created.initialCommandId());
+    assertEquals(
+        key,
+        jdbc.sql("select idempotency_key from harness_thread_command where thread_id=:thread")
+            .param("thread", created.threadId())
+            .query(UUID.class)
+            .single());
     assertEquals(
         "IDEMPOTENCY_KEY_REUSED",
         assertThrows(
@@ -583,11 +702,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             environment,
             "/schedule-work",
             WorkspaceMode.EXISTING);
+    var key = UUID.randomUUID();
     var schedule =
         schedules.create(
             actor,
             space,
-            UUID.randomUUID(),
+            key,
             new ChatSpaceScheduleDraftDTO(
                 "Fresh session",
                 "scheduled input",
@@ -604,7 +724,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 "UTC",
                 agent,
                 target));
-    var key = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), key);
     assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), key));
@@ -614,18 +733,37 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         context.getBean(SpaceRelations.class).placement(state.sessionId()).orElseThrow();
     assertEquals(environment, placement.environmentId());
     assertEquals(actor, run.actorUserId());
+    assertFalse(run.id().equals(schedule.id()));
+    var manual =
+        context
+            .getBean(ChatSpaceSessionCreation.class)
+            .create(
+                actor,
+                space,
+                key,
+                new ChatSpaceSessionCreateDTO(
+                    "Manual",
+                    null,
+                    environment,
+                    "/schedule-work",
+                    WorkspaceMode.EXISTING,
+                    agent,
+                    List.of(new HarnessUserMessageContentDTO.TextDTO("manual input"))));
+    assertFalse(manual.threadId().equals(run.outputThreadId()));
+    assertFalse(manual.sessionId().equals(state.sessionId()));
+    assertEquals(run, dispatcher.run(actor, space, schedule.id(), key));
   }
 
   @Test
   void branchScheduleOpensNewRootAtTheClosedSourceHead() {
-    UUID head =
+    Long head =
         harnessStore.transaction(
             tx -> {
               var source = tx.threads().lock(thread).orElseThrow();
               var settings =
                   ((RootPayload) tx.entries().find(rootEntry).orElseThrow().payload()).settings();
-              UUID start = tx.nextId();
-              UUID end = tx.nextId();
+              Long start = tx.nextId();
+              Long end = tx.nextId();
               var now = tx.now();
               tx.entries()
                   .insert(
@@ -635,8 +773,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                           rootEntry,
                           new TurnStartPayload(TurnStartReason.INPUT, settings, thread),
                           now));
-              UUID user = tx.nextId();
-              UUID assistant = tx.nextId();
+              Long user = tx.nextId();
+              Long assistant = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -693,13 +831,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 agent,
                 new ChatSpaceScheduleTargetDTO(
                     ScheduleTargetType.BRANCH, thread, null, null, null, null)));
-    long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
     assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
-    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
-    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     var source = harness.findThreadState(thread).orElseThrow();
     var branch = harness.findThreadState(run.outputThreadId()).orElseThrow();
     assertEquals(source.sessionId(), branch.sessionId());
@@ -708,7 +843,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(branch.id(), branch.rootThreadId());
 
     var sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
-    long beforeManualBranch = spaces.requireMember(actor, space).treeVersion();
     UUID manualKey = UUID.randomUUID();
     var request =
         new ChatSpaceBranchCreateDTO(
@@ -719,15 +853,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")),
             false);
     var manual = sessionCreation.branch(actor, space, thread, manualKey, request);
-    assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(manual, sessionCreation.branch(actor, space, thread, manualKey, request));
-    assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
   }
 
   /** Reject incompatible placements before a schedule can enqueue future work. */
   @Test
   void rejectsLocalAgentBoundToAnotherEnvironmentBeforeSaving() {
-    UUID other = environment(actor);
+    Long other = environment(actor);
     when(agentRuntimes.resolve(agent, null))
         .thenReturn(
             new AgentRuntime(
@@ -893,7 +1025,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @ValueSource(strings = {"1", "2"})
   void concurrentPatchesCannotCarryAnOldAgentIntoTheNewVersion(String expectedVersion) {
     var created = create(once("2099-01-01"));
-    UUID replacement = agent(actor);
+    Long replacement = agent(actor);
     var transaction = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
     try (var pool = Executors.newSingleThreadExecutor()) {
       record Contention(ChatSpaceScheduleDTO winner, Future<ChatSpaceScheduleDTO> contender) {}
@@ -933,7 +1065,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     UUID key = UUID.randomUUID();
     var trigger = once("2099-01-01");
     var created = schedules.create(actor, space, key, draft("input", trigger, continueTarget()));
-    UUID replacement = agent(actor);
+    Long replacement = agent(actor);
     var transaction = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
     try (var pool = Executors.newSingleThreadExecutor()) {
       var contender =
@@ -975,8 +1107,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void onlyCreatorMayEditRegardlessOfTargetAvailability() {
     var created = create(once("2099-01-01"));
-    UUID editor = addMember("OWNER");
-    UUID editorAgent = agent(editor);
+    Long editor = addMember("OWNER");
+    Long editorAgent = agent(editor);
     var available =
         new ChatSpaceScheduleTargetDTO(
             ScheduleTargetType.NEW_SESSION,
@@ -990,7 +1122,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             ScheduleTargetType.NEW_SESSION,
             null,
             null,
-            UUID.randomUUID(),
+            nextId(),
             "/schedule-work",
             WorkspaceMode.EXISTING);
     var privateTarget =
@@ -1028,9 +1160,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void onlyCreatorOrSpaceOwnerCanPauseButOutsidersCannotSeeSchedules() {
     var created = create(once("2099-01-01"));
-    UUID outsider = user("outsider");
-    UUID member = addMember("MEMBER");
-    UUID owner = addMember("OWNER");
+    Long outsider = user("outsider");
+    Long member = addMember("MEMBER");
+    Long owner = addMember("OWNER");
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(DomainException.class, () -> schedules.list(outsider, space)).code());
@@ -1073,7 +1205,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.CONTINUE, UUID.randomUUID(), null, null, null, null));
+            ScheduleTargetType.CONTINUE, nextId(), null, null, null, null));
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
@@ -1083,7 +1215,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.BRANCH, UUID.randomUUID(), null, null, null, null));
+            ScheduleTargetType.BRANCH, nextId(), null, null, null, null));
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
@@ -1101,7 +1233,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             ScheduleTargetType.NEW_SESSION,
             null,
             null,
-            UUID.randomUUID(),
+            nextId(),
             "/schedule-work",
             WorkspaceMode.EXISTING));
     assertTrue(schedules.list(actor, space).isEmpty());
@@ -1518,31 +1650,31 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   /** Inserts runs whose write time is n steps before now, keyed {@code seed:n}. */
-  private void seedRuns(UUID schedule, int count, String step) {
+  private void seedRuns(Long schedule, int count, String step) {
     jdbc.sql(
             """
         insert into chat_space_schedule_run
             (id, schedule_id, actor_user_id, occurrence_key, scheduled_at, outcome, created_at)
-        select gen_random_uuid(), :schedule, :actor, 'seed:' || n,
+        select id, :schedule, :actor, 'seed:' || n,
             current_timestamp - n * cast(:step as interval), 'SKIPPED',
             current_timestamp - n * cast(:step as interval)
-        from generate_series(1, :count) n
+        from unnest(array[:ids]) with ordinality as seed(id,n)
         """)
         .param("schedule", schedule)
         .param("actor", actor)
         .param("step", step)
-        .param("count", count)
+        .param("ids", IntStream.range(0, count).mapToObj(i -> nextId()).toList())
         .update();
   }
 
-  private long runCount(UUID schedule) {
+  private long runCount(Long schedule) {
     return jdbc.sql("select count(*) from chat_space_schedule_run where schedule_id=:id")
         .param("id", schedule)
         .query(Long.class)
         .single();
   }
 
-  private long seededRun(UUID schedule, int index) {
+  private long seededRun(Long schedule, int index) {
     return jdbc.sql(
             "select count(*) from chat_space_schedule_run where schedule_id=:id and occurrence_key=:key")
         .param("id", schedule)
@@ -1594,7 +1726,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 }));
       }
       start.countDown();
-      Set<UUID> createdIds = new HashSet<>();
+      Set<Long> createdIds = new HashSet<>();
       for (Future<ChatSpaceScheduleDTO> future : futures) {
         ChatSpaceScheduleDTO result = future.get(10, TimeUnit.SECONDS);
         if (result != null) {
@@ -1720,7 +1852,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void dispatchDoesNotCatchUpTicksMissedBeforeSharedAssetOwnerRecovered(boolean agentOwner) {
-    UUID assetOwner = addMember("MEMBER");
+    Long assetOwner = addMember("MEMBER");
     if (agentOwner) {
       agent = agent(assetOwner);
       jdbc.sql(
@@ -1943,7 +2075,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .param("id", created.id())
             .query(Long.class)
             .single());
-    assertTrue(schedules.list(actor, space).stream().noneMatch(s -> s.id().equals(key)));
+    assertEquals(List.of(patched), schedules.list(actor, space));
   }
 
   @Test
@@ -1967,7 +2099,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
     assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
-    UUID branchRoot = run.outputThreadId();
+    Long branchRoot = run.outputThreadId();
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
     verify(hostWorkspace, times(1)).prepare(any());
 
@@ -2042,7 +2174,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
     assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
-    UUID branchThread = run.outputThreadId();
+    Long branchThread = run.outputThreadId();
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
     verify(hostWorkspace, times(1)).snapshot(any(), any());
     verify(hostWorkspace, times(1)).fork(any(), any());
@@ -2063,7 +2195,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         source.sessionId(),
         jdbc.sql("select session_id from harness_thread where id=:id")
             .param("id", branchThread)
-            .query(UUID.class)
+            .query(Long.class)
             .single());
     var acceptance = acceptanceMock;
     ArgumentCaptor<OpeningTurn> openings = ArgumentCaptor.forClass(OpeningTurn.class);
@@ -2156,7 +2288,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               harnessStore.transaction(
                   tx -> {
                     var locked = tx.threads().lock(source.threadId()).orElseThrow();
-                    UUID moved = tx.nextId();
+                    Long moved = tx.nextId();
                     tx.entries()
                         .insert(
                             new Entry(
@@ -2241,21 +2373,17 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .single());
   }
 
-  private record ManagedSource(UUID sessionId, UUID threadId, UUID head, String cwd) {}
+  private record ManagedSource(Long sessionId, Long threadId, Long head, String cwd) {}
 
   private ManagedSource seedManagedSource(String cwd) {
-    UUID managedThread = UUID.randomUUID();
-    UUID rootHead = UUID.randomUUID();
-    BranchSettings settings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("scheduled-agent".getBytes(StandardCharsets.UTF_8)),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
+    Long managedThread = nextId();
+    Long rootHead = nextId();
+    BranchSettings settings = new BranchSettings(nextId(), BuiltinExecution.of(nextId(), null));
     seedRoot(managedThread, rootHead, settings);
-    UUID sessionId = harness.findThreadState(managedThread).orElseThrow().sessionId();
+    Long sessionId = harness.findThreadState(managedThread).orElseThrow().sessionId();
     jdbc.sql(
             "insert into chat_space_session(workspace_mode,space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " select 'MANAGED',:space,null,coalesce(max(position)+1,0),:session,:environment,null,:actor"
+                + " select 'MANAGED',:space,(select id from chat_space_group where space_id=:space and kind='ROOT'),coalesce(max(position)+1,0),:session,:environment,null,:actor"
                 + " from chat_space_session where space_id=:space")
         .param("space", space)
         .param("session", sessionId)
@@ -2270,16 +2398,16 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .param("cwd", cwd)
         .param("commit", "a".repeat(40))
         .update();
-    UUID end =
+    Long end =
         harnessStore.transaction(
             tx -> {
               var state = tx.threads().lock(managedThread).orElseThrow();
               var turnSettings =
                   ((RootPayload) tx.entries().find(rootHead).orElseThrow().payload()).settings();
-              UUID start = tx.nextId();
-              UUID user = tx.nextId();
-              UUID assistant = tx.nextId();
-              UUID endId = tx.nextId();
+              Long start = tx.nextId();
+              Long user = tx.nextId();
+              Long assistant = tx.nextId();
+              Long endId = tx.nextId();
               var now = tx.now();
               tx.entries()
                   .insert(
@@ -2336,7 +2464,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     when(hostWorkspace.available(any())).thenReturn(true);
   }
 
-  private long workspaceRowCount(UUID sessionId) {
+  private long workspaceRowCount(Long sessionId) {
     return jdbc.sql("select count(*) from chat_space_thread_workspace where session_id=:session")
         .param("session", sessionId)
         .query(Long.class)
@@ -2359,14 +2487,14 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         null);
   }
 
-  private void disableAccount(UUID account, Instant time) {
+  private void disableAccount(Long account, Instant time) {
     jdbc.sql("update studio_user set disabled_at=:at where id=:id")
         .param("id", account)
         .param("at", time.atOffset(ZoneOffset.UTC))
         .update();
   }
 
-  private void restoreAccount(UUID account) {
+  private void restoreAccount(Long account) {
     jdbc.sql(
             "update studio_user set disabled_at=null, reenabled_at=statement_timestamp() where id=:id")
         .param("id", account)
@@ -2495,7 +2623,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   private void assertEditRequiresCreator(
-      UUID schedule, UUID editor, UUID editorAgent, ChatSpaceScheduleTargetDTO target) {
+      Long schedule, Long editor, Long editorAgent, ChatSpaceScheduleTargetDTO target) {
     var failure =
         assertThrows(
             DomainException.class,
@@ -2508,7 +2636,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     return new ChatSpaceSchedulePatchDTO(version, "Renamed", null, null, null, null, null, null);
   }
 
-  private static ChatSpaceSchedulePatchDTO retarget(UUID agent, ChatSpaceScheduleTargetDTO target) {
+  private static ChatSpaceSchedulePatchDTO retarget(Long agent, ChatSpaceScheduleTargetDTO target) {
     return new ChatSpaceSchedulePatchDTO("1", null, null, null, null, null, agent, target);
   }
 
@@ -2516,8 +2644,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     return new ChatSpaceSchedulePatchDTO(version, null, null, false, null, null, null, null);
   }
 
-  private UUID addMember(String role) {
-    UUID id = user("extra-member");
+  private Long addMember(String role) {
+    Long id = user("extra-member");
     jdbc.sql("insert into chat_space_member(space_id,user_id,role) values(:space,:user,:role)")
         .param("space", space)
         .param("user", id)
@@ -2545,7 +2673,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .toInstant();
   }
 
-  private void setWorkDue(UUID scheduleId, Instant due) {
+  private void setWorkDue(Long scheduleId, Instant due) {
     assertEquals(
         1,
         jdbc.sql(
@@ -2555,7 +2683,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .update());
   }
 
-  private Instant workDue(UUID scheduleId) {
+  private Instant workDue(Long scheduleId) {
     return jdbc.sql(
             "select available_at from durable_work where target_kind='SCHEDULE' and target_id=:id")
         .param("id", scheduleId)
@@ -2571,7 +2699,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .update();
   }
 
-  private void assertPausedWithoutRun(UUID scheduleId) {
+  private void assertPausedWithoutRun(Long scheduleId) {
     var paused = schedules.list(actor, space).getFirst();
     assertEquals(scheduleId, paused.id());
     assertFalse(paused.enabled());
@@ -2590,11 +2718,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .single());
   }
 
-  private AgentRuntime runtimeAgent(UUID agentId) {
-    UUID owner =
+  private AgentRuntime runtimeAgent(Long agentId) {
+    Long owner =
         jdbc.sql("select owner_user_id from agent where id=:id")
             .param("id", agentId)
-            .query(UUID.class)
+            .query(Long.class)
             .optional()
             .orElseThrow();
     Agent agent =
@@ -2662,8 +2790,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     return acceptance;
   }
 
-  private void seedRoot(UUID threadId, UUID head, BranchSettings branch) {
-    UUID sessionId = UUID.randomUUID();
+  private void seedRoot(Long threadId, Long head, BranchSettings branch) {
+    Long sessionId = nextId();
     harnessStore.transaction(
         tx -> {
           Instant now = tx.now();
@@ -2692,35 +2820,35 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         });
   }
 
-  private UUID user(String username) {
-    UUID id = UUID.randomUUID();
+  private Long user(String username) {
+    Long id = nextId();
     jdbc.sql(
             "insert into studio_user(id,username,password_hash,role) values(:id,:username,'x','USER')")
         .param("id", id)
-        .param("username", username + "-" + id.toString().substring(0, 8))
+        .param("username", username + "-" + id)
         .update();
     return id;
   }
 
-  private UUID agent(UUID owner) {
-    UUID id = UUID.randomUUID();
+  private Long agent(Long owner) {
+    Long id = nextId();
     jdbc.sql(
             "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(:id,:owner,:name,'local',:environment,'claude')")
         .param("id", id)
         .param("owner", owner)
-        .param("name", "scheduled-agent-" + id.toString().substring(0, 8))
+        .param("name", "scheduled-agent-" + id)
         .param("environment", environment(owner))
         .update();
     return id;
   }
 
-  private UUID environment(UUID owner) {
-    UUID id = UUID.randomUUID();
+  private Long environment(Long owner) {
+    Long id = nextId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values(:id,:owner,:name,'{}'::jsonb)")
         .param("id", id)
         .param("owner", owner)
-        .param("name", "scheduled-environment-" + id.toString().substring(0, 8))
+        .param("name", "scheduled-environment-" + id)
         .update();
     return id;
   }

@@ -8,6 +8,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireJsonObject;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
@@ -130,8 +131,8 @@ final class ControlProtocolInvocationChecks {
   }
 
   private static void validateExecutionIdentity(ExecutionIdentity execution, String path) {
-    requireUuid(true, execution.getExecutionId(), path + ".executionId");
-    requireUuid(true, execution.getControlId(), path + ".controlId");
+    requirePositiveId(true, execution.getExecutionId(), path + ".executionId");
+    requirePositiveId(true, execution.getControlId(), path + ".controlId");
     requireAbsoluteCwd(execution.getCwd(), path + ".cwd");
   }
 
@@ -144,15 +145,17 @@ final class ControlProtocolInvocationChecks {
       int count = call.getArgsCount();
       boolean argsValid =
           switch (transfer.getPhase()) {
-            case PLUGIN_TRANSFER_RESERVE -> count >= 2 && count <= 33;
-            case PLUGIN_TRANSFER_INVOKE -> count >= 1;
-            case PLUGIN_TRANSFER_ABORT, PLUGIN_TRANSFER_STATUS -> count == 1;
+            case PLUGIN_TRANSFER_RESERVE -> count >= 4 && count <= 35;
+            case PLUGIN_TRANSFER_INVOKE -> count >= 3;
+            case PLUGIN_TRANSFER_ABORT, PLUGIN_TRANSFER_STATUS -> count == 3;
             default -> false;
           };
-      if (!"plugin.call".equals(call.getOperation())
+      if (!"mcp.call".equals(call.getOperation())
           || !argsValid
-          || call.getArgs(0).indexOf('.') <= 0
-          || call.getArgs(0).endsWith(".")) {
+          || !call.getArgs(0).startsWith("user:")
+          || call.getArgs(0).length() == 5
+          || !call.getArgs(1).equals("--tool")
+          || call.getArgs(2).isBlank()) {
         throw new ControlProtocolException("executionCall.pluginTransfer is invalid");
       }
     }
@@ -163,7 +166,11 @@ final class ControlProtocolInvocationChecks {
       String argument = call.getArgs(i);
       requireText(true, argument, "executionCall.args", 4096, false);
       boolean multiline =
-          (i > 0 && "plugin.call".equals(call.getOperation()))
+          (i >= 4
+                  && i % 2 == 0
+                  && "mcp.call".equals(call.getOperation())
+                  && call.getPluginTransfer().getPhase()
+                      != PluginTransferPhase.PLUGIN_TRANSFER_RESERVE)
               || (i % 2 == 1
                   && "--message".equals(call.getArgs(i - 1))
                   && delegateMessageOperation(call.getOperation()));
@@ -176,7 +183,46 @@ final class ControlProtocolInvocationChecks {
         throw new ControlProtocolException("executionCall.args contains an invalid argument");
       }
     }
+    if ("mcp.list".equals(call.getOperation())) {
+      if (call.getArgsCount() > 1
+          || (call.getArgsCount() == 1
+              && (call.getArgs(0).isBlank() || call.getArgs(0).equals("user:")))) {
+        throw new ControlProtocolException("invalid MCP server");
+      }
+    } else if ("mcp.call".equals(call.getOperation())) {
+      validateMcpCall(call);
+    }
     validateDelegateExecutionArguments(call.getOperation(), call.getArgsList());
+  }
+
+  private static void validateMcpCall(ExecutionCall call) {
+    var args = call.getArgsList();
+    if (args.size() < 3
+        || !args.getFirst().startsWith("user:")
+        || args.getFirst().length() == 5
+        || !args.get(1).equals("--tool")
+        || args.get(2).isBlank()) {
+      throw new ControlProtocolException("invalid personal MCP tool");
+    }
+    if (call.getPluginTransfer().getPhase() == PluginTransferPhase.PLUGIN_TRANSFER_RESERVE) {
+      for (String metadata : args.subList(3, args.size())) {
+        requireJsonObject(true, metadata, "plugin transfer metadata", 4096 * 4);
+      }
+      return;
+    }
+    var seen = new HashMap<String, String>();
+    for (int i = 3; i < args.size(); i += 2) {
+      String key = args.get(i);
+      if (i + 1 >= args.size()
+          || !key.startsWith("--")
+          || key.length() == 2
+          || key.contains("=")
+          || key.equals("--tool")
+          || (key.equals("--args") && args.size() != 5)
+          || seen.put(key, args.get(i + 1)) != null) {
+        throw new ControlProtocolException("invalid MCP argument");
+      }
+    }
   }
 
   private static boolean delegateMessageOperation(String operation) {

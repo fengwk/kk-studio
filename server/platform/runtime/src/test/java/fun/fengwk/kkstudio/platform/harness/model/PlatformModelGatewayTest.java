@@ -36,7 +36,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -49,17 +48,14 @@ import java.util.function.Function;
 class PlatformModelGatewayTest {
 
   private static final Duration BUSY_DELAY = Duration.ofSeconds(7);
-  private static final String PROVIDER_KEY = "00000000-0000-0000-0000-000000000022";
-  private static final String MODEL_KEY = "00000000-0000-0000-0000-000000000023";
+  private static final String PROVIDER_KEY = "22";
+  private static final String MODEL_KEY = "23";
   private static final TurnIdentity TURN_IDENTITY =
       new TurnIdentity(
-          new UUID(0L, 41L),
-          UUID.fromString("00000000-0000-0000-0000-000000000021"),
-          new UUID(0L, 40L),
-          new TurnIdentity.AgentRef(
-              new UUID(0L, 43L),
-              UUID.fromString("00000000-0000-0000-0000-000000000021"),
-              "builtin"),
+          Long.valueOf(41L),
+          Long.valueOf(21L),
+          Long.valueOf(40L),
+          new TurnIdentity.AgentRef(Long.valueOf(43L), Long.valueOf(21L), "builtin"),
           null,
           List.of(),
           0L);
@@ -68,7 +64,7 @@ class PlatformModelGatewayTest {
   private static final ProviderRequest PROVIDER_REQUEST = providerRequest();
   private static final ModelGateway.Execution EXECUTION =
       new ModelGateway.Execution(
-          new UUID(0L, 42L), 1, ProviderType.OPENAI, PROVIDER_REQUEST, TURN_IDENTITY);
+          Long.valueOf(42L), 1, ProviderType.OPENAI, PROVIDER_REQUEST, TURN_IDENTITY);
 
   /**
    * admit resolves and reserves capacity; run forwards deltas and returns the provider completion.

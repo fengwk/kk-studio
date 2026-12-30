@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.chatspace;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -9,12 +8,10 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 
 import java.util.List;
-import java.util.UUID;
 
 @Service
 public class ChatSpaceShares {
@@ -41,44 +38,27 @@ public class ChatSpaceShares {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<UUID> sharedEnvironments(UUID actor, UUID space) {
+  public List<Long> sharedEnvironments(Long actor, Long space) {
     spaces.requireMember(actor, space);
     return sharedIds("chat_space_environment", "environment_id", space);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<UUID> sharedAgents(UUID actor, UUID space) {
+  public List<Long> sharedAgents(Long actor, Long space) {
     spaces.requireMember(actor, space);
     return sharedIds("chat_space_agent", "agent_id", space);
   }
 
-  /** Bounded shared-Agent keyset page for current space; owner pairs carry shared_by_user_id. */
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<AgentSharedProjection.Key> sharedAgentPage(
-      UUID actor, UUID space, @Nullable UUID after, int limit) {
-    spaces.requireMember(actor, space);
-    return jdbc.sql(
-            "select shared_by_user_id as owner_id, agent_id as id from chat_space_agent"
-                + " where space_id = :space"
-                + " and (cast(:after as uuid) is null or agent_id > cast(:after as uuid))"
-                + " order by agent_id limit :limit")
-        .param("space", space)
-        .param("after", after)
-        .param("limit", limit)
-        .query(AgentSharedProjection.Key.class)
-        .list();
-  }
-
-  private List<UUID> sharedIds(String table, String column, UUID space) {
+  private List<Long> sharedIds(String table, String column, Long space) {
     return jdbc.sql(
             "select " + column + " from " + table + " where space_id = :space order by " + column)
         .param("space", space)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void share(UUID actor, UUID space, AssetKind kind, UUID asset) {
+  public void share(Long actor, Long space, AssetKind kind, Long asset) {
     spaces.lockMember(actor, space);
     // Only the Actor's assets are eligible. Do not lock another owner's asset with no owner lock.
     var discovered = kind == AssetKind.ENVIRONMENT ? environments.find(asset) : agents.find(asset);
@@ -109,7 +89,7 @@ public class ChatSpaceShares {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void unshare(UUID actor, UUID space, AssetKind kind, UUID asset) {
+  public void unshare(Long actor, Long space, AssetKind kind, Long asset) {
     spaces.lockMember(actor, space);
     // No asset row lock is needed to remove the Actor's own sharing edge (ownership is an FK).
     if (jdbc.sql(

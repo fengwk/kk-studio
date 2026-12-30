@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessSystemSectionQuery;
 import fun.fengwk.kkstudio.platform.harness.task.SystemSection;
 
-import java.util.UUID;
-
 /** 会话可见性不等于提示词来源的正文读取权。 */
 @Service
 public class SystemSectionService {
@@ -32,7 +30,7 @@ public class SystemSectionService {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public HarnessSystemSectionDTO read(
-      StudioPrincipal viewer, UUID session, UUID entry, String name) {
+      StudioPrincipal viewer, Long session, Long entry, String name) {
     visibility.requireSession(viewer, session);
     var head = runtime.getSessionEntryPath(session, entry).head();
     if (!(head.payload() instanceof SystemPayload system) || !system.sections().containsKey(name)) {
@@ -40,7 +38,7 @@ public class SystemSectionService {
     }
     var identity = query.identity(session, entry);
     var section = SystemSection.find(name);
-    UUID owner = owner(section, identity);
+    Long owner = owner(section, identity);
     if (owner == null || !owner.equals(viewer.userId())) {
       throw DomainException.forbidden(
           "SYSTEM_SECTION_PRIVATE", "Only the system section source owner may read its text");
@@ -48,7 +46,7 @@ public class SystemSectionService {
     return new HarnessSystemSectionDTO(system.sections().get(name));
   }
 
-  static UUID owner(SystemSection section, TurnIdentity identity) {
+  static Long owner(SystemSection section, TurnIdentity identity) {
     if (section == null || identity == null) {
       return null;
     }

@@ -4,7 +4,7 @@ import type {
 } from '@/platform/app-events/protocol'
 import type { EnvironmentIdeOpenAction } from '@/features/environment/ide/environment-ide-service'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { CANONICAL_POSITIVE_DECIMAL } from '@/shared/lib/decimal'
+import { isCanonicalPositiveSigned64, CANONICAL_POSITIVE_DECIMAL } from '@/shared/lib/decimal'
 import type {
   IdePendingClaim,
   IdeRecovery,
@@ -230,7 +230,7 @@ export function buildUsageViews(
   const result: ApplicationEventIdeUseView[] = []
   for (const [viewId, view] of Object.entries(views)) {
     const environmentId = view.environmentId
-    if (!isCanonicalUuid(environmentId) || !isCanonicalUuid(view.viewId)) {
+    if (!isCanonicalPositiveSigned64(environmentId) || !isCanonicalUuid(view.viewId)) {
       continue
     }
     const isOverride = override?.environmentId === environmentId && override.viewId === viewId

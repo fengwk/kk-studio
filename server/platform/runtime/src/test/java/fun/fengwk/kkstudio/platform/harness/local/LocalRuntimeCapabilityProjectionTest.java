@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -23,7 +24,6 @@ import fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Capability display reads the binding preparation while the first Local run is still open. */
 class LocalRuntimeCapabilityProjectionTest {
@@ -31,9 +31,9 @@ class LocalRuntimeCapabilityProjectionTest {
   @Test
   void projectsAdmissionCapabilitiesForAnOpenFirstRun() {
     HarnessStore store = LocalTurnStoreTestSupport.resetStore();
-    EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId environment = EnvironmentId.of(nextTestId());
     LocalTurnStoreTestSupport.seedEnvironment(environment.value());
-    var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, UUID.randomUUID());
+    var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, nextTestId());
     LocalRuntimeCapabilityProjection projection = new LocalRuntimeCapabilityProjection(store);
 
     var capabilities = projection.project(snapshot(seed.threadId(), "local", null));
@@ -50,9 +50,9 @@ class LocalRuntimeCapabilityProjectionTest {
   @Test
   void keepsBindingCapabilitiesAfterTheCompletedExecutionRowIsDeleted() {
     HarnessStore store = LocalTurnStoreTestSupport.resetStore();
-    EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId environment = EnvironmentId.of(nextTestId());
     LocalTurnStoreTestSupport.seedEnvironment(environment.value());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, runId);
     store.transaction(
         tx -> {
@@ -83,9 +83,9 @@ class LocalRuntimeCapabilityProjectionTest {
   @Test
   void hidesRetainedBindingUnlessTheCurrentDriverIsLocal() {
     HarnessStore store = LocalTurnStoreTestSupport.resetStore();
-    EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId environment = EnvironmentId.of(nextTestId());
     LocalTurnStoreTestSupport.seedEnvironment(environment.value());
-    var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, UUID.randomUUID());
+    var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, nextTestId());
     LocalRuntimeCapabilityProjection projection = new LocalRuntimeCapabilityProjection(store);
 
     assertNull(projection.project(HarnessRuntimeTestFixtures.idleSnapshot(seed.threadId())));
@@ -94,7 +94,7 @@ class LocalRuntimeCapabilityProjectionTest {
     assertNotNull(projection.project(snapshot(seed.threadId(), "builtin", identity("local"))));
   }
 
-  private static ThreadSnapshot snapshot(UUID threadId, String driver, TurnIdentity active) {
+  private static ThreadSnapshot snapshot(Long threadId, String driver, TurnIdentity active) {
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry start =
         new Entry(
@@ -122,11 +122,11 @@ class LocalRuntimeCapabilityProjectionTest {
 
   private static TurnIdentity identity(String driver) {
     return new TurnIdentity(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new UUID(0L, 999L),
+        nextTestId(),
+        nextTestId(),
+        Long.valueOf(999L),
         new TurnIdentity.AgentRef(
-            HarnessRuntimeTestFixtures.DEFAULT_AGENT_ID, UUID.randomUUID(), driver),
+            HarnessRuntimeTestFixtures.DEFAULT_AGENT_ID, nextTestId(), driver),
         null,
         List.of(),
         1L);

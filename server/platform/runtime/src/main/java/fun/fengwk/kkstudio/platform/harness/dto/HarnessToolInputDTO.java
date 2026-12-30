@@ -24,12 +24,12 @@ public sealed interface HarnessToolInputDTO
   UUID submissionId();
 
   /** 必填控制目标 ID。 */
-  UUID controlId();
+  String controlId();
 
   /** 按问题位置作答；questionId 必须等于路径中的 Builtin questionnaire invocation。 */
-  record Answer(UUID submissionId, UUID controlId, UUID questionId, List<List<String>> answers)
+  record Answer(UUID submissionId, String controlId, String questionId, List<List<String>> answers)
       implements HarnessToolInputDTO {}
 
   /** 明确拒答；不携带任何答案。 */
-  record Decline(UUID submissionId, UUID controlId) implements HarnessToolInputDTO {}
+  record Decline(UUID submissionId, String controlId) implements HarnessToolInputDTO {}
 }

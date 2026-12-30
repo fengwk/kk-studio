@@ -21,18 +21,18 @@ function message(overrides: Partial<ToolRendererMessage> = {}): ToolRendererMess
 
 describe('parseTaskArguments', () => {
   it('accepts a title with no subagent type for continuation', () => {
-    expect(parseTaskArguments('{"title":"Continue inspection","thread_id":"child"}')).toMatchObject({ title: 'Continue inspection', subagentType: null, threadId: 'child' })
+    expect(parseTaskArguments('{"title":"Continue inspection","thread_id":"9007199254740993"}')).toMatchObject({ title: 'Continue inspection', subagentType: null, threadId: '9007199254740993' })
   })
   it('extracts canonical subagent_type, prompt, thread_id, max_turns', () => {
     expect(
       parseTaskArguments(
-        '{"subagent_type":"coder","prompt":"fix it","thread_id":"00000000-0000-0000-0000-000000000007","max_turns":4}',
+        '{"subagent_type":"coder","prompt":"fix it","thread_id":"7","max_turns":4}',
       ),
     ).toEqual({
       title: null,
       subagentType: 'coder',
       prompt: 'fix it',
-      threadId: '00000000-0000-0000-0000-000000000007',
+      threadId: '7',
       maxTurns: 4,
     })
     // 可选字段缺省时为 null
@@ -93,7 +93,7 @@ describe('TaskToolRenderer call phase', () => {
           expanded
           message={message({
             arguments:
-              '{"subagent_type":"explorer","prompt":"inspect the workspace","thread_id":"00000000-0000-0000-0000-000000000101","max_turns":5}',
+              '{"subagent_type":"explorer","prompt":"inspect the workspace","thread_id":"257","max_turns":5}',
           })}
         />
       </MemoryRouter>,
@@ -111,7 +111,7 @@ describe('TaskToolRenderer call phase', () => {
   })
 
   it('does not repeat a thread-only call as raw arguments', () => {
-    const args = '{"thread_id":"00000000-0000-0000-0000-000000000101"}'
+    const args = '{"thread_id":"257"}'
     const { container } = render(
       <MemoryRouter><TaskToolRenderer message={message({ arguments: args })} /></MemoryRouter>,
     )
@@ -158,7 +158,7 @@ describe('TaskToolRenderer result phase', () => {
             details: {
               kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-              threadId: '00000000-0000-4000-8000-000000000004',
+              threadId: '4',
             },
             contents: [{ type: 'text', text: 'Subagent is running.' }],
           })}
@@ -185,12 +185,12 @@ describe('TaskToolRenderer result phase', () => {
   it('preserves user-owned Thread ID text including a UUID in the prompt', () => {
     const { container } = render(<MemoryRouter><TaskToolRenderer message={message({
       arguments: JSON.stringify({
-        subagent_type: 'Explorer', thread_id: '00000000-0000-4000-8000-000000000004',
-        prompt: 'Thread ID 00000000-0000-4000-8000-000000000004 user-owned-content must remain verbatim',
+        subagent_type: 'Explorer', thread_id: '4',
+        prompt: 'Thread ID 4 user-owned-content must remain verbatim',
       }),
     })} /></MemoryRouter>)
     expect(container.textContent)
-      .toContain('Thread ID 00000000-0000-4000-8000-000000000004 user-owned-content must remain verbatim')
+      .toContain('Thread ID 4 user-owned-content must remain verbatim')
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     expect(container.querySelector('dt')).toBeNull()
   })
@@ -205,7 +205,7 @@ describe('TaskToolRenderer result phase', () => {
             details: {
               kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-              threadId: '00000000-0000-0000-0000-000000000202',
+              threadId: '514',
             },
             contents: [{ type: 'text', text: 'subagent report: work completed' }],
           })}
@@ -250,12 +250,12 @@ describe('TaskToolRenderer result phase', () => {
         message={message({
           phase: 'result',
           status: 'done',
-          contents: [{ type: 'text', text: '{"status":"completed","thread_id":"00000000-0000-0000-0000-000000000202"}' }],
+          contents: [{ type: 'text', text: '{"status":"completed","thread_id":"514"}' }],
         })}
       />,
     )
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    expect(screen.getByText('{"status":"completed","thread_id":"00000000-0000-0000-0000-000000000202"}')).toBeInTheDocument()
+    expect(screen.getByText('{"status":"completed","thread_id":"514"}')).toBeInTheDocument()
   })
 
   it('never claims completion for an unrecognized details kind', () => {
@@ -266,7 +266,7 @@ describe('TaskToolRenderer result phase', () => {
           status: 'done',
           details: {
             kind: 'task.completed',
-            thread_id: '00000000-0000-0000-0000-000000000101',
+            thread_id: '257',
           },
           contents: [{
             type: 'text',
@@ -305,7 +305,7 @@ describe('TaskToolRenderer result phase', () => {
           details: {
             kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-            threadId: '00000000-0000-0000-0000-000000000999',
+            threadId: '2457',
           },
           contents: [
             { type: 'text', text: 'subagent task rejected' },

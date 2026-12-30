@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +18,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
-import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
@@ -29,37 +27,39 @@ class TempAttachmentArchiveController {
   private final TempAttachmentArchiveService archives;
   private final StorageBlobContentService blobs;
 
-  public record ArchiveStatus(@Nullable UUID blobId) {}
+  public record ArchiveStatus(boolean archived) {}
 
   @GetMapping(ARCHIVE)
   public ArchiveStatus status(
-      @PathVariable UUID spaceId,
-      @PathVariable UUID sessionId,
-      @PathVariable UUID receiptId,
+      @PathVariable Long spaceId,
+      @PathVariable Long sessionId,
+      @PathVariable Long receiptId,
       StudioPrincipal principal) {
-    return new ArchiveStatus(archives.find(principal.userId(), spaceId, sessionId, receiptId));
+    return new ArchiveStatus(
+        archives.find(principal.userId(), spaceId, sessionId, receiptId) != null);
   }
 
   @PostMapping(ARCHIVE)
   public ArchiveStatus archive(
-      @PathVariable UUID spaceId,
-      @PathVariable UUID sessionId,
-      @PathVariable UUID receiptId,
+      @PathVariable Long spaceId,
+      @PathVariable Long sessionId,
+      @PathVariable Long receiptId,
       StudioPrincipal principal) {
-    return new ArchiveStatus(archives.archive(principal.userId(), spaceId, sessionId, receiptId));
+    archives.archive(principal.userId(), spaceId, sessionId, receiptId);
+    return new ArchiveStatus(true);
   }
 
-  @GetMapping("/api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download")
+  @GetMapping(ARCHIVE + "/download")
   public ResponseEntity<StreamingResponseBody> download(
-      @PathVariable UUID spaceId,
-      @PathVariable UUID sessionId,
-      @PathVariable UUID blobId,
+      @PathVariable Long spaceId,
+      @PathVariable Long sessionId,
+      @PathVariable Long receiptId,
       StudioPrincipal principal) {
-    UUID actor = principal.userId();
-    archives.requireDownload(actor, spaceId, sessionId, blobId);
+    Long actor = principal.userId();
+    archives.requireDownload(actor, spaceId, sessionId, receiptId);
     StreamingResponseBody body =
         output -> {
-          archives.requireDownload(actor, spaceId, sessionId, blobId);
+          Long blobId = archives.requireDownload(actor, spaceId, sessionId, receiptId);
           blobs.withBlobStream(
               blobId,
               ReadDeadline.after(Duration.ofMinutes(5)),

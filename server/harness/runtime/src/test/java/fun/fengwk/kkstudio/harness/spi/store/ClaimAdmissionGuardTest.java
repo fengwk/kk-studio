@@ -26,7 +26,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void ticketDeduplicatesSameTokenWithoutAbandoning() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim = claimedWork(id, UUID.randomUUID());
     FakeExecution exec1 = new FakeExecution(claim);
 
@@ -48,7 +48,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void ticketVerifierRejectionDoesNotAbandonCurrentExecution() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim1 = claimedWork(id, UUID.randomUUID());
     FakeExecution exec1 = new FakeExecution(claim1);
 
@@ -70,7 +70,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void ticketSupersedesOlderExecutionWhenVerifierPasses() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim1 = claimedWork(id, UUID.randomUUID());
     FakeExecution exec1 = new FakeExecution(claim1);
 
@@ -97,7 +97,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void unattachedTicketReleasesOnClose() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim = claimedWork(id, UUID.randomUUID());
 
     ClaimAdmissionGuard.Ticket<FakeExecution> ticket = guard.tryAdmit(claim, () -> true);
@@ -114,7 +114,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void cancelAbandonsExecutionAndRemovesEntry() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim = claimedWork(id, UUID.randomUUID());
     FakeExecution exec = new FakeExecution(claim);
 
@@ -131,7 +131,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void cancelBeforeAttachRefusesSubsequentAttach() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim = claimedWork(id, UUID.randomUUID());
     FakeExecution exec = new FakeExecution(claim);
 
@@ -152,8 +152,8 @@ class ClaimAdmissionGuardTest {
   @Test
   void closeAbandonsAllActiveExecutions() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id1 = TestIds.id(1);
-    UUID id2 = TestIds.id(2);
+    Long id1 = TestIds.id(1);
+    Long id2 = TestIds.id(2);
     ClaimedWork claim1 = claimedWork(id1, UUID.randomUUID());
     ClaimedWork claim2 = claimedWork(id2, UUID.randomUUID());
     FakeExecution exec1 = new FakeExecution(claim1);
@@ -174,7 +174,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void concurrentCloseDuringVerifierPreventsSlotCreation() throws Exception {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim = claimedWork(id, UUID.randomUUID());
 
     CountDownLatch verifierEntered = new CountDownLatch(1);
@@ -232,7 +232,7 @@ class ClaimAdmissionGuardTest {
   @Test
   void ticketAttachRejectedAfterClose() {
     ClaimAdmissionGuard<FakeExecution> guard = new ClaimAdmissionGuard<>();
-    UUID id = TestIds.id(1);
+    Long id = TestIds.id(1);
     ClaimedWork claim = claimedWork(id, UUID.randomUUID());
     FakeExecution exec = new FakeExecution(claim);
 
@@ -255,7 +255,7 @@ class ClaimAdmissionGuardTest {
     assertTrue(condition.getAsBoolean(), "condition was not satisfied within timeout");
   }
 
-  private static ClaimedWork claimedWork(UUID id, UUID token) {
+  private static ClaimedWork claimedWork(Long id, UUID token) {
     return new ClaimedWork(new WorkTarget(WorkTargetType.TOOL, id), 1L, token, Instant.EPOCH);
   }
 

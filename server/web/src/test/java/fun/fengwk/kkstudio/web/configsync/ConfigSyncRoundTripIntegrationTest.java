@@ -87,10 +87,10 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                             "subagents",
                             List.of(Map.of("name", "a", "environment", "retired"))))));
     importYaml(owner.cookie(), contents, false);
-    UUID ownerId =
+    Long ownerId =
         jdbc.queryForObject(
             "select owner_user_id from environment where name = 'retired' and deleted_at is null",
-            UUID.class);
+            Long.class);
     jdbc.update(
         "update environment set deleted_at = current_timestamp where owner_user_id = ? and name = 'retired'",
         ownerId);
@@ -161,7 +161,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     User destination = createUser("config-sync-local-destination");
     String name = "portable_local_" + unique();
     insertSkill(source, "Git Helper");
-    UUID destinationSkill = insertSkill(destination, "Git Helper");
+    Long destinationSkill = insertSkill(destination, "Git Helper");
     String sourceYaml =
         localAgentYaml(name)
             .replace("    runtime: claude\n", "    runtime: claude\n    allowDelegation: true\n");
@@ -281,7 +281,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     User partial = createUser("config-sync-skill-partial");
     String name = "portable_skills_" + unique();
     String key = "portable-env/" + name;
-    UUID renamed = insertSkill(source, "old-name");
+    Long renamed = insertSkill(source, "old-name");
     insertSkill(source, "alpha");
     insertSkill(source, "source-only");
     importYaml(
@@ -330,8 +330,8 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(agent(empty.cookie(), name).path("useProjectSkills").asBoolean());
 
     // Remaining skills keep their order and resolve to the importing owner's rows.
-    UUID alpha = insertSkill(partial, "alpha");
-    UUID renamedCopy = insertSkill(partial, "Renamed");
+    Long alpha = insertSkill(partial, "alpha");
+    Long renamedCopy = insertSkill(partial, "Renamed");
     JsonNode partialResult = importYaml(partial.cookie(), portable, true);
     assertEquals(
         List.of("missing skill: source-only"),
@@ -341,7 +341,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
         textList(agent(partial.cookie(), name).path("skillIds")));
   }
 
-  private UUID insertSkill(User user, String name) {
+  private Long insertSkill(User user, String name) {
     return SkillTestData.insertSkill(JdbcClient.create(jdbc), user.id(), name);
   }
 
@@ -645,7 +645,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
             .filter(a -> "pi".equals(a.path("name").asText()))
             .count();
     assertEquals(2, twinsCount);
-    jdbc.update("update agent set name='renamed-pi' where id=?", UUID.fromString(childA));
+    jdbc.update("update agent set name='renamed-pi' where id=?", Long.valueOf(childA));
     jdbc.update(
         "update environment set name='renamed-arch' where owner_user_id=? and name='archlinux'",
         source.id());
@@ -798,7 +798,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     return values;
   }
 
-  private record User(UUID id, Cookie cookie) {}
+  private record User(Long id, Cookie cookie) {}
 
   private static String unique() {
     return UUID.randomUUID().toString().substring(0, 8);

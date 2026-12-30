@@ -20,6 +20,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
@@ -34,16 +35,19 @@ func TestExecutionControlPeer(t *testing.T) {
 		t.Skip("run with the Java execution control interop test")
 	}
 	binary := os.Getenv("KK_EXECUTION_TEST_CLI")
-	environment := os.Getenv("KK_EXECUTION_TEST_ENVIRONMENT")
+	environment, err := id.Parse(os.Getenv("KK_EXECUTION_TEST_ENVIRONMENT"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	data, distribution := t.TempDir(), t.TempDir()
 	if err := native.EnsurePrivateDirectory(data); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(data, distribution, environment, "https://studio.example", "studio-test-key")
+	initial, err := config.LoadCardConfig(data, distribution, environment, e2eDeploymentID, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := temp.Open(data, environment)
+	storage, err := temp.Open(data, e2eDeploymentID, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +84,7 @@ func TestExecutionControlPeer(t *testing.T) {
 	}
 	defer closeNetworks()
 	var loginPath localAgentPath
-	facade, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &loginPath, &cleanupErr, nil)
+	servers, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &loginPath, &cleanupErr, nil, networks)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +101,7 @@ func TestExecutionControlPeer(t *testing.T) {
 	mcpHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
 	defer mcpHTTP.Close()
 	mcpServers.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: mcpHTTP.URL}}}})
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{}, mcpServers)
+	environmentConfig, err := startEnvironmentConfig(initial, servers, networks, load, &loginPath, mcpServers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +131,7 @@ func TestExecutionControlPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	productionRuntime{executionForwarder: forwarder}.attachExecutionTools(core, networks, mcpServers, facade, storage, environment)
+	productionRuntime{executionForwarder: forwarder}.attachExecutionTools(core, networks, mcpServers, servers, storage, environment)
 	if err := core.Run(ctx); err != nil {
 		t.Fatal(err)
 	}

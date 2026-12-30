@@ -62,7 +62,7 @@ func TestProductionGrantUpdateAckPrecedesCapabilitiesAndAppliesIDELease(t *testi
 		{Key: &protocol.GrantKey{SubjectKey: peerKey.Public, StreamType: "ide-data", Reference: productionIDEViewID}, BindingEpoch: 42},
 	}}
 	writeTestEnvelope(t, control, &protocol.Envelope{
-		EnvironmentId: proto.String(productionEnvironmentID), MessageType: protocol.MessageType_GRANT_UPDATE,
+		EnvironmentId: proto.Int64(productionEnvironmentID), MessageType: protocol.MessageType_GRANT_UPDATE,
 		Payload: &protocol.Envelope_GrantUpdate{GrantUpdate: update},
 	})
 	select {
@@ -169,7 +169,7 @@ func TestProductionIDEDataOpenPassesBasePeerAdmission(t *testing.T) {
 		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "ide-data", Reference: productionIDEViewID}, BindingEpoch: 42},
 	}}
 	writeTestEnvelope(t, control, &protocol.Envelope{
-		EnvironmentId: proto.String(productionEnvironmentID), MessageType: protocol.MessageType_GRANT_UPDATE,
+		EnvironmentId: proto.Int64(productionEnvironmentID), MessageType: protocol.MessageType_GRANT_UPDATE,
 		Payload: &protocol.Envelope_GrantUpdate{GrantUpdate: update},
 	})
 	select {

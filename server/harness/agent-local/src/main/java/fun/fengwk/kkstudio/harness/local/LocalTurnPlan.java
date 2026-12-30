@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TempFileMessageContent;
@@ -44,13 +46,13 @@ public record LocalTurnPlan(
   public static Input input(AgentMessageContent content) {
     Objects.requireNonNull(content, "content");
     if (content instanceof TextMessageContent text) {
-      return new Input(InputType.TEXT, null, text.text());
+      return new Input(InputType.TEXT, null, null, text.text());
     }
     if (content instanceof TempFileMessageContent temp) {
-      return new Input(InputType.TEMP, temp.receiptId(), temp.relativePath());
+      return new Input(InputType.TEMP, temp.receiptId(), null, temp.relativePath());
     }
     if (content instanceof ResourceMessageContent resource) {
-      return new Input(InputType.RESOURCE, resource.blobId(), resource.name());
+      return new Input(InputType.RESOURCE, null, resource.fileToken(), resource.name());
     }
     return null;
   }
@@ -66,16 +68,25 @@ public record LocalTurnPlan(
   }
 
   /** Local-specific input reference that avoids Jackson polymorphic serialization. */
-  public record Input(InputType type, UUID id, String value) {
+  public record Input(
+      InputType type,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long receiptId,
+      UUID fileToken,
+      String value) {
     public Input {
       type = Objects.requireNonNull(type, "type");
       value = Objects.requireNonNull(value, "value");
-      if (type == InputType.TEXT) {
-        if (id != null) {
-          throw new IllegalArgumentException("Text input must not have an id");
-        }
-      } else if (id == null || value.isBlank()) {
-        throw new IllegalArgumentException("Referenced input requires an id and value");
+      boolean valid =
+          switch (type) {
+            case TEXT -> receiptId == null && fileToken == null;
+            case TEMP -> receiptId != null
+                && receiptId > 0
+                && fileToken == null
+                && !value.isBlank();
+            case RESOURCE -> receiptId == null && fileToken != null && !value.isBlank();
+          };
+      if (!valid) {
+        throw new IllegalArgumentException("Invalid Local input reference for " + type);
       }
     }
   }

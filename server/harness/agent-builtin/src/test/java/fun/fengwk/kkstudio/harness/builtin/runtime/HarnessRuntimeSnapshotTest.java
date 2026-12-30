@@ -11,6 +11,8 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.submitUserTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,7 +46,6 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -174,7 +175,7 @@ class HarnessRuntimeSnapshotTest {
   void anotherThreadOwningTheAssistantExposesNoModelOrTools() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
-    UUID otherThread = seedThreadAt(store, baseline.assistantEntryId());
+    Long otherThread = seedThreadAt(store, baseline.assistantEntryId());
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(otherThread);
     assertNull(snapshot.generation());
     assertTrue(snapshot.toolSiblings().isEmpty());
@@ -187,13 +188,13 @@ class HarnessRuntimeSnapshotTest {
   @Test
   void queuedCommandsAreReturnedImmutableAndInSequence() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    submitUserTurn(runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "a");
+    submitUserTurn(runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.key(1), "a");
     var active = runtime.findActiveTurn(baseline.threadId()).orElseThrow();
     runtime.submitTurn(
         new TurnCommand.Append(
             baseline.threadId(),
             active.actorId(),
-            TestIds.id(2),
+            TestIds.key(2),
             active.controlId(),
             AgentMessage.user("b")),
         AcceptancePreflight.IDENTITY);
@@ -249,7 +250,7 @@ class HarnessRuntimeSnapshotTest {
               () -> {
                 barrier.await();
                 return submitUserTurn(
-                        runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "a")
+                        runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.key(1), "a")
                     .commandSequence();
               });
       snapshotFuture.get();
@@ -260,7 +261,7 @@ class HarnessRuntimeSnapshotTest {
     // 终态快照必然看到已入队命令（InMemory monitor 串行化保证线性一致）。
     ThreadSnapshot finalSnapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(1, finalSnapshot.queuedCommands().size());
-    assertEquals(TestIds.id(1), finalSnapshot.queuedCommands().get(0).idempotencyKey());
+    assertEquals(key(1), finalSnapshot.queuedCommands().get(0).idempotencyKey());
   }
 
   /**
@@ -283,7 +284,7 @@ class HarnessRuntimeSnapshotTest {
     assertEquals(current.generation().status(), attempt.status());
     var stop =
         TurnControlCommands.stop(
-            sabotagedRuntime, new StopCommand(baseline.threadId(), TestIds.id(1), 0));
+            sabotagedRuntime, new StopCommand(baseline.threadId(), TestIds.key(1), 0));
     IllegalStateException error =
         assertThrows(IllegalStateException.class, () -> sabotagedRuntime.stopTurn(stop));
     assertTrue(error.getMessage().contains("could not be locked"));
@@ -310,8 +311,8 @@ class HarnessRuntimeSnapshotTest {
     assertEquals(baseline.turnEndEntryId(), emptyDelta.entrySlice().baseEntryId());
     assertTrue(emptyDelta.entrySlice().entries().isEmpty());
 
-    // 4. afterEntryId 为未知 UUID 返回完整历史且 baseEntryId 为 null
-    UUID unknownId = UUID.randomUUID();
+    // 4. afterEntryId 为未知 Long 返回完整历史且 baseEntryId 为 null
+    Long unknownId = id(1001);
     ThreadSnapshot fallback = runtime.getThreadSnapshot(baseline.threadId(), unknownId);
     assertNull(fallback.entrySlice().baseEntryId());
     assertEquals(full.entrySlice().entries().size(), fallback.entrySlice().entries().size());

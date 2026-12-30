@@ -41,15 +41,13 @@ import java.util.function.Consumer;
 /**
  * 事件通道帧的严格 JSON codec：客户端帧手工字段校验（duplicate/trailing/unknown/missing/wrong-type 全部拒绝），服务端帧确定性编码。
  *
- * <p>客户端 subscribe 可为 Thread 提供 {@code afterEntryId}、ChatSpace tree 提供 canonical 十进制 {@code
- * afterTreeVersion}、thread-tree 提供 lowercase SHA-256 hex {@code afterTreeCursor}。refresh 只允许已订阅的
- * thread 或 thread-tree 资源。所有帧字段集精确。服务端 event cursor 对 ChatSpace tree 是 canonical 非负十进制，对
- * thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
+ * <p>客户端 subscribe 可为 Thread 提供 {@code afterEntryId}，为 thread-tree 提供 {@code afterTreeCursor}。
+ * ChatSpace tree subscribe 必带本地订阅身份 {@code subscriptionId}，目录帧不带游标。 refresh 只允许已订阅的 thread 或
+ * thread-tree 资源。所有帧字段集精确。
  *
  * <p>Thread-tree snapshot event 使用顶层 opaque cursor 且 data 为 {@code {nodes:[...]}}；delta event 使用顶层
  * cursor 且 data 为 {@code {fromCursor,nodes,removedThreadIds}}。cursor 是完整 actor-visible DTO 列表的规范化
- * JSON 经 SHA-256 的 lowercase hex。 ChatSpace tree snapshot cursor 与 DTO treeVersion 相等，delta cursor
- * 与当前 treeVersion 对应。
+ * JSON 经 SHA-256 的 lowercase hex。ChatSpace tree 的事件原样回传订阅身份。
  *
  * <p>{@code snapshot-ref} 表示该资源的权威快照本身超出单帧预算，正文不在 wire 上，客户端必须回读 HTTP 事实。Thread 必带顶层 {@code
  * version} 和 {@code fingerprint}（投影 JSON 的 SHA-256），执行树保持现有不带 version 的 snapshot-ref 形式；两者都不带
@@ -89,6 +87,7 @@ final class EventFrameCodec {
   private static final String ACTOR_THREADS = "actor-threads";
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
+  private static final String CHAT_SPACE_TRASH = "chat-space-trash";
   private static final String CHAT_SPACE_TREE = "chat-space-tree";
   private static final String CHAT_SPACES = "chat-spaces";
   private static final String INTERACTIONS = ResourceKind.INTERACTIONS.name().toLowerCase();
@@ -115,8 +114,8 @@ final class EventFrameCodec {
   record SubscriptionFrame(
       SubscriptionType type,
       ResourceKey resource,
-      UUID afterEntryId,
-      String afterTreeVersion,
+      Long afterEntryId,
+      UUID subscriptionId,
       String afterTreeCursor)
       implements ClientFrame {
     SubscriptionFrame(SubscriptionType type, ResourceKey resource) {
@@ -130,19 +129,19 @@ final class EventFrameCodec {
 
   record FileGrantFrame(
       UUID requestId,
-      UUID chatSpaceId,
+      Long chatSpaceId,
       String publicKey,
-      UUID environmentId,
+      Long environmentId,
       UUID operationId,
       String cwd,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       UUID createKey,
-      UUID receiptId)
+      Long receiptId)
       implements ClientFrame {}
 
   record P2pOffer(
-      UUID signalId, UUID environmentId, UUID daemonInstanceId, String publicKey, String offer)
+      UUID signalId, Long environmentId, UUID daemonInstanceId, String publicKey, String offer)
       implements ClientFrame {}
 
   String p2pAnswer(UUID signalId, String answer, String failure) {
@@ -163,7 +162,7 @@ final class EventFrameCodec {
 
   String fileGrantResult(
       UUID requestId,
-      UUID environmentId,
+      Long environmentId,
       String daemonInstanceId,
       String daemonPublicKey,
       List<String> stunUrls,
@@ -225,22 +224,12 @@ final class EventFrameCodec {
             thread
                 ? Set.of("afterEntryId")
                 : chatSpaceTree
-                    ? Set.of("afterTreeVersion")
+                    ? Set.of("subscriptionId")
                     : threadTree ? Set.of("afterTreeCursor") : Set.of(),
             "frame");
         ResourceKey resource = parseResource(resourceNode);
-        UUID afterEntryId =
-            node.has("afterEntryId")
-                ? parseUuid(
-                    JsonCodecSupport.requiredText(node, "afterEntryId", "frame"),
-                    "frame.afterEntryId")
-                : null;
-        String afterTreeVersion =
-            node.has("afterTreeVersion")
-                ? canonicalCursor(
-                    JsonCodecSupport.requiredText(node, "afterTreeVersion", "frame"),
-                    "frame.afterTreeVersion")
-                : null;
+        Long afterEntryId = node.has("afterEntryId") ? relayId(node, "afterEntryId") : null;
+        UUID subscriptionId = chatSpaceTree ? relayUuid(node, "subscriptionId") : null;
         String afterTreeCursor =
             node.has("afterTreeCursor")
                 ? canonicalTreeCursor(
@@ -248,7 +237,7 @@ final class EventFrameCodec {
                     "frame.afterTreeCursor")
                 : null;
         yield new SubscriptionFrame(
-            SubscriptionType.SUBSCRIBE, resource, afterEntryId, afterTreeVersion, afterTreeCursor);
+            SubscriptionType.SUBSCRIBE, resource, afterEntryId, subscriptionId, afterTreeCursor);
       }
       case "unsubscribe" -> {
         JsonCodecSupport.requireFields(node, SUBSCRIPTION_FIELDS, "frame");
@@ -275,7 +264,7 @@ final class EventFrameCodec {
         Set.of("type", "signalId", "environmentId", "daemonInstanceId", "publicKey", "offer"),
         "frame");
     UUID signalId = relayUuid(node, "signalId");
-    UUID environmentId = relayUuid(node, "environmentId");
+    Long environmentId = relayId(node, "environmentId");
     UUID daemonInstanceId = relayUuid(node, "daemonInstanceId");
     String publicKey = JsonCodecSupport.requiredText(node, "publicKey", "frame");
     String offer = JsonCodecSupport.requiredText(node, "offer", "frame");
@@ -295,7 +284,7 @@ final class EventFrameCodec {
   private static FileGrantFrame parseFileGrant(ObjectNode node) {
     String mode = JsonCodecSupport.requiredText(node, "mode", "frame");
     UUID request = relayUuid(node, "requestId");
-    UUID space = relayUuid(node, "chatSpaceId");
+    Long space = relayId(node, "chatSpaceId");
     String key = JsonCodecSupport.requiredText(node, "publicKey", "frame");
     if ("read".equals(mode)) {
       JsonCodecSupport.requireFields(
@@ -313,7 +302,7 @@ final class EventFrameCodec {
           null,
           null,
           null,
-          relayUuid(node, "receiptId"));
+          relayId(node, "receiptId"));
     }
     if (!"upload".equals(mode)) {
       throw new IllegalArgumentException("Invalid file grant mode");
@@ -328,16 +317,16 @@ final class EventFrameCodec {
             "environmentId",
             "cwd",
             "operationId");
-    UUID sessionId;
-    UUID threadId;
+    Long sessionId;
+    Long threadId;
     UUID createKey;
     if (node.has("sessionId") || node.has("threadId")) {
       Set<String> required = new LinkedHashSet<>(base);
       required.add("sessionId");
       required.add("threadId");
       JsonCodecSupport.requireFields(node, required, "frame");
-      sessionId = relayUuid(node, "sessionId");
-      threadId = relayUuid(node, "threadId");
+      sessionId = relayId(node, "sessionId");
+      threadId = relayId(node, "threadId");
       createKey = null;
     } else {
       Set<String> required = new LinkedHashSet<>(base);
@@ -351,13 +340,25 @@ final class EventFrameCodec {
         request,
         space,
         key,
-        relayUuid(node, "environmentId"),
+        relayId(node, "environmentId"),
         relayUuid(node, "operationId"),
         JsonCodecSupport.requiredText(node, "cwd", "frame"),
         sessionId,
         threadId,
         createKey,
         null);
+  }
+
+  private static Long relayId(ObjectNode node, String name) {
+    return parseId(JsonCodecSupport.requiredText(node, name, "frame"), "frame." + name);
+  }
+
+  private static Long parseId(String value, String field) {
+    try {
+      return DecimalLongs.parsePositive(value, field);
+    } catch (IllegalArgumentException error) {
+      throw new IllegalArgumentException(field + " must be a canonical positive decimal string");
+    }
   }
 
   private static UUID relayUuid(ObjectNode node, String name) {
@@ -426,6 +427,14 @@ final class EventFrameCodec {
     return subscribedNode(resource, Long.toString(cursor));
   }
 
+  String directorySubscribed(ResourceKey resource, UUID subscriptionId) {
+    ObjectNode node = NODES.objectNode();
+    node.put("type", "subscribed");
+    node.set("resource", resourceNode(resource));
+    node.put("subscriptionId", subscriptionId.toString());
+    return write(node);
+  }
+
   private String subscribedNode(ResourceKey resource, String cursor) {
     ObjectNode node = NODES.objectNode();
     node.put("type", "subscribed");
@@ -441,6 +450,10 @@ final class EventFrameCodec {
    * <p>Thread snapshot 和 realtime event 不带 cursor。
    */
   Consumer<OutputStream> event(ResourceKey resource, Signal signal) {
+    return event(resource, signal, null);
+  }
+
+  Consumer<OutputStream> event(ResourceKey resource, Signal signal, UUID subscriptionId) {
     Objects.requireNonNull(signal, "signal");
     ObjectNode node = NODES.objectNode();
     node.put("type", "event");
@@ -462,21 +475,17 @@ final class EventFrameCodec {
         throw new IllegalArgumentException("chat-space-tree snapshot requires a tree resource");
       }
       node.put("name", "snapshot");
-      node.put("cursor", snapshot.snapshot().treeVersion());
-      node.putPOJO("data", snapshot.snapshot());
+      node.put("subscriptionId", subscriptionId.toString());
+      ObjectNode data = node.putObject("data");
+      data.putPOJO("groups", snapshot.snapshot().groups());
+      data.putPOJO("sessions", snapshot.snapshot().sessions());
     } else if (signal instanceof Signal.ChatSpaceTreeDelta delta) {
       if (resource.kind() != ResourceKind.CHAT_SPACE_TREE) {
         throw new IllegalArgumentException("chat-space-tree delta requires a tree resource");
       }
       node.put("name", "delta");
-      node.put("cursor", delta.delta().cursor());
-      ObjectNode data = NODES.objectNode();
-      data.put("fromCursor", delta.delta().fromCursor());
-      data.putPOJO("groups", delta.delta().groups());
-      data.putPOJO("sessions", delta.delta().sessions());
-      data.putPOJO("removedGroupIds", delta.delta().removedGroupIds());
-      data.putPOJO("removedSessionIds", delta.delta().removedSessionIds());
-      node.set("data", data);
+      node.put("subscriptionId", subscriptionId.toString());
+      node.putPOJO("data", delta.delta());
     } else if (signal instanceof Signal.ThreadTreeSnapshot snapshot) {
       if (resource.kind() != ResourceKind.THREAD_TREE) {
         throw new IllegalArgumentException(
@@ -524,7 +533,8 @@ final class EventFrameCodec {
       node.put("name", "changed");
       node.set("data", NODES.objectNode());
     } else if (signal instanceof Signal.ChatSpaceChanged) {
-      if (resource.kind() != ResourceKind.CHAT_SPACE) {
+      if (resource.kind() != ResourceKind.CHAT_SPACE
+          && resource.kind() != ResourceKind.CHAT_SPACE_TRASH) {
         throw new IllegalArgumentException("chat-space change requires a chat-space resource");
       }
       node.put("name", "changed");
@@ -550,6 +560,10 @@ final class EventFrameCodec {
    * {@code version}。缺失或越界的 {@code version} 是编码错误，绝不合成替代值。
    */
   String snapshotRef(ResourceKey resource, Long version, String fingerprint) {
+    return snapshotRef(resource, version, fingerprint, null);
+  }
+
+  String snapshotRef(ResourceKey resource, Long version, String fingerprint, UUID subscriptionId) {
     boolean thread = resource.kind() == ResourceKind.THREAD;
     if (!thread
         && resource.kind() != ResourceKind.THREAD_TREE
@@ -573,6 +587,9 @@ final class EventFrameCodec {
     ObjectNode node = NODES.objectNode();
     node.put("type", "snapshot-ref");
     node.set("resource", resourceNode(resource));
+    if (subscriptionId != null) {
+      node.put("subscriptionId", subscriptionId.toString());
+    }
     if (version != null) {
       node.put("version", Long.toString(version));
       node.put("fingerprint", fingerprint);
@@ -594,9 +611,16 @@ final class EventFrameCodec {
 
   /** 编码 {@code resync} 帧。 */
   String resync(ResourceKey resource) {
+    return resync(resource, null);
+  }
+
+  String resync(ResourceKey resource, UUID subscriptionId) {
     ObjectNode node = NODES.objectNode();
     node.put("type", "resync");
     node.set("resource", resourceNode(resource));
+    if (subscriptionId != null) {
+      node.put("subscriptionId", subscriptionId.toString());
+    }
     return write(node);
   }
 
@@ -618,11 +642,18 @@ final class EventFrameCodec {
 
   /** 编码 {@code error} 帧（资源级，附带 resource 供客户端定位）。 */
   String error(String code, String message, ResourceKey resource) {
+    return error(code, message, resource, null);
+  }
+
+  String error(String code, String message, ResourceKey resource, UUID subscriptionId) {
     ObjectNode node = NODES.objectNode();
     node.put("type", "error");
     node.put("code", code);
     node.put("message", message);
     node.set("resource", resourceNode(resource));
+    if (subscriptionId != null) {
+      node.put("subscriptionId", subscriptionId.toString());
+    }
     return write(node);
   }
 
@@ -702,6 +733,9 @@ final class EventFrameCodec {
     if (CHAT_SPACE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE, resourceId(node));
     }
+    if (CHAT_SPACE_TRASH.equals(kindName)) {
+      return new ResourceKey(ResourceKind.CHAT_SPACE_TRASH, resourceId(node));
+    }
     if (CHAT_SPACE_TREE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE_TREE, resourceId(node));
     }
@@ -724,9 +758,9 @@ final class EventFrameCodec {
     throw new IllegalArgumentException("unrecognized frame.resource.kind");
   }
 
-  private static UUID resourceId(ObjectNode node) {
+  private static Long resourceId(ObjectNode node) {
     JsonCodecSupport.requireFields(node, RESOURCE_FIELDS, "frame.resource");
-    return parseUuid(
+    return parseId(
         JsonCodecSupport.requiredText(node, "id", "frame.resource"), "frame.resource.id");
   }
 
@@ -736,6 +770,7 @@ final class EventFrameCodec {
       case THREAD -> node.put("kind", THREAD);
       case THREAD_TREE -> node.put("kind", THREAD_TREE);
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
+      case CHAT_SPACE_TRASH -> node.put("kind", CHAT_SPACE_TRASH);
       case CHAT_SPACE_TREE -> node.put("kind", CHAT_SPACE_TREE);
       case CHAT_SPACES -> node.put("kind", CHAT_SPACES);
       case ACTOR_THREADS -> node.put("kind", ACTOR_THREADS);
@@ -752,6 +787,7 @@ final class EventFrameCodec {
   private static boolean isHintResource(ResourceKind kind) {
     return kind == ResourceKind.THREAD
         || kind == ResourceKind.CHAT_SPACE
+        || kind == ResourceKind.CHAT_SPACE_TRASH
         || kind == ResourceKind.CHAT_SPACES
         || kind == ResourceKind.ACTOR_THREADS
         || kind == ResourceKind.INTERACTIONS

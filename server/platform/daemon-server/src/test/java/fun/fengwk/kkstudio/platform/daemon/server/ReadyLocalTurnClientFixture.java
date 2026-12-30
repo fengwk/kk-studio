@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.io.IOException;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -26,7 +25,7 @@ public final class ReadyLocalTurnClientFixture implements AutoCloseable {
   private final AtomicBoolean closed = new AtomicBoolean();
 
   public ReadyLocalTurnClientFixture(
-      UUID environmentId,
+      Long environmentId,
       String daemonInstanceId,
       DaemonControlChannel control,
       EnvironmentAgentTurnStreams agentTurnStreams) {

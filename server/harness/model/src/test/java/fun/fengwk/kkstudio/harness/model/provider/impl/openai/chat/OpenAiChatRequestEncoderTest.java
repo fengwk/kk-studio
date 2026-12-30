@@ -70,8 +70,8 @@ class OpenAiChatRequestEncoderTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o",
+            9007199254740997L,
+            9007199254741011L,
             "gpt-4o",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -173,8 +173,8 @@ class OpenAiChatRequestEncoderTest {
     // STANDARD 与 DEEPSEEK 共用同一门控：非 reasoning 模型不发送任何推理字段
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o-reasoning",
+            9007199254740997L,
+            9007199254741016L,
             "gpt-4o-reasoning",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -265,7 +265,14 @@ class OpenAiChatRequestEncoderTest {
   void outputBudgetUsesVerifiedOfficialModelFields() throws Exception {
     ModelDescriptor o3 =
         new ModelDescriptor(
-            "openai", "o3", "o3", Set.of(ModelInputModality.TEXT), true, false, false, false);
+            9007199254740997L,
+            9007199254741017L,
+            "o3",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderRequest request =
         new ProviderRequest(
             o3,
@@ -293,8 +300,8 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor modernGpt =
         new ModelDescriptor(
-            "openai",
-            "gpt-5.6",
+            9007199254740997L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -318,8 +325,8 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor futureGpt =
         new ModelDescriptor(
-            "openai",
-            "gpt-9.0",
+            9007199254740997L,
+            9007199254741018L,
             "gpt-9.0",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -540,11 +547,11 @@ class OpenAiChatRequestEncoderTest {
 
     // 2. SHORT: 官方端点只发送运行时会话 key，不发送旧 retention
     ProviderCacheControl cacheControlShort =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "my-key-short");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741038L);
     ProviderRequest reqShort =
         cacheRequest("Test system instruction.", List.of(userMsg), cacheControlShort);
     JsonNode rootShort = MAPPER.readTree(encoder.encode(reqShort, descriptor).bodyUtf8Bytes());
-    assertEquals("my-key-short", rootShort.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741038", rootShort.path("prompt_cache_key").asString(""));
     assertFalse(rootShort.has("prompt_cache_retention"));
     assertFalse(rootShort.has("prompt_cache_options"));
     ProviderDescriptor customDescriptor =
@@ -562,15 +569,15 @@ class OpenAiChatRequestEncoderTest {
 
     // Unsupported LONG intent must fail instead of silently dropping its TTL.
     ProviderCacheControl cacheControlLong =
-        ProviderCacheControl.session(PromptCacheRetention.LONG, "my-key-long");
+        ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741039L);
     ProviderRequest reqLong =
         cacheRequest("Test system instruction.", List.of(userMsg), cacheControlLong);
     assertThrows(ProviderException.class, () -> encoder.encode(reqLong, descriptor));
 
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai",
-            "gpt-5.6",
+            9007199254740997L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -602,13 +609,13 @@ class OpenAiChatRequestEncoderTest {
             "system",
             List.of(),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "modern-key"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741040L));
     assertThrows(ProviderException.class, () -> encoder.encode(modernLong, descriptor));
 
     ModelDescriptor legacyModel =
         new ModelDescriptor(
-            "openai",
-            "gpt-5.5",
+            9007199254740997L,
+            9007199254741019L,
             "gpt-5.5",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -623,16 +630,16 @@ class OpenAiChatRequestEncoderTest {
             "system",
             List.of(),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "legacy-key"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741041L));
     JsonNode legacyLongRoot =
         MAPPER.readTree(encoder.encode(legacyLong, descriptor).bodyUtf8Bytes());
-    assertEquals("legacy-key", legacyLongRoot.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741041", legacyLongRoot.path("prompt_cache_key").asString(""));
     assertEquals("24h", legacyLongRoot.path("prompt_cache_retention").asString(""));
 
     ModelDescriptor unverifiedFuture =
         new ModelDescriptor(
-            "openai",
-            "gpt-9.0",
+            9007199254740997L,
+            9007199254741018L,
             "gpt-9.0",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -853,7 +860,7 @@ class OpenAiChatRequestEncoderTest {
 
     // 6. tool-call-only assistant 不制造 content；启用缓存时也不改写消息内容或注入 breakpoint
     ProviderCacheControl cacheControlShort =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "session-key");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741042L);
     ProviderMessage userMsg =
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("calc")));
     ProviderMessage asstOnlyTools =
@@ -871,7 +878,7 @@ class OpenAiChatRequestEncoderTest {
             cacheControlShort);
     JsonNode rootBreak =
         MAPPER.readTree(encoder.encode(reqLastToolBreak, descriptor).bodyUtf8Bytes());
-    assertEquals("session-key", rootBreak.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741042", rootBreak.path("prompt_cache_key").asString(""));
     assertFalse(rootBreak.has("prompt_cache_retention"));
     ArrayNode messages = (ArrayNode) rootBreak.path("messages");
     // 0 号是合成的系统指令消息，user 消息紧随其后

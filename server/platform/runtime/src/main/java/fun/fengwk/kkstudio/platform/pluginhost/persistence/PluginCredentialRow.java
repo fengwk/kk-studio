@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /** {@code plugin_credential} 的一行；{@code payloadJson} 是秘密，任何投影都不得返回。 */
 public record PluginCredentialRow(
-    UUID ownerUserId,
+    Long ownerUserId,
     UUID generation,
     String pluginId,
     String payloadJson,
@@ -37,8 +37,8 @@ public record PluginCredentialRow(
     Objects.requireNonNull(payloadJson, "payloadJson");
     Objects.requireNonNull(authKind, "authKind");
     Objects.requireNonNull(status, "status");
-    if (authKind == PluginCredentialKind.DEEP_LINK
-        ? (region == null || expiresAt == null || nextRefreshAt == null)
+    if (authKind == PluginCredentialKind.INTERACTIVE
+        ? (nextRefreshAt != null && expiresAt == null)
         : (region != null || expiresAt != null || nextRefreshAt != null)) {
       throw new IllegalArgumentException("credential route metadata does not match authKind");
     }

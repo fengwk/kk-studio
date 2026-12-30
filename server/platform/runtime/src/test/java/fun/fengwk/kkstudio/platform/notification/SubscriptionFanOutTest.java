@@ -6,9 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.account.TestIds;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,13 +22,13 @@ import java.util.function.Consumer;
 /**
  * SubscriptionFanOut：平台内共享的组合式订阅容器。
  *
- * <p>覆盖失效通知源共同依赖的语义：UUID 定点与全局注册/注销、定点投递与 broadcast 的投递集合、注销幂等、订阅与注销竞争、 单个 RuntimeException 隔离而
+ * <p>覆盖失效通知源共同依赖的语义：Long 定点与全局注册/注销、定点投递与 broadcast 的投递集合、注销幂等、订阅与注销竞争、 单个 RuntimeException 隔离而
  * Error 不被吞掉。
  */
 class SubscriptionFanOutTest {
 
-  private static final UUID KEY_A = new UUID(0L, 1L);
-  private static final UUID KEY_B = new UUID(0L, 2L);
+  private static final Long KEY_A = TestIds.id(1);
+  private static final Long KEY_B = TestIds.id(2);
 
   @Test
   void publishDeliversOnlyToItsOwnKeyAndToGlobalSubscribers() {

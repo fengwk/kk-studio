@@ -55,14 +55,22 @@ class HarnessRuntimeJoinAcceptanceTest {
     return runtime.findThreadState(baseline.threadId()).orElseThrow();
   }
 
-  private static SubagentTaskRequest newTask(UUID invocation, UUID parent, String prompt) {
+  private static SubagentTaskRequest newTask(Long invocation, Long parent, String prompt) {
     return new SubagentTaskRequest(
-        invocation, parent, prompt, "assistant", 3, null, "Agent execution", null);
+        invocation,
+        parent,
+        prompt,
+        "assistant",
+        3,
+        null,
+        "Agent execution",
+        null,
+        TestIds.id(100_000L + (invocation)));
   }
 
   private static SubagentTaskStart subagentStart(
       SubagentTaskRequest request,
-      UUID parentHead,
+      Long parentHead,
       int maxDepth,
       int maxChildren,
       int maxThreads,
@@ -88,7 +96,7 @@ class HarnessRuntimeJoinAcceptanceTest {
   }
 
   private SubagentTaskStart subagentStart(SubagentTaskRequest request) {
-    UUID parentHead = runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId();
+    Long parentHead = runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId();
     return subagentStart(request, parentHead, 5, 5, 5, null);
   }
 
@@ -132,7 +140,7 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void childQuotaRejectsWithoutOrphanAndSameInvocationReplaysOriginalReceipt() {
     ThreadState root = root();
-    UUID parent = root.id();
+    Long parent = root.id();
     SubagentTaskRequest firstRequest = newTask(TestIds.id(34), parent, "first");
     SubagentTaskReceipt first = runtime.startSubagentTask(subagentStart(firstRequest));
 
@@ -157,7 +165,7 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void stoppedParentMaterializesChildResultWithoutQueueingDelivery() {
     ThreadState root = root();
-    UUID parentId = root.id();
+    Long parentId = root.id();
     SubagentTaskRequest request = newTask(TestIds.id(42), parentId, "child work");
     ThreadState child = startNewChild(runtime, subagentStart(request));
 
@@ -165,7 +173,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     StopResult stopResult =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(parentId, TestIds.id(45), parentVersion)));
+                runtime, new StopCommand(parentId, TestIds.key(45), parentVersion)));
     assertEquals(ThreadExecutionControl.STOPPED, stopResult.thread().executionControl());
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -183,7 +191,7 @@ class HarnessRuntimeJoinAcceptanceTest {
             .isEmpty());
   }
 
-  private boolean parentHistoryContainsNotification(UUID threadId) {
+  private boolean parentHistoryContainsNotification(Long threadId) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
@@ -205,7 +213,15 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     SubagentTaskRequest appendRequest =
         new SubagentTaskRequest(
-            TestIds.id(65), parent.id(), "child progress", null, null, child.id(), null, null);
+            TestIds.id(65),
+            parent.id(),
+            "child progress",
+            null,
+            null,
+            child.id(),
+            null,
+            null,
+            null);
     SubagentTaskReceipt appended = runtime.appendSubagentTask(appendRequest).orElseThrow();
     assertTrue(appended.appended());
     assertEquals(
@@ -219,14 +235,14 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void quotaCountsIncompleteChildJoinsAndDepthQuota() {
     ThreadState parent = root();
-    UUID parentId = parent.id();
-    UUID parentHead = parent.headEntryId();
+    Long parentId = parent.id();
+    Long parentHead = parent.headEntryId();
 
     ThreadState child1 =
         startNewChild(
             runtime,
             subagentStart(newTask(TestIds.id(72), parentId, "c1"), parentHead, 5, 1, 5, null));
-    UUID child1Id = child1.id();
+    Long child1Id = child1.id();
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
     SubagentTaskRequest secondRequest = newTask(TestIds.id(75), parentId, "c2");
@@ -239,7 +255,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     long child1Version = runtime.findThreadState(child1Id).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
-            runtime, new StopCommand(child1Id, TestIds.id(78), child1Version)));
+            runtime, new StopCommand(child1Id, TestIds.key(78), child1Version)));
     assertTrue(findJoin(store, TestIds.id(72)).orElseThrow().matched());
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
@@ -260,8 +276,8 @@ class HarnessRuntimeJoinAcceptanceTest {
   void globalSubagentConcurrencyCapReleasesOnJoinTermination() {
     ThreadState rootA = root();
     ThreadState rootB = root();
-    UUID parentA = rootA.id();
-    UUID parentB = rootB.id();
+    Long parentA = rootA.id();
+    Long parentB = rootB.id();
 
     SubagentTaskStart a1 =
         subagentStart(newTask(TestIds.id(2202), parentA, "a1"), rootA.headEntryId(), 5, 5, 2, null);
@@ -288,7 +304,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     long childA1Version = runtime.findThreadState(childA1.id()).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
-            runtime, new StopCommand(childA1.id(), TestIds.id(2215), childA1Version)));
+            runtime, new StopCommand(childA1.id(), TestIds.key(2215), childA1Version)));
     assertEquals(1, activeSubagentJoinCount());
 
     ThreadState childA3 =
@@ -312,7 +328,7 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void joinAcceptanceBoundaryRejections() {
     ThreadState root = root();
-    UUID parentId = root.id();
+    Long parentId = root.id();
 
     assertThrows(
         SubagentTaskRejectedException.class,
@@ -329,8 +345,8 @@ class HarnessRuntimeJoinAcceptanceTest {
     long parentVersion = runtime.findThreadState(parentId).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
-            runtime, new StopCommand(parentId, TestIds.id(100), parentVersion)));
-    UUID stoppedHead = runtime.findThreadState(parentId).orElseThrow().headEntryId();
+            runtime, new StopCommand(parentId, TestIds.key(100), parentVersion)));
+    Long stoppedHead = runtime.findThreadState(parentId).orElseThrow().headEntryId();
     SubagentTaskRequest stoppedReq = newTask(TestIds.id(101), parentId, "late");
     assertThrows(
         SubagentTaskRejectedException.class,
@@ -338,7 +354,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertTrue(runtime.findThreadState(stoppedReq.childThreadId()).isEmpty());
     assertTrue(findJoin(store, stoppedReq.invocationId()).isEmpty());
 
-    UUID missingParent = TestIds.id(777);
+    Long missingParent = TestIds.id(777);
     assertThrows(
         SubagentTaskRejectedException.class,
         () ->
@@ -356,14 +372,14 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void stoppedParentRejectsLateTaskJoinUntilResumedAndKeepsOtherChildrenStopped() {
     ThreadState root = root();
-    UUID parentId = root.id();
+    Long parentId = root.id();
     ThreadState olderChild =
         startNewChild(runtime, subagentStart(newTask(TestIds.id(3090), parentId, "older")));
     long parentVersion = runtime.findThreadState(parentId).orElseThrow().version();
     runtime.stopTurn(
         TurnControlCommands.stop(
-            runtime, new StopCommand(parentId, TestIds.id(3102), parentVersion)));
-    UUID stoppedHead = runtime.findThreadState(parentId).orElseThrow().headEntryId();
+            runtime, new StopCommand(parentId, TestIds.key(3102), parentVersion)));
+    Long stoppedHead = runtime.findThreadState(parentId).orElseThrow().headEntryId();
 
     SubagentTaskRequest rejectedRequest = newTask(TestIds.id(3103), parentId, "late");
     assertThrows(
@@ -374,7 +390,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertTrue(runtime.findThreadState(rejectedRequest.childThreadId()).isEmpty());
 
     HarnessRuntimeTestSupport.submitUserTurn(
-        runtime, parentId, stoppedHead, TestIds.id(3106), "resume parent");
+        runtime, parentId, stoppedHead, TestIds.key(3106), "resume parent");
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         runtime.findThreadState(parentId).orElseThrow().executionControl());
@@ -413,7 +429,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         startNewChild(runtime, subagentStart(newTask(TestIds.id(902), parent.id(), "one")));
     SubagentTaskRequest resume =
         new SubagentTaskRequest(
-            TestIds.id(905), parent.id(), "more work", null, null, child.id(), null, null);
+            TestIds.id(905), parent.id(), "more work", null, null, child.id(), null, null, null);
 
     SubagentTaskReceipt appended = runtime.startSubagentTask(subagentStart(resume));
     assertTrue(appended.appended());
@@ -430,10 +446,10 @@ class HarnessRuntimeJoinAcceptanceTest {
     ThreadState other = root();
     ThreadState child =
         startNewChild(runtime, subagentStart(newTask(TestIds.id(4954), parent.id(), "task")));
-    UUID invocation = TestIds.id(4955);
+    Long invocation = TestIds.id(4955);
     SubagentTaskRequest append =
         new SubagentTaskRequest(
-            invocation, parent.id(), "more", null, null, child.id(), null, null);
+            invocation, parent.id(), "more", null, null, child.id(), null, null, null);
 
     SubagentTaskReceipt first = runtime.startSubagentTask(subagentStart(append));
     assertTrue(first.appended());
@@ -445,7 +461,7 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     SubagentTaskRequest foreignParent =
         new SubagentTaskRequest(
-            TestIds.id(4957), other.id(), "more", null, null, child.id(), null, null);
+            TestIds.id(4957), other.id(), "more", null, null, child.id(), null, null, null);
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(foreignParent));
   }
@@ -453,10 +469,10 @@ class HarnessRuntimeJoinAcceptanceTest {
   @Test
   void startSubagentTaskOnMissingResumeThreadCreatesNoRows() {
     ThreadState parent = root();
-    UUID missingThread = TestIds.id(4900);
+    Long missingThread = TestIds.id(4900);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            TestIds.id(4901), parent.id(), "resume", null, null, missingThread, null, null);
+            TestIds.id(4901), parent.id(), "resume", null, null, missingThread, null, null, null);
     assertThrows(
         SubagentTaskRejectedException.class,
         () -> runtime.startSubagentTask(subagentStart(request)));

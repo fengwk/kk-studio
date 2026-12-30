@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.environment;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -35,9 +36,8 @@ import java.util.UUID;
 
 class EnvironmentLocalInventoryControllerTest {
 
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private static final Long ENV_ID = 9007199254741214L;
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(nextId(), StudioRole.USER);
   private EnvironmentAccessQuery access;
   private EnvironmentHostQueries hostQueries;
   private HostStamp stamp;
@@ -107,8 +107,7 @@ class EnvironmentLocalInventoryControllerTest {
 
   @Test
   void rejectsNonOwnerWithoutQueryingHost() throws Exception {
-    when(access.find(ENV_ID))
-        .thenReturn(Optional.of(new AssetAccessState(UUID.randomUUID(), false, true)));
+    when(access.find(ENV_ID)).thenReturn(Optional.of(new AssetAccessState(nextId(), false, true)));
     mockMvc
         .perform(request("claude", "{\"cwd\":\"/workspace\",\"kind\":\"skills\"}"))
         .andExpect(status().isNotFound());

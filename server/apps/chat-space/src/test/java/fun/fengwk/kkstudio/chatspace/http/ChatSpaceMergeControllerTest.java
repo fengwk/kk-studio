@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStateDTO;
@@ -23,18 +24,18 @@ class ChatSpaceMergeControllerTest {
   void delegatesStatusAndCanonicalUuidIdempotentStart() {
     ChatSpaceMerges merges = mock(ChatSpaceMerges.class);
     StudioPrincipal principal = mock(StudioPrincipal.class);
-    UUID actor = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID target = UUID.randomUUID();
-    UUID source = UUID.randomUUID();
-    UUID sourceHead = UUID.randomUUID();
-    UUID targetHead = UUID.randomUUID();
+    Long actor = ChatSpaceTestIds.nextId();
+    Long space = ChatSpaceTestIds.nextId();
+    Long target = ChatSpaceTestIds.nextId();
+    Long source = ChatSpaceTestIds.nextId();
+    Long sourceHead = ChatSpaceTestIds.nextId();
+    Long targetHead = ChatSpaceTestIds.nextId();
     UUID key = UUID.randomUUID();
     when(principal.userId()).thenReturn(actor);
     var create = new ChatSpaceMergeCreateDTO(source, sourceHead, targetHead, "Merge");
     var merge =
         new ChatSpaceMergeDTO(
-            UUID.randomUUID(),
+            ChatSpaceTestIds.nextId(),
             source,
             target,
             ChatSpaceMergeStatus.PREPARING,

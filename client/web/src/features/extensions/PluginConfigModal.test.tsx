@@ -449,10 +449,10 @@ describe('PluginConfigModal', () => {
     })
   })
 
-  it('hides SET and CLEAR operations for DEEP_LINK plugin secrets', () => {
+  it('hides SET and CLEAR operations for INTERACTIVE plugin secrets', () => {
     const deepLinkPlugin: PluginDTO = {
       ...samplePlugin,
-      authKind: { type: 'DEEP_LINK', regionCandidates: ['CN'] },
+      authKind: { type: 'INTERACTIVE', automaticCallback: false, regionCandidates: ['CN'] },
     }
     renderModal(deepLinkPlugin)
 

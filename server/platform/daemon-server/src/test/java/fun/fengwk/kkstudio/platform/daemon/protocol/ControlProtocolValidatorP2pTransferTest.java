@@ -174,9 +174,11 @@ class ControlProtocolValidatorP2pTransferTest {
   void validatesPluginTransferPhaseAndArguments() {
     ExecutionCall validReserve =
         ControlProtocolFixtures.executionCallEnvelope().getExecutionCall().toBuilder()
-            .setOperation("plugin.call")
+            .setOperation("mcp.call")
             .clearArgs()
-            .addArgs("vendor.plugin")
+            .addArgs("user:vendor.plugin")
+            .addArgs("--tool")
+            .addArgs("section.run")
             .addArgs("{}")
             .setPluginTransfer(
                 PluginTransfer.newBuilder()
@@ -193,7 +195,9 @@ class ControlProtocolValidatorP2pTransferTest {
       ExecutionCall phaseCall =
           validReserve.toBuilder()
               .clearArgs()
-              .addArgs("vendor.plugin")
+              .addArgs("user:vendor.plugin")
+              .addArgs("--tool")
+              .addArgs("section.run")
               .setPluginTransfer(
                   PluginTransfer.newBuilder().setOperationId(OPERATION_ID).setPhase(phase))
               .build();
@@ -235,19 +239,17 @@ class ControlProtocolValidatorP2pTransferTest {
             ControlProtocolValidator.validate(
                 localTurnControl(
                     LocalTurnControl.newBuilder()
-                        .setRunId("turn-a")
+                        .setRunId(111L)
                         .setRequestId("request-a")
                         .setSteer(
-                            LocalTurnSteer.newBuilder()
-                                .setExecutionId("exec-a")
-                                .setInput("continue"))
+                            LocalTurnSteer.newBuilder().setExecutionId(9113L).setInput("continue"))
                         .build())));
     assertDoesNotThrow(
         () ->
             ControlProtocolValidator.validate(
                 localTurnResult(
                     LocalTurnResult.newBuilder()
-                        .setRunId("turn-a")
+                        .setRunId(111L)
                         .setRequestId("request-a")
                         .setControlReceiptJson("{\"accepted\":true}")
                         .build())));
@@ -255,7 +257,7 @@ class ControlProtocolValidatorP2pTransferTest {
         "localTurnResult.controlReceiptJson must be a JSON object",
         localTurnResult(
             LocalTurnResult.newBuilder()
-                .setRunId("turn-a")
+                .setRunId(111L)
                 .setRequestId("request-a")
                 .setControlReceiptJson("[]")
                 .build()));
@@ -269,8 +271,12 @@ class ControlProtocolValidatorP2pTransferTest {
             ControlProtocolValidator.validate(
                 executionCall(
                     base.toBuilder()
-                        .setOperation("plugin.call")
-                        .addArgs("vendor.plugin")
+                        .clearArgs()
+                        .setOperation("mcp.call")
+                        .addArgs("user:vendor.plugin")
+                        .addArgs("--tool")
+                        .addArgs("section.run")
+                        .addArgs("--text")
                         .addArgs("line one\nline two\tcontinued")
                         .build())));
 

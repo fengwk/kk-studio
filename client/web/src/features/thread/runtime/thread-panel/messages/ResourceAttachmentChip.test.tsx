@@ -7,7 +7,6 @@ import {
   type ResourceBlobUrls,
 } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
 import type { ToolAttachment } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { ResourceSessionContext } from '@/shared/ui/markdown/ResourceUriContext'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,7 +18,7 @@ function attachment(overrides: Partial<ToolAttachment> = {}): ToolAttachment {
     name: 'report.pdf',
     mime: 'application/pdf',
     type: 'file',
-    blobId: 'blob-1',
+    fileToken: 'blob-1',
     ...overrides,
   }
 }
@@ -34,7 +33,7 @@ function urls(overrides: Partial<ResourceBlobUrls> = {}): ResourceBlobUrls {
 }
 
 describe('ResourceAttachmentChip', () => {
-  it('routes a private text-resource chip through the session URI actions', async () => {
+  it('routes a private text-resource chip through the file URI actions', async () => {
     const user = userEvent.setup()
     const resourceId = '12345678-1234-1234-1234-123456789abc'
     const fetchMock = vi.fn(async () => new Response('notes body', {
@@ -43,23 +42,34 @@ describe('ResourceAttachmentChip', () => {
     }))
     vi.stubGlobal('fetch', fetchMock)
     render(
-      <ResourceSessionContext.Provider value="11111111-2222-3333-4444-555555555555">
-        <ResourceAttachmentChip attachment={attachment({
-          type: 'file',
-          mime: 'text/plain',
-          data: `resource://files/${resourceId}`,
-          blobId: undefined,
-        })} />
-      </ResourceSessionContext.Provider>,
+      <ResourceAttachmentChip attachment={attachment({
+        type: 'file',
+        mime: 'text/plain',
+        data: `resource://files/${resourceId}`,
+        fileToken: undefined,
+      })} />,
     )
 
     expect(screen.getByRole('button', { name: '下载' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '预览' }))
     expect(await screen.findByText('notes body')).toBeVisible()
     expect(fetchMock).toHaveBeenCalledWith(
-      `/api/harness/sessions/11111111-2222-3333-4444-555555555555/resources/${resourceId}?download=false`,
+      `/api/harness/files?fileToken=${resourceId}&download=false`,
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('aborts pending signing when the chip unmounts', () => {
+    const resolve = vi.fn((_token: string, _options: { signal: AbortSignal }) => new Promise<never>(() => {}))
+    const { unmount } = render(
+      <ResourceBlobUrlContext.Provider value={resolve}>
+        <ResourceAttachmentChip attachment={attachment()} />
+      </ResourceBlobUrlContext.Provider>,
+    )
+    const signal = resolve.mock.calls[0]![1].signal
+    expect(signal.aborted).toBe(false)
+    unmount()
+    expect(signal.aborted).toBe(true)
   })
 
   it('renders an image inline and opens the original in a lightbox', async () => {
@@ -70,7 +80,7 @@ describe('ResourceAttachmentChip', () => {
         <ResourceAttachmentChip attachment={attachment({ mime: '' })} />
       </ResourceBlobUrlContext.Provider>,
     )
-    expect(resolveBlobUrls).toHaveBeenCalledWith('blob-1')
+    expect(resolveBlobUrls).toHaveBeenCalledWith('blob-1', { signal: expect.any(AbortSignal) })
     const preview = await screen.findByRole('button', { name: '预览 report.pdf' })
     expect(within(preview).getByRole('img', { name: 'report.pdf' })).toHaveAttribute(
       'src',
@@ -100,7 +110,7 @@ describe('ResourceAttachmentChip', () => {
     resolveBlobUrls.mockRejectedValueOnce(new Error('gone'))
     rerender(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
-        <ResourceAttachmentChip attachment={{ ...attachment(), blobId: 'blob-2' }} />
+        <ResourceAttachmentChip attachment={{ ...attachment(), fileToken: 'blob-2' }} />
       </ResourceBlobUrlContext.Provider>,
     )
     await waitFor(() => expect(screen.getByText('资源不可用')).toBeInTheDocument())
@@ -132,7 +142,7 @@ describe('ResourceAttachmentChip', () => {
     const { rerender } = render(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip
-          attachment={attachment({ blobId: 'video-1', name: 'clip.mp4', mime: '' })}
+          attachment={attachment({ fileToken: 'video-1', name: 'clip.mp4', mime: '' })}
         />
       </ResourceBlobUrlContext.Provider>,
     )
@@ -149,11 +159,11 @@ describe('ResourceAttachmentChip', () => {
     rerender(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip
-          attachment={attachment({ blobId: 'video-2', name: 'clip.mp4', mime: '' })}
+          attachment={attachment({ fileToken: 'video-2', name: 'clip.mp4', mime: '' })}
         />
       </ResourceBlobUrlContext.Provider>,
     )
-    await waitFor(() => expect(resolveBlobUrls).toHaveBeenCalledWith('video-2'))
+    await waitFor(() => expect(resolveBlobUrls).toHaveBeenCalledWith('video-2', { signal: expect.any(AbortSignal) }))
     const original = await screen.findByRole('button', { name: '预览 clip.mp4' })
     expect(original.querySelector('video')).toHaveAttribute('src', 'https://s3.test/orig')
     expect(original.querySelector('img')).toBeNull()
@@ -168,7 +178,7 @@ describe('ResourceAttachmentChip', () => {
     const { rerender } = render(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip
-          attachment={attachment({ blobId: 'audio-1', name: 'voice.mp3', mime: '' })}
+          attachment={attachment({ fileToken: 'audio-1', name: 'voice.mp3', mime: '' })}
         />
       </ResourceBlobUrlContext.Provider>,
     )
@@ -177,7 +187,7 @@ describe('ResourceAttachmentChip', () => {
     rerender(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip
-          attachment={attachment({ blobId: 'file-1', name: '', mime: '' })}
+          attachment={attachment({ fileToken: 'file-1', name: '', mime: '' })}
         />
       </ResourceBlobUrlContext.Provider>,
     )
@@ -186,11 +196,11 @@ describe('ResourceAttachmentChip', () => {
     rerender(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip
-          attachment={attachment({ blobId: 'file-2', name: '', mime: '' })}
+          attachment={attachment({ fileToken: 'file-2', name: '', mime: '' })}
         />
       </ResourceBlobUrlContext.Provider>,
     )
-    await waitFor(() => expect(resolveBlobUrls).toHaveBeenCalledWith('file-2'))
+    await waitFor(() => expect(resolveBlobUrls).toHaveBeenCalledWith('file-2', { signal: expect.any(AbortSignal) }))
     expect(screen.getByTitle(/附件/)).toHaveClass('is-file')
   })
 
@@ -210,26 +220,26 @@ describe('ResourceAttachmentChip', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
-  it('shows unavailable when the resolver rejects or the attachment has no blob id', async () => {
+  it('shows unavailable when the resolver rejects or the attachment has no file token', async () => {
     const resolveBlobUrls = vi.fn(async () => {
       throw new Error('original missing')
     })
     const { rerender } = render(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
-        <ResourceAttachmentChip attachment={attachment({ blobId: 'missing' })} />
+        <ResourceAttachmentChip attachment={attachment({ fileToken: 'missing' })} />
       </ResourceBlobUrlContext.Provider>,
     )
     expect(await screen.findByText('资源不可用')).toBeInTheDocument()
 
     rerender(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
-        <ResourceAttachmentChip attachment={attachment({ blobId: undefined })} />
+        <ResourceAttachmentChip attachment={attachment({ fileToken: undefined })} />
       </ResourceBlobUrlContext.Provider>,
     )
     expect(screen.getByText('资源不可用')).toBeInTheDocument()
   })
 
-  it('does not retain resolved media when the next attachment has no blob id', async () => {
+  it('does not retain resolved media when the next attachment has no file token', async () => {
     const resolveBlobUrls = vi.fn(async () => urls({ mediaType: 'image/png' }))
     const { rerender } = render(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
@@ -241,7 +251,7 @@ describe('ResourceAttachmentChip', () => {
     rerender(
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ResourceAttachmentChip
-          attachment={attachment({ blobId: undefined, name: 'missing.png', type: 'image' })}
+          attachment={attachment({ fileToken: undefined, name: 'missing.png', type: 'image' })}
         />
       </ResourceBlobUrlContext.Provider>,
     )

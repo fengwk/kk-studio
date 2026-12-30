@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -95,9 +96,9 @@ class ExecutionExitSettlementTest {
         fixture.gateway.admitResults.clear();
         fixture.gateway.queueAdmit(new ToolGateway.Admitted(held.run()));
         HarnessRuntime runtime = runtime(fixture);
-        UUID leafId = fixture.baseline.threadId();
-        UUID parentId = parentOf(fixture.store, leafId);
-        UUID joinId = UUID.randomUUID();
+        Long leafId = fixture.baseline.threadId();
+        Long parentId = parentOf(fixture.store, leafId);
+        Long joinId = id(1001);
         insertAppliedJoin(fixture.store, leafId, joinId);
         assertEquals(
             ProcessResult.STARTED,
@@ -116,7 +117,7 @@ class ExecutionExitSettlementTest {
         assertEquals(1, runtime.getThreadSnapshot(leafId).unconfirmedExecutions().size());
         assertEquals(
             ThreadRuntimeStatus.EXIT_PENDING, runtime.getThreadSnapshot(leafId).runtimeStatus());
-        UUID executionId =
+        Long executionId =
             fixture.store.transaction(
                 tx -> tx.exits().loadUnconfirmed(leafId).get(0).executionId());
         long versionBeforeExit = version(fixture.store, leafId);
@@ -157,12 +158,12 @@ class ExecutionExitSettlementTest {
         fixture.gateway.admitResults.clear();
         fixture.gateway.queueAdmit(new ToolGateway.Admitted(held.run()));
         HarnessRuntime runtime = runtime(fixture);
-        UUID leafId = fixture.baseline.threadId();
-        UUID parentId = parentOf(fixture.store, leafId);
-        UUID rootId =
+        Long leafId = fixture.baseline.threadId();
+        Long parentId = parentOf(fixture.store, leafId);
+        Long rootId =
             fixture.store.transaction(tx -> tx.threads().find(leafId).orElseThrow().rootThreadId());
-        UUID leafJoinId = UUID.randomUUID();
-        UUID parentJoinId = UUID.randomUUID();
+        Long leafJoinId = id(1002);
+        Long parentJoinId = id(1003);
         insertAppliedJoin(fixture.store, leafId, leafJoinId);
         insertAppliedJoin(fixture.store, parentId, parentJoinId);
         assertEquals(
@@ -175,7 +176,7 @@ class ExecutionExitSettlementTest {
         long rootVersion = runtime.getThreadSnapshot(rootId).thread().version();
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(rootId, TestIds.id(71), rootVersion)));
+                runtime, new StopCommand(rootId, TestIds.key(71), rootVersion)));
 
         assertFalse(findJoin(fixture.store, leafJoinId).orElseThrow().matched());
         assertFalse(findJoin(fixture.store, parentJoinId).orElseThrow().matched());
@@ -268,11 +269,11 @@ class ExecutionExitSettlementTest {
                 ignored -> {},
                 processor::cancel,
                 ignored -> {});
-        UUID leafId = fixture.baseline.threadId();
-        UUID parentId = parentOf(fixture.store, leafId);
-        UUID joinId = UUID.randomUUID();
+        Long leafId = fixture.baseline.threadId();
+        Long parentId = parentOf(fixture.store, leafId);
+        Long joinId = id(1004);
         insertAppliedJoin(fixture.store, leafId, joinId);
-        UUID executionId = null;
+        Long executionId = null;
         assertEquals(
             ProcessResult.STARTED,
             processor.process(
@@ -291,7 +292,7 @@ class ExecutionExitSettlementTest {
 
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(leafId, TestIds.id(71), before.thread().version())));
+                runtime, new StopCommand(leafId, TestIds.key(71), before.thread().version())));
 
         assertTrue(
             fixture.store.transaction(tx -> tx.tools().find(fixture.toolInvocationId)).isEmpty(),
@@ -304,7 +305,7 @@ class ExecutionExitSettlementTest {
                         tx.work()
                             .find(new WorkTarget(WorkTargetType.TOOL, fixture.toolInvocationId)))
                 .isEmpty());
-        UUID heldExecutionId = executionId;
+        Long heldExecutionId = executionId;
         assertEquals(
             ExecutionExitState.UNCONFIRMED,
             fixture.store.transaction(
@@ -360,9 +361,9 @@ class ExecutionExitSettlementTest {
     try (AutoCloseable scheduler = schedulerCleanup(fixture.scheduler);
         AutoCloseable fixtureProcessor = fixture.processor) {
       HarnessRuntime runtime = runtime(fixture);
-      UUID leafId = fixture.baseline.threadId();
-      UUID parentId = parentOf(fixture.store, leafId);
-      insertAppliedJoin(fixture.store, leafId, UUID.randomUUID());
+      Long leafId = fixture.baseline.threadId();
+      Long parentId = parentOf(fixture.store, leafId);
+      insertAppliedJoin(fixture.store, leafId, id(1005));
       fixture.store.transaction(
           tx -> {
             ThreadState parent = tx.threads().lock(parentId).orElseThrow();
@@ -388,10 +389,10 @@ class ExecutionExitSettlementTest {
             return null;
           });
       ThreadState current = runtime.findThreadState(parentId).orElseThrow();
-      UUID requestParent = current.parentThreadId() != null ? current.parentThreadId() : parentId;
+      Long requestParent = current.parentThreadId() != null ? current.parentThreadId() : parentId;
       SubagentTaskRequest resume =
           new SubagentTaskRequest(
-              TestIds.id(94), requestParent, "resume", null, null, parentId, "resume", null);
+              TestIds.id(94), requestParent, "resume", null, null, parentId, "resume", null, null);
       SubagentTaskStart start =
           new SubagentTaskStart(
               resume,
@@ -469,7 +470,7 @@ class ExecutionExitSettlementTest {
     return new Held(run, closeEntered, release);
   }
 
-  private static void driveTerminal(Fixture fixture, UUID threadId) {
+  private static void driveTerminal(Fixture fixture, Long threadId) {
     ThreadProcessor processor =
         new ThreadProcessor(
             fixture.store,
@@ -483,11 +484,11 @@ class ExecutionExitSettlementTest {
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
   }
 
-  private static UUID parentOf(HarnessStore store, UUID threadId) {
+  private static Long parentOf(HarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().parentThreadId());
   }
 
-  private static long version(HarnessStore store, UUID threadId) {
+  private static long version(HarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().version());
   }
 
@@ -497,7 +498,7 @@ class ExecutionExitSettlementTest {
    * <p>路径从 Thread 当前 head 回溯：叶子 Thread 的 head 是 assistant 结果，祖先 Thread 的 head 停在 USER 消息；两种形状都自带自有
    * TURN_START 与真实输入，因此无需按 assistant 结果回退 head。
    */
-  private static void insertAppliedJoin(HarnessStore store, UUID childId, UUID joinId) {
+  private static void insertAppliedJoin(HarnessStore store, Long childId, Long joinId) {
     store.transaction(
         tx -> {
           ThreadState child = tx.threads().lock(childId).orElseThrow();
@@ -530,7 +531,7 @@ class ExecutionExitSettlementTest {
                   child.id(),
                   1L,
                   new UserMessageCommandPayload(input.message()),
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   CREATION_REQUEST_HASH,
                   null,
                   null,
@@ -564,7 +565,7 @@ class ExecutionExitSettlementTest {
   }
 
   /** 同一通知在命令与历史 Entry 上只计一次。 */
-  private static int notificationCount(HarnessStore store, UUID parentId) {
+  private static int notificationCount(HarnessStore store, Long parentId) {
     return store.transaction(
         tx -> {
           Set<UUID> notificationIds = new HashSet<>();

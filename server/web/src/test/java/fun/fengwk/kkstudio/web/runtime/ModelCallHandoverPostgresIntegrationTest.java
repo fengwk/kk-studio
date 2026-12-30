@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -102,7 +103,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
   private final CountDownLatch released = new CountDownLatch(1);
   private final List<ExecutorService> executors = new ArrayList<>();
   private HttpServer upstream;
-  private UUID ownerId;
+  private Long ownerId;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -142,7 +143,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void gracefulStopHandsTheRunningCallToAnotherNode() throws Exception {
-    UUID threadId;
+    Long threadId;
     try (var node = startNode(models)) {
       threadId = startTurn();
       assertTrue(streaming.await(WAIT_SECONDS, TimeUnit.SECONDS), "model call did not start");
@@ -221,10 +222,10 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
         .getBytes(StandardCharsets.UTF_8);
   }
 
-  private UUID startTurn() {
-    UUID agentId =
-        jdbc.queryForObject("select id from agent where name = 'default-assistant'", UUID.class);
-    UUID environmentId = UUID.randomUUID();
+  private Long startTurn() {
+    Long agentId =
+        jdbc.queryForObject("select id from agent where name = 'default-assistant'", Long.class);
+    Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         environmentId,
@@ -265,7 +266,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
     return dispatcher;
   }
 
-  private TurnEndPayload awaitTurnEnd(UUID threadId) throws InterruptedException {
+  private TurnEndPayload awaitTurnEnd(Long threadId) throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
     while (System.nanoTime() < deadline) {
       if (history(threadId).getLast().payload() instanceof TurnEndPayload end) {
@@ -276,7 +277,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
     throw new AssertionError("turn did not end; history=" + history(threadId));
   }
 
-  private String answer(UUID threadId) {
+  private String answer(Long threadId) {
     return history(threadId).stream()
         .map(Entry::payload)
         .filter(MessagePayload.class::isInstance)
@@ -287,7 +288,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
         .collect(Collectors.joining());
   }
 
-  private List<Entry> history(UUID threadId) {
+  private List<Entry> history(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx.entries()

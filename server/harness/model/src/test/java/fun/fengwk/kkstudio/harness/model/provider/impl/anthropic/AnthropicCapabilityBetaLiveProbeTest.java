@@ -186,8 +186,8 @@ class AnthropicCapabilityBetaLiveProbeTest {
   private static ProviderRequest request() {
     ModelDescriptor model =
         new ModelDescriptor(
-            "anthropic",
-            LIVE_MODEL,
+            9007199254741001L,
+            9007199254741001L,
             LIVE_MODEL,
             Set.of(ModelInputModality.TEXT),
             true,

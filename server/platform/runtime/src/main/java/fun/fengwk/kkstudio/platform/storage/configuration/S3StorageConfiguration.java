@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenanceWakeup;
 import fun.fengwk.kkstudio.platform.storage.media.FfmpegStorageMediaProbe;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.platform.storage.media.StorageBlobPreviewService;
 import fun.fengwk.kkstudio.platform.storage.media.StorageMediaProperties;
 import fun.fengwk.kkstudio.platform.storage.persistence.SessionBlobRefRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
+import fun.fengwk.kkstudio.platform.storage.persistence.StorageFileGrantRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageObjectCleanupRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
@@ -242,7 +244,8 @@ public class S3StorageConfiguration {
       StorageMaintenanceProperties maintenanceProperties,
       SystemSettingsSnapshot snapshot,
       Clock clock,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      IdGenerator ids) {
     return new StorageUploadService(
         uploadRepository,
         blobRepository,
@@ -258,14 +261,17 @@ public class S3StorageConfiguration {
         snapshot,
         maintenanceProperties,
         clock,
-        transactionManager);
+        transactionManager,
+        ids);
   }
 
   /** Session blob 引用边的显式 owner：insert/delete 与 blob retain/release 成对维护（MANDATORY 事务）。 */
   @Bean
   public SessionBlobRefManager sessionBlobRefManager(
-      SessionBlobRefRepository refRepository, StorageBlobManager blobManager) {
-    return new SessionBlobRefManager(refRepository, blobManager);
+      SessionBlobRefRepository refRepository,
+      StorageBlobManager blobManager,
+      StorageFileGrantRepository fileGrants) {
+    return new SessionBlobRefManager(refRepository, blobManager, fileGrants);
   }
 
   private S3Configuration newS3Configuration() {

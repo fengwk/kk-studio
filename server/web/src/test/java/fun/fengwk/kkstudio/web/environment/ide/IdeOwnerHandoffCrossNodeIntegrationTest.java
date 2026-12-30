@@ -157,11 +157,11 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   @Test
   void newOwnerRenewsOnlyProvenScopesAndRevokesDeniedScope() throws Exception {
     localNodes.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofMinutes(30));
-    UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
+    Long adminId = WebAccountTestFixture.adminUserId(jdbc);
     String username = "r4-ide-handoff-user-" + UUID.randomUUID().toString().substring(0, 8);
     String password = "r4-ide-handoff-user-password";
     var actor = accounts.create(username, password, StudioRole.USER);
-    UUID actorId = actor.id();
+    Long actorId = actor.id();
     String actorCookie =
         StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
     assertNotEquals(adminId, actorId, "the view user must not own the Environment");
@@ -393,7 +393,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   }
 
   private Space foreignSharedSpace(
-      UUID adminId, UUID actorId, String environmentId, String suffix) {
+      Long adminId, Long actorId, String environmentId, String suffix) {
     var owner =
         accounts.create(
             "r4-ide-owner-" + suffix + "-" + UUID.randomUUID().toString().substring(0, 8),
@@ -404,8 +404,8 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     // member.
     chatSpaces.putMember(owner.id(), space.id(), adminId, Role.MEMBER);
     chatSpaces.putMember(owner.id(), space.id(), actorId, Role.MEMBER);
-    shares.share(adminId, space.id(), AssetKind.ENVIRONMENT, UUID.fromString(environmentId));
-    assertTrue(access.canUseEnv(actorId, UUID.fromString(environmentId), space.id()));
+    shares.share(adminId, space.id(), AssetKind.ENVIRONMENT, Long.valueOf(environmentId));
+    assertTrue(access.canUseEnv(actorId, Long.valueOf(environmentId), space.id()));
     return new Space(owner.id(), space.id());
   }
 
@@ -417,7 +417,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       UUID view,
       UUID claim,
       EventIdentity identity,
-      UUID scope)
+      Long scope)
       throws Exception {
     JsonNode intent = registerIntent(events, session, environmentId, view, claim);
     String body =
@@ -699,7 +699,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes()));
   }
 
-  private record Space(UUID ownerId, UUID id) {}
+  private record Space(Long ownerId, Long id) {}
 
   private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
 

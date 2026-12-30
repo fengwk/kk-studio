@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,8 +10,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
-
-import java.util.UUID;
 
 /** CurrentEnvironmentContext 的路由身份、名称与宿主操作系统契约。 */
 public class CurrentEnvironmentContextTest {
@@ -33,7 +32,7 @@ public class CurrentEnvironmentContextTest {
   // 测试意图: 已选 Environment 必须携带非空 name，operatingSystem 可选且缺失时保持 null。
   @Test
   public void shouldValidateSelectedEnvironmentFacts() {
-    EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
+    EnvironmentId envId = new EnvironmentId(nextTestId());
     assertThrows(
         IllegalArgumentException.class, () -> new CurrentEnvironmentContext(envId, null, null));
     assertThrows(
@@ -52,7 +51,7 @@ public class CurrentEnvironmentContextTest {
   // 测试意图: 已选环境的 operatingSystem 只来自最近一次 READY payload，未 READY 时保持 null。
   @Test
   public void shouldMapHostOperatingSystemOnly() {
-    EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
+    EnvironmentId envId = new EnvironmentId(nextTestId());
     CurrentEnvironmentContext unreported =
         CurrentEnvironmentContext.selected(envId, "nas-dev", null);
     assertEquals("nas-dev", unreported.environmentName());

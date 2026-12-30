@@ -20,8 +20,7 @@ import java.util.UUID;
 
 class SessionDirectoryProbeTest {
 
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long ENVIRONMENT_ID = 117L;
   private static final HostStamp STAMP =
       new HostStamp(
           EnvironmentId.of(ENVIRONMENT_ID),

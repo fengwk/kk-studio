@@ -43,7 +43,7 @@ public final class AgentPromptComposer {
             Map.of("cli", tools.contains(BuiltinTools.SHELL) ? cliGuidance() : false)));
 
     if (!input.hostContext().skills().isEmpty()) {
-      sections.put(SystemSection.SKILLS.key(), SkillsPrompt.builtin(input.hostContext().skills()));
+      sections.put(SystemSection.SKILLS.key(), SkillsPrompt.render(input.hostContext().skills()));
     }
 
     if (tools.contains(BuiltinTools.TASK) && !input.subagents().isEmpty()) {

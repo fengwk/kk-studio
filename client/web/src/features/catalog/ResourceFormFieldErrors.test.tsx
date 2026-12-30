@@ -22,7 +22,7 @@ function describedByText(control: HTMLElement): string[] {
 }
 
 const provider: ProviderDTO = {
-  id: '00000000-0000-4000-8000-000000000040',
+  id: '64',
   name: 'minimax',
   description: null,
   providerType: 'openai',
@@ -53,7 +53,7 @@ function providerDraft(): ProviderDraft {
 
 function modelFixture(): ModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000001',
+    id: '1',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax',
@@ -163,7 +163,7 @@ describe('Catalog 表单字段错误的可访问关联', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <AgentForm
-          draft={{ ...emptyAgentDraft(), defaultModelId: '00000000-0000-4000-8000-000000000001' }}
+          draft={{ ...emptyAgentDraft(), defaultModelId: '1' }}
           models={[modelFixture()]}
           fieldErrors={{
             name: '请填写名称',

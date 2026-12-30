@@ -13,7 +13,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 @Repository
 class StudioAccountRepository {
@@ -29,7 +28,7 @@ class StudioAccountRepository {
   }
 
   record User(
-      UUID id,
+      Long id,
       String username,
       String passwordHash,
       StudioRole role,
@@ -49,7 +48,7 @@ class StudioAccountRepository {
         .optional();
   }
 
-  Optional<User> lockById(UUID id) {
+  Optional<User> lockById(Long id) {
     return jdbc.sql(
             """
         select %s
@@ -63,7 +62,7 @@ class StudioAccountRepository {
         .optional();
   }
 
-  Optional<User> byId(UUID id) {
+  Optional<User> byId(Long id) {
     return jdbc.sql(
             """
         select %s
@@ -90,7 +89,7 @@ class StudioAccountRepository {
 
   private User map(ResultSet rs, int row) throws SQLException {
     return new User(
-        rs.getObject("id", UUID.class),
+        rs.getObject("id", Long.class),
         rs.getString("username"),
         rs.getString("password_hash"),
         StudioRole.valueOf(rs.getString("role")),
@@ -117,7 +116,7 @@ class StudioAccountRepository {
         .single();
   }
 
-  void create(UUID id, String username, String hash, StudioRole role) {
+  void create(Long id, String username, String hash, StudioRole role) {
     jdbc.sql(
             """
             insert into studio_user (id, username, password_hash, role)
@@ -130,7 +129,7 @@ class StudioAccountRepository {
         .update();
   }
 
-  void save(UUID id, String username, String hash, StudioRole role, Boolean enabled) {
+  void save(Long id, String username, String hash, StudioRole role, Boolean enabled) {
     jdbc.sql(
             """
             update studio_user
@@ -155,7 +154,7 @@ class StudioAccountRepository {
         .update();
   }
 
-  void session(byte[] tokenHash, UUID userId) {
+  void session(byte[] tokenHash, Long userId) {
     jdbc.sql(
             """
             insert into login_session (token_hash, user_id, expires_at)
@@ -188,7 +187,7 @@ class StudioAccountRepository {
         .update();
   }
 
-  List<byte[]> deleteSessionsExcept(UUID userId, byte[] tokenHash) {
+  List<byte[]> deleteSessionsExcept(Long userId, byte[] tokenHash) {
     return jdbc.sql(
             """
             delete from login_session
@@ -201,14 +200,14 @@ class StudioAccountRepository {
         .list();
   }
 
-  List<byte[]> deleteSessions(UUID userId) {
+  List<byte[]> deleteSessions(Long userId) {
     return jdbc.sql("delete from login_session where user_id = :user returning token_hash")
         .param("user", userId)
         .query((rs, row) -> decodeTokenHash(rs.getString("token_hash")))
         .list();
   }
 
-  List<byte[]> activeSessionTokenHashes(UUID userId) {
+  List<byte[]> activeSessionTokenHashes(Long userId) {
     return jdbc.sql(
             """
             select s.token_hash
@@ -227,9 +226,9 @@ class StudioAccountRepository {
     return hash == null ? null : HexFormat.of().parseHex(hash);
   }
 
-  record GrantEligibilityRow(UUID userId, boolean enabled, byte[] tokenHash) {}
+  record GrantEligibilityRow(Long userId, boolean enabled, byte[] tokenHash) {}
 
-  List<GrantEligibilityRow> grantEligibility(List<UUID> users, Set<UUID> browserUsers) {
+  List<GrantEligibilityRow> grantEligibility(List<Long> users, Set<Long> browserUsers) {
     if (users.isEmpty()) {
       return List.of();
     }
@@ -243,17 +242,17 @@ class StudioAccountRepository {
         where u.id in (:users)
         """)
         .param("users", users)
-        .param("browserUsers", new SqlArrayValue("uuid", browserUsers.toArray()))
+        .param("browserUsers", new SqlArrayValue("bigint", browserUsers.toArray()))
         .query(
             (rs, row) ->
                 new GrantEligibilityRow(
-                    rs.getObject("id", UUID.class),
+                    rs.getObject("id", Long.class),
                     rs.getBoolean("enabled"),
                     decodeTokenHash(rs.getString("token_hash"))))
         .list();
   }
 
-  void deleteExpired(UUID userId) {
+  void deleteExpired(Long userId) {
     jdbc.sql(
             """
             delete from login_session

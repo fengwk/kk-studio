@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
@@ -74,8 +76,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 class LocalAppendPostgresqlTest {
   private final HarnessStore store = resetStore();
-  private final EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
-  private final UUID run = UUID.randomUUID();
+  private final EnvironmentId environment = EnvironmentId.of(nextTestId());
+  private final Long run = nextTestId();
   private final UUID node = UUID.randomUUID();
   private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
   private Seed seed;
@@ -90,6 +92,10 @@ class LocalAppendPostgresqlTest {
   }
 
   private void setup(boolean launch) {
+    setup(launch, true);
+  }
+
+  private void setup(boolean launch, boolean prepare) {
     resetStore();
     reset(preparation);
     seedEnvironment(environment.value());
@@ -103,7 +109,7 @@ class LocalAppendPostgresqlTest {
                 environment,
                 run,
                 preparationJson,
-                UUID.randomUUID(),
+                nextTestId(),
                 LocalAgentDriver.configHash(
                     preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}")));
     connectEnvironment(environment, node, route.instance(), route.generation());
@@ -135,6 +141,9 @@ class LocalAppendPostgresqlTest {
                 tx.work()
                     .claimNext(LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
                     .orElseThrow());
+    if (!prepare) {
+      return;
+    }
     journal.prepare(claim, route);
     store.transaction(
         tx -> {
@@ -218,6 +227,87 @@ class LocalAppendPostgresqlTest {
     return steer;
   }
 
+  @Test
+  void archiveBeforeRegistrationRejectsLaunchWithoutExitFact() {
+    setup(true, false);
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+
+    assertNull(journal.prepare(claim, route));
+    assertTrue(store.<Boolean>readSnapshot(tx -> tx.exits().find(run).isEmpty()));
+    assertArchiveRejection();
+    verify(preparation, never()).prepare(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void archiveAfterRegistrationStillAllowsAttachButNotFirstStart() {
+    setup(true, false);
+    assertNotNull(journal.prepare(claim, route));
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+
+    assertNotNull(journal.prepare(claim, route));
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
+    assertArchiveRejection();
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
+  }
+
+  @Test
+  void archivedRunningTurnReconcilesOfferedSteerAndCommitsTerminalHistory() {
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    append(1);
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    verify(preparation, never()).input(any(), any());
+
+    when(preparation.lockAuthorization(any(), any())).thenReturn(false);
+    var offered = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(offered);
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+
+    var receipt = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(receipt);
+    assertTrue(receipt.offered());
+    assertEquals(offered.requestId(), receipt.requestId());
+    assertTrue(
+        journal.recordSteer(
+            claim, route, receipt, snapshot("{\"kind\":\"rejected\",\"code\":\"not_active\"}")));
+
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"done\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    assertTrue(
+        journal.observe(
+            claim,
+            route,
+            new Snapshot(
+                State.EXITED,
+                History.COMPLETE,
+                "append",
+                sequence,
+                sequence,
+                "",
+                "",
+                "",
+                null,
+                true,
+                NoStart.UNSPECIFIED)));
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
+  }
+
+  private void assertArchiveRejection() {
+    assertTrue(
+        history().stream()
+            .anyMatch(
+                entry ->
+                    entry.payload() instanceof NativeTerminalPayload terminal
+                        && terminal.error() != null
+                        && terminal.error().code().equals("SPACE_ARCHIVED")));
+  }
+
   /** Daemon 重连先锁环境再写连接行；回合事务须在授权锁之后才锁连接行，否则两者互相等待。 */
   @Test
   void daemonReconnectDuringAuthorizationDoesNotDeadlock() throws Exception {
@@ -248,7 +338,7 @@ class LocalAppendPostgresqlTest {
                 jdbc()
                     .queryForList(
                         "select id from environment where id = ? for share", environment.value());
-                return null;
+                return false;
               })
           .when(preparation)
           .lockAuthorization(any(), any());
@@ -346,7 +436,7 @@ class LocalAppendPostgresqlTest {
             .count());
   }
 
-  private List<UUID> historyStarts(List<Entry> entries) {
+  private List<Long> historyStarts(List<Entry> entries) {
     return entries.stream()
         .filter(e -> e.payload() instanceof TurnStartPayload)
         .map(Entry::id)
@@ -486,7 +576,7 @@ class LocalAppendPostgresqlTest {
                 privateStore(tx).find(run).orElseThrow().journal()));
   }
 
-  private List<String> launchTexts(UUID launchEntryId) {
+  private List<String> launchTexts(Long launchEntryId) {
     return store.readSnapshot(
         tx ->
             ((NativeLaunchPayload) tx.entries().find(launchEntryId).orElseThrow().payload())
@@ -900,7 +990,7 @@ class LocalAppendPostgresqlTest {
                 before.thread().version()));
 
     var stopped = history();
-    UUID boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
+    Long boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
     var boundaries =
         stopped.stream()
             .filter(
@@ -945,7 +1035,7 @@ class LocalAppendPostgresqlTest {
         "\"type\":\"job\",\"job\":{\"jobId\":\"waiting-job\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"live\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}");
     append(1);
     deliver(1);
-    UUID childRun = UUID.randomUUID();
+    Long childRun = nextTestId();
     var child = seedLocalTurn(store, environment, childRun);
     jdbc()
         .update(
@@ -993,7 +1083,7 @@ class LocalAppendPostgresqlTest {
             EligibilityFixture.access(client, new AgentAccessQuery(client)),
             drivers,
             new LiveJobThreads(drivers));
-    var page = eligibility.pageAfter(new UUID(0, 0), 100);
+    var page = eligibility.pageAfter(Long.valueOf(0), 100);
     assertTrue(page.roots().contains(seed.threadId()));
     assertFalse(page.suspects().contains(seed.threadId()));
     jdbc()
@@ -1137,13 +1227,13 @@ class LocalAppendPostgresqlTest {
     var binding = binding();
     var runtime = localRuntime();
     runtime.compactThread(idleCompaction(head(), binding.preparation(), identity()));
-    UUID headBeforeCompact = head();
+    Long headBeforeCompact = head();
     int turnCountBeforeCompact =
         store.readSnapshot(tx -> tx.entries().loadPathMetrics(headBeforeCompact).turnCount());
-    UUID compactionStartId =
+    Long compactionStartId =
         store.readSnapshot(
             tx -> {
-              UUID currentHead = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
+              Long currentHead = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
               return tx.entries().loadPath(currentHead).openCompactionStart().orElseThrow().id();
             });
     if (withNativeResult) {
@@ -1190,7 +1280,7 @@ class LocalAppendPostgresqlTest {
     var path =
         store.readSnapshot(
             tx -> {
-              UUID head = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
+              Long head = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
               return tx.entries().loadPath(head);
             });
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
@@ -1227,7 +1317,7 @@ class LocalAppendPostgresqlTest {
     completeTurn();
     var binding = binding();
     assertEquals("native-append", binding.nativeSessionId());
-    UUID oldHead = head();
+    Long oldHead = head();
     String changed = changedPreparation();
     var runtime = localRuntime();
     DomainException conflict =
@@ -1251,7 +1341,7 @@ class LocalAppendPostgresqlTest {
   void changedHistoryHeadRejectsIdleCompaction() {
     completeTurn();
     var binding = binding();
-    UUID oldHead = head();
+    Long oldHead = head();
     submitStart(2, binding.preparation());
     var next = advanceThread();
     assertNotEquals(oldHead, head());
@@ -1306,7 +1396,7 @@ class LocalAppendPostgresqlTest {
     return store.readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).orElseThrow());
   }
 
-  private UUID head() {
+  private Long head() {
     return store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().headEntryId());
   }
 
@@ -1318,7 +1408,7 @@ class LocalAppendPostgresqlTest {
   }
 
   private CompactThreadCommand.Idle idleCompaction(
-      UUID expectedHead, String preparationJson, TurnIdentity identity) {
+      Long expectedHead, String preparationJson, TurnIdentity identity) {
     return new CompactThreadCommand.Idle(
         seed.threadId(),
         identity.actorId(),
@@ -1428,7 +1518,7 @@ class LocalAppendPostgresqlTest {
           var wrongActor =
               new CompactThreadCommand.Idle(
                   thread.id(),
-                  UUID.randomUUID(),
+                  nextTestId(),
                   thread.headEntryId(),
                   identity.agent(),
                   identity.placement(),
@@ -1514,7 +1604,7 @@ class LocalAppendPostgresqlTest {
         "\"type\":\"step\",\"step\":1,\"continues\":false",
         "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
     exit();
-    UUID session =
+    Long session =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().sessionId());
     var runtime =
         new HarnessRuntime(

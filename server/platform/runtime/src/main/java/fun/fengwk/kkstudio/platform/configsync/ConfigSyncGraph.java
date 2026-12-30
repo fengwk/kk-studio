@@ -22,7 +22,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** 基于一次快照构建配置引用依赖图并计算传递闭包。 */
 @Component
@@ -44,11 +43,11 @@ public final class ConfigSyncGraph {
     for (Model model : snapshot.models()) {
       edges.put(ConfigSyncRefs.model(model.name()), modelDependencies(model));
     }
-    Map<UUID, String> environmentNames = new LinkedHashMap<>();
+    Map<Long, String> environmentNames = new LinkedHashMap<>();
     for (Environment env : snapshot.environments()) {
       environmentNames.put(env.getId(), env.getName());
     }
-    Set<UUID> blockedAgents = new LinkedHashSet<>();
+    Set<Long> blockedAgents = new LinkedHashSet<>();
     snapshot.agents().stream()
         .filter(a -> !snapshot.agentAvailable(a))
         .forEach(a -> blockedAgents.add(a.id()));
@@ -159,7 +158,7 @@ public final class ConfigSyncGraph {
   }
 
   private List<ConfigSyncRef> agentDependencies(
-      Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
+      Agent agent, Map<Long, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     switch (agent.config()) {
       case AgentConfig.Builtin builtin -> {
@@ -177,7 +176,7 @@ public final class ConfigSyncGraph {
         }
       }
     }
-    for (UUID subagent : agent.subagentIds()) {
+    for (Long subagent : agent.subagentIds()) {
       Agent child =
           snapshot.agents().stream().filter(a -> a.id().equals(subagent)).findFirst().orElse(null);
       deps.add(

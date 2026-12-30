@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.history;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -16,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
@@ -40,7 +42,7 @@ class HistoryTempMaterializerTest {
         new NotificationPayload(
             UUID.randomUUID(),
             NotificationKind.JOB_RESULT,
-            UUID.randomUUID(),
+            nextTestId(),
             new JobReceipt(
                 "job-1",
                 JobKind.SHELL,
@@ -50,13 +52,12 @@ class HistoryTempMaterializerTest {
                 null,
                 "artifact ready",
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null);
-    var id = UUID.randomUUID();
+    var id = nextTestId();
     var execution = new TempExecutionTarget(id, id, id, id, id, "/work");
-    var entry =
-        new Entry(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), notification, Instant.EPOCH);
+    var entry = new Entry(nextTestId(), nextTestId(), nextTestId(), notification, Instant.EPOCH);
 
     materializer.publish(
         execution,

@@ -75,7 +75,7 @@ func (c *closeCountingConnection) Close() error {
 func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T) {
 	first, second := newCloseCountingConnection(), newTestConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest(t, "env", status)
+	manager := runtimeEnvironmentConfigForTest(t, testEnvironmentID, status)
 	queueEnvironmentConfigHandshake(first.testConnection, manager)
 	first.push(invocationEnvelope())
 	queueEnvironmentConfigHandshake(second, manager)
@@ -83,7 +83,7 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
 	agentStarted, releaseAgent := make(chan struct{}), make(chan struct{})
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:         "env",
+		EnvironmentID:         testEnvironmentID,
 		DaemonVersion:         "1.0.0",
 		Connections:           factory,
 		InitialReconnectDelay: time.Hour,
@@ -115,7 +115,7 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 		t.Fatal("in-flight invocation did not start")
 	}
 	first.push(&protocol.Envelope{
-		MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"),
+		MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: int64Ptr(testEnvironmentID),
 		InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174055"),
 		Payload:      &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_CLOSE_VIEW, Discard: boolPtr(false)}},
 	})
@@ -202,12 +202,12 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 	first, second := newCloseCountingConnection(), newTestConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest(t, "env", status)
+	manager := runtimeEnvironmentConfigForTest(t, testEnvironmentID, status)
 	queueEnvironmentConfigHandshake(first.testConnection, manager)
 	queueEnvironmentConfigHandshake(second, manager)
 	factory := &observingConnectionFactory{counting: []Connection{first, second}}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:         "env",
+		EnvironmentID:         testEnvironmentID,
 		DaemonVersion:         "1.0.0",
 		Connections:           factory,
 		InitialReconnectDelay: time.Hour,
@@ -244,11 +244,11 @@ func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 func TestRuntimeIgnoresNonZeroGoawayCode(t *testing.T) {
 	connection := newCloseCountingConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest(t, "env", status)
+	manager := runtimeEnvironmentConfigForTest(t, testEnvironmentID, status)
 	queueEnvironmentConfigHandshake(connection.testConnection, manager)
 	factory := &observingConnectionFactory{counting: []Connection{connection}}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:         "env",
+		EnvironmentID:         testEnvironmentID,
 		DaemonVersion:         "1.0.0",
 		Connections:           factory,
 		InitialReconnectDelay: time.Hour,

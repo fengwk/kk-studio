@@ -20,10 +20,10 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Function;
 
 class ThreadCommandPayloadJsonCodecTest {
@@ -34,7 +34,7 @@ class ThreadCommandPayloadJsonCodecTest {
   @Test
   void roundTripsSupportedPayloads() {
     TurnIdentity identity = identity();
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
+    Function<Long, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     List<ThreadCommandPayload> payloads =
         List.of(
             new UserMessageCommandPayload(user("hello")),
@@ -74,11 +74,11 @@ class ThreadCommandPayloadJsonCodecTest {
         NullPointerException.class, () -> codec.decode(ThreadCommandType.NOTIFICATION, null));
   }
 
-  /** identity 只落控制目标引用 UUID 字符串；无解析器、缺失快照或旧整包对象一律拒绝。 */
+  /** identity 只落控制目标引用 Long 字符串；无解析器、缺失快照或旧整包对象一律拒绝。 */
   @Test
   void encodesStableIdentityReferenceAndRejectsLegacyOrUnresolvedValues() {
     TurnIdentity identity = identity();
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
+    Function<Long, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     for (ThreadCommandPayload payload :
         List.of(
             new UserMessageCommandPayload(user("user"), identity, null, null),
@@ -124,7 +124,7 @@ class ThreadCommandPayloadJsonCodecTest {
     for (ObjectNode corrupted :
         List.of(
             withIdentity(encoded, "not-a-uuid"),
-            withIdentity(encoded, identity.controlId().toString().replace("-", "")),
+            withIdentity(encoded, "0" + identity.controlId()),
             withIdentityNumber(encoded))) {
       assertThrows(
           IllegalArgumentException.class,
@@ -154,7 +154,7 @@ class ThreadCommandPayloadJsonCodecTest {
 
   private static TurnIdentity otherTurnIdentity(TurnIdentity base) {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        TestIds.id(25001L),
         base.actorId(),
         base.spaceId(),
         base.agent(),
@@ -164,20 +164,13 @@ class ThreadCommandPayloadJsonCodecTest {
   }
 
   private static TurnIdentity identity() {
-    var agent =
-        new TurnIdentity.AgentRef(
-            UUID.fromString("00000000-0000-0000-0000-000000000001"),
-            UUID.fromString("00000000-0000-0000-0000-000000000002"),
-            "builtin");
+    var agent = new TurnIdentity.AgentRef(TestIds.id(1L), TestIds.id(2L), "builtin");
     return new TurnIdentity(
-        UUID.fromString("00000000-0000-0000-0000-000000000003"),
-        UUID.fromString("00000000-0000-0000-0000-000000000004"),
-        UUID.fromString("00000000-0000-0000-0000-000000000006"),
+        TestIds.id(3L),
+        TestIds.id(4L),
+        TestIds.id(6L),
         agent,
-        new TurnIdentity.Placement(
-            UUID.fromString("00000000-0000-0000-0000-000000000007"),
-            UUID.fromString("00000000-0000-0000-0000-000000000008"),
-            "/work"),
+        new TurnIdentity.Placement(TestIds.id(7L), TestIds.id(8L), "/work"),
         List.of(),
         0);
   }

@@ -1,12 +1,13 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCapability;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheck;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
+import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * OpenCLI 插件的运行期实例。
@@ -33,8 +34,8 @@ final class OpenCliInstance implements PluginInstance {
   }
 
   @Override
-  public Optional<PluginConnectionCheck> connectionCheck() {
-    return Optional.of(connectionCheck);
+  public List<PluginCapability> capabilities() {
+    return List.of(connectionCheck);
   }
 
   @Override

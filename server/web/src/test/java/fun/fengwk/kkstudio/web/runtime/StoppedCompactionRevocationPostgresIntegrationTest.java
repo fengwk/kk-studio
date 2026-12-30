@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -134,9 +135,9 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   private static final AtomicInteger HOST_CAPABILITY_CALLS = new AtomicInteger();
   private MockMvc mvc;
   private Cookie actorCookie;
-  private UUID actorId;
-  private UUID agentId;
-  private UUID environmentId;
+  private Long actorId;
+  private Long agentId;
+  private Long environmentId;
   private HarnessWorkDispatcher dispatcher;
   private final List<ExecutorService> executors = new ArrayList<>();
   private List<ExecutorService> dispatcherExecutors = List.of();
@@ -181,9 +182,9 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             actorId);
-    environmentId = UUID.randomUUID();
+    environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         environmentId,
@@ -229,12 +230,12 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 WorkspaceMode.EXISTING,
                 agentId,
                 null));
-    UUID threadId = session.threadId();
+    Long threadId = session.threadId();
 
     startDispatcher(null);
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 1, "first production turn");
-    UUID staleHead = threadHead(threadId);
+    Long staleHead = threadHead(threadId);
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second production turn");
     stopDispatcherAndAwaitWork(threadId);
@@ -242,7 +243,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     runtime.stopRoot(threadId);
     assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
 
-    UUID expectedHeadEntryId = threadHead(threadId);
+    Long expectedHeadEntryId = threadHead(threadId);
     var beforeRejection = persistedFacts(threadId);
     mvc.perform(
             get("/api/harness/threads/{threadId}/compaction-availability", threadId)
@@ -338,7 +339,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
     chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
-    UUID threadId =
+    Long threadId =
         sessionCreation
             .create(
                 actorId,
@@ -361,7 +362,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 2, "second manual source turn");
     stopDispatcherAndAwaitWork(threadId);
 
-    UUID expectedHead = threadHead(threadId);
+    Long expectedHead = threadHead(threadId);
     HOST_CAPABILITY_CALLS.set(0);
     var accepted =
         mvc.perform(compact(threadId, expectedHead, memberCookie))
@@ -405,24 +406,24 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                     .entries()
                     .stream()
                     .anyMatch(entry -> entry.payload() instanceof CompactionPayload)));
-    UUID childId = parentStart.compaction().childThreadId();
+    Long childId = parentStart.compaction().childThreadId();
     assertTrue(completedBranchInput(childId));
   }
 
   @Test
   void idleManualCompactionUsesBranchModelOverrideWhenDefaultModelIsTooSmall() throws Exception {
-    UUID defaultModelId =
+    Long defaultModelId =
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
-            UUID.class,
+            Long.class,
             actorId);
     String validConfig =
         jdbc.queryForObject(
             "select config::text from model where id = ?", String.class, defaultModelId);
-    UUID overrideModelId = UUID.randomUUID();
-    UUID providerId =
+    Long overrideModelId = nextId();
+    Long providerId =
         jdbc.queryForObject(
-            "select provider_id from model where id = ?", UUID.class, defaultModelId);
+            "select provider_id from model where id = ?", Long.class, defaultModelId);
     jdbc.update(
         "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id,"
             + " description, config) values (?, ?, ?, 'MODEL', ?, ?, ?, ?::jsonb)",
@@ -436,7 +437,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     var space = chatSpaces.create(actorId, "manual override " + UUID.randomUUID());
     chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
     chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
-    UUID threadId =
+    Long threadId =
         sessionCreation
             .create(
                 actorId,
@@ -463,7 +464,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             + " where id = ?",
         defaultModelId);
 
-    UUID expectedHead = threadHead(threadId);
+    Long expectedHead = threadHead(threadId);
     mvc.perform(
             get("/api/harness/threads/{threadId}/compaction-availability", threadId)
                 .cookie(actorCookie))
@@ -492,7 +493,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
     chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
-    UUID threadId =
+    Long threadId =
         sessionCreation
             .create(
                 actorId,
@@ -515,7 +516,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 2, "second interleaving source turn");
     stopDispatcherAndAwaitWork(threadId);
     runtime.stopRoot(threadId);
-    UUID selectedHead = threadHead(threadId);
+    Long selectedHead = threadHead(threadId);
 
     CountDownLatch selected = new CountDownLatch(1);
     CountDownLatch proceed = new CountDownLatch(1);
@@ -551,7 +552,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       await(() -> closedInputTurns(threadId) == 3, "third concurrent input completion");
       stopDispatcherAndAwaitWork(threadId);
       var afterPermittedTurn = persistedFacts(threadId);
-      UUID permittedHead = threadHead(threadId);
+      Long permittedHead = threadHead(threadId);
       assertNotEquals(selectedHead, permittedHead);
       proceed.countDown();
       var rejected = compactionRequest.get(AWAIT_SECONDS, TimeUnit.SECONDS);
@@ -581,7 +582,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
     chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
-    UUID threadId =
+    Long threadId =
         sessionCreation
             .create(
                 actorId,
@@ -604,7 +605,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 2, "second revocation source turn");
     stopDispatcherAndAwaitWork(threadId);
     runtime.stopRoot(threadId);
-    UUID selectedHead = threadHead(threadId);
+    Long selectedHead = threadHead(threadId);
 
     CountDownLatch selected = new CountDownLatch(1);
     CountDownLatch proceed = new CountDownLatch(1);
@@ -641,7 +642,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                   .header("Origin", ORIGIN))
           .andExpect(status().isOk());
       var afterRevocation = persistedFacts(threadId);
-      UUID unchangedHead = threadHead(threadId);
+      Long unchangedHead = threadHead(threadId);
       proceed.countDown();
       var rejected = compactionRequest.get(AWAIT_SECONDS, TimeUnit.SECONDS);
       assertEquals(
@@ -660,7 +661,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     }
   }
 
-  private MockHttpServletRequestBuilder compact(UUID threadId, UUID expectedHead, Cookie actor) {
+  private MockHttpServletRequestBuilder compact(Long threadId, Long expectedHead, Cookie actor) {
     return post("/api/harness/threads/{threadId}/compact", threadId)
         .cookie(actor)
         .header("Origin", ORIGIN)
@@ -668,7 +669,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         .content(mapper.writeValueAsString(Map.of("expectedHeadEntryId", expectedHead.toString())));
   }
 
-  private boolean completedBranchInput(UUID childId) {
+  private boolean completedBranchInput(Long childId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -692,7 +693,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                             && end.outcome() == TurnEndOutcome.COMPLETED));
   }
 
-  private long compactionStarts(UUID threadId) {
+  private long compactionStarts(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -704,7 +705,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .count());
   }
 
-  private Map<String, Object> persistedFacts(UUID threadId) {
+  private Map<String, Object> persistedFacts(Long threadId) {
     return jdbc.queryForMap(
         """
         select version,
@@ -718,7 +719,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         threadId);
   }
 
-  private void submitTurn(UUID threadId, String text) throws Exception {
+  private void submitTurn(Long threadId, String text) throws Exception {
     awaitExecutionTreeIdle(threadId);
     submitTurnBody(
         threadId,
@@ -728,7 +729,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             "contents", List.of(Map.of("type", "TEXT", "text", text))));
   }
 
-  private void submitTurn(UUID threadId, String text, UUID modelOverride) throws Exception {
+  private void submitTurn(Long threadId, String text, Long modelOverride) throws Exception {
     awaitExecutionTreeIdle(threadId);
     submitTurnBody(
         threadId,
@@ -741,7 +742,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             "contents", List.of(Map.of("type", "TEXT", "text", text))));
   }
 
-  private void submitTurnBody(UUID threadId, Map<String, Object> body) throws Exception {
+  private void submitTurnBody(Long threadId, Map<String, Object> body) throws Exception {
     mvc.perform(
             post("/api/harness/threads/{threadId}/turns", threadId)
                 .cookie(actorCookie)
@@ -798,7 +799,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
    * exit fact and touches the thread version without appending an entry. Wait for that fact for
    * every closed input turn before reading thread state.
    */
-  private void stopDispatcherAndAwaitWork(UUID threadId) throws InterruptedException {
+  private void stopDispatcherAndAwaitWork(Long threadId) throws InterruptedException {
     dispatcher.stop();
     dispatcher = null;
     for (ExecutorService executor : dispatcherExecutors) {
@@ -815,7 +816,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         "input model execution exit facts");
   }
 
-  private long confirmedInputExecutionExits(UUID threadId) {
+  private long confirmedInputExecutionExits(Long threadId) {
     return jdbc.queryForObject(
         "select count(distinct fact.turn_start_entry_id) from harness_execution_exit fact "
             + "join harness_entry turn_start on turn_start.id = fact.turn_start_entry_id "
@@ -826,7 +827,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         threadId);
   }
 
-  private long closedInputTurns(UUID threadId) {
+  private long closedInputTurns(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -844,7 +845,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .count());
   }
 
-  private CompactionStartPayload openCompactionStart(UUID threadId) {
+  private CompactionStartPayload openCompactionStart(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx.entries()
@@ -854,7 +855,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .orElseThrow());
   }
 
-  private Optional<CompactionEndPayload> compactionEnd(UUID threadId) {
+  private Optional<CompactionEndPayload> compactionEnd(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -868,11 +869,11 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .reduce((first, second) -> second));
   }
 
-  private UUID threadHead(UUID threadId) {
+  private Long threadHead(Long threadId) {
     return store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
   }
 
-  private ThreadExecutionControl threadStateControl(UUID threadId) {
+  private ThreadExecutionControl threadStateControl(Long threadId) {
     return store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().executionControl());
   }
 

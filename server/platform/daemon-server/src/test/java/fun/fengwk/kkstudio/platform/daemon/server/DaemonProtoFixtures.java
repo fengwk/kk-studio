@@ -21,8 +21,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TextContent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateProgress;
 
-import java.util.UUID;
-
 /**
  * 测试夹具的领域对象 → protobuf 映射。
  *
@@ -109,8 +107,8 @@ final class DaemonProtoFixtures {
     return builder.build();
   }
 
-  private static String uploadId(ResourceRef ref) {
-    UUID uploadId = ref.blobUploadId();
-    return uploadId != null ? uploadId.toString() : "";
+  private static Long uploadId(ResourceRef ref) {
+    Long uploadId = ref.blobUploadId();
+    return uploadId != null ? uploadId : 0L;
   }
 }

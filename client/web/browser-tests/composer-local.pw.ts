@@ -25,10 +25,10 @@ import { routeApplicationEvents } from './application-events-mux'
 import { expect, test } from './fixture'
 
 const HARNESS_URL = '/browser-tests/composer-local-harness.html'
-const SOURCE_SPACE_ID = '00000000-0000-4000-8000-000000000101'
+const SOURCE_SPACE_ID = '257'
 const SOURCE_ENVIRONMENT_ID = LOCAL_COMPOSER_ENVIRONMENT_ID
 const THREAD_ID = LOCAL_COMPOSER_THREAD_ID
-const USER_ID = '00000000-0000-4000-8000-000000000100'
+const USER_ID = '256'
 const account: StudioAccountDTO = { id: USER_ID, username: 'browser-test', role: 'ADMIN' }
 const emptyInteractions: InteractionPageDTO = { items: [], nextCursor: null }
 const SOURCE_CWD = '/work/local-project'
@@ -62,7 +62,7 @@ const environmentsBySpace: Record<string, ChatSpaceEnvironmentDTO[]> = {
   [SOURCE_SPACE_ID]: [sourceEnvironment, targetEnvironment],
 }
 const localAgent: AgentDTO = {
-  id: '00000000-0000-4000-8000-000000000114',
+  id: '276',
   name: 'Local Agent',
   description: null,
   driver: 'local',
@@ -216,8 +216,8 @@ test('renders the active Local turn and forks a completed turn to an online envi
       const body = request.postDataJSON() as ChatSpaceForksRequest
       forkRequests.push({ spaceId: forkMatch[1] ?? '', body })
       const response: ChatSpaceForksCreated = {
-        sessionId: '00000000-0000-4000-8000-000000000116',
-        threadId: '00000000-0000-4000-8000-000000000117',
+        sessionId: '278',
+        threadId: '279',
         treeVersion: '2',
       }
       await route.fulfill({ json: response })
@@ -237,7 +237,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
   await expect(activeAssistant.locator('.thread-assistant-text')).toContainText('The Local assistant is actively composing a response.')
   await expect(activeAssistant.locator('.thread-assistant-text')).toContainText('Realtime output is also visible.')
   await expect(page.locator('.thread-block-thinking')).toContainText('Checking the local project state before replying.')
-  await expect(page.locator('[data-turn-end="00000000-0000-4000-8000-000000000109"]')).toBeVisible()
+  await expect(page.locator('[data-turn-end="265"]')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fork session' })).toBeVisible()
   const runningAgent = page.getByRole('button', { name: 'Local Agent', exact: true })
   await expect(runningAgent).toBeVisible()

@@ -49,7 +49,7 @@ final class ClientEventConnection {
   record AccountBinding(
       StudioAccountService accounts,
       String token,
-      UUID userId,
+      Long userId,
       Consumer<ClientEventConnection> loginRequired) {}
 
   /** 两棵树的事件投影发布器与执行器。 */
@@ -65,7 +65,7 @@ final class ClientEventConnection {
   private final long heartbeatIntervalMillis;
   private final EventStreamSender sender;
   private final String token;
-  private final UUID userId;
+  private final Long userId;
   private final StudioAccountService accounts;
   private final Consumer<ClientEventConnection> loginRequired;
   private final AtomicLong accessRevision;
@@ -198,7 +198,7 @@ final class ClientEventConnection {
           subscriptions.subscribe(
               resource,
               subscription.afterEntryId(),
-              subscription.afterTreeVersion(),
+              subscription.subscriptionId(),
               subscription.afterTreeCursor());
         } else {
           subscriptions.unsubscribe(resource);

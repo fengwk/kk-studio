@@ -8,7 +8,7 @@ import type { SelectOption } from '@/shared/lib/select-option'
  * 放在组件文件里会让「组件文件只导出组件」的约束被类型导出打破。
  */
 export interface ThreadComposerModelSelection {
-  /** 另选模型的 UUID；展示当前生效模型但无显式覆盖时缺省。 */
+  /** 另选模型的 ID；展示当前生效模型但无显式覆盖时缺省。 */
   modelId?: string | null
   /** 全局唯一逻辑模型名（单 Model 或组）。 */
   modelName: string

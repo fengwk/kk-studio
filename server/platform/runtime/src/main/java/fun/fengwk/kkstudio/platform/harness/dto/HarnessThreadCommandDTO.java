@@ -18,7 +18,7 @@ import java.time.Instant;
  */
 @Data
 public class HarnessThreadCommandDTO {
-  /** 所属 Thread 主键：canonical UUID string。 */
+  /** 所属 Thread 主键：规范正十进制字符串。 */
   private String threadId;
 
   /** Thread 内单调递增的命令序号：strict positive integer（从 1 开始）。 */

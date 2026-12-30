@@ -131,9 +131,9 @@ function composerParts(contents: DialogueContent[]) {
     if (content.type === 'text') {
       return [createTextPart(content.text)]
     }
-    if (content.type === 'resource' && content.attachment.blobId) {
+    if (content.type === 'resource' && content.attachment.fileToken) {
       return [createResourcePart(
-        content.attachment.blobId,
+        content.attachment.fileToken,
         content.attachment.name,
         content.attachment.preview,
         content.imageTier,

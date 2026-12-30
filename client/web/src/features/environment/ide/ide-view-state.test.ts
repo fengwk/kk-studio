@@ -10,14 +10,14 @@ import {
 } from '@/features/environment/ide/ide-view-state'
 import type { IdeRecovery } from '@/features/environment/ide/ide-session-state'
 
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const VIEW_A = 'c1000000-0000-4000-8000-000000000001'
 const VIEW_B = 'c2000000-0000-4000-8000-000000000002'
 const DAEMON_A = 'd1000000-0000-4000-8000-000000000001'
 const DAEMON_B = 'd2000000-0000-4000-8000-000000000002'
 const CLAIM_A = 'e1000000-0000-4000-8000-000000000001'
 const CLAIM_B = 'e2000000-0000-4000-8000-000000000002'
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 
 function recovery(viewId: string, daemonInstanceId: string): IdeRecovery {
   return { environmentId: ENV, viewId, chatSpaceId: CHAT_SPACE, daemonInstanceId, bindingEpoch: '2' }

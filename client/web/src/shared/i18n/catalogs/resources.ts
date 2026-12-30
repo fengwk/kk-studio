@@ -1032,8 +1032,8 @@ export const resourcesCatalog = {
     'en-US': 'Select a model and variant for every member without repeating a pair',
     'zh-CN': '每个成员都须选择模型与预设，且组合不能重复',
   },
-  'ai.catalog.validation.uuidFormat': {
-    'en-US': 'ID must be a valid UUID',
-    'zh-CN': 'ID 必须是有效的 UUID',
+  'ai.catalog.validation.businessIdFormat': {
+    'en-US': 'ID must be a positive 64-bit decimal string',
+    'zh-CN': 'ID 必须是 64 位正整数的规范十进制字符串',
   },
 } satisfies LocaleCatalog

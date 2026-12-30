@@ -51,7 +51,7 @@ public final class RelayRouter {
     this.p2pSignals = p2pSignals;
   }
 
-  public UUID registerTemp(Daemon authenticated, TempPublication report) {
+  public Long registerTemp(Daemon authenticated, TempPublication report) {
     return destination.register(authenticated, report);
   }
 
@@ -83,9 +83,9 @@ public final class RelayRouter {
         stream.reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
         return;
       }
-      UUID environmentId = Uuids.parseCanonicalOrNull(open.getEnvironmentId());
+      Long environmentId = open.getEnvironmentId();
       UUID instanceId = Uuids.parseCanonicalOrNull(open.getDaemonInstanceId());
-      if (environmentId == null || instanceId == null) {
+      if (environmentId <= 0 || instanceId == null) {
         stream.reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
         return;
       }
@@ -182,7 +182,7 @@ public final class RelayRouter {
   }
 
   private ClusterOwnerRoute refreshRoute(
-      MuxStream stream, UUID environmentId, UUID instanceId, ClusterOwnerRoute previous)
+      MuxStream stream, Long environmentId, UUID instanceId, ClusterOwnerRoute previous)
       throws IOException {
     Daemon current = grants.readyDaemon(environmentId);
     if (current == null) {
@@ -228,7 +228,7 @@ public final class RelayRouter {
   public void offerP2p(
       BrowserSource source,
       UUID signalId,
-      UUID environmentId,
+      Long environmentId,
       UUID daemonInstanceId,
       String publicKey,
       String offer,

@@ -10,7 +10,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
@@ -66,7 +65,7 @@ public class StorageUploadOperationLock {
   }
 
   /** 准入或锁竞争返回冲突；登录、网络及语句故障不冒充锁竞争。 */
-  public Handle acquire(UUID uploadId) {
+  public Handle acquire(Long uploadId) {
     Objects.requireNonNull(uploadId, "uploadId must not be null");
     long deadline = System.nanoTime() + acquireTimeoutNanos;
     try {
@@ -81,7 +80,7 @@ public class StorageUploadOperationLock {
   }
 
   /** 仅在准入已满或锁被占用时返回 null。 */
-  public Handle tryAcquire(UUID uploadId) {
+  public Handle tryAcquire(Long uploadId) {
     Objects.requireNonNull(uploadId, "uploadId must not be null");
     long deadline = System.nanoTime() + Math.min(acquireTimeoutNanos, IO_LIMIT_NANOS);
     if (!connectionPermits.tryAcquire()) {
@@ -90,12 +89,12 @@ public class StorageUploadOperationLock {
     return acquireSession(uploadId, true, deadline);
   }
 
-  /** 不同 UUID 的折叠碰撞只导致额外串行。 */
-  static int advisoryKey(UUID uploadId) {
-    return (int) (uploadId.getMostSignificantBits() ^ uploadId.getLeastSignificantBits());
+  /** 不同 Long 的折叠碰撞只导致额外串行。 */
+  static int advisoryKey(Long uploadId) {
+    return Long.hashCode(uploadId);
   }
 
-  private Handle acquireSession(UUID uploadId, boolean nonBlocking, long deadline) {
+  private Handle acquireSession(Long uploadId, boolean nonBlocking, long deadline) {
     CompletableFuture<Handle> result;
     try {
       result =
@@ -123,7 +122,7 @@ public class StorageUploadOperationLock {
     }
   }
 
-  private Handle openSession(UUID uploadId, boolean nonBlocking, long deadline) {
+  private Handle openSession(Long uploadId, boolean nonBlocking, long deadline) {
     int key = advisoryKey(uploadId);
     Connection connection = null;
     boolean handedOff = false;
@@ -181,7 +180,7 @@ public class StorageUploadOperationLock {
     }
   }
 
-  private static DomainException uploadBusy(UUID uploadId) {
+  private static DomainException uploadBusy(Long uploadId) {
     return DomainException.conflict(
         "STORAGE_CONFLICT", "upload " + uploadId + " is busy; retry later");
   }

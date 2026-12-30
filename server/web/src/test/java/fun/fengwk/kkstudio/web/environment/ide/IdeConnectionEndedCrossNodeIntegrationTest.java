@@ -222,7 +222,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     String environmentId = startEnvironmentAndDaemon();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
     UUID eventNodeId = eventNodeInstanceId();
-    UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
+    Long adminId = WebAccountTestFixture.adminUserId(jdbc);
     var spaceOwner =
         accounts.create(
             "ide-lost-receipt-owner-" + UUID.randomUUID().toString().substring(0, 8),
@@ -675,7 +675,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   void ideDataGrantIsRevokedWhenAuthorizationIsRemoved() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
-    UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
+    Long adminId = WebAccountTestFixture.adminUserId(jdbc);
     var spaceOwner =
         accounts.create(
             "ide-lease-owner-" + UUID.randomUUID().toString().substring(0, 8),
@@ -755,8 +755,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   @Test
   void committedMemberRemovalRevokesTheOpenView() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
-    UUID environment = UUID.fromString(environmentId);
-    UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
+    Long environment = Long.valueOf(environmentId);
+    Long adminId = WebAccountTestFixture.adminUserId(jdbc);
     var spaceOwner =
         accounts.create(
             "ide-acl-owner-" + UUID.randomUUID().toString().substring(0, 8),
@@ -1148,7 +1148,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       String action,
       String daemonInstanceId,
       Long expectedEpoch,
-      UUID chatSpaceId)
+      Long chatSpaceId)
       throws Exception {
     StringBuilder body =
         new StringBuilder(
@@ -1212,7 +1212,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       String action,
       String daemonInstanceId,
       long expectedEpoch,
-      UUID chatSpaceId)
+      Long chatSpaceId)
       throws Exception {
     String body =
         "{\"browserSessionId\":\""
@@ -1267,7 +1267,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       EventIdentity originalIdentity,
       String daemonInstanceId,
       long expectedEpoch,
-      UUID chatSpaceId,
+      Long chatSpaceId,
       String cookie)
       throws Exception {
     String fence =

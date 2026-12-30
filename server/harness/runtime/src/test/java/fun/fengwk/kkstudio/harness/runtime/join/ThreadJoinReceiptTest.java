@@ -8,14 +8,13 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
-
-import java.util.UUID;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 /** {@link ThreadJoinReceipt} immutable data record and construction constraints. */
 class ThreadJoinReceiptTest {
 
-  private static final UUID INVOCATION_ID = new UUID(0L, 100L);
-  private static final UUID CHILD_THREAD_ID = new UUID(0L, 200L);
+  private static final Long INVOCATION_ID = TestIds.id(100L);
+  private static final Long CHILD_THREAD_ID = TestIds.id(200L);
 
   @Test
   void acceptsValidReceiptParameters() {

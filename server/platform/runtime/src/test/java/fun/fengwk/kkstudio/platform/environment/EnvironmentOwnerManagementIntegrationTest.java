@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifi
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -30,22 +32,21 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 
 /** Owner-scoped environment management and one-time binding against the real PostgreSQL schema. */
 class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationTestSupport {
 
   @Autowired private EnvironmentService service;
+  @Autowired private StudioNoiseKeys keys;
   @Autowired private EnvironmentRepository repository;
   @Autowired private JdbcClient jdbc;
 
   /** Same names may belong to different users, but NFKC-equivalent names collide for one owner. */
   @Test
   void environmentNamesAreNormalizedAndScopedToOwner() {
-    UUID ownerA = createOwner("owner-a");
-    UUID ownerB = createOwner("owner-b");
+    Long ownerA = createOwner("owner-a");
+    Long ownerB = createOwner("owner-b");
 
     EnvironmentDTO first = service.create(ownerA, create("Ａlpha"));
     EnvironmentDTO sameNameOtherOwner = service.create(ownerB, create("Alpha"));
@@ -57,8 +58,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   /** A different owner cannot read, update, archive, or delete another owner's environment. */
   @Test
   void crudIsDeniedAcrossOwners() {
-    UUID owner = createOwner("crud-owner");
-    UUID stranger = createOwner("crud-stranger");
+    Long owner = createOwner("crud-owner");
+    Long stranger = createOwner("crud-stranger");
     jdbc.sql("update studio_user set role = 'ADMIN' where id = :id").param("id", stranger).update();
     EnvironmentDTO created = service.create(owner, create("private-env"));
     EnvironmentId id = EnvironmentId.parse(created.getId());
@@ -76,7 +77,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
    */
   @Test
   void bindingCodeExpiresReissuesAndRedeemsOnceForEnabledOwner() {
-    UUID owner = createOwner("bind-owner");
+    Long owner = createOwner("bind-owner");
     EnvironmentDTO created = service.create(owner, create("bind-env"));
     EnvironmentId id = EnvironmentId.parse(created.getId());
     EnvironmentBindCodeDTO expired = service.issueBindCode(owner, id, created.getVersion());
@@ -104,10 +105,10 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentBindCodeDTO current = service.issueBindCode(owner, id, created.getVersion());
     assertThat(current.getCode()).isNotEqualTo(prior.getCode());
     assertThat(service.redeemBindCode(created.getId(), prior.getCode())).isEmpty();
-    assertThat(service.redeemBindCode(created.getId().toUpperCase(Locale.ROOT), current.getCode()))
-        .isEmpty();
+    assertThat(service.redeemBindCode("0" + created.getId(), current.getCode())).isEmpty();
     var redeemed = service.redeemBindCode(created.getId(), current.getCode()).orElseThrow();
 
+    assertThat(redeemed.getDeploymentId()).isEqualTo(keys.deploymentId().toString());
     assertThat(redeemed.getDaemonToken()).isNotEqualTo(oldToken);
     assertThat(service.redeemBindCode(created.getId(), current.getCode())).isEmpty();
     assertThat(repository.getById(id.value()).getRegistrationTokenHash())
@@ -130,7 +131,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
    */
   @Test
   void deleteSoftDeletesReferencedEnvironmentClearsCredentialsAndReleasesName() throws Exception {
-    UUID owner = createOwner("archive-owner");
+    Long owner = createOwner("archive-owner");
     try (EnvironmentChannelListener listener = listen();
         DeletedTopicListener deletedTopic = new DeletedTopicListener()) {
       EnvironmentDTO created = service.create(owner, create("archive-env"));
@@ -148,7 +149,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .single())
           .isEqualTo(RegistrationTokens.hash(oldToken));
       EnvironmentBindCodeDTO code = service.issueBindCode(owner, id, created.getVersion());
-      UUID spaceId = UUID.randomUUID();
+      Long spaceId = TestIds.next();
       jdbc.sql("insert into chat_space(id, title) values (:id, 'space')")
           .param("id", spaceId)
           .update();
@@ -165,7 +166,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .update();
       jdbc.sql(
               "insert into durable_work(target_kind, target_id, available_at, wake_version, route_key) values ('TEST', :target, current_timestamp, 1, :environment)")
-          .param("target", UUID.randomUUID())
+          .param("target", TestIds.next())
           .param("environment", id.value())
           .update();
 
@@ -242,7 +243,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   /** MCP secrets persist for daemon configuration but are absent from cards and reads. */
   @Test
   void mcpSecretsPersistButAreNeverReturned() {
-    UUID owner = createOwner("secret-owner");
+    Long owner = createOwner("secret-owner");
     EnvironmentCreateDTO request = create("secret-env");
     DaemonMcpServerConfiguration server = new DaemonMcpServerConfiguration();
     server.setType("stdio");
@@ -256,7 +257,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentDTO read = service.get(owner, EnvironmentId.parse(card.getId()));
     String persisted =
         jdbc.sql("select config::text from environment where id = :id")
-            .param("id", UUID.fromString(card.getId()))
+            .param("id", EnvironmentId.parse(card.getId()).value())
             .query(String.class)
             .single();
     assertThat(persisted).contains("secret-value");
@@ -264,8 +265,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     assertThat(read.getDaemonConfig().getMcpServers().get("server").getEnv()).isNull();
   }
 
-  private UUID createOwner(String username) {
-    UUID id = UUID.randomUUID();
+  private Long createOwner(String username) {
+    Long id = TestIds.next();
     jdbc.sql(
             "insert into studio_user(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
         .param("id", id)

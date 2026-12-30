@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.thread;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -23,9 +24,7 @@ class SystemSectionServiceTest {
   private final HarnessVisibility visibility = mock(HarnessVisibility.class);
   private final HarnessSystemSectionQuery query = mock(HarnessSystemSectionQuery.class);
   private final SystemSectionService service = new SystemSectionService(runtime, visibility, query);
-  private final UUID actor = UUID.randomUUID(),
-      agentOwner = UUID.randomUUID(),
-      envOwner = UUID.randomUUID();
+  private final Long actor = nextTestId(), agentOwner = nextTestId(), envOwner = nextTestId();
 
   @Test
   void authorizesEverySectionByFrozenSourceNotMembershipOrCurrentAssets() {
@@ -35,13 +34,12 @@ class SystemSectionServiceTest {
     when(identity.actorId()).thenReturn(actor);
     when(identity.agent()).thenReturn(agent);
     when(agent.ownerId()).thenReturn(agentOwner);
-    when(identity.placement())
-        .thenReturn(new TurnIdentity.Placement(UUID.randomUUID(), envOwner, "/"));
+    when(identity.placement()).thenReturn(new TurnIdentity.Placement(nextTestId(), envOwner, "/"));
     for (boolean baseline : List.of(true, false)) {
       for (var section : SystemSection.values()) {
         var entry =
             new Entry(
-                UUID.randomUUID(),
+                nextTestId(),
                 root.sessionId(),
                 root.id(),
                 new SystemPayload(
@@ -50,13 +48,13 @@ class SystemSectionServiceTest {
         when(runtime.getSessionEntryPath(root.sessionId(), entry.id()))
             .thenReturn(new EntryPath(List.of(root, entry)));
         when(query.identity(root.sessionId(), entry.id())).thenReturn(identity);
-        UUID owner =
+        Long owner =
             switch (section.owner()) {
               case ACTOR -> actor;
               case AGENT -> agentOwner;
               case ENVIRONMENT -> envOwner;
             };
-        for (UUID viewer : List.of(actor, agentOwner, envOwner, UUID.randomUUID())) {
+        for (Long viewer : List.of(actor, agentOwner, envOwner, nextTestId())) {
           var principal = new StudioPrincipal(viewer, StudioRole.USER);
           if (owner.equals(viewer)) {
             assertEquals(
@@ -77,8 +75,7 @@ class SystemSectionServiceTest {
     assertNull(SystemSectionService.owner(SystemSection.ROLE, null));
     when(identity.placement()).thenReturn(null);
     assertNull(SystemSectionService.owner(SystemSection.SKILLS, identity));
-    when(identity.placement())
-        .thenReturn(new TurnIdentity.Placement(UUID.randomUUID(), envOwner, "/"));
+    when(identity.placement()).thenReturn(new TurnIdentity.Placement(nextTestId(), envOwner, "/"));
     assertEquals(envOwner, SystemSectionService.owner(SystemSection.HOST_RULES, identity));
   }
 
@@ -92,7 +89,7 @@ class SystemSectionServiceTest {
         DomainException.class, () -> service.read(viewer, root.sessionId(), root.id(), "platform"));
     var entry =
         new Entry(
-            UUID.randomUUID(),
+            nextTestId(),
             root.sessionId(),
             root.id(),
             new SystemPayload(
@@ -119,11 +116,10 @@ class SystemSectionServiceTest {
   @Test
   void nonMemberIsRejectedBeforeAnyEntryOrIdentityRead() {
     var principal = new StudioPrincipal(actor, StudioRole.USER);
-    UUID session = UUID.randomUUID();
+    Long session = nextTestId();
     doThrow(HarnessVisibility.notFound()).when(visibility).requireSession(principal, session);
     assertThrows(
-        DomainException.class,
-        () -> service.read(principal, session, UUID.randomUUID(), "platform"));
+        DomainException.class, () -> service.read(principal, session, nextTestId(), "platform"));
     verifyNoInteractions(runtime, query);
   }
 }

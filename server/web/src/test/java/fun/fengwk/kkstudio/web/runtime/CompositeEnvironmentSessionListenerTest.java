@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,7 +32,6 @@ import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh;
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -85,7 +85,7 @@ class CompositeEnvironmentSessionListenerTest {
 
   @Test
   void wakesWorkDispatcherAndReconcilesRemoteExit() {
-    EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId envId = EnvironmentId.of(nextId());
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
 
     verify(workDispatcher).wake();
@@ -105,7 +105,7 @@ class CompositeEnvironmentSessionListenerTest {
   void workDispatcherExceptionDoesNotPropagate() {
     doThrow(new IllegalStateException("work wake failed")).when(workDispatcher).wake();
 
-    EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId envId = EnvironmentId.of(nextId());
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
     assertDoesNotThrow(() -> listener.onEnvironmentCapabilitiesApplied(envId, Set.of("ide")));
 
@@ -120,7 +120,7 @@ class CompositeEnvironmentSessionListenerTest {
         .when(reconciler)
         .onEnvironmentReady(any());
 
-    EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId envId = EnvironmentId.of(nextId());
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
 
     verify(reconciler).onEnvironmentReady(envId);
@@ -129,7 +129,7 @@ class CompositeEnvironmentSessionListenerTest {
   /** 所有宿主回调失败仍相互隔离，且每条告警可定位环境和动作而不泄露异常正文。 */
   @Test
   void callbackFailuresAreIsolatedAndLogged() {
-    EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId envId = EnvironmentId.of(nextId());
     doThrow(new IllegalStateException("private detail")).when(workDispatcher).wake();
     doThrow(new IllegalStateException("private detail"))
         .when(leaseCoordinator)

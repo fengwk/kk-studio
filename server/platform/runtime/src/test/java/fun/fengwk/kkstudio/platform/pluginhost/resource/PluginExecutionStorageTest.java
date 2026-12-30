@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -24,8 +25,8 @@ import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
@@ -33,6 +34,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,18 +42,19 @@ class PluginExecutionStorageTest {
 
   @Test
   void scopeRestrictsGatewaySigningToDeclaredInputsAtTheSameSession() throws Exception {
-    SessionBlobRefManager refs = mock(SessionBlobRefManager.class);
+    StorageFileGrants refs = mock(StorageFileGrants.class);
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     StorageUploadService uploads = mock(StorageUploadService.class);
-    UUID sessionId = UUID.randomUUID();
-    UUID inputId = UUID.randomUUID();
+    Long sessionId = 701L;
+    Long inputId = 705L;
     UUID heldId = UUID.randomUUID();
     UUID otherId = UUID.randomUUID();
-    when(refs.contains(sessionId, inputId)).thenReturn(false);
-    when(refs.contains(sessionId, heldId)).thenReturn(true);
-    when(blobs.presignOriginalUrl(inputId))
+    when(uploads.lockReady(inputId))
+        .thenReturn(new StorageUploadService.ReadyUpload(708L, "test.txt"));
+    when(refs.resolve(heldId)).thenReturn(Optional.of(709L));
+    when(blobs.presignOriginalUrl(708L))
         .thenReturn(StoragePresignedUrlDTO.builder().url("https://storage.test/input").build());
-    when(blobs.presignOriginalUrl(heldId))
+    when(blobs.presignOriginalUrl(709L))
         .thenReturn(StoragePresignedUrlDTO.builder().url("https://storage.test/held").build());
     PluginProperties properties = new PluginProperties();
     StoragePluginResourceGateway gateway =
@@ -61,7 +64,10 @@ class PluginExecutionStorageTest {
     try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of(inputId))) {
       assertEquals(
           URI.create("https://storage.test/input"),
-          gateway.resolveSessionResource(sessionId, "resource://files/" + inputId));
+          gateway.resolveSessionResource(sessionId, ResourceRef.blobUploadUri(inputId)));
+      assertThrows(
+          PluginResourceUnavailableException.class,
+          () -> gateway.resolveSessionResource(sessionId, ResourceRef.blobUploadUri(708L)));
       assertEquals(
           URI.create("https://storage.test/held"),
           gateway.resolveSessionResource(sessionId, "resource://files/" + heldId));
@@ -70,23 +76,23 @@ class PluginExecutionStorageTest {
           () -> gateway.resolveSessionResource(sessionId, "resource://files/" + otherId));
       assertThrows(
           PluginResourceUnavailableException.class,
-          () -> gateway.resolveSessionResource(UUID.randomUUID(), "resource://files/" + inputId));
+          () -> gateway.resolveSessionResource(702L, ResourceRef.blobUploadUri(inputId)));
     } finally {
       gateway.close();
     }
     assertThrows(
         PluginResourceUnavailableException.class,
-        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + inputId));
-    verify(refs).contains(sessionId, inputId);
-    verify(refs).contains(sessionId, heldId);
-    verify(refs).contains(sessionId, otherId);
-    verifyNoInteractions(uploads);
+        () -> gateway.resolveSessionResource(sessionId, ResourceRef.blobUploadUri(inputId)));
+    verify(uploads).lockReady(inputId);
+    verify(refs).resolve(heldId);
+    verify(refs).resolve(otherId);
+    verifyNoMoreInteractions(uploads);
   }
 
   @Test
   void scopeRecordsOnlySuccessfulGatewayOutputAndCanBeSnapshotted() {
-    UUID sessionId = UUID.randomUUID();
-    UUID outputId = UUID.randomUUID();
+    Long sessionId = 701L;
+    Long outputId = 706L;
     try (PluginResourceScope scope = PluginResourceScope.enter(sessionId, Set.of())) {
       PluginResourceScope.recordStagedOutput(outputId);
       assertTrue(scope.recordedStagedOutput(outputId));
@@ -101,8 +107,8 @@ class PluginExecutionStorageTest {
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
             mock(ToolResultHistoryMaterializer.class),
-            mock(SessionBlobRefManager.class));
-    UUID sessionId = UUID.randomUUID();
+            mock(StorageFileGrants.class));
+    Long sessionId = 701L;
     PluginTool.Result result =
         new PluginTool.Result(List.of(new TextResultContent("hello")), false);
 
@@ -121,9 +127,9 @@ class PluginExecutionStorageTest {
             uploads,
             blobs,
             mock(ToolResultHistoryMaterializer.class),
-            mock(SessionBlobRefManager.class));
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+            mock(StorageFileGrants.class));
+    Long uploadId = 705L;
+    Long blobId = 708L;
     String checksum = "a".repeat(64);
     StoragePresignedUrlDTO put =
         StoragePresignedUrlDTO.builder()
@@ -152,14 +158,15 @@ class PluginExecutionStorageTest {
     assertEquals(uploadId, reservation.id());
     assertEquals("https://storage.test/put", reservation.url());
     assertEquals("application/octet-stream", reservation.headers().get("content-type"));
-    assertEquals(blobId, storage.verify(uploadId));
+    storage.verify(uploadId);
+    verify(blobs).getBlob(blobId);
     verify(uploads).reserveStaged(any());
     verify(uploads).complete(uploadId);
   }
 
   @Test
   void uploadRecordRejectsNullOrBlankUrl() {
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
     IllegalArgumentException nullUrl =
         assertThrows(
             IllegalArgumentException.class,
@@ -178,16 +185,19 @@ class PluginExecutionStorageTest {
     StorageUploadService uploads = mock(StorageUploadService.class);
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     ToolResultHistoryMaterializer materializer = mock(ToolResultHistoryMaterializer.class);
+    var grants = mock(StorageFileGrants.class);
     PluginExecutionStorage storage =
-        new PluginExecutionStorage(uploads, blobs, materializer, mock(SessionBlobRefManager.class));
-    UUID sessionId = UUID.randomUUID();
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+        new PluginExecutionStorage(uploads, blobs, materializer, grants);
+    Long sessionId = 701L;
+    Long uploadId = 705L;
+    Long blobId = 708L;
+    UUID token = UUID.randomUUID();
+    when(grants.resolve(token)).thenReturn(Optional.of(blobId));
     String checksum = "b".repeat(64);
     ResourceResultContent stable =
         new ResourceResultContent(
             new ResourceRef(
-                ResourceRef.sessionResourceUri(blobId), "image/png", "trusted.png", 3L, checksum));
+                ResourceRef.sessionResourceUri(token), "image/png", "trusted.png", 3L, checksum));
     when(materializer.materialize(eq(sessionId), any(), any()))
         .thenReturn(new ToolResult("plugin-execution", List.of(stable), false, "{}"));
     StorageBlob blob = new StorageBlob();
@@ -242,22 +252,21 @@ class PluginExecutionStorageTest {
   void projectHandsOverAllStagedResourcesInOneMaterialization() {
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     ToolResultHistoryMaterializer materializer = mock(ToolResultHistoryMaterializer.class);
+    var grants = mock(StorageFileGrants.class);
     PluginExecutionStorage storage =
-        new PluginExecutionStorage(
-            mock(StorageUploadService.class),
-            blobs,
-            materializer,
-            mock(SessionBlobRefManager.class));
-    UUID sessionId = UUID.randomUUID();
+        new PluginExecutionStorage(mock(StorageUploadService.class), blobs, materializer, grants);
+    Long sessionId = 701L;
     List<ResultContent> staged = new ArrayList<>();
     List<ResultContent> stable = new ArrayList<>();
     try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
       for (int index = 0; index < 2; index++) {
-        UUID uploadId = UUID.randomUUID();
-        UUID blobId = UUID.randomUUID();
+        Long uploadId = 705L + index;
+        Long blobId = 708L + index;
+        UUID token = UUID.randomUUID();
+        when(grants.resolve(token)).thenReturn(Optional.of(blobId));
         PluginResourceScope.recordStagedOutput(uploadId);
         staged.add(resource(ResourceRef.blobUploadUri(uploadId)));
-        stable.add(resource(ResourceRef.sessionResourceUri(blobId)));
+        stable.add(resource(ResourceRef.sessionResourceUri(token)));
         StorageBlob blob = new StorageBlob();
         blob.setId(blobId);
         blob.setSizeBytes(1);
@@ -301,9 +310,9 @@ class PluginExecutionStorageTest {
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
             mock(ToolResultHistoryMaterializer.class),
-            mock(SessionBlobRefManager.class));
-    UUID sessionId = UUID.randomUUID();
-    UUID uploadId = UUID.randomUUID();
+            mock(StorageFileGrants.class));
+    Long sessionId = 701L;
+    Long uploadId = 705L;
     var resource =
         new ResourceResultContent(
             new ResourceRef(
@@ -321,18 +330,18 @@ class PluginExecutionStorageTest {
   }
 
   @Test
-  void projectDoesNotSignBlobHeldByAnotherSession() {
+  void projectDoesNotSignAnUnrecognizedFileToken() {
     var blobs = mock(StorageBlobManager.class);
-    var refs = mock(SessionBlobRefManager.class);
+    var refs = mock(StorageFileGrants.class);
     var storage =
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             blobs,
             mock(ToolResultHistoryMaterializer.class),
             refs);
-    UUID session = UUID.randomUUID();
+    Long session = 701L;
     UUID blob = UUID.randomUUID();
-    when(refs.contains(UUID.randomUUID(), blob)).thenReturn(true);
+    when(refs.resolve(blob)).thenReturn(Optional.empty());
     var result =
         new PluginTool.Result(
             List.of(
@@ -347,7 +356,7 @@ class PluginExecutionStorageTest {
     try (var scope = PluginResourceScope.enter(session, Set.of())) {
       assertThrows(IllegalArgumentException.class, () -> storage.project(session, result));
     }
-    verify(refs).contains(session, blob);
+    verify(refs).resolve(blob);
     verifyNoInteractions(blobs);
   }
 
@@ -358,10 +367,10 @@ class PluginExecutionStorageTest {
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
             mock(ToolResultHistoryMaterializer.class),
-            mock(SessionBlobRefManager.class));
+            mock(StorageFileGrants.class));
 
     assertThrows(
         IllegalStateException.class,
-        () -> storage.project(UUID.randomUUID(), new PluginTool.Result(List.of(), false)));
+        () -> storage.project(701L, new PluginTool.Result(List.of(), false)));
   }
 }

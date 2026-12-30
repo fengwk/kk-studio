@@ -70,7 +70,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.function.Function;
 
 /** Harness Runtime domain 事实到严格 HTTP DTO 的响应投影。 */
@@ -84,7 +83,7 @@ public final class HarnessRuntimeResponseMapper {
   private HarnessRuntimeResponseMapper() {}
 
   /**
-   * 映射一次事务内读出的执行树。节点顺序保持 Runtime 的 {@code createdAt} 再 UUID 序，不在此重排。
+   * 映射一次事务内读出的执行树。节点顺序保持 Runtime 的 {@code createdAt} 再数字 ID 序，不在此重排。
    *
    * <p>只取名称、当前模型、运行状态和当前路径计数；不序列化 Entry、Command 或 Tool 载荷。
    */
@@ -372,7 +371,7 @@ public final class HarnessRuntimeResponseMapper {
     return dto;
   }
 
-  private record ToolFileMutationGroup(UUID assistantEntryId, ToolFileMutationOrder.Key fileKey) {}
+  private record ToolFileMutationGroup(Long assistantEntryId, ToolFileMutationOrder.Key fileKey) {}
 
   private static List<ToolInvocationDTO> toToolInvocationDtos(List<ToolInvocation> invocations) {
     Map<ToolFileMutationGroup, TreeMap<Integer, ToolInvocation>> grouped = new HashMap<>();
@@ -426,7 +425,7 @@ public final class HarnessRuntimeResponseMapper {
       dto.setRendererKey(HistoryPayloadMapper.UNBOUND_RENDERER_KEY);
     } else {
       dto.setRendererKey(binding.descriptor().rendererKey());
-      // 环境身份平铺为 nullable canonical UUID 文本；不保留单字段 wrapper。
+      // 环境身份平铺为 nullable 规范正十进制字符串；不保留单字段 wrapper。
       dto.setEnvironmentId(
           binding.environmentId() == null ? null : binding.environmentId().toString());
     }
@@ -447,7 +446,7 @@ public final class HarnessRuntimeResponseMapper {
    */
   public static HarnessThreadSnapshotDTO toSnapshotDto(
       ThreadSnapshot snapshot,
-      Map<UUID, HarnessUsageCostDTO> usageCosts,
+      Map<Long, HarnessUsageCostDTO> usageCosts,
       HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(usageCosts, "usageCosts");
@@ -611,7 +610,7 @@ public final class HarnessRuntimeResponseMapper {
 
   /** 写后回读的唯一一致性判定：结果与当前快照必须指向同一 Thread。 */
   private static void requireSameThread(
-      UUID expectedThreadId, ThreadSnapshot snapshot, String message) {
+      Long expectedThreadId, ThreadSnapshot snapshot, String message) {
     if (!expectedThreadId.equals(snapshot.thread().id())) {
       throw new IllegalArgumentException(message);
     }
@@ -639,9 +638,10 @@ public final class HarnessRuntimeResponseMapper {
 
   private static HarnessJobDTO toJobDto(JobView job, HarnessResponseCatalog.Lookup lookup) {
     var dto = new HarnessJobDTO();
-    UUID child = job.childThreadId();
+    Long child = job.childThreadId();
     dto.setAgent(child == null ? null : lookup.childAgentName(child));
     dto.setJobId(job.jobId());
+    dto.setSource(job.source());
     dto.setKind(job.kind());
     dto.setStatus(job.status());
     dto.setTitle(job.title());

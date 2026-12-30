@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoute
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,10 +33,10 @@ public class WorkspaceCheckpointProcessor {
   private static final Pattern COMMIT_PATTERN = Pattern.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
 
   private record Row(
-      UUID sessionId,
-      UUID turnEndEntryId,
-      UUID threadId,
-      UUID environmentId,
+      Long sessionId,
+      Long turnEndEntryId,
+      Long threadId,
+      Long environmentId,
       UUID daemonInstanceId,
       String commitId,
       String unavailableReason) {}
@@ -103,7 +104,7 @@ public class WorkspaceCheckpointProcessor {
         commit =
             host.snapshot(
                 new HostWorkspace.Target(stamp, row.sessionId(), row.threadId()),
-                row.turnEndEntryId());
+                snapshotRequestKey(row.turnEndEntryId()));
         if (commit == null || !COMMIT_PATTERN.matcher(commit).matches()) {
           commit = null;
           failureReason = WorkspaceVersions.REASON_SNAPSHOT_FAILED;
@@ -121,7 +122,13 @@ public class WorkspaceCheckpointProcessor {
     settle(claim, row.threadId(), commit, failureReason);
   }
 
-  private Optional<Row> load(UUID turnEndEntryId) {
+  // A recovered claim must replay the same host request, not allocate a second snapshot.
+  static UUID snapshotRequestKey(Long turnEndEntryId) {
+    return UUID.nameUUIDFromBytes(
+        ("workspace-checkpoint:" + turnEndEntryId).getBytes(StandardCharsets.UTF_8));
+  }
+
+  private Optional<Row> load(Long turnEndEntryId) {
     return jdbc.sql(
             """
             select session_id, turn_end_entry_id, thread_id, environment_id, daemon_instance_id,
@@ -132,10 +139,10 @@ public class WorkspaceCheckpointProcessor {
         .query(
             (rs, rowNum) ->
                 new Row(
-                    rs.getObject("session_id", UUID.class),
-                    rs.getObject("turn_end_entry_id", UUID.class),
-                    rs.getObject("thread_id", UUID.class),
-                    rs.getObject("environment_id", UUID.class),
+                    rs.getObject("session_id", Long.class),
+                    rs.getObject("turn_end_entry_id", Long.class),
+                    rs.getObject("thread_id", Long.class),
+                    rs.getObject("environment_id", Long.class),
                     rs.getObject("daemon_instance_id", UUID.class),
                     rs.getString("commit_id"),
                     rs.getString("unavailable_reason")))
@@ -153,7 +160,7 @@ public class WorkspaceCheckpointProcessor {
             });
   }
 
-  private void settle(ClaimedWork claim, UUID threadId, String commit, String failureReason) {
+  private void settle(ClaimedWork claim, Long threadId, String commit, String failureReason) {
     // Strict lock order: owning Thread -> THREAD Work (rank 0) -> WS Work (rank 1000). THREAD wake
     // uses the already-locked WorkStore row; no DurableWorkStore bypass is involved.
     store()

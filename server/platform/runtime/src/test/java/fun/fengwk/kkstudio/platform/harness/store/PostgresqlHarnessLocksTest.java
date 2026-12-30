@@ -10,12 +10,11 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
-
-import java.util.UUID;
 
 /** {@link PostgresqlHarnessLocks} 锁阶梯与 Work 目标高水位单调性测试。 */
 class PostgresqlHarnessLocksTest {
@@ -23,10 +22,9 @@ class PostgresqlHarnessLocksTest {
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-  private static final UUID LOW_THREAD_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
-  private static final UUID MID_THREAD_ID = UUID.fromString("00000000-0000-4000-8000-000000000002");
-  private static final UUID HIGH_THREAD_ID =
-      UUID.fromString("00000000-0000-4000-8000-000000000003");
+  private static final Long LOW_THREAD_ID = TestIds.id(1L);
+  private static final Long MID_THREAD_ID = TestIds.id(2L);
+  private static final Long HIGH_THREAD_ID = TestIds.id(3L);
 
   private HarnessStore store;
 
@@ -35,8 +33,8 @@ class PostgresqlHarnessLocksTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
           tx.sessions().insert(StoreTestSupport.session(sessionId));
           tx.entries().insert(StoreTestSupport.rootEntry(rootEntryId, sessionId));
           tx.threads()

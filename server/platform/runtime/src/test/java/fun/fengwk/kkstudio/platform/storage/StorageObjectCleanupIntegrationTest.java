@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -48,7 +49,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -122,8 +122,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   void sessionDeathMidCopyConvergesBeforeRetireAfterAndRetiresAfterDeadline() throws Exception {
     byte[] content = StorageIntegrationSupport.utf8("session-death");
     StorageUploadDTO pending = reserve("session-death.bin", "application/octet-stream", content);
-    UUID uploadId = UUID.fromString(pending.getId());
-    UUID candidateBlobId = candidateBlobIdOf(uploadId);
+    Long uploadId = Long.valueOf(pending.getId());
+    Long candidateBlobId = candidateBlobIdOf(uploadId);
     s3Storage.putDirect(
         StorageObjectKeys.uploadOriginal(uploadId), content, "application/octet-stream");
 
@@ -216,7 +216,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   void lateTempPutAfterPendingExpiryIsSweptBeforeRetireAndRetiredAfter() {
     byte[] content = StorageIntegrationSupport.utf8("late-put");
     StorageUploadDTO pending = reserve("late.bin", "application/octet-stream", content);
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
 
     backdateUpload(uploadId);
@@ -247,8 +247,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
       content = Objects.requireNonNull(input).readAllBytes();
     }
     StorageUploadDTO pending = reserve("preview.png", "image/png", content);
-    UUID uploadId = UUID.fromString(pending.getId());
-    UUID blobId = UUID.fromString(complete(pending, content, "image/png"));
+    Long uploadId = Long.valueOf(pending.getId());
+    Long blobId = Long.valueOf(complete(pending, content, "image/png"));
     String previewKey = StorageObjectKeys.blobPreview(blobId);
 
     uploadService.delete(uploadId);
@@ -275,7 +275,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   /** 截止前成功删除不移除墓碑，并把 next_attempt_at 安排在不超过 retirable_at 处以便到点立即确认退休。 */
   @Test
   void deleteBeforeRetireAfterKeepsTombstoneAndSchedulesAtRetireAfter() {
-    String key = StorageObjectKeys.blobPreview(UUID.randomUUID());
+    String key = StorageObjectKeys.blobPreview(nextId());
     s3Storage.putDirect(key, new byte[] {1, 2, 3}, "image/webp");
     tx.executeWithoutResult(
         status -> objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(10)));
@@ -293,8 +293,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   /** 截止后成功删除移除墓碑；截止后若 S3 删除失败，必须保留墓碑并短退避重试，直到重试成功才移除。 */
   @Test
   void deleteAfterRetireAfterRetiresOnSuccessAndRetriesOnFailure() {
-    String retireNowKey = StorageObjectKeys.blobOriginal(UUID.randomUUID());
-    String failThenRetryKey = StorageObjectKeys.blobOriginal(UUID.randomUUID());
+    String retireNowKey = StorageObjectKeys.blobOriginal(nextId());
+    String failThenRetryKey = StorageObjectKeys.blobOriginal(nextId());
     s3Storage.putDirect(retireNowKey, new byte[] {1}, "application/octet-stream");
     s3Storage.putDirect(failThenRetryKey, new byte[] {2}, "application/octet-stream");
     s3Storage.failNextDelete(failThenRetryKey, new IllegalStateException("temporary S3 outage"));
@@ -332,7 +332,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   /** 重复入队取 GREATEST(existing, incoming) 并把未来的 next_attempt_at 推进到不晚于当前数据库时刻。 */
   @Test
   void reEnqueueTakesGreatestRetireAfterAndAdvancesNextAttemptAt() {
-    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    String key = StorageObjectKeys.uploadOriginal(nextId());
     Instant firstDeadline =
         Instant.now().plus(Duration.ofMinutes(20)).truncatedTo(ChronoUnit.MILLIS);
     Instant earlierDeadline = firstDeadline.minus(Duration.ofMinutes(10));
@@ -373,7 +373,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
    */
   @Test
   void concurrentReEnqueueExtendingRetireAfterPreventsPrematureRetirement() {
-    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    String key = StorageObjectKeys.uploadOriginal(nextId());
     Instant initialDeadline = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MILLIS);
     Instant extendedDeadline =
         Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MILLIS);
@@ -421,7 +421,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
 
     StorageUploadPendingDTO initial =
         (StorageUploadPendingDTO) uploadService.reserveStaged(request);
-    UUID uploadId = UUID.fromString(initial.getId());
+    Long uploadId = Long.valueOf(initial.getId());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
 
     // 换签一次并获取新的最晚签名到期时刻。
@@ -453,7 +453,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     // 若 presigned_put_expires_at + grace 已在过去（正常到期很久才被扫的上传），首次清扫即退休。
     StorageUploadPendingDTO alreadyExpired =
         (StorageUploadPendingDTO) uploadService.reserveStaged(request);
-    UUID expiredId = UUID.fromString(alreadyExpired.getId());
+    Long expiredId = Long.valueOf(alreadyExpired.getId());
     String expiredTempKey = StorageObjectKeys.uploadOriginal(expiredId);
     jdbc.update(
         "update storage_upload set created_at = current_timestamp - interval '3 days',"
@@ -473,8 +473,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   void deduplicatedActiveBlobIsNeverTombstonedByUploadCleanup() {
     byte[] content = StorageIntegrationSupport.utf8("shared");
     StorageUploadDTO first = reserve("first.bin", "application/octet-stream", content);
-    UUID firstId = UUID.fromString(first.getId());
-    UUID blobId = UUID.fromString(complete(first, content, "application/octet-stream"));
+    Long firstId = Long.valueOf(first.getId());
+    Long blobId = Long.valueOf(complete(first, content, "application/octet-stream"));
     String originalKey = StorageObjectKeys.blobOriginal(blobId);
 
     // 第二个上传提交相同字节后复用同一个 ACTIVE Blob。
@@ -499,7 +499,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
         "sweeping unrelated records must never touch a live deduplicated blob");
 
     // 最后一个持有者释放后，blob 转 DELETING，清扫才登记并删除对象。
-    uploadService.delete(UUID.fromString(second.getId()));
+    uploadService.delete(Long.valueOf(second.getId()));
     assertEquals(1, uploadService.expireOnce());
     assertEquals(1, blobManager.sweepDeleting());
     assertFalse(s3Storage.hasObject(originalKey));
@@ -509,7 +509,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   /** 回滚的事务不得留下任何清理记录：登记与事实变更必须同生共死。 */
   @Test
   void rolledBackEnqueueLeavesNoRecord() {
-    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    String key = StorageObjectKeys.uploadOriginal(nextId());
     tx.executeWithoutResult(
         status -> {
           objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(10));
@@ -524,7 +524,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   void failedObjectDeleteKeepsRecordAndRetries() {
     byte[] content = StorageIntegrationSupport.utf8("retry");
     StorageUploadDTO pending = reserve("retry.bin", "application/octet-stream", content);
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
 
     backdateUpload(uploadId);
@@ -551,7 +551,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   void concurrentSweepsClaimEachRecordOnce() throws Exception {
     byte[] content = StorageIntegrationSupport.utf8("concurrent");
     StorageUploadDTO pending = reserve("concurrent.bin", "application/octet-stream", content);
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     backdateUpload(uploadId);
     assertEquals(1, uploadService.expireOnce());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
@@ -588,7 +588,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   void boundedBatchDrainsEveryDueRecord() {
     int total = StorageObjectCleanupService.MAX_CLEANUP_BATCH * 2 + 1;
     for (int index = 0; index < total; index++) {
-      String key = "blobs/" + UUID.randomUUID() + "/original";
+      String key = "blobs/" + nextId() + "/original";
       tx.executeWithoutResult(
           status -> objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(15)));
       s3Storage.putDirect(key, new byte[] {(byte) index}, "application/octet-stream");
@@ -628,7 +628,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
    */
   @Test
   void claimedNextAttemptIsAdvancedByTheDatabaseClockAndNeverReclaimedImmediately() {
-    String farKey = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    String farKey = StorageObjectKeys.uploadOriginal(nextId());
     tx.executeWithoutResult(
         status -> objectCleanupService.enqueueAfterDelay(farKey, Duration.ofDays(3)));
     s3Storage.putDirect(farKey, new byte[] {1}, "application/octet-stream");
@@ -657,7 +657,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   /** 没有活动事务时 enqueue 必须拒绝，否则会产生「事实已回滚、记录已提交」的伪清理证据。 */
   @Test
   void enqueueOutsideTransactionIsRejectedInsteadOfCreatingPhantomEvidence() {
-    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    String key = StorageObjectKeys.uploadOriginal(nextId());
     assertThrows(
         IllegalStateException.class,
         () -> objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(10)));
@@ -667,7 +667,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   /** 重试只作用于已存在的记录：未知 key 的 reschedule 不凭空造出清理证据。 */
   @Test
   void rescheduleOfAnUnknownKeyDoesNotCreateRecords() {
-    assertFalse(cleanupRepository.reschedule("blobs/" + UUID.randomUUID() + "/original", 1_000L));
+    assertFalse(cleanupRepository.reschedule("blobs/" + nextId() + "/original", 1_000L));
     assertEquals(0, cleanupRowCount());
   }
 
@@ -694,7 +694,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
                 new ByteArrayInputStream(content),
                 content.length));
 
-    UUID uploadId = staged.get().getId();
+    Long uploadId = staged.get().getId();
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
     String candidateKey = StorageObjectKeys.blobOriginal(staged.get().getCandidateBlobId());
     assertTrue(
@@ -734,19 +734,19 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   }
 
   private String complete(StorageUploadDTO pending, byte[] content, String contentType) {
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     s3Storage.putDirect(StorageObjectKeys.uploadOriginal(uploadId), content, contentType);
     return ((StorageUploadReadyDTO)
             uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)))
         .getBlobId();
   }
 
-  private UUID candidateBlobIdOf(UUID uploadId) {
+  private Long candidateBlobIdOf(Long uploadId) {
     return jdbc.queryForObject(
-        "select candidate_blob_id from storage_upload where id = ?", UUID.class, uploadId);
+        "select candidate_blob_id from storage_upload where id = ?", Long.class, uploadId);
   }
 
-  private void backdateUpload(UUID uploadId) {
+  private void backdateUpload(Long uploadId) {
     jdbc.update(
         "update storage_upload set created_at = current_timestamp - interval '2 days' where id = ?",
         uploadId);

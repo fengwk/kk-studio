@@ -150,10 +150,10 @@ function unknownTool(
   }
 }
 
-const IMAGE_BLOB_ID = 'blob-image'
-const UNKNOWN_BLOB_ID = 'blob-unknown'
+const IMAGE_FILE_TOKEN = '00000000-0000-0000-0000-000000000001'
+const UNKNOWN_FILE_TOKEN = '00000000-0000-0000-0000-000000000002'
 
-function readTool(id: string, blobId: string, name: string): {
+function readTool(id: string, fileToken: string, name: string): {
   call: ToolDialogueMessage
   result: ToolDialogueMessage
 } {
@@ -185,7 +185,7 @@ function readTool(id: string, blobId: string, name: string): {
           name,
           mime: '',
           data: '',
-          blobId,
+          fileToken,
         },
       }],
       toolCallId: id,
@@ -252,23 +252,23 @@ function bigImageDataUrl(): string {
  * 未知 blob 返回 text/plain，用于验证「只有图片默认展开」。
  */
 function createBlobResolver(delayMs: number, imageUrl: string) {
-  return async (blobId: string) => {
+  return async (fileToken: string) => {
     await new Promise((resolve) => setTimeout(resolve, delayMs))
-    if (blobId === IMAGE_BLOB_ID) {
+    if (fileToken === IMAGE_FILE_TOKEN) {
       return {
         original: imageUrl,
         preview: imageUrl,
         mediaType: 'image/png',
       }
     }
-    if (blobId === UNKNOWN_BLOB_ID) {
+    if (fileToken === UNKNOWN_FILE_TOKEN) {
       return {
         original: 'https://example.invalid/unknown.txt',
         preview: null,
         mediaType: 'text/plain',
       }
     }
-    throw new Error(`unknown blob ${blobId}`)
+    throw new Error('unknown file')
   }
 }
 
@@ -378,7 +378,7 @@ const toolCardHarness = {
   task() {
     const argumentsValue = JSON.stringify({
       subagent_type: 'Explorer', max_turns: 4,
-      thread_id: '00000000-0000-4000-8000-000000000004',
+      thread_id: '4',
       prompt: 'Keep this user text: Thread ID user-owned-marker',
     })
     publish({
@@ -393,7 +393,7 @@ const toolCardHarness = {
           details: {
             kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-            threadId: '00000000-0000-4000-8000-000000000005',
+            threadId: '5',
           },
           contents: [{ type: 'text', text: 'Subagent report.' }],
         },
@@ -478,7 +478,7 @@ const toolCardHarness = {
   /** 流式期间追加一张新的 read 图片卡片：解析完成后默认预览，布局确实增大。 */
   addImageMid(lines: number) {
     const read = readTextTool('call-read-text')
-    const image = readTool('call-read-late', IMAGE_BLOB_ID, 'late.png')
+    const image = readTool('call-read-late', IMAGE_FILE_TOKEN, 'late.png')
     publish({
       messages: [
         ...filler(8),
@@ -618,7 +618,7 @@ const toolCardHarness = {
    * 卡片之后保留足量内容，让「恢复到中段阅读位置」真的远离底部。
    */
   readImage() {
-    const tool = readTool('call-read-image', IMAGE_BLOB_ID, 'shot.png')
+    const tool = readTool('call-read-image', IMAGE_FILE_TOKEN, 'shot.png')
     publish({
       messages: [...filler(3), tool.call, tool.result, ...filler(11)],
       streaming: false,
@@ -626,7 +626,7 @@ const toolCardHarness = {
   },
   /** 空闲时追加一张 read 卡片：未知 MIME blob。 */
   readUnknown() {
-    const tool = readTool('call-read-unknown', UNKNOWN_BLOB_ID, 'result.bin')
+    const tool = readTool('call-read-unknown', UNKNOWN_FILE_TOKEN, 'result.bin')
     publish({
       messages: [...filler(3), tool.call, tool.result, ...filler(11)],
       streaming: false,

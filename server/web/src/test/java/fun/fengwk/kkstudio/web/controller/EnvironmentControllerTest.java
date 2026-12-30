@@ -50,12 +50,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Standalone HTTP contract tests for the owner-scoped Environment routes and bind redemption. */
 class EnvironmentControllerTest {
-  private static final UUID OWNER = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long OWNER = 9007199254741213L;
+  private static final Long ENV_ID = 9007199254741214L;
   private EnvironmentService environmentService;
   private MockMvc mockMvc;
 

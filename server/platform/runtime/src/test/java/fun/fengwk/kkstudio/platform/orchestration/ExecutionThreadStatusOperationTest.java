@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -10,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -28,25 +31,27 @@ import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 class ExecutionThreadStatusOperationTest {
   private static final JsonMapper JSON = JsonMapper.builder().build();
-  private static final UUID ACTOR = UUID.randomUUID();
-  private static final UUID SPACE = UUID.randomUUID();
-  private static final UUID SESSION = UUID.randomUUID();
-  private static final UUID ROOT = UUID.randomUUID();
-  private static final UUID HEAD = UUID.randomUUID();
-  private static final UUID ENV = UUID.randomUUID();
+  private static final Long ACTOR = nextId();
+  private static final Long SPACE = nextId();
+  private static final Long SESSION = nextId();
+  private static final Long ROOT = nextId();
+  private static final Long HEAD = nextId();
+  private static final Long ENV = nextId();
 
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final ExecutionThreadStatusOperation operation =
       new ExecutionThreadStatusOperation(
-          new ExecutionSessionHistory(runtimes, access), runtimes, JSON);
+          new ExecutionSessionHistory(runtimes, access),
+          runtimes,
+          JSON,
+          mock(JdbcClient.class, RETURNS_DEEP_STUBS));
   private final Execution execution =
-      new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work");
+      new Execution(nextId(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work", null);
   private final Placement placement = new Placement(SPACE, ENV, "/work");
 
   @Test
@@ -57,27 +62,39 @@ class ExecutionThreadStatusOperationTest {
     when(runtime.findThreadState(ROOT)).thenReturn(Optional.of(thread));
     TurnIdentity active =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextId(),
             ACTOR,
             SPACE,
-            new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
+            new TurnIdentity.AgentRef(nextId(), ACTOR, "builtin"),
             new TurnIdentity.Placement(ENV, ACTOR, "/work"),
             List.of(),
             1L);
 
     for (ThreadRuntimeStatus state : ThreadRuntimeStatus.values()) {
       when(runtime.getThreadStatuses(List.of(ROOT)))
-          .thenReturn(List.of(new ThreadStatus(thread, state, active)));
-      var result = operation.execute(execution, List.of("--thread", ROOT.toString()));
+          .thenReturn(
+              List.of(
+                  new ThreadStatus(
+                      thread, state, state == ThreadRuntimeStatus.WAITING ? null : active)));
+      var result = operation.execute(execution, List.of(ROOT.toString()));
 
       assertThat(result.hasResultJson()).isTrue();
       var node = JSON.readTree(result.getResultJson());
+      assertThat(node.path("threadId").isString()).isTrue();
       assertThat(node.path("threadId").asString()).isEqualTo(ROOT.toString());
       assertThat(node.path("sessionId").asString()).isEqualTo(SESSION.toString());
       assertThat(node.path("status").asString()).isEqualTo(state.name());
       assertThat(node.path("headEntryId").asString()).isEqualTo(HEAD.toString());
-      assertThat(node.path("activeControlId").asString()).isEqualTo(active.controlId().toString());
-      assertThat(node.path("activeControlId").asString()).isNotEqualTo(HEAD.toString());
+      if (state == ThreadRuntimeStatus.IDLE || state == ThreadRuntimeStatus.WAITING) {
+        assertThat(node.path("activeControlId").isNull()).isTrue();
+        assertThat(node.path("agent").isNull()).isTrue();
+        assertThat(node.path("waiting").isNull()).isTrue();
+      } else {
+        assertThat(node.path("activeControlId").asString())
+            .isEqualTo(active.controlId().toString());
+        assertThat(node.path("agent").path("id").asString())
+            .isEqualTo(active.agent().agentId().toString());
+      }
       assertThat(node.has("activeTurnId")).isFalse();
       assertThat(node.path("version").asLong()).isEqualTo(thread.version());
       assertThat(node.path("updatedAt").isString()).isTrue();
@@ -107,29 +124,25 @@ class ExecutionThreadStatusOperationTest {
   @Test
   void hidesInternalForeignSpaceAndMissingThreads() {
     when(runtimes.getObject()).thenReturn(runtime);
-    UUID subId = UUID.randomUUID();
-    ThreadState sub = thread(subId, SESSION, ROOT, ThreadKind.SUBAGENT, UUID.randomUUID());
+    Long subId = nextId();
+    ThreadState sub = thread(subId, SESSION, ROOT, ThreadKind.SUBAGENT, nextId());
     when(runtime.findThreadState(subId)).thenReturn(Optional.of(sub));
-    UUID foreign = UUID.randomUUID();
-    ThreadState other =
-        thread(foreign, UUID.randomUUID(), null, ThreadKind.USER, UUID.randomUUID());
+    Long foreign = nextId();
+    ThreadState other = thread(foreign, nextId(), null, ThreadKind.USER, nextId());
     when(runtime.findThreadState(foreign)).thenReturn(Optional.of(other));
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
     when(access.visiblePlacement(ACTOR, other.sessionId()))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV, "/work")));
+        .thenReturn(Optional.of(new Placement(nextId(), ENV, "/work")));
 
     var catalog = mock(HarnessResponseCatalog.class);
     var history =
         new ExecutionSessionHistoryOperation(
             new ExecutionSessionHistory(runtimes, access), catalog, JSON);
-    UUID revoked = UUID.randomUUID();
+    Long revoked = nextId();
     when(runtime.findThreadState(revoked))
-        .thenReturn(
-            Optional.of(
-                thread(revoked, UUID.randomUUID(), null, ThreadKind.USER, UUID.randomUUID())));
-    for (UUID hidden : List.of(subId, foreign, revoked, UUID.randomUUID())) {
-      assertThat(
-              operation.execute(execution, List.of("--thread", hidden.toString())).getErrorCode())
+        .thenReturn(Optional.of(thread(revoked, nextId(), null, ThreadKind.USER, nextId())));
+    for (Long hidden : List.of(subId, foreign, revoked, nextId())) {
+      assertThat(operation.execute(execution, List.of(hidden.toString())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       var response = history.execute(execution, List.of("--thread", hidden.toString()));
       assertThat(response.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
@@ -154,9 +167,12 @@ class ExecutionThreadStatusOperationTest {
     for (List<String> bad :
         List.of(
             List.of("--thread"),
-            List.of("--thread", "not-a-uuid"),
-            List.of(ROOT.toString()),
-            List.of("--cursor", UUID.randomUUID().toString()),
+            List.of("--thread", "not-an-id"),
+            List.of("01"),
+            List.of("0"),
+            List.of("9223372036854775808"),
+            List.of("--thread", ROOT.toString()),
+            List.of("--cursor", nextId().toString()),
             List.of("--thread", ROOT.toString(), "--thread", ROOT.toString()))) {
       assertThat(operation.execute(execution, bad).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
@@ -165,7 +181,7 @@ class ExecutionThreadStatusOperationTest {
   }
 
   private static ThreadState thread(
-      UUID id, UUID session, UUID parent, ThreadKind kind, UUID head) {
+      Long id, Long session, Long parent, ThreadKind kind, Long head) {
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     return new ThreadState(
         id,

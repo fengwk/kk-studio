@@ -28,7 +28,7 @@ function makeThread(overrides: Partial<HarnessThreadDTO> = {}): HarnessThreadDTO
       driver: 'builtin',
       execution: {
         driver: 'builtin',
-        settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+        settings: { modelId: '286349917998447377', variant: 'default' },
         modelName: 'test-model',
       },
       modelName: 'test-model',

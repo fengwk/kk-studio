@@ -12,8 +12,7 @@ import java.util.Objects;
  * <p>只存在两种真实形态，绝不接受混合三元组，也不靠 {@code region} 反推种类：
  *
  * <ul>
- *   <li>{@link PluginCredentialKind#DEEP_LINK} 交互凭据：{@code region}、{@code expiresAt}、{@code
- *       nextRefreshAt} 全部存在；
+ *   <li>{@link PluginCredentialKind#INTERACTIVE} 交互凭据可按协议携带区域、过期时间和刷新时间；
  *   <li>{@link PluginCredentialKind#STATIC_KEY} 静态密钥：三者全部为 {@code null}，没有 region、过期或自动刷新。
  * </ul>
  *
@@ -44,11 +43,11 @@ public record PluginCredentialMaterial(
             "static key material must not carry region, expiresAt or nextRefreshAt");
       }
     } else {
-      if (region == null || expiresAt == null || nextRefreshAt == null) {
-        throw new IllegalArgumentException(
-            "deep link material must carry region, expiresAt and nextRefreshAt together");
+      if (nextRefreshAt != null && expiresAt == null) {
+        throw new IllegalArgumentException("scheduled refresh requires an expiry");
       }
-      if (region.isBlank() || !region.equals(region.strip()) || region.length() > 64) {
+      if (region != null
+          && (region.isBlank() || !region.equals(region.strip()) || region.length() > 64)) {
         throw new IllegalArgumentException(
             "region must not be blank, padded or over 64 characters");
       }
@@ -65,20 +64,21 @@ public record PluginCredentialMaterial(
 
   /** 该材料是否为交互凭据（由认证策略种类决定，而非 region 是否非空）。 */
   public boolean interactive() {
-    return kind == PluginCredentialKind.DEEP_LINK;
+    return kind == PluginCredentialKind.INTERACTIVE;
   }
 
   /** 凭据是否可用于指定 region 的交互登录或刷新：DeepLink 策略、region 与目标一致且属于声明候选、未过期且下次刷新时刻未早于 {@code now}。 */
   public boolean usable(PluginAuthSpec authSpec, String expectedRegion, Instant now) {
     Objects.requireNonNull(authSpec, "authSpec");
     Objects.requireNonNull(now, "now");
-    if (!(authSpec instanceof PluginAuthSpec.DeepLink deepLink)
-        || kind != PluginCredentialKind.DEEP_LINK
-        || !region.equals(expectedRegion)
+    if (!(authSpec instanceof PluginAuthSpec.Interactive deepLink)
+        || kind != PluginCredentialKind.INTERACTIVE
+        || !Objects.equals(region, expectedRegion)
         || !deepLink.acceptsRegion(region)) {
       return false;
     }
-    return expiresAt.isAfter(now) && !nextRefreshAt.isBefore(now);
+    return (expiresAt == null || expiresAt.isAfter(now))
+        && (nextRefreshAt == null || !nextRefreshAt.isBefore(now));
   }
 
   @Override

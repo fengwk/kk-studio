@@ -44,13 +44,13 @@ const tempUpload: TempAttachmentUpload = async (operationId, file, onProgress, s
     await new Promise<void>((resolve) => {
       window.completeProgressTempUpload = resolve
     })
-    return { receiptId: '00000000-0000-0000-0000-000000000001', route: 'P2P' }
+    return { receiptId: '1', route: 'P2P' }
   }
   if (file.name === 'offline.txt') {
     if (reconcile) {
       onRoute?.('Relay')
       onProgress(1)
-      return { receiptId: '00000000-0000-0000-0000-000000000003', route: 'Relay' }
+      return { receiptId: '3', route: 'Relay' }
     }
     throw new TempFileError('OFFLINE')
   }
@@ -59,7 +59,7 @@ const tempUpload: TempAttachmentUpload = async (operationId, file, onProgress, s
   }
   if (file.name === 'preview.svg') {
     onRoute?.('Relay')
-    return { receiptId: '00000000-0000-0000-0000-000000000002', route: 'Relay' }
+    return { receiptId: '2', route: 'Relay' }
   }
   throw new Error(`Unexpected test file: ${file.name}`)
 }

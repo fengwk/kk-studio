@@ -11,7 +11,7 @@ import (
 
 func TestCodec_PayloadRoundtrip(t *testing.T) {
 	// A zero-folder view summary carries the optional directory the managed runtime omits.
-	e := testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: []*IdeViewSummary{{ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("/managed/view.code-workspace"), State: IdeViewState_OPEN}}}})
+	e := testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: []*IdeViewSummary{{ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("/managed/view.code-workspace"), State: IdeViewState_OPEN}}}})
 	data, err := proto.Marshal(e)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestCodec_GoldenEncode(t *testing.T) {
 				}
 				t.Fatalf("validate/encode: %v", err)
 			}
-			if !bytes.Equal(encoded, data[name]) {
+			if !bytes.Equal(encoded, goEnvelopeGolden(t, data[name])) {
 				t.Fatal("encoded bytes differ")
 			}
 		})

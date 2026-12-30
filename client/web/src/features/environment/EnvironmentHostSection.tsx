@@ -30,7 +30,7 @@ export function EnvironmentHostSection({ environment }: EnvironmentHostSectionPr
 
       <div className="env-host-grid">
         <div className="env-host-meta-card">
-          <span className="lbl">UUID</span>
+          <span className="lbl">ID</span>
           <Mono className="val">{environment.id}</Mono>
         </div>
         <div className="env-host-meta-card">

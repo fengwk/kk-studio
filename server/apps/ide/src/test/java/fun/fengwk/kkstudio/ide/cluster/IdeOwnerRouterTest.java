@@ -61,9 +61,8 @@ import java.util.concurrent.CompletableFuture;
 class IdeOwnerRouterTest {
 
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), StudioRole.USER);
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+      new StudioPrincipal(9007199254740994L, StudioRole.USER);
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID NODE_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID NODE_B = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final String VIEW = "11111111-2222-3333-4444-555555555555";
@@ -388,13 +387,13 @@ class IdeOwnerRouterTest {
         EnvironmentId environmentId,
         UUID viewId,
         UUID claimId,
-        UUID userId) {
+        Long userId) {
       return true;
     }
 
     @Override
     public Optional<Proofs> activeBoundProofs(
-        UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
+        UUID eventNodeId, UUID connectionId, UUID browserSessionId, Long userId) {
       return Optional.empty();
     }
   }

@@ -1,8 +1,9 @@
 package fun.fengwk.kkstudio.harness.environment.capability;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 发给本地或远端 Environment Capability 的单次执行请求。
@@ -66,11 +67,11 @@ public record EnvironmentCapabilityExecutionRequest(
   }
 
   /** Frozen execution identity vouched for by Studio on the authenticated control stream. */
-  public record Execution(UUID executionId, UUID controlId, String cwd) {
+  public record Execution(Long executionId, Long controlId, String cwd) {
 
     public Execution {
-      Objects.requireNonNull(executionId, "executionId");
-      Objects.requireNonNull(controlId, "controlId");
+      DecimalLongs.requirePositive(executionId, "executionId");
+      DecimalLongs.requirePositive(controlId, "controlId");
       Objects.requireNonNull(cwd, "cwd");
     }
   }

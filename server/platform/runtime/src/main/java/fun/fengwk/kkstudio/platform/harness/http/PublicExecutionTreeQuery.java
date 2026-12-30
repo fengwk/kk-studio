@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.List;
-import java.util.UUID;
 
 /** The single Platform projection boundary for publicly addressable execution trees. */
 public final class PublicExecutionTreeQuery {
@@ -14,7 +13,7 @@ public final class PublicExecutionTreeQuery {
   private PublicExecutionTreeQuery() {}
 
   /** Resolves a target, rejects a private target as not found, and removes private descendants. */
-  public static List<ThreadTreeNode> get(HarnessRuntime runtime, UUID targetThreadId) {
+  public static List<ThreadTreeNode> get(HarnessRuntime runtime, Long targetThreadId) {
     List<ThreadTreeNode> nodes = runtime.getThreadTree(targetThreadId);
     if (nodes.stream()
         .anyMatch(

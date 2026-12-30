@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
@@ -76,7 +77,7 @@ final class AgentMessageContentJsonCodec {
   private static final Set<String> RESOURCE_FIELDS =
       orderedSet(
           "type",
-          "blobId",
+          "fileToken",
           "name",
           "totalBytes",
           "totalLines",
@@ -144,7 +145,7 @@ final class AgentMessageContentJsonCodec {
       }
       case ResourceMessageContent value -> {
         node.put("type", "resource");
-        node.put("blobId", value.blobId().toString());
+        node.put("fileToken", value.fileToken().toString());
         node.put("name", value.name());
         node.put("totalBytes", value.totalBytes());
         node.put("totalLines", value.totalLines());
@@ -180,7 +181,7 @@ final class AgentMessageContentJsonCodec {
       case "temp_file" -> {
         requireFields(node, orderedSet("type", "receiptId", "name", "relativePath"), "content");
         yield new TempFileMessageContent(
-            Uuids.parseCanonical(
+            DecimalLongs.parsePositive(
                 JsonCodecSupport.requiredNonBlankText(node, "receiptId", "content"),
                 "content.receiptId"),
             JsonCodecSupport.requiredNonBlankText(node, "name", "content"),
@@ -245,7 +246,7 @@ final class AgentMessageContentJsonCodec {
       case "resource" -> {
         requireFields(node, RESOURCE_FIELDS, "content");
         yield new ResourceMessageContent(
-            canonicalUuid(node, "blobId", "content"),
+            canonicalUuid(node, "fileToken", "content"),
             JsonCodecSupport.nullableText(node, "name", "content"),
             nullableLong(node, "totalBytes", "content"),
             nullableLong(node, "totalLines", "content"),

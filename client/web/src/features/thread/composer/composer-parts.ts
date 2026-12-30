@@ -1,10 +1,11 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import type {
   HarnessUserMessageContentDTO,
   ImageInputTier,
 } from '@/shared/api/contracts/ai-runtime'
 
 export type { ImageInputTier }
-import { createUuid } from '@/shared/lib/uuid'
+import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 
 /**
  * Composer 草稿的 ordered parts 模型。
@@ -25,7 +26,7 @@ export type ComposerPart =
   | {
       type: 'resource'
       partId: string
-      blobId: string
+      fileToken: string
       name: string
       preview?: string
       imageTier?: ImageInputTier
@@ -54,7 +55,7 @@ export function createAttachmentPart(
 }
 
 export function createResourcePart(
-  blobId: string,
+  fileToken: string,
   name: string,
   preview?: string,
   imageTier?: ImageInputTier,
@@ -62,7 +63,7 @@ export function createResourcePart(
   return {
     type: 'resource',
     partId: createPartId(),
-    blobId,
+    fileToken,
     name,
     ...(preview !== undefined ? { preview } : {}),
     ...(imageTier ? { imageTier } : {}),
@@ -161,7 +162,7 @@ export function partsKey(parts: ComposerPart[]): string {
       if (part.type === 'attachment') {
         return ['a', part.localId, part.filename, part.partId]
       }
-      return ['r', part.blobId, part.name, part.preview ?? null, part.imageTier ?? null, part.partId]
+      return ['r', part.fileToken, part.name, part.preview ?? null, part.imageTier ?? null, part.partId]
     }),
   )
 }
@@ -191,14 +192,15 @@ export function partsToMessageContents(parts: ComposerPart[]): HarnessUserMessag
       return { type: 'TEXT', text: part.text }
     }
     if (part.type === 'attachment') {
-      if (!part.tempReceiptId) {
-        throw new Error(`Attachment part ${part.localId} is missing tempReceiptId`)
+      if (!isCanonicalPositiveSigned64(part.tempReceiptId)) {
+        throw new Error('Missing or invalid tempReceiptId')
       }
       return { type: 'TEMP_ATTACHMENT', receiptId: part.tempReceiptId }
     }
+    if (!isCanonicalUuid(part.fileToken)) throw new Error('Invalid file token')
     return {
       type: 'RESOURCE',
-      blobId: part.blobId,
+      fileToken: part.fileToken,
       name: part.name,
       ...(part.preview !== undefined ? { preview: part.preview } : {}),
       ...(part.imageTier ? { imageTier: part.imageTier } : {}),

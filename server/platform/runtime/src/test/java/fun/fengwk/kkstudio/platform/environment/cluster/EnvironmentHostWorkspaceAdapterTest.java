@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonInstanceMismatchException;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -58,9 +59,9 @@ import java.util.function.Supplier;
 class EnvironmentHostWorkspaceAdapterTest {
 
   private static final HostStamp STAMP =
-      new HostStamp(EnvironmentId.of(UUID.randomUUID()), UUID.randomUUID());
-  private static final UUID SESSION = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
-  private static final UUID THREAD = UUID.fromString("11111111-2222-4333-8444-555555555555");
+      new HostStamp(EnvironmentId.of(TestIds.id(18)), UUID.randomUUID());
+  private static final Long SESSION = TestIds.id(147);
+  private static final Long THREAD = TestIds.id(148);
   private static final UUID OPERATION = UUID.fromString("99999999-8888-4777-8666-555555555555");
   private static final UUID TICKET = UUID.fromString("aaaaaaaa-6666-4555-8444-333333333333");
   private static final String COMMIT_A = "a".repeat(40);

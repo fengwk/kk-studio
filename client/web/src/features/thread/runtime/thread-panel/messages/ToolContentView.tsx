@@ -5,7 +5,6 @@ import {
   formatToolAttachmentFallback,
   getToolAttachmentHref,
   getToolAttachmentLabel,
-  isPreviewableAttachment,
   toToolAttachmentSrc,
 } from '@/features/thread/runtime/thread-panel/tool-attachments'
 import { formatJsonContent } from '@/features/thread/runtime/thread-timeline/content-utils'
@@ -58,7 +57,7 @@ function ToolContentItem({ content }: { content: ToolContent }) {
 
 function contentKey(content: ToolContent, index: number): string {
   if (content.type === 'resource') {
-    return `resource:${content.attachment.blobId ?? content.attachment.name}:${index}`
+    return `resource:${content.attachment.fileToken ?? content.attachment.name}:${index}`
   }
   return `${content.type}:${index}`
 }
@@ -71,7 +70,7 @@ function contentKey(content: ToolContent, index: number): string {
 function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
   const { t } = useI18n()
   const preview = attachment.preview?.trim()
-  if (attachment.blobId) {
+  if (attachment.fileToken || attachment.data.startsWith('resource://files/')) {
     return (
       <div className="thread-tool-resource is-blob">
         <ResourceAttachmentChip attachment={attachment} />
@@ -89,7 +88,7 @@ function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
   const src = toToolAttachmentSrc(attachment)
   const href = getToolAttachmentHref(attachment)
   const label = getToolAttachmentLabel(attachment)
-  const previewable = src != null && isPreviewableAttachment(attachment)
+  const previewable = src != null && attachment.type !== 'file'
   if (previewable && src && (attachment.type === 'image' || attachment.type === 'video')) {
     return (
       <div className="thread-tool-resource">
@@ -108,7 +107,7 @@ function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
       {previewable && src && attachment.type === 'audio' ? (
         <audio controls src={src} aria-label={label} />
       ) : null}
-      {!previewable ? (
+      {!previewable && (preview || src == null) ? (
         <div className="thread-tool-attachment-uri">
           {preview ? (
             // ResourceMessageContent.preview 是文本摘录，不是媒体 URL。
@@ -119,7 +118,7 @@ function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
               {preview}
             </ToolOutputViewport>
           ) : null}
-          <span className="thread-tool-attachment-uri-text">{attachment.data}</span>
+          {src == null && <span className="thread-tool-attachment-uri-text">{attachment.data}</span>}
         </div>
       ) : null}
       {href ? (

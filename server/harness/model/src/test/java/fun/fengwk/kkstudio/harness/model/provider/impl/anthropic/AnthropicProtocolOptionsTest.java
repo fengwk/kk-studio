@@ -229,7 +229,7 @@ class AnthropicProtocolOptionsTest {
             1024,
             List.of(userMsg()),
             List.of(runtimeTool),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "aff"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741000L));
 
     JsonNode tools = wire(encoder.encode(request, descriptor)).path("tools");
 
@@ -403,8 +403,8 @@ class AnthropicProtocolOptionsTest {
 
   private static ModelDescriptor reasoningModel() {
     return new ModelDescriptor(
-        "test-anthropic",
-        "claude-3-5-sonnet",
+        9007199254741002L,
+        9007199254741002L,
         "claude-3-5-sonnet",
         Set.of(ModelInputModality.TEXT),
         true,

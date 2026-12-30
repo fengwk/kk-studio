@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
@@ -58,8 +59,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.work.WorkNotifications;
 
@@ -114,11 +115,12 @@ public class HarnessRuntimeConfiguration {
       PlatformTransactionManager transactionManager,
       NotificationBus notificationBus,
       List<PostgresqlDriverStorageFactory> driverFactories,
-      WorkspaceCheckpointHook checkpointHook) {
+      WorkspaceCheckpointHook checkpointHook,
+      IdGenerator idGenerator) {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         transactionManager,
-        UUID::randomUUID,
+        idGenerator,
         notificationBus,
         driverFactories,
         checkpointHook);
@@ -146,6 +148,7 @@ public class HarnessRuntimeConfiguration {
       RealtimeEventSink realtime,
       LocalLaunchPreparation preparation,
       EnvironmentDaemonServer daemon,
+      HarnessExecutionLookup ownership,
       ObjectProvider<DriverRegistry> drivers,
       Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
       @Qualifier("harnessProcessorScheduler") ScheduledExecutorService scheduler,
@@ -154,7 +157,7 @@ public class HarnessRuntimeConfiguration {
         store,
         nodeInstanceId,
         realtime,
-        new DaemonLocalTurnGateway(daemon::localTurn),
+        new DaemonLocalTurnGateway(daemon::localTurn, ownership),
         preparation,
         drivers::getObject,
         processorLeaseConfigProvider,
@@ -162,17 +165,17 @@ public class HarnessRuntimeConfiguration {
         heartbeatWorker);
   }
 
-  /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
+  /** Plugin 资源端口需要 正式文件凭据与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
   @Bean
   @DependsOn("systemProxySelector")
   public PluginResourceGateway pluginResourceGateway(
-      SessionBlobRefManager sessionBlobRefManager,
+      StorageFileGrants storageFileGrants,
       StorageBlobManager storageBlobManager,
       StorageUploadService storageUploadService,
       PluginProperties properties,
       OutboundDestinationResolver destinationResolver) {
     return new StoragePluginResourceGateway(
-        sessionBlobRefManager,
+        storageFileGrants,
         storageBlobManager,
         storageUploadService,
         properties,

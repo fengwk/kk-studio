@@ -23,7 +23,7 @@ type startAttempt struct {
 	frozen       [32]byte
 	compact      bool
 	allowLaunch  bool
-	id           string
+	id           int64
 	matchesRoute bool
 	launchPlan   Plan
 	held         inputs
@@ -37,7 +37,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	req := &startAttempt{
 		ctx: ctx, route: route, out: out, plan: start.GetPlan(), auth: auth,
 		frozen: digest(start), compact: compact, allowLaunch: allowLaunch,
-		id: out.RunId, matchesRoute: auth != nil && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation,
+		id: out.GetRunId(), matchesRoute: auth != nil && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation,
 	}
 	if compact {
 		req.frozen = sha256.Sum256(append(req.frozen[:], 1))
@@ -191,7 +191,7 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 	if req.prepareErr != nil {
 		return s.rejectStart(req, "HANDOFF_UNAVAILABLE")
 	}
-	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, ControlID: req.auth.ControlId, CWD: req.plan.GetCwd()})
+	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, ControlID: req.auth.ControlId, EnvironmentOwner: req.auth.EnvironmentOwner, CWD: req.plan.GetCwd()})
 	if err != nil {
 		return s.rejectStart(req, "INVALID_PLAN")
 	}
@@ -213,7 +213,7 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 	return req.out
 }
 
-func (s *Service) launch(id string, r *journalRecord, plan Plan, compact bool, handle string, live *liveTurn) {
+func (s *Service) launch(id int64, r *journalRecord, plan Plan, compact bool, handle string, live *liveTurn) {
 	revoke := live.revoke
 	readyClosed := false
 	finished := false
@@ -225,7 +225,7 @@ func (s *Service) launch(id string, r *journalRecord, plan Plan, compact bool, h
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			slog.Error("Local turn launcher panicked", "nativeExecutionId", id, "panic", recovered)
+			slog.Error("Local turn launcher panicked", "runId", id, "panic", recovered)
 			revoke()
 			closeReady()
 			if !finished {

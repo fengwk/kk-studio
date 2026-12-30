@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import type { ComponentType } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
@@ -16,11 +17,9 @@ export type PaneTarget =
   | { kind: 'vscode'; environmentId: string; viewId: string }
 
 export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'empty' }>
+export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null, placement?: 'beside') => void
 
 type PaneTargetKind = PaneTarget['kind']
-
-/** Where an IDE view is shown: the focused pane, another pane, or no pane of this page. */
-export type IdePaneLocation = (environmentId: string, viewId: string) => 'current' | 'other' | undefined
 
 export function isPaneTarget(value: unknown): value is PaneTarget {
   if (!isRecord(value)) return false
@@ -28,10 +27,10 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
     case 'empty':
       return hasExactKeys(value, ['kind'])
     case 'thread':
-      return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalUuid(value.threadId)
+      return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalPositiveSigned64(value.threadId)
     case 'vscode':
       return hasExactKeys(value, ['kind', 'environmentId', 'viewId'])
-        && isCanonicalUuid(value.environmentId) && isCanonicalUuid(value.viewId)
+        && isCanonicalPositiveSigned64(value.environmentId) && isCanonicalUuid(value.viewId)
     default:
       return false
   }

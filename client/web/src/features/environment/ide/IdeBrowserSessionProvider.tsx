@@ -6,9 +6,10 @@ import { initializeIdeSession, type IdeSessionStorage } from './ide-session-stat
 // A route remount in this document must not re-probe an identity already used on its event socket.
 const documentSessions = new Map<string, string>()
 
-export function IdeBrowserSessionProvider({ children, userId, storage }: PropsWithChildren<{
+export function IdeBrowserSessionProvider({ children, userId, storage, onClone }: PropsWithChildren<{
   userId: string
   storage?: IdeSessionStorage
+  onClone?: () => void
 }>) {
   const [initial] = useState(() => {
     const snapshot = initializeIdeSession(userId, storage)
@@ -21,7 +22,10 @@ export function IdeBrowserSessionProvider({ children, userId, storage }: PropsWi
   }, [])
   const session = useIdeBrowserSession({
     userId, initial, storage,
-    onClone: id => { documentSessions.set(userId, id) },
+    onClone: id => {
+      onClone?.()
+      documentSessions.set(userId, id)
+    },
     onSuspend: () => lifecycle.current?.suspend(),
     onRestore: id => {
       documentSessions.set(userId, id)

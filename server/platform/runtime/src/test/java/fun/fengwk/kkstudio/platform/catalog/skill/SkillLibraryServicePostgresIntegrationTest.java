@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.SkillLibraryService;
 import fun.fengwk.kkstudio.platform.catalog.skill.FixtureSkillSource.Read;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Candidate;
@@ -44,7 +45,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -74,7 +74,7 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
   // 引用计数断言需要保留已释放的行，因此停用后台回收。
   @MockitoBean private StorageMaintenance storageMaintenance;
 
-  private UUID owner;
+  private Long owner;
 
   @BeforeEach
   void setUp() {
@@ -94,8 +94,8 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
   void updatesEverySelectedSkillTogetherAndKeepsOnlyTheCurrentPackage() {
     source.publish(REPOSITORY, COMMIT_1, skill("a", "alpha", "a1"), skill("b", "beta", "b1"));
     SkillRepositoryDTO created = create(REPOSITORY, COMMIT_1, "a", "b");
-    UUID oldA = blobOf("alpha");
-    UUID sameB = blobOf("beta");
+    Long oldA = blobOf("alpha");
+    Long sameB = blobOf("beta");
     assertThat(created.version()).isZero();
     assertThat(created.accessToken().configured()).isFalse();
     assertThat(refCount(oldA)).isEqualTo(1);
@@ -247,7 +247,7 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
   void anotherUserCannotSeeOrChangeTheRepository() {
     source.publish(REPOSITORY, COMMIT_1, skill("a", "alpha", "a1"));
     SkillRepositoryDTO mine = create(REPOSITORY, COMMIT_1, "a");
-    UUID other = StorageIntegrationSupport.createOwner(jdbc);
+    Long other = StorageIntegrationSupport.createOwner(jdbc);
     source.reads.clear();
 
     assertThat(service.list(other)).isEmpty();
@@ -274,9 +274,9 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
         skill("b", "beta", "b1"),
         skill("c", "gamma", "c1"));
     SkillRepositoryDTO created = create(REPOSITORY, COMMIT_1, "a", "b", "c");
-    UUID first = agent("first");
-    UUID second = agent("second");
-    UUID unaffected = agent("unaffected");
+    Long first = agent("first");
+    Long second = agent("second");
+    Long unaffected = agent("unaffected");
     useSkills(first, idOf(created, "a"), idOf(created, "b"), idOf(created, "c"));
     useSkills(unaffected, idOf(created, "a"));
     source.publish(REPOSITORY, COMMIT_2, skill("a", "alpha", "a2"), skill("c", "gamma", "c1"));
@@ -326,7 +326,7 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
                     List.of("a", "c"),
                     removal(created, "b", first, second, unaffected))));
 
-    UUID betaBlob = blobOf("beta");
+    Long betaBlob = blobOf("beta");
     service.save(
         owner, update(created, COMMIT_2, List.of("a", "c"), removal(created, "b", first, second)));
     assertThat(skillsOf(first)).containsExactly(idOf(created, "a"), idOf(created, "c"));
@@ -369,9 +369,9 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
   void emptySelectionDeletesTheRepositoryWithoutReadingUpstream() {
     source.publish(REPOSITORY, COMMIT_1, skill("a", "alpha", "a1"));
     SkillRepositoryDTO created = create(REPOSITORY, COMMIT_1, "a");
-    UUID agent = agent("user");
+    Long agent = agent("user");
     useSkills(agent, idOf(created, "a"));
-    UUID blob = blobOf("alpha");
+    Long blob = blobOf("alpha");
     source.reset();
     events.received.clear();
 
@@ -477,7 +477,7 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
   void deletionWaitsForAnInFlightReferenceAndThenRejects() throws Exception {
     source.publish(REPOSITORY, COMMIT_1, skill("a", "alpha", "a1"));
     SkillRepositoryDTO created = create(REPOSITORY, COMMIT_1, "a");
-    UUID agent = agent("late");
+    Long agent = agent("late");
     CountDownLatch referenced = new CountDownLatch(1);
     CountDownLatch commit = new CountDownLatch(1);
 
@@ -534,16 +534,16 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
         current.id(), null, null, null, commit, current.version(), paths, List.of(removals));
   }
 
-  private static SkillRepositoryPreviewRequestDTO check(UUID repositoryId) {
+  private static SkillRepositoryPreviewRequestDTO check(Long repositoryId) {
     return new SkillRepositoryPreviewRequestDTO(repositoryId, null, null, null);
   }
 
   private static SkillRemovalConfirmationDTO removal(
-      SkillRepositoryDTO repository, String path, UUID... agents) {
+      SkillRepositoryDTO repository, String path, Long... agents) {
     return new SkillRemovalConfirmationDTO(idOf(repository, path), List.of(agents));
   }
 
-  private static UUID idOf(SkillRepositoryDTO repository, String path) {
+  private static Long idOf(SkillRepositoryDTO repository, String path) {
     return repository.skills().stream()
         .filter(skill -> skill.path().equals(path))
         .findFirst()
@@ -564,14 +564,14 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
     }
   }
 
-  private UUID agent(String name) {
-    UUID environment = UUID.randomUUID();
+  private Long agent(String name) {
+    Long environment = TestIds.next();
     jdbc.update(
         "insert into environment(id,owner_user_id,name,config) values(?,?,?,'{}')",
         environment,
         owner,
         name);
-    UUID agent = UUID.randomUUID();
+    Long agent = TestIds.next();
     jdbc.update(
         "insert into agent(id,owner_user_id,name,driver,environment_id,runtime)"
             + " values(?,?,?,'local',?,'claude')",
@@ -582,7 +582,7 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
     return agent;
   }
 
-  private void useSkills(UUID agent, UUID... skills) {
+  private void useSkills(Long agent, Long... skills) {
     for (int position = 0; position < skills.length; position++) {
       jdbc.update(
           "insert into agent_skill(agent_id,skill_id,owner_user_id,position) values(?,?,?,?)",
@@ -593,21 +593,21 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
     }
   }
 
-  private List<UUID> skillsOf(UUID agent) {
+  private List<Long> skillsOf(Long agent) {
     return jdbc.queryForList(
-        "select skill_id from agent_skill where agent_id=? order by position", UUID.class, agent);
+        "select skill_id from agent_skill where agent_id=? order by position", Long.class, agent);
   }
 
-  private long agentVersion(UUID agent) {
+  private long agentVersion(Long agent) {
     return jdbc.queryForObject("select version from agent where id=?", Long.class, agent);
   }
 
-  private UUID blobOf(String skillName) {
+  private Long blobOf(String skillName) {
     return jdbc.queryForObject(
-        "select blob_id from skill where owner_user_id=? and name=?", UUID.class, owner, skillName);
+        "select blob_id from skill where owner_user_id=? and name=?", Long.class, owner, skillName);
   }
 
-  private long refCount(UUID blob) {
+  private long refCount(Long blob) {
     return jdbc.queryForObject("select ref_count from storage_blob where id=?", Long.class, blob);
   }
 

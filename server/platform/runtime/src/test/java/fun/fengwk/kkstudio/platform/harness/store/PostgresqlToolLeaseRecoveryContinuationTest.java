@@ -50,6 +50,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.ToolSuccess;
@@ -98,7 +99,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(new UUID(0, 1));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(1));
     scheduler = Executors.newSingleThreadScheduledExecutor();
     toolGateway = new CountingToolGateway();
   }
@@ -114,14 +115,14 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   @Test
   void expiredToolRecoveryFeedsHonestResultAndContinuesModelLoop() {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
-    UUID userId = seedUserEntry(turn);
+    Long userId = seedUserEntry(turn);
     ModelRequestSpec request = succeededRequest();
     ProviderResponse response = StoreTestSupport.assistantResponse("call-0");
-    UUID modelId = seedRunningModelWithToolCall(turn, userId, request, response);
-    UUID assistantId =
+    Long modelId = seedRunningModelWithToolCall(turn, userId, request, response);
+    Long assistantId =
         store.transaction(
             tx -> builtin(store, tx).findModelInvocation(modelId).orElseThrow().resultEntryId());
-    UUID toolId =
+    Long toolId =
         store.transaction(tx -> tx.tools().loadByAssistantEntry(assistantId).getFirst().id());
     WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, toolId);
     WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
@@ -182,7 +183,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     assertEquals(
         ThreadProcessResult.COMPLETED,
         threadProcessor.process(claim(WorkTargetType.THREAD, UUID.randomUUID()).orElseThrow()));
-    UUID continuationEntryId = threadHead(turn.threadId());
+    Long continuationEntryId = threadHead(turn.threadId());
     ModelInvocation continuation =
         store
             .transaction(
@@ -196,8 +197,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     assertEquals(0, toolGateway.startCalls(), "recovery must not re-execute the tool");
   }
 
-  private static final EnvironmentId ENV_ID =
-      new EnvironmentId(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+  private static final EnvironmentId ENV_ID = new EnvironmentId(TestIds.id(1L));
 
   private static ToolBinding remoteBinding() {
     InputSchema schema = new InputSchema("arguments", Map.of(), Set.of(), true);
@@ -227,21 +227,21 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   void expiredRemoteToolRecoveryReattachesAndSucceedsContinuation() {
     ToolBinding remoteBinding = remoteBinding();
     PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
-    UUID userId = seedUserEntry(turn);
+    Long userId = seedUserEntry(turn);
     ModelRequestSpec request = succeededRequest();
     ProviderResponse response = StoreTestSupport.assistantResponse("call-0");
-    UUID modelId =
+    Long modelId =
         seedRunningModelWithRemoteToolCall(turn, userId, request, response, remoteBinding);
-    UUID assistantId =
+    Long assistantId =
         store.transaction(
             tx -> builtin(store, tx).findModelInvocation(modelId).orElseThrow().resultEntryId());
-    UUID toolId =
+    Long toolId =
         store.transaction(tx -> tx.tools().loadByAssistantEntry(assistantId).getFirst().id());
     WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, toolId);
     WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
     requestWork(toolTarget, turn.threadId());
 
-    UUID oldToolExecutionId =
+    Long oldToolExecutionId =
         store.transaction(
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
@@ -258,7 +258,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
                       tx.tools().find(toolId).orElseThrow().turnStartEntryId())
                   .executionId();
             });
-    UUID oldRemoteExecutionId =
+    Long oldRemoteExecutionId =
         store.transaction(
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
@@ -352,7 +352,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     assertEquals(
         ThreadProcessResult.COMPLETED,
         threadProcessor.process(claim(WorkTargetType.THREAD, UUID.randomUUID()).orElseThrow()));
-    UUID continuationEntryId = threadHead(turn.threadId());
+    Long continuationEntryId = threadHead(turn.threadId());
     ModelInvocation continuation =
         store
             .transaction(
@@ -405,11 +405,11 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         new ThreadProcessorConfig(() -> Duration.ofSeconds(5), () -> new CompactionConfig(20_000)));
   }
 
-  private UUID seedUserEntry(PostgresqlThreadProcessorTestSupport.AdmittedRoot turn) {
+  private Long seedUserEntry(PostgresqlThreadProcessorTestSupport.AdmittedRoot turn) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(turn.threadId()).orElseThrow();
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -427,16 +427,16 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
    * 一条 RUNNING 的模型调用加上其 assistant Entry 与单个 RUNNING attempt 1 的 ToolInvocation，模拟「模型已给出工具调用、工具在途、
    * 持有者随后失联」的线上状态。
    */
-  private UUID seedRunningModelWithToolCall(
+  private Long seedRunningModelWithToolCall(
       PostgresqlThreadProcessorTestSupport.AdmittedRoot turn,
-      UUID requestHeadEntryId,
+      Long requestHeadEntryId,
       ModelRequestSpec request,
       ProviderResponse response) {
-    UUID modelId =
+    Long modelId =
         store.transaction(
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               builtin(store, tx)
                   .insertModelInvocation(
                       new ModelInvocation(
@@ -464,7 +464,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
           builtin(store, tx)
               .updateModelInvocation(
                   builtin(store, tx).lockModelInvocation(modelId).orElseThrow().markRunning(T3));
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -486,7 +486,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
                       .orElseThrow()
                       .attachResultEntry(assistantId, T3));
           tx.threads().update(thread.advanceHead(assistantId, T3));
-          UUID toolId = tx.nextId();
+          Long toolId = tx.nextId();
           tx.tools()
               .insert(
                   List.of(
@@ -508,7 +508,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     return modelId;
   }
 
-  private void requestWork(WorkTarget target, UUID ownerThreadId) {
+  private void requestWork(WorkTarget target, Long ownerThreadId) {
     store.transaction(
         tx -> {
           tx.threads().lock(ownerThreadId).orElseThrow();
@@ -517,17 +517,17 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         });
   }
 
-  private UUID seedRunningModelWithRemoteToolCall(
+  private Long seedRunningModelWithRemoteToolCall(
       PostgresqlThreadProcessorTestSupport.AdmittedRoot turn,
-      UUID requestHeadEntryId,
+      Long requestHeadEntryId,
       ModelRequestSpec request,
       ProviderResponse response,
       ToolBinding remoteBinding) {
-    UUID modelId =
+    Long modelId =
         store.transaction(
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               builtin(store, tx)
                   .insertModelInvocation(
                       new ModelInvocation(
@@ -555,7 +555,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
           builtin(store, tx)
               .updateModelInvocation(
                   builtin(store, tx).lockModelInvocation(modelId).orElseThrow().markRunning(T3));
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -577,7 +577,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
                       .orElseThrow()
                       .attachResultEntry(assistantId, T3));
           tx.threads().update(thread.advanceHead(assistantId, T3));
-          UUID toolId = tx.nextId();
+          Long toolId = tx.nextId();
           ToolInvocation ready =
               new ToolInvocation(
                   toolId,
@@ -593,7 +593,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
                   null,
                   null,
                   T3,
-                  T3);
+                  T3,
+                  null);
           tx.tools().insert(List.of(ready));
           ToolInvocation running =
               tx.tools().lockByAssistantEntry(assistantId).getFirst().markApprovalNotRequired(T3);
@@ -608,7 +609,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     return store.transaction(tx -> tx.work().claimNext(type, token, LEASE, null));
   }
 
-  private ToolInvocation findTool(UUID toolId) {
+  private ToolInvocation findTool(Long toolId) {
     return store.transaction(tx -> tx.tools().find(toolId)).orElseThrow();
   }
 
@@ -616,11 +617,11 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     return store.transaction(tx -> tx.work().find(target));
   }
 
-  private UUID threadHead(UUID threadId) {
+  private Long threadHead(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
   }
 
-  private EntryPath loadPath(UUID headEntryId) {
+  private EntryPath loadPath(Long headEntryId) {
     return store.transaction(tx -> tx.entries().loadPath(headEntryId));
   }
 

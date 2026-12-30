@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,10 +33,15 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	if os.Getenv("DAEMON_REGISTRATION_TEST_MODE") == "" {
 		t.Skip("started by the Java daemon endpoint interop test")
 	}
+	environmentID, parseErr := id.Parse(os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
+	if parseErr != nil {
+		t.Fatal(parseErr)
+	}
+	deploymentID := os.Getenv("DAEMON_REGISTRATION_DEPLOYMENT_ID")
 
 	mode := os.Getenv("DAEMON_REGISTRATION_TEST_MODE")
 	if mode == "preauth-open" {
-		rejectOpenBeforeAuth(t)
+		rejectOpenBeforeAuth(t, environmentID)
 		return
 	}
 
@@ -67,13 +73,13 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		}()
 	}
 	if mode == "temp" {
-		manager, err = temp.Open(t.TempDir(), os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
+		manager, err = temp.Open(t.TempDir(), deploymentID, environmentID)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	connection, err := Dial(ctx, DialConfig{
-		Applied:         config.DaemonConfig{EnvironmentID: os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID")},
+		Applied:         config.DaemonConfig{EnvironmentID: environmentID, DeploymentID: deploymentID},
 		Origin:          os.Getenv("DAEMON_REGISTRATION_STUDIO_URL"),
 		InstanceID:      os.Getenv("DAEMON_REGISTRATION_INSTANCE_ID"),
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
@@ -92,7 +98,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_LOCAL_TURN_CONTROL,
 						protocol.MessageType_LOCAL_TURN_RESULT, protocol.MessageType_IDE_COMMAND, protocol.MessageType_IDE_RESULT,
 					},
-					Operations: []string{"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
+					Operations: []string{"mcp.list", "mcp.call", "space.show", "thread.history", "session.export"},
 					StudioStreams: map[string]capability.StudioStream{
 						"agent-turn": {Priority: 1, Serve: AgentTurnHandler(localTurns)},
 					},
@@ -274,7 +280,7 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 				// Studio reviews IDE access on READY. This host has an initial, empty view snapshot.
 				if err := connection.SendBusiness(ctx, &protocol.Envelope{
 					MessageType:   protocol.MessageType_IDE_RESULT,
-					EnvironmentId: proto.String(connection.environmentID),
+					EnvironmentId: proto.Int64(connection.environmentID),
 					InvocationId:  envelope.InvocationId,
 					Payload: &protocol.Envelope_IdeResult{IdeResult: &protocol.IdeResult{
 						Ok: proto.Bool(true), Revision: proto.Int64(0),
@@ -355,13 +361,13 @@ func appendInteropEvent(t *testing.T, event string) {
 	}
 }
 
-func rejectOpenBeforeAuth(t *testing.T) {
+func rejectOpenBeforeAuth(t *testing.T, environmentID int64) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	wsURL, err := daemonWebSocketURL(
 		os.Getenv("DAEMON_REGISTRATION_STUDIO_URL"),
-		os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"),
+		environmentID,
 	)
 	if err != nil {
 		t.Fatal(err)

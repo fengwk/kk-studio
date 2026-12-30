@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,7 +53,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Provider、Model、Agent Catalog Controller 的 HTTP 契约。 */
@@ -221,7 +221,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
     assertEquals(providerName, providerData.path("name").asText());
-    UUID providerId = UUID.fromString(providerData.path("id").asText());
+    Long providerId = Long.valueOf(providerData.path("id").asText());
     assertEquals(true, providerData.path("credential").path("configured").asBoolean());
 
     ProviderCreateDTO duplicateProvider = new ProviderCreateDTO();
@@ -267,7 +267,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     assertEquals(providerName, modelData.path("providerName").asText());
     assertEquals(modelName, modelData.path("name").asText());
     assertEquals(WIRE_MODEL_ID, modelData.path("modelId").asText());
-    UUID modelId = UUID.fromString(modelData.path("id").asText());
+    Long modelId = Long.valueOf(modelData.path("id").asText());
 
     AgentCreateDTO agent = new AgentCreateDTO();
     agent.setName(agentName);
@@ -293,7 +293,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
     assertEquals(agentName, agentData.path("name").asText());
-    UUID agentId = UUID.fromString(agentData.path("id").asText());
+    Long agentId = Long.valueOf(agentData.path("id").asText());
     assertEquals(modelId.toString(), agentData.path("defaultModelId").asText());
 
     JsonNode providerPage =
@@ -518,7 +518,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   @Test
   public void shouldRoundTripLocalRuntimeFields() throws Exception {
     String name = "local-fields-agent-" + System.nanoTime();
-    UUID environmentId = createAdminEnvironment("local-fields-env");
+    Long environmentId = createAdminEnvironment("local-fields-env");
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(name);
     create.setDriver("local");
@@ -557,7 +557,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.setUseProjectSkills(false);
     mockMvc
         .perform(
-            put("/api/platform/agents/{id}", UUID.fromString(created.path("id").asText()))
+            put("/api/platform/agents/{id}", Long.valueOf(created.path("id").asText()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(update)))
         .andExpect(status().isOk())
@@ -573,7 +573,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   @Test
   public void shouldRoundTripFlatAgentWithNullVariant() throws Exception {
     String name = "null-variant-agent-" + System.nanoTime();
-    UUID environmentId = createAdminEnvironment("null-variant-env");
+    Long environmentId = createAdminEnvironment("null-variant-env");
     ObjectNode body = objectMapper.createObjectNode();
     body.put("name", name);
     body.put("driver", "local");
@@ -629,7 +629,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     AgentCreateDTO malformed = new AgentCreateDTO();
     malformed.setName("malformed-agent-" + suffix);
     malformed.setDriver("builtin");
-    malformed.setDefaultModelId(UUID.randomUUID());
+    malformed.setDefaultModelId(nextId());
     malformed.setVariant("default");
     mockMvc
         .perform(
@@ -729,7 +729,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isCreated())
                 .andReturn());
 
-    UUID modelId = UUID.fromString(createdModel.path("id").asText());
+    Long modelId = Long.valueOf(createdModel.path("id").asText());
     AgentCreateDTO agent = new AgentCreateDTO();
     agent.setName(agentName);
     agent.setDriver("builtin");
@@ -782,7 +782,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     assertEquals(providerName, listedRenamedModel.path("providerName").asText());
     assertEquals("1", listedRenamedModel.path("version").asText());
 
-    // 4. Agent references the stable model UUID, so a name-only model rename does not update it.
+    // 4. Agent references the stable model ID, so a name-only model rename does not update it.
     JsonNode agentPage =
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode listedAgent = findAgent(agentPage, agentName);
@@ -928,7 +928,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(agentName);
     create.setDriver("builtin");
-    create.setDefaultModelId(UUID.fromString(modelData.path("id").asText()));
+    create.setDefaultModelId(Long.valueOf(modelData.path("id").asText()));
     create.setVariant("default");
     mockMvc
         .perform(
@@ -1003,7 +1003,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   @Test
   void shouldDeleteDirectlyAtCurrentVersionAndCountVisibleActiveSharedSpaces() throws Exception {
     String name = "delete-" + System.nanoTime();
-    UUID environmentId = createAdminEnvironment("delete-env");
+    Long environmentId = createAdminEnvironment("delete-env");
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(name);
     create.setDriver("local");
@@ -1019,10 +1019,10 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.sharedSpaceCount").value(0))
                 .andReturn());
-    UUID agentId = UUID.fromString(agent.path("id").asText());
-    UUID ownerId =
-        jdbc.sql("select id from studio_user where username='kkstudio'").query(UUID.class).single();
-    UUID activeSpace = insertSharedSpace(ownerId, agentId, false);
+    Long agentId = Long.valueOf(agent.path("id").asText());
+    Long ownerId =
+        jdbc.sql("select id from studio_user where username='kkstudio'").query(Long.class).single();
+    Long activeSpace = insertSharedSpace(ownerId, agentId, false);
     insertSharedSpace(ownerId, agentId, true);
 
     JsonNode listedAgents =
@@ -1048,16 +1048,16 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
             .single());
   }
 
-  private UUID agentIdForName(String name) {
+  private Long agentIdForName(String name) {
     return jdbc.sql("select id from agent where name=:name")
         .param("name", name)
-        .query(UUID.class)
+        .query(Long.class)
         .single();
   }
 
   @Test
   public void allowDelegationRequiresAnExplicitBoolean() throws Exception {
-    UUID environmentId = createAdminEnvironment("delegation-flag-env");
+    Long environmentId = createAdminEnvironment("delegation-flag-env");
     ObjectNode body = objectMapper.createObjectNode();
     body.put("name", "delegation-flag-" + System.nanoTime());
     body.put("useProjectSkills", false);
@@ -1098,7 +1098,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
           .andExpect(status().isBadRequest());
     }
 
-    UUID id = UUID.fromString(created.path("id").asText());
+    Long id = Long.valueOf(created.path("id").asText());
     ObjectNode update = body.deepCopy();
     update.remove("name");
     update.put("expectedVersion", created.path("version").asText());
@@ -1112,10 +1112,10 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.allowDelegation").value(true));
   }
 
-  private UUID createAdminEnvironment(String prefix) {
-    UUID ownerId =
-        jdbc.sql("select id from studio_user where username='kkstudio'").query(UUID.class).single();
-    UUID environmentId = UUID.randomUUID();
+  private Long createAdminEnvironment(String prefix) {
+    Long ownerId =
+        jdbc.sql("select id from studio_user where username='kkstudio'").query(Long.class).single();
+    Long environmentId = nextId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values"
                 + " (:id,:owner,:name,'{}'::jsonb)")
@@ -1126,8 +1126,8 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     return environmentId;
   }
 
-  private UUID insertSharedSpace(UUID ownerId, UUID agentId, boolean archived) {
-    UUID spaceId = UUID.randomUUID();
+  private Long insertSharedSpace(Long ownerId, Long agentId, boolean archived) {
+    Long spaceId = nextId();
     jdbc.sql(
             "insert into chat_space(id,title,archived_at)"
                 + " values (:id,:title,case when :archived then current_timestamp end)")

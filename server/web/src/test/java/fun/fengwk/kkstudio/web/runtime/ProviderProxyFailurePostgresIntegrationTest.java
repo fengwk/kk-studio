@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -74,17 +75,17 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
 
   @Test
   void exposesProxyConflictInFailedTurnHistoryAndModelDiscovery() throws Exception {
-    UUID actor = WebAccountTestFixture.adminUserId(jdbc);
-    UUID space = chatSpaces.create(actor, "Provider proxy test").id();
-    UUID environment = UUID.randomUUID();
+    Long actor = WebAccountTestFixture.adminUserId(jdbc);
+    Long space = chatSpaces.create(actor, "Provider proxy test").id();
+    Long environment = nextId();
     jdbc.update(
         "insert into environment(id,owner_user_id,name,config) values (?,?,'Fixture','{}'::jsonb)",
         environment,
         actor);
-    UUID agent =
+    Long agent =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             actor);
     UUID daemonInstance = UUID.randomUUID();
     jdbc.update(
@@ -147,7 +148,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .POST(HttpRequest.BodyPublishers.ofString(body)),
               200);
-      UUID session = UUID.fromString(created.required("sessionId").asString());
+      Long session = Long.valueOf(created.required("sessionId").asString());
       String thread = created.required("threadId").asString();
       var items = awaitTerminalHistory(client, thread);
       var end = entry(items, "TURN_END");

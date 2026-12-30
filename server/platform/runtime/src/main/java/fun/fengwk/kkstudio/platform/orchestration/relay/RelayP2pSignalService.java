@@ -42,12 +42,12 @@ final class RelayP2pSignalService {
   record OfferRequest(RelayTarget.RelayAdmission admission, String signalId, String offer) {}
 
   record AnswerRequest(
-      String signalId, UUID environmentId, UUID daemonInstanceId, String answer, String failure) {}
+      String signalId, Long environmentId, UUID daemonInstanceId, String answer, String failure) {}
 
   record Ack(boolean accepted, String failure) {}
 
   private record PendingOffer(
-      UUID targetNode, UUID environmentId, UUID daemonInstanceId, Consumer<P2pSignal> reply) {}
+      UUID targetNode, Long environmentId, UUID daemonInstanceId, Consumer<P2pSignal> reply) {}
 
   private record ReceivedOffer(UUID sourceNode, Daemon target) {}
 
@@ -86,7 +86,7 @@ final class RelayP2pSignalService {
   void offerBrowser(
       BrowserSource source,
       UUID signalId,
-      UUID environmentId,
+      Long environmentId,
       UUID daemonInstanceId,
       String publicKey,
       String sdp,
@@ -112,9 +112,9 @@ final class RelayP2pSignalService {
       sendFailure(source, signal.getSignalId(), "UNAUTHORIZED");
       return;
     }
-    UUID environmentId = Uuids.parseCanonicalOrNull(signal.getEnvironmentId());
+    Long environmentId = signal.getEnvironmentId();
     UUID daemonInstanceId = Uuids.parseCanonicalOrNull(signal.getDaemonInstanceId());
-    if (environmentId == null || daemonInstanceId == null) {
+    if (environmentId <= 0 || daemonInstanceId == null) {
       sendFailure(source, signal.getSignalId(), "UNAUTHORIZED");
       return;
     }
@@ -239,7 +239,7 @@ final class RelayP2pSignalService {
 
   private boolean allowedByRelayOnlyPolicy(
       RelayTarget.RelayAdmission admission, RelayTarget.RelayAuthorization authorization) {
-    UUID actor = authorization.actor();
+    Long actor = authorization.actor();
     if (actor == null) {
       return false;
     }
@@ -254,7 +254,7 @@ final class RelayP2pSignalService {
     return source != null && !deniesRelayOnly(source, actor);
   }
 
-  private boolean deniesRelayOnly(Environment environment, UUID actor) {
+  private boolean deniesRelayOnly(Environment environment, Long actor) {
     return environment.isRelayOnly() && !actor.equals(environment.getOwnerUserId());
   }
 
@@ -262,7 +262,7 @@ final class RelayP2pSignalService {
     UUID signalId = Uuids.parseCanonicalOrNull(signal.getSignalId());
     if (signalId == null
         || (!signal.hasAnswer() && !signal.hasFailure())
-        || !signal.getEnvironmentId().isEmpty()
+        || signal.hasEnvironmentId()
         || !signal.getDaemonInstanceId().isEmpty()
         || !signal.getPeerKey().isEmpty()
         || signal.hasNetwork()) {

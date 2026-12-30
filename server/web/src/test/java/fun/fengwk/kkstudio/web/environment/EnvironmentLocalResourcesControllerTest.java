@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.environment;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -42,9 +43,8 @@ import java.util.UUID;
 /** Owner-only HTTP contract for Environment local runtime probing. */
 class EnvironmentLocalResourcesControllerTest {
 
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private static final Long ENV_ID = 9007199254741214L;
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(nextId(), StudioRole.USER);
   private static final HostStamp STAMP = new HostStamp(EnvironmentId.of(ENV_ID), UUID.randomUUID());
 
   private EnvironmentAccessQuery access;
@@ -116,7 +116,7 @@ class EnvironmentLocalResourcesControllerTest {
 
   @Test
   void crossOwnerAndAdministratorCannotReadRuntimes() throws Exception {
-    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN);
+    StudioPrincipal admin = new StudioPrincipal(nextId(), StudioRole.ADMIN);
     when(access.find(ENV_ID))
         .thenReturn(Optional.of(new AssetAccessState(PRINCIPAL.userId(), false, true)));
 

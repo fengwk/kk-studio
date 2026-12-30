@@ -26,6 +26,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
@@ -69,11 +70,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 class ChatSpaceWorkspacesTest {
-  private static final UUID ACTOR = UUID.randomUUID();
-  private static final UUID SPACE = UUID.randomUUID();
-  private static final UUID ENV = UUID.randomUUID();
-  private static final UUID SESSION = UUID.randomUUID();
-  private static final UUID THREAD = UUID.randomUUID();
+  private static final Long ACTOR = ChatSpaceTestIds.nextId();
+  private static final Long SPACE = ChatSpaceTestIds.nextId();
+  private static final Long ENV = ChatSpaceTestIds.nextId();
+  private static final Long SESSION = ChatSpaceTestIds.nextId();
+  private static final Long THREAD = ChatSpaceTestIds.nextId();
   private static final String CWD = "/work/managed";
 
   private final SpaceAccess access = mock(SpaceAccess.class);
@@ -126,9 +127,10 @@ class ChatSpaceWorkspacesTest {
           transactions,
           runtimes,
           relations,
-          rebuildRecovery);
+          rebuildRecovery,
+          ChatSpaceTestIds::nextId);
   private final HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());
-  private final UUID executionId = UUID.randomUUID();
+  private final Long executionId = ChatSpaceTestIds.nextId();
 
   @BeforeEach
   void setUp() {
@@ -184,16 +186,17 @@ class ChatSpaceWorkspacesTest {
   @Test
   void nonPublicRootsCrossSpaceAndRevokedGrantsAreIndistinguishableNotFound() {
     when(access.visiblePlacement(ACTOR, SESSION))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV, CWD)));
+        .thenReturn(Optional.of(new Placement(ChatSpaceTestIds.nextId(), ENV, CWD)));
     assertNotFound(() -> service.workspace(ACTOR, SPACE, THREAD));
 
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
     when(harness.threadRoots(List.of(THREAD)))
         .thenReturn(
-            List.of(new ThreadRoot(THREAD, UUID.randomUUID(), SESSION, ThreadKind.SUBAGENT)));
+            List.of(
+                new ThreadRoot(THREAD, ChatSpaceTestIds.nextId(), SESSION, ThreadKind.SUBAGENT)));
     assertNotFound(() -> service.workspace(ACTOR, SPACE, THREAD));
-    assertNotFound(() -> service.checkpoint(ACTOR, SPACE, THREAD, UUID.randomUUID()));
+    assertNotFound(() -> service.checkpoint(ACTOR, SPACE, THREAD, ChatSpaceTestIds.nextId()));
 
     when(harness.threadRoots(List.of(THREAD)))
         .thenReturn(List.of(new ThreadRoot(THREAD, THREAD, SESSION, ThreadKind.USER)));
@@ -250,9 +253,9 @@ class ChatSpaceWorkspacesTest {
 
   @Test
   void checkpointReadsOneSnapshotAndReportsMissingPendingOrUnrecorded() {
-    UUID onPathEnd = UUID.randomUUID();
-    UUID onPathNote = UUID.randomUUID();
-    UUID otherBranchEnd = UUID.randomUUID();
+    Long onPathEnd = ChatSpaceTestIds.nextId();
+    Long onPathNote = ChatSpaceTestIds.nextId();
+    Long otherBranchEnd = ChatSpaceTestIds.nextId();
     stubPath(entry(onPathEnd, true), entry(onPathNote, false));
     when(versions.findSnapshot(SESSION, onPathEnd))
         .thenReturn(Optional.of(new WorkspaceVersions.Snapshot("sha-1", null)))
@@ -362,7 +365,7 @@ class ChatSpaceWorkspacesTest {
     assertNull(result.unavailableReason());
     assertFalse(inDatabaseTx.get());
     verify(rebuildRecovery).register(THREAD);
-    verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+    verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
   }
 
   @Test
@@ -380,7 +383,7 @@ class ChatSpaceWorkspacesTest {
     doNothing().when(hostWorkspace).fenceRebuild(any());
     clearInvocations(rebuildRecovery);
     assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
-    verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+    verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
   }
 
   @Test
@@ -388,7 +391,7 @@ class ChatSpaceWorkspacesTest {
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(hostWorkspace.armRebuild(any())).thenThrow(new IllegalStateException("arm timeout"));
     assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
-    verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+    verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
     verify(hostWorkspace, never()).fenceRebuild(any());
     verify(hostWorkspace, never()).rebuild(any(), any());
   }
@@ -399,16 +402,16 @@ class ChatSpaceWorkspacesTest {
     when(hostWorkspace.rebuild(any(), any())).thenReturn("ok-sha");
     doThrow(new IllegalStateException("db release failed"))
         .when(rebuildRecovery)
-        .releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+        .releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
 
     assertThrows(IllegalStateException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
-    verify(rebuildRecovery, times(1)).releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+    verify(rebuildRecovery, times(1)).releaseOwned(ArgumentMatchers.eq(THREAD), any(Long.class));
     verify(hostWorkspace, never()).fenceRebuild(any());
   }
 
   @Test
   void siblingBusyOrPendingCheckpointRejectsWholeSessionBeforeOccupancy() {
-    UUID sibling = UUID.randomUUID();
+    Long sibling = ChatSpaceTestIds.nextId();
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(admission.requireFreeSession(SESSION)).thenReturn(List.of(THREAD, sibling));
     when(versions.isPending(sibling)).thenReturn(true);
@@ -427,15 +430,53 @@ class ChatSpaceWorkspacesTest {
   }
 
   @Test
+  void cliConfirmationBindsAllRootsAndIsSpentBeforeUnknownHostResult() {
+    var json = new ObjectMapper();
+    var operation = new WorkspaceRebuildOperation(service, json);
+    var execution =
+        new Execution(executionId, ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
+    var active = activeInSpace(executionId, SPACE);
+    when(runtime.findActiveExecution(executionId)).thenReturn(Optional.of(active.execution()));
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
+    var preview = operation.execute(execution, executionId, List.of(THREAD.toString()), "preview");
+    String token = json.readTree(preview.getResultJson()).get("confirmation").asString();
+    var args = List.of(THREAD.toString(), "--confirmation", token);
+    verify(hostWorkspace, never()).armRebuild(any());
+    when(admission.requireFreeSession(SESSION))
+        .thenReturn(List.of(THREAD, ChatSpaceTestIds.nextId()));
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () -> operation.execute(execution, executionId, args, "changed"))
+            .reason());
+    verify(rebuildRecovery, never()).register(any());
+    when(admission.requireFreeSession(SESSION)).thenReturn(List.of(THREAD));
+    when(hostWorkspace.rebuild(any(), any())).thenThrow(new IllegalStateException("unknown"));
+    assertThrows(
+        DomainException.class, () -> operation.execute(execution, executionId, args, "first"));
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () -> operation.execute(execution, executionId, args, "retry"))
+            .reason());
+    verify(hostWorkspace).rebuild(any(), any());
+    verify(hostWorkspace).fenceRebuild(any());
+  }
+
+  @Test
   void executionScopeAllowsInternalSubagentsAndChecksRevocations() {
     Execution execution =
-        new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD);
+        new Execution(
+            ChatSpaceTestIds.nextId(), ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
     assertFalse(service.validExecutionScope(execution, null));
     assertFalse(service.validExecutionScope(execution, executionId));
 
-    UUID rootAgent = UUID.randomUUID();
-    UUID childAgent = UUID.randomUUID();
-    ActiveSpec twoLayers = active(executionId, childAgent, List.of(rootAgent, UUID.randomUUID()));
+    Long rootAgent = ChatSpaceTestIds.nextId();
+    Long childAgent = ChatSpaceTestIds.nextId();
+    ActiveSpec twoLayers =
+        active(execution.controlId(), childAgent, List.of(rootAgent, ChatSpaceTestIds.nextId()));
     when(runtime.findActiveExecution(executionId)).thenReturn(Optional.of(twoLayers.execution));
     when(access.revoked(twoLayers.turn)).thenReturn(false);
     assertTrue(service.validExecutionScope(execution, executionId));
@@ -444,7 +485,10 @@ class ChatSpaceWorkspacesTest {
     assertFalse(service.validExecutionScope(execution, executionId));
 
     when(access.revoked(twoLayers.turn)).thenReturn(false);
-    ActiveSpec crossSpaceTurn = activeInSpace(executionId, UUID.randomUUID());
+    when(runtime.findActiveExecution(executionId))
+        .thenReturn(Optional.of(activeInSpace(ChatSpaceTestIds.nextId(), SPACE).execution()));
+    assertFalse(service.validExecutionScope(execution, executionId));
+    ActiveSpec crossSpaceTurn = activeInSpace(execution.controlId(), ChatSpaceTestIds.nextId());
     when(runtime.findActiveExecution(executionId))
         .thenReturn(Optional.of(crossSpaceTurn.execution));
     assertFalse(service.validExecutionScope(execution, executionId));
@@ -452,7 +496,7 @@ class ChatSpaceWorkspacesTest {
 
   private record ActiveSpec(ActiveExecution execution, TurnIdentity turn) {}
 
-  private static ActiveSpec active(UUID controlId, UUID agent, List<UUID> path) {
+  private static ActiveSpec active(Long controlId, Long agent, List<Long> path) {
     var turn =
         new TurnIdentity(
             controlId,
@@ -465,13 +509,13 @@ class ChatSpaceWorkspacesTest {
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
 
-  private static ActiveSpec activeInSpace(UUID controlId, UUID space) {
+  private static ActiveSpec activeInSpace(Long controlId, Long space) {
     var turn =
         new TurnIdentity(
             controlId,
             ACTOR,
             space,
-            new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
+            new TurnIdentity.AgentRef(ChatSpaceTestIds.nextId(), ACTOR, "builtin"),
             null,
             List.of(),
             1L);
@@ -489,17 +533,17 @@ class ChatSpaceWorkspacesTest {
     when(runtime.getThreadHistory(THREAD)).thenReturn(history);
   }
 
-  private static Entry entry(UUID id, boolean turnEnd) {
+  private static Entry entry(Long id, boolean turnEnd) {
     EntryPayload payload =
         turnEnd
-            ? new TurnEndPayload(UUID.randomUUID(), TurnEndOutcome.COMPLETED, false, null)
+            ? new TurnEndPayload(ChatSpaceTestIds.nextId(), TurnEndOutcome.COMPLETED, false, null)
             : new NotificationPayload(
                 UUID.randomUUID(),
                 NotificationKind.TASK_BUDGET,
-                UUID.randomUUID(),
+                ChatSpaceTestIds.nextId(),
                 null,
                 new TaskBudget(1, 10));
-    return new Entry(id, SESSION, UUID.randomUUID(), payload, Instant.now());
+    return new Entry(id, SESSION, ChatSpaceTestIds.nextId(), payload, Instant.now());
   }
 
   private static void assertNotFound(Runnable call) {

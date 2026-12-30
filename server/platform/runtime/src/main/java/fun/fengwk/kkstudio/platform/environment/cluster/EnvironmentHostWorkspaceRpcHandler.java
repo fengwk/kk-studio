@@ -188,8 +188,8 @@ final class EnvironmentHostWorkspaceRpcHandler {
         });
   }
 
-  private HostStamp requireHost(UUID environmentId, UUID daemonInstanceId) {
-    if (environmentId == null || daemonInstanceId == null) {
+  private HostStamp requireHost(Long environmentId, UUID daemonInstanceId) {
+    if (environmentId == null || environmentId <= 0 || daemonInstanceId == null) {
       throw DomainException.validation("request", "Environment and Daemon IDs are required");
     }
     var stamp = new HostStamp(EnvironmentId.of(environmentId), daemonInstanceId);

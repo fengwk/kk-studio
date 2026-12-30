@@ -32,14 +32,9 @@ class ConfigSyncPlatformEntriesTest {
     server.put("timeoutSeconds", 30);
     server.put("cwd", "~/project");
     server.put("includeTools", List.of("search"));
-    Map<String, Object> lspServer = new LinkedHashMap<>();
-    lspServer.put("command", List.of("jdtls"));
-    lspServer.put("extensions", List.of(".java"));
-    lspServer.put("env", Map.of("JAVA_HOME", "/jdk"));
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("proxyUrl", "http://127.0.0.1:7890");
     config.put("builtinAgentsMdPaths", List.of("~/.agents/AGENTS.md", "/etc/agents.md"));
-    config.put("lsp", Map.of("servers", Map.of("java", lspServer)));
     config.put("mcpServers", Map.of("ordinary", server));
     Map<String, Object> raw = new LinkedHashMap<>();
     raw.put("name", "development");
@@ -65,9 +60,6 @@ class ConfigSyncPlatformEntriesTest {
     assertEquals("~/project", spec.daemonConfig().getMcpServers().get("ordinary").getCwd());
     assertEquals(
         List.of("search"), spec.daemonConfig().getMcpServers().get("ordinary").getIncludeTools());
-    assertEquals(
-        Map.of("JAVA_HOME", "/jdk"),
-        spec.daemonConfig().getLsp().getServers().get("java").getEnv());
   }
 
   // Unknown fields and MCP secret maps are rejected without leaking secret values.
@@ -93,27 +85,20 @@ class ConfigSyncPlatformEntriesTest {
                 new ArrayList<>(),
                 new ArrayList<>()));
 
-    Map<String, Object> withUnknownLspField = validEntry();
-    withUnknownLspField.put(
+    Map<String, Object> withRetiredLspConfig = validEntry();
+    withRetiredLspConfig.put(
         "daemonConfig",
         Map.of(
             "lsp",
             Map.of(
                 "servers",
                 Map.of(
-                    "java",
-                    Map.of(
-                        "command",
-                        List.of("jdtls"),
-                        "extensions",
-                        List.of(".java"),
-                        "unexpected",
-                        Map.of())))));
+                    "java", Map.of("command", List.of("jdtls"), "extensions", List.of(".java"))))));
     assertThrows(
         DomainException.class,
         () ->
             entries.parseEnvironment(
-                new ConfigSyncEntry(withUnknownLspField, "environments[0]"),
+                new ConfigSyncEntry(withRetiredLspConfig, "environments[0]"),
                 new ArrayList<>(),
                 new ArrayList<>()));
 

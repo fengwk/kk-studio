@@ -9,20 +9,20 @@ import org.xml.sax.InputSource;
 
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.UUID;
 
 /** 子任务与 shell 共用的结构化完成消息渲染契约。 */
 class NotificationTextTest {
 
-  private static final UUID CHILD_THREAD_ID =
-      UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+  private static final Long CHILD_THREAD_ID = TestIds.id(170L);
 
   private static JobReceipt receipt(JobStatus status, String report, String error) {
     return new JobReceipt(
@@ -34,7 +34,8 @@ class NotificationTextTest {
         CHILD_THREAD_ID,
         report,
         error,
-        null);
+        null,
+        JobSource.NATIVE);
   }
 
   @Test
@@ -101,7 +102,8 @@ class NotificationTextTest {
                 null,
                 "output",
                 null,
-                null)));
+                null,
+                JobSource.NATIVE)));
     assertEquals(
         """
         <job_result id="shell-2" kind="SHELL" status="FAILED">
@@ -123,7 +125,8 @@ class NotificationTextTest {
                 null,
                 "partial output",
                 "exited with code 1",
-                null)));
+                null,
+                JobSource.NATIVE)));
   }
 
   @Test
@@ -131,7 +134,7 @@ class NotificationTextTest {
     for (int i = 1; i <= 2; i++) {
       var reminder =
           new NotificationPayload(
-              new UUID(0, i),
+              TestIds.key(i),
               NotificationKind.TASK_BUDGET,
               CHILD_THREAD_ID,
               null,
@@ -171,7 +174,8 @@ class NotificationTextTest {
               CHILD_THREAD_ID,
               report,
               error,
-              null);
+              null,
+              JobSource.NATIVE);
       String xml = NotificationText.render(job);
       var root = parser.parse(new InputSource(new StringReader(xml))).getDocumentElement();
       assertEquals(special, root.getAttribute("id"));

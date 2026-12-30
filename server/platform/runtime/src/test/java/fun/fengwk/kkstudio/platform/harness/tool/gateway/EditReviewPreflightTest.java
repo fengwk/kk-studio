@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,7 +42,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** {@link EditReviewPreflight}：只读预览准备、成功 Ask 构造以及各种 transport / 畸形 / 超大结果降级为 Deny。 */
@@ -68,7 +68,7 @@ class EditReviewPreflightTest {
       @Override
       public EnvironmentCapabilityExecutionHandle attach(
           EnvironmentId environmentId,
-          UUID invocationId,
+          Long invocationId,
           String capability,
           EnvironmentCapabilityExecutionListener listener) {
         throw new UnsupportedOperationException();
@@ -76,8 +76,7 @@ class EditReviewPreflightTest {
     };
   }
 
-  private static final EnvironmentId ENV_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV_ID = EnvironmentId.parse("1118481");
   private static final String VALID_SHA =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final String VALID_PATH = "/srv/repo/App.java";
@@ -644,7 +643,8 @@ class EditReviewPreflightTest {
             new ToolGatewayTestSupport.RecordingRemoteExecutions(),
             null,
             binding.workdir(),
-            "1080P")
+            "1080P",
+            () -> nextTestId())
         .execute(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_EDIT),
             new ToolExecutionRequest(

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
@@ -24,7 +25,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -43,9 +43,10 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   private final String modelCallId;
   private final ExpectedFile expectedFile;
   private final ToolGateway.RemoteExecutionObserver remoteExecutions;
-  private final UUID controlId;
+  private final Long controlId;
   private final String executionCwd;
   private final String imageInputTier;
+  private final IdGenerator idGenerator;
 
   PlatformBoundEnvironment(
       EnvironmentId environmentId,
@@ -53,9 +54,10 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
       String modelCallId,
       ExpectedFile expectedFile,
       ToolGateway.RemoteExecutionObserver remoteExecutions,
-      UUID controlId,
+      Long controlId,
       String executionCwd,
-      String imageInputTier) {
+      String imageInputTier,
+      IdGenerator idGenerator) {
     this.environmentId = Objects.requireNonNull(environmentId, "environmentId");
     this.capabilityTransport = Objects.requireNonNull(capabilityTransport, "capabilityTransport");
     this.modelCallId = Objects.requireNonNull(modelCallId, "modelCallId");
@@ -64,6 +66,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     this.controlId = controlId;
     this.executionCwd = executionCwd;
     this.imageInputTier = imageInputTier;
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
   }
 
   /**
@@ -90,7 +93,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     if (EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())) {
       arguments = ToolArgumentCanonicalizer.processArguments(arguments);
     }
-    UUID remoteExecutionId = UUID.randomUUID();
+    Long remoteExecutionId = idGenerator.nextId();
     EnvironmentCapabilityExecutionRequest capabilityRequest =
         new EnvironmentCapabilityExecutionRequest(
             capability,
@@ -145,7 +148,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   private EnvironmentCapabilityExecutionListener listener(
       CompletableFuture<EnvironmentCapabilityResult> terminal,
       Consumer<ToolResult> progress,
-      UUID remoteExecutionId) {
+      Long remoteExecutionId) {
     return new EnvironmentCapabilityExecutionListener() {
       @Override
       public void onPartial(EnvironmentCapabilityResult partial) {
@@ -177,7 +180,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   private EnvironmentCapabilityExecutionHandle invoke(
       EnvironmentCapabilityExecutionRequest capabilityRequest,
       EnvironmentCapabilityExecutionListener listener,
-      UUID remoteExecutionId) {
+      Long remoteExecutionId) {
     try {
       return capabilityTransport.invoke(environmentId, capabilityRequest, listener);
     } catch (EnvironmentCapabilityBusyException
@@ -188,7 +191,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   }
 
   /** 记录“确定未发送”；持久化失败只作为 suppressed 附加到原始失败，并以安全诊断替换抛出。 */
-  private void confirmNotStarted(UUID remoteExecutionId, RuntimeException notExecuted) {
+  private void confirmNotStarted(Long remoteExecutionId, RuntimeException notExecuted) {
     try {
       remoteExecutions.confirmNotStarted(remoteExecutionId);
     } catch (RuntimeException | Error confirmationFailure) {
@@ -214,7 +217,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
       EnvironmentCapabilityExecutionHandle transportHandle,
       Duration timeout,
       long startNanos,
-      UUID remoteExecutionId)
+      Long remoteExecutionId)
       throws InterruptedException, ExecutionException {
     Duration grace = requireTerminalDeliveryGrace(transportHandle);
     EnvironmentCapabilityResult result;

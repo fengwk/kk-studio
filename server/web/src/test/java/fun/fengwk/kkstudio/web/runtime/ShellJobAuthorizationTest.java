@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,7 +18,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 
 import java.util.Optional;
-import java.util.UUID;
 
 class ShellJobAuthorizationTest {
   @Test
@@ -26,15 +26,14 @@ class ShellJobAuthorizationTest {
     var thread = mock(ThreadState.class);
     var identity = mock(TurnIdentity.class);
     var authorization = mock(HarnessExecutionLookup.class);
-    UUID session = UUID.randomUUID();
-    UUID root = UUID.randomUUID();
-    UUID turn = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long session = nextId();
+    Long root = nextId();
+    Long turn = nextId();
+    Long environment = nextId();
     when(thread.sessionId()).thenReturn(session);
     when(thread.rootThreadId()).thenReturn(root);
     when(identity.controlId()).thenReturn(turn);
-    when(identity.placement())
-        .thenReturn(new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/tmp"));
+    when(identity.placement()).thenReturn(new TurnIdentity.Placement(environment, 998L, "/tmp"));
     when(authorization.authorize(any()))
         .thenAnswer(
             invocation -> {

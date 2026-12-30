@@ -29,24 +29,24 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   private static final RowMapper<StopReceiptIdentity> STOP_RECEIPT_IDENTITY =
       (resultSet, rowNumber) ->
           new StopReceiptIdentity(
-              PostgresqlHarnessRows.uuid(resultSet, "thread_id"),
-              PostgresqlHarnessRows.uuid(resultSet, "stop_request_id"),
-              PostgresqlHarnessRows.nullableUuid(resultSet, "stop_boundary_entry_id"),
+              PostgresqlHarnessRows.id(resultSet, "thread_id"),
+              resultSet.getObject("stop_request_id", UUID.class),
+              PostgresqlHarnessRows.id(resultSet, "stop_boundary_entry_id"),
               JobCancelReason.valueOf(resultSet.getString("cancel_reason")),
-              PostgresqlHarnessRows.nullableUuid(resultSet, "actor_id"),
-              PostgresqlHarnessRows.nullableUuid(resultSet, "control_id"));
+              PostgresqlHarnessRows.id(resultSet, "actor_id"),
+              PostgresqlHarnessRows.id(resultSet, "control_id"));
 
   private final PostgresqlHarnessTransaction tx;
 
-  private record StopReceiptKey(UUID threadId, UUID stopRequestId) {}
+  private record StopReceiptKey(Long threadId, UUID stopRequestId) {}
 
   private record StopReceiptIdentity(
-      UUID threadId,
+      Long threadId,
       UUID stopRequestId,
-      UUID stopBoundaryEntryId,
+      Long stopBoundaryEntryId,
       JobCancelReason cancelReason,
-      UUID actorId,
-      UUID controlId) {}
+      Long actorId,
+      Long controlId) {}
 
   PostgresqlStopReceiptStore(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
@@ -54,7 +54,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
 
   @Override
   public void insertReceipts(
-      UUID rootThreadId, UUID rootStopRequestId, List<StoppedThreadReceipt> receipts) {
+      Long rootThreadId, UUID rootStopRequestId, List<StoppedThreadReceipt> receipts) {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(rootStopRequestId, "rootStopRequestId");
@@ -155,7 +155,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
    * 回执所属 Thread 必须位于 {@code rootThreadId} 的停止子树内（{@code rootThreadId} 是其祖先或自身）。Stop 的作用域是目标
    * 子树，不要求目标是执行树的根，因此中间节点也是合法停止目标。
    */
-  private void requireThreadInStopSubtree(UUID threadId, UUID rootThreadId) {
+  private void requireThreadInStopSubtree(Long threadId, Long rootThreadId) {
     if (!tx.threads().findAncestorChain(threadId).contains(rootThreadId)) {
       throw new IllegalArgumentException(
           "thread " + threadId + " is not in the stop subtree rooted at " + rootThreadId);
@@ -166,7 +166,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
    * 停止边界必须是该 Thread Session 内的 {@link StopPayload} 控制 Entry，或关闭其自有 Turn 的 STOPPED TURN_END； 任意其它
    * Entry 或属于其它 Thread/Session 的边界均被拒绝。
    */
-  private void requireStopBoundary(UUID threadId, UUID stopBoundaryEntryId) {
+  private void requireStopBoundary(Long threadId, Long stopBoundaryEntryId) {
     ThreadState thread =
         tx.threads()
             .find(threadId)
@@ -196,7 +196,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   }
 
   @Override
-  public Optional<StoppedThreadReceipt> findByBoundary(UUID threadId, UUID stopBoundaryEntryId) {
+  public Optional<StoppedThreadReceipt> findByBoundary(Long threadId, Long stopBoundaryEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(stopBoundaryEntryId, "stopBoundaryEntryId");
@@ -213,7 +213,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   }
 
   @Override
-  public Optional<StoppedThreadReceipt> findReceipt(UUID threadId, UUID stopRequestId) {
+  public Optional<StoppedThreadReceipt> findReceipt(Long threadId, UUID stopRequestId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(stopRequestId, "stopRequestId");
@@ -230,7 +230,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   }
 
   @Override
-  public List<StoppedThreadReceipt> loadByThread(UUID threadId) {
+  public List<StoppedThreadReceipt> loadByThread(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx
@@ -249,7 +249,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   }
 
   @Override
-  public List<StoppedThreadReceipt> loadByRootRequest(UUID rootThreadId, UUID rootStopRequestId) {
+  public List<StoppedThreadReceipt> loadByRootRequest(Long rootThreadId, UUID rootStopRequestId) {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(rootStopRequestId, "rootStopRequestId");

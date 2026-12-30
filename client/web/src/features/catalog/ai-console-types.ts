@@ -98,19 +98,19 @@ export interface AgentDraft {
   description: string
   driver: string
   systemPrompt: string
-  /** Stable Model UUID; empty means no default Model. */
+  /** Stable Model ID; empty means no default Model. */
   defaultModelId: string
   variant: string
   tools: string[]
-  /** Ordered skill library UUIDs. */
+  /** Ordered skill library IDs. */
   skillIds: string[]
   /** Also load skills found in the working directory. */
   useProjectSkills: boolean
   /** Allow cross-session delegation when initiated by the owner. */
   allowDelegation: boolean
-  /** Stable Agent UUIDs. */
+  /** Stable Agent IDs. */
   subagentIds: string[]
-  /** Stable Environment UUID for Local Agents; empty for Builtin Agents. */
+  /** Stable Environment ID for Local Agents; empty for Builtin Agents. */
   environmentId: string
   runtime: string
   model: string

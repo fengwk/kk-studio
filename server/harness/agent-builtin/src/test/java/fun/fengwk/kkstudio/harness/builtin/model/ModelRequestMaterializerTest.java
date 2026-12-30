@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.model;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -50,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -101,7 +103,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -111,29 +112,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** ModelRequestMaterializer 纯投影：相同 spec+path 可确定重放，编码体积与普通历史长度无关，压缩只使用 Entry IDs。 */
 class ModelRequestMaterializerTest {
-  private static final UUID OWNER = id(1L);
-  private static final UUID ACTOR_ID = id(4L);
-  private static final UUID ENVIRONMENT_ID = id(9L);
+  private static final Long OWNER = id(1L);
+  private static final Long ACTOR_ID = id(4L);
+  private static final Long ENVIRONMENT_ID = id(9L);
   private static final Instant T0 = Instant.parse("2026-08-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          BuiltinExecution.of(
-              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+      new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
   private static final ModelRequestMaterializer MATERIALIZER = new ModelRequestMaterializer();
   private static final ModelRequestSpecJsonCodec CODEC = new ModelRequestSpecJsonCodec();
 
   @Test
   void localCloudLocalBaselinesDoNotLeakIntoCloudRequests() {
-    var local =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection("local", "{}"));
+    var local = new BranchSettings(id(105), new ExecutionSelection("local", "{}"));
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(local)));
     entries.add(
@@ -195,7 +189,7 @@ class ModelRequestMaterializerTest {
     List<ModelGroupMemberExecution> members = new ArrayList<>();
     members.add(new ModelGroupMemberExecution(ProviderType.OPENAI, descriptor(), none));
     members.add(new ModelGroupMemberExecution(ProviderType.OPENAI, descriptor(), shortCache));
-    ModelGroupExecution group = new ModelGroupExecution("group", 1L, members, Set.of(429), 30);
+    ModelGroupExecution group = new ModelGroupExecution(id(201), 1L, members, Set.of(429), 30);
     ModelRequestSpec spec =
         spec(ProviderType.OPENAI, descriptor(), none, 1024, "system", List.of(), List.of(), group);
     EntryPath path = new EntryPath(List.of(entry(1, 0, new RootPayload(SETTINGS))));
@@ -205,8 +199,7 @@ class ModelRequestMaterializerTest {
     ProviderRequest second = MATERIALIZER.materialize(path, spec.forMember(1));
     assertEquals(ProviderCacheControl.none(), first.cacheControl());
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, id(100L).toString()),
-        second.cacheControl());
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, id(100L)), second.cacheControl());
     assertEquals(shortCache, second.variant());
     assertEquals(first, MATERIALIZER.materialize(path, spec.forMember(0)));
   }
@@ -274,8 +267,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "model",
+                id(302),
+                id(102),
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -374,8 +367,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "model",
+                id(302),
+                id(102),
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -461,8 +454,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "model",
+                id(302),
+                id(102),
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -519,10 +512,10 @@ class ModelRequestMaterializerTest {
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
     List<MessagePayload> replies =
         List.of(
-            assistantWithModelAndEffort("model", "old", "high"),
-            assistantWithModelAndEffort("other", "old", "high"),
-            assistantWithModelAndEffort("model", "missing", "high"),
-            assistantWithModel("model", "unset"),
+            assistantWithModelAndEffort(id(102), "old", "high"),
+            assistantWithModelAndEffort(id(103), "old", "high"),
+            assistantWithModelAndEffort(id(102), "missing", "high"),
+            assistantWithModel(id(102), "unset"),
             assistant("unknown"));
     long previous = 1;
     for (int i = 0; i < replies.size(); i++) {
@@ -547,12 +540,12 @@ class ModelRequestMaterializerTest {
     assertEquals(Arrays.asList("high", null, "high", null, null), assistantEfforts);
   }
 
-  private static MessagePayload assistantWithModel(String model, String variant) {
+  private static MessagePayload assistantWithModel(Long model, String variant) {
     return assistantWithModelAndEffort(model, variant, null);
   }
 
   private static MessagePayload assistantWithModelAndEffort(
-      String model, String variant, String effort) {
+      Long model, String variant, String effort) {
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
         new AssistantMessageMetadata(
@@ -588,11 +581,11 @@ class ModelRequestMaterializerTest {
                 entry(1, 0, new RootPayload(SETTINGS)),
                 entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(3, 2, user("removed")),
-                entry(4, 3, assistantWithModel("model", "old")),
+                entry(4, 3, assistantWithModel(id(102), "old")),
                 entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(7, 6, user("retained")),
-                entry(8, 7, assistantWithModelAndEffort("model", "v1", "max")),
+                entry(8, 7, assistantWithModelAndEffort(id(102), "v1", "max")),
                 entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(10, 9, resolvedCompaction(compact)),
                 entry(11, 10, new CompactionPayload("summary", null)),
@@ -754,7 +747,7 @@ class ModelRequestMaterializerTest {
     entries.add(entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(3, 2, user("summarized user")));
     entries.add(entry(4, 3, assistantWithThinking("summarized assistant")));
-    UUID summarizedEnd = id(5L);
+    Long summarizedEnd = id(5L);
     entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
     // 保留段：切点之后的完整 turn（assistant 仍绑定旧前缀）。
     entries.add(entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)));
@@ -811,14 +804,7 @@ class ModelRequestMaterializerTest {
     return spec(
         ProviderType.ANTHROPIC,
         new ModelDescriptor(
-            "anthropic",
-            "model",
-            "model",
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            true,
-            false),
+            id(302), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, true, false),
         variant,
         1024,
         "Test system instruction.",
@@ -833,7 +819,7 @@ class ModelRequestMaterializerTest {
     Instant requestedAt = T0.minusSeconds(30);
     Instant branchAt = T0.plusSeconds(60);
     AssistantMessageMetadata metadata =
-        cacheMetadata("model", "v1", requestedAt, 20L, Map.of(300L, 20L, 3600L, 0L));
+        cacheMetadata(id(102), "v1", requestedAt, 20L, Map.of(300L, 20L, 3600L, 0L));
     ProviderDescriptor provider =
         new ProviderDescriptor(
             "anthropic",
@@ -896,19 +882,19 @@ class ModelRequestMaterializerTest {
             GenerationStopReason.COMPLETE,
             null,
             null,
-            new ModelSelection("model", "v1"),
+            new ModelSelection(id(102), "v1"),
             T0,
             null,
             null,
             new NativeStepMetadata("pi", null, null, null, null, null, null, false, false)),
-        cacheMetadata("other-model", "v1", T0, 20L, shortWrite),
-        cacheMetadata("model", "other-variant", T0, 20L, shortWrite),
-        cacheMetadata("model", "v1", null, 20L, shortWrite),
-        cacheMetadata("model", "v1", T0.plusSeconds(1), 20L, shortWrite),
-        cacheMetadata("model", "v1", T0.minusSeconds(240), 20L, shortWrite),
-        cacheMetadata("model", "v1", T0, 0L, Map.of(300L, 0L)),
-        cacheMetadata("model", "v1", T0, 20L, Map.of()),
-        cacheMetadata("model", "v1", T0, 20L, Map.of(300L, 10L, 3600L, 10L)));
+        cacheMetadata(id(103), "v1", T0, 20L, shortWrite),
+        cacheMetadata(id(102), "other-variant", T0, 20L, shortWrite),
+        cacheMetadata(id(102), "v1", null, 20L, shortWrite),
+        cacheMetadata(id(102), "v1", T0.plusSeconds(1), 20L, shortWrite),
+        cacheMetadata(id(102), "v1", T0.minusSeconds(240), 20L, shortWrite),
+        cacheMetadata(id(102), "v1", T0, 0L, Map.of(300L, 0L)),
+        cacheMetadata(id(102), "v1", T0, 20L, Map.of()),
+        cacheMetadata(id(102), "v1", T0, 20L, Map.of(300L, 10L, 3600L, 10L)));
   }
 
   private static AssistantMessageMetadata legacyCacheMetadata() {
@@ -917,7 +903,7 @@ class ModelRequestMaterializerTest {
   }
 
   private static AssistantMessageMetadata cacheMetadata(
-      String model, String variant, Instant requestedAt, long writes, Map<Long, Long> byTtl) {
+      Long model, String variant, Instant requestedAt, long writes, Map<Long, Long> byTtl) {
     return new AssistantMessageMetadata(
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, writes, byTtl, 0L, null),
@@ -951,11 +937,7 @@ class ModelRequestMaterializerTest {
             id(100L),
             id(5L),
             new SettingsPayload(
-                new BranchSettings(
-                    UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-                    BuiltinExecution.of(
-                        UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1")),
-                OWNER),
+                new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1")), OWNER),
             instructionAt));
     entries.add(
         new Entry(
@@ -1125,15 +1107,15 @@ class ModelRequestMaterializerTest {
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
     long nextId = 2L;
-    UUID parent = id(1L);
+    Long parent = id(1L);
     for (int i = 1; i <= closedTurns; i++) {
-      UUID start = id(nextId++);
+      Long start = id(nextId++);
       entries.add(entry(start, parent, resolvedStart(TurnStartReason.INPUT, null)));
-      UUID user = id(nextId++);
+      Long user = id(nextId++);
       entries.add(entry(user, start, user("user-" + i)));
-      UUID assistant = id(nextId++);
+      Long assistant = id(nextId++);
       entries.add(entry(assistant, user, assistant("reply-" + i)));
-      UUID end = id(nextId++);
+      Long end = id(nextId++);
       entries.add(
           entry(end, assistant, new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null)));
       parent = end;
@@ -1164,15 +1146,15 @@ class ModelRequestMaterializerTest {
   private static TurnStartPayload start(
       TurnStartReason reason,
       BranchSettings settings,
-      UUID ownerThreadId,
+      Long ownerThreadId,
       CompactionStart ignored) {
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
+            id(1001),
             ACTOR_ID,
-            new UUID(0L, 999L),
+            id(999),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER, settings.execution().driver()),
-            new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(ENVIRONMENT_ID, id(998), "/work"),
             List.of(),
             0);
     return new TurnStartPayload(reason, settings, ownerThreadId, identity);
@@ -1231,7 +1213,7 @@ class ModelRequestMaterializerTest {
 
   private static ModelDescriptor descriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ModelVariant variant() {
@@ -1247,7 +1229,7 @@ class ModelRequestMaterializerTest {
     return new Entry(id(id), id(100L), parent == 0L ? null : id(parent), payload, T0);
   }
 
-  private static Entry entry(UUID id, UUID parent, EntryPayload payload) {
+  private static Entry entry(Long id, Long parent, EntryPayload payload) {
     return new Entry(id, id(100L), parent, payload, T0);
   }
 
@@ -1274,7 +1256,7 @@ class ModelRequestMaterializerTest {
     String original = SystemReminder.wrap("subagent execution completed");
     var receipt =
         new JobReceipt(
-            "job",
+            "701",
             JobKind.SUBAGENT,
             JobStatus.COMPLETED,
             "Check",
@@ -1282,9 +1264,10 @@ class ModelRequestMaterializerTest {
             id(98L),
             original,
             null,
-            null);
+            null,
+            JobSource.KK);
     var notification =
-        new NotificationPayload(id(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
+        new NotificationPayload(key(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
     Entry entry = entry(3L, 2L, notification);
     var path =
         new EntryPath(
@@ -1408,11 +1391,11 @@ class ModelRequestMaterializerTest {
             14,
             13,
             new NotificationPayload(
-                id(91L),
+                key(91L),
                 NotificationKind.JOB_RESULT,
                 id(92L),
                 new JobReceipt(
-                    "job",
+                    "701",
                     JobKind.SUBAGENT,
                     JobStatus.COMPLETED,
                     "agent",
@@ -1420,7 +1403,8 @@ class ModelRequestMaterializerTest {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.KK),
                 null)));
     entries.add(entry(15, 14, assistant("notification reply")));
     entries.add(entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null)));
@@ -1439,8 +1423,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "claude-sonnet-4-6",
+                id(302),
+                id(215),
                 "claude-sonnet-4-6",
                 Set.of(ModelInputModality.TEXT),
                 true,

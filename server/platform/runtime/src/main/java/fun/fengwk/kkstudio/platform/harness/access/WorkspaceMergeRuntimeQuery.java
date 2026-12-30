@@ -39,12 +39,12 @@ public class WorkspaceMergeRuntimeQuery {
       """;
 
   public record MergeThread(
-      UUID id,
-      UUID sessionId,
-      @Nullable UUID parentThreadId,
-      UUID rootThreadId,
+      Long id,
+      Long sessionId,
+      @Nullable Long parentThreadId,
+      Long rootThreadId,
       ThreadKind kind,
-      UUID headEntryId,
+      Long headEntryId,
       ThreadExecutionControl executionControl) {
     public boolean isPublicRoot() {
       return parentThreadId == null && rootThreadId.equals(id) && kind == ThreadKind.USER;
@@ -54,7 +54,7 @@ public class WorkspaceMergeRuntimeQuery {
   public record MergeCommand(
       boolean applied,
       boolean cancelled,
-      @Nullable UUID appliedEntryId,
+      @Nullable Long appliedEntryId,
       @Nullable UUID stopRequestId) {}
 
   /**
@@ -62,11 +62,11 @@ public class WorkspaceMergeRuntimeQuery {
    * canonical path.
    */
   public record PathBoundary(
-      UUID entryId,
+      Long entryId,
       String kind,
       @Nullable String outcome,
       @Nullable String reason,
-      @Nullable UUID checkpointEntryId) {}
+      @Nullable Long checkpointEntryId) {}
 
   private final JdbcClient jdbc;
 
@@ -75,7 +75,7 @@ public class WorkspaceMergeRuntimeQuery {
   }
 
   /** Plain read used only while caller holds canonical ThreadOperationAdmission locks. */
-  public List<MergeThread> findThreads(Collection<UUID> threadIds) {
+  public List<MergeThread> findThreads(Collection<Long> threadIds) {
     if (threadIds.isEmpty()) {
       return List.of();
     }
@@ -85,28 +85,28 @@ public class WorkspaceMergeRuntimeQuery {
         .query(
             (rs, row) ->
                 new MergeThread(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("session_id", UUID.class),
-                    rs.getObject("parent_thread_id", UUID.class),
-                    rs.getObject("root_thread_id", UUID.class),
+                    rs.getObject("id", Long.class),
+                    rs.getObject("session_id", Long.class),
+                    rs.getObject("parent_thread_id", Long.class),
+                    rs.getObject("root_thread_id", Long.class),
                     ThreadKind.valueOf(rs.getString("kind")),
-                    rs.getObject("head_entry_id", UUID.class),
+                    rs.getObject("head_entry_id", Long.class),
                     ThreadExecutionControl.valueOf(rs.getString("execution_control"))))
         .list();
   }
 
-  public Optional<MergeCommand> findCommand(UUID targetThreadId, UUID commandKey) {
+  public Optional<MergeCommand> findCommand(Long targetThreadId, UUID commandKey) {
     return jdbc.sql(
             """
             select applied_entry_id, cancelled_at is not null as cancelled, stop_request_id
             from harness_thread_command
-            where thread_id = :target and idempotency_key = :commandKey
+            where thread_id = :target and key_kind = 'MERGE' and idempotency_key = :commandKey
             """)
         .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
         .param("commandKey", Objects.requireNonNull(commandKey, "commandKey"))
         .query(
             (rs, row) -> {
-              UUID appliedEntryId = rs.getObject("applied_entry_id", UUID.class);
+              Long appliedEntryId = rs.getObject("applied_entry_id", Long.class);
               return new MergeCommand(
                   appliedEntryId != null,
                   rs.getBoolean("cancelled"),
@@ -117,7 +117,7 @@ public class WorkspaceMergeRuntimeQuery {
   }
 
   /** Resolves a Stop receipt's boundary only when that boundary lies on the target current path. */
-  public Optional<PathBoundary> findStopBoundary(UUID targetThreadId, UUID stopRequestId) {
+  public Optional<PathBoundary> findStopBoundary(Long targetThreadId, UUID stopRequestId) {
     return jdbc.sql(
             PATH_CTE
                 + """
@@ -144,7 +144,7 @@ public class WorkspaceMergeRuntimeQuery {
    * accepted control identity, and later non-model STOP entries outrank earlier TURN_END results.
    * Unrelated branches' CANCELLED/HISTORY_CUT entries are excluded by the path CTE.
    */
-  public Optional<PathBoundary> findLatestControlBoundary(UUID targetThreadId, UUID controlId) {
+  public Optional<PathBoundary> findLatestControlBoundary(Long targetThreadId, Long controlId) {
     return jdbc.sql(
             PATH_CTE
                 + """
@@ -193,7 +193,7 @@ public class WorkspaceMergeRuntimeQuery {
         .optional();
   }
 
-  public boolean isOnTargetPath(UUID targetThreadId, UUID entryId) {
+  public boolean isOnTargetPath(Long targetThreadId, Long entryId) {
     return jdbc.sql(PATH_CTE + "select 1 from path where id = :entry")
         .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
         .param("entry", Objects.requireNonNull(entryId, "entryId"))
@@ -204,10 +204,10 @@ public class WorkspaceMergeRuntimeQuery {
 
   private static PathBoundary mapBoundary(ResultSet rs, int row) throws SQLException {
     return new PathBoundary(
-        rs.getObject("entry_id", UUID.class),
+        rs.getObject("entry_id", Long.class),
         rs.getString("kind"),
         rs.getString("outcome"),
         rs.getString("reason"),
-        rs.getObject("checkpoint_entry_id", UUID.class));
+        rs.getObject("checkpoint_entry_id", Long.class));
   }
 }

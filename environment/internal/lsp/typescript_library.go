@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
@@ -34,7 +33,7 @@ var typescriptPackageLock []byte
 
 // TypeScriptLibrary installs one verified Linux/amd64 TS profile into a caller-owned,
 // same-user library directory. Installed versions are immutable; sessions remain owned by
-// their Environment through the existing Facade and keyed by canonical workspace root.
+// their Environment through the local service and keyed by canonical workspace root.
 type TypeScriptLibrary struct {
 	Directory string
 	NPM       string
@@ -160,31 +159,31 @@ func cleanupTypeScriptStaging(library string) error {
 // TypeScriptServerConfig returns the configured-server declaration for an already installed
 // profile. The caller adds it to its Environment's LSP declarations; no session is shared.
 // The login environment selects and version-checks Node.js.
-func TypeScriptServerConfig(libraryDirectory string, environment []string) (config.LSPServerConfig, error) {
+func TypeScriptServerConfig(libraryDirectory string, environment []string) (ServerConfig, error) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		return config.LSPServerConfig{}, errors.New("TypeScript LSP profile is verified only on linux/amd64")
+		return ServerConfig{}, errors.New("TypeScript LSP profile is verified only on linux/amd64")
 	}
 	if !filepath.IsAbs(libraryDirectory) {
-		return config.LSPServerConfig{}, errors.New("TypeScript LSP library directory must be absolute")
+		return ServerConfig{}, errors.New("TypeScript LSP library directory must be absolute")
 	}
 	target, err := filepath.EvalSymlinks(libraryDirectory)
 	if err != nil {
-		return config.LSPServerConfig{}, errors.New("TypeScript LSP library directory cannot be resolved")
+		return ServerConfig{}, errors.New("TypeScript LSP library directory cannot be resolved")
 	}
 	profileDir := filepath.Join(target, typescriptProfileID)
 	profileInfo, err := os.Lstat(profileDir)
 	if err != nil || !profileInfo.IsDir() || profileInfo.Mode()&os.ModeSymlink != 0 {
-		return config.LSPServerConfig{}, errors.New("installed TypeScript LSP profile is unavailable")
+		return ServerConfig{}, errors.New("installed TypeScript LSP profile is unavailable")
 	}
 	if err := validateTypeScriptInstall(profileDir); err != nil {
-		return config.LSPServerConfig{}, err
+		return ServerConfig{}, err
 	}
 	node, err := verifiedNodeExecutable(environment)
 	if err != nil {
-		return config.LSPServerConfig{}, err
+		return ServerConfig{}, err
 	}
 	cli := filepath.Join(profileDir, "node_modules", "typescript-language-server", "lib", "cli.mjs")
-	return config.LSPServerConfig{
+	return ServerConfig{
 		ID:                typescriptProfileID,
 		Command:           []string{node, cli, "--stdio"},
 		Extensions:        []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"},

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,11 +57,14 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -75,6 +79,7 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
@@ -110,13 +115,14 @@ import java.util.regex.Pattern;
 /** Runs the real Go daemon execution peer and compiled kk-cli against Java plugin operations. */
 @EnabledOnOs({OS.LINUX, OS.MAC})
 class PluginCliDaemonPeerInteropTest {
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-4111-8111-111111111111");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("9007199254740993");
+  private static final UUID DEPLOYMENT = UUID.fromString("123e4567-e89b-42d3-a456-426614174000");
+  private static final UUID FILE_TOKEN = UUID.randomUUID();
   private static final UUID INSTANCE = UUID.fromString("33333333-3333-4333-8333-333333333333");
-  private static final UUID ACTOR = UUID.fromString("44444444-4444-4444-8444-444444444444");
-  private static final UUID OTHER_ACTOR = UUID.fromString("55555555-5555-4555-8555-555555555555");
-  private static final UUID EXECUTION_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
-  private static final UUID TURN_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long ACTOR = 468L;
+  private static final Long OTHER_ACTOR = 585L;
+  private static final Long EXECUTION_ID = 702L;
+  private static final Long CONTROL_ID = 819L;
   private static final String REGISTRATION_TOKEN = "interop-registration-token";
 
   @TempDir Path workdir;
@@ -130,7 +136,6 @@ class PluginCliDaemonPeerInteropTest {
     PluginTool ownedTool = mock(PluginTool.class);
     PluginTool failingTool = mock(PluginTool.class);
     PluginTool hiddenTool = mock(PluginTool.class);
-    when(catalog.acquire(ACTOR)).thenReturn(lease);
     when(catalog.acquire(ACTOR, "owned-plugin")).thenReturn(lease);
     var actorDefaultLease = mock(Lease.class);
     var actorDefaultSnapshot = mock(PluginCatalogSnapshot.class);
@@ -138,14 +143,19 @@ class PluginCliDaemonPeerInteropTest {
     var otherSnapshot = mock(PluginCatalogSnapshot.class);
     when(catalog.acquire(ACTOR, "hidden-plugin")).thenReturn(actorDefaultLease);
     when(actorDefaultLease.snapshot()).thenReturn(actorDefaultSnapshot);
-    when(actorDefaultSnapshot.pluginTools("hidden-plugin")).thenReturn(List.of());
+    when(actorDefaultSnapshot.mcpService("hidden-plugin")).thenReturn(Optional.empty());
     when(catalog.acquire(OTHER_ACTOR, "hidden-plugin")).thenReturn(otherLease);
     when(otherLease.snapshot()).thenReturn(otherSnapshot);
-    when(otherSnapshot.pluginTools("hidden-plugin")).thenReturn(List.of(hiddenTool));
+    when(otherSnapshot.mcpService("hidden-plugin"))
+        .thenReturn(
+            Optional.of(new PluginCatalogSnapshot.McpService("Hidden", List.of(hiddenTool))));
     when(lease.snapshot()).thenReturn(snapshot);
     when(snapshot.configuredPlugins())
         .thenReturn(List.of(configured("owned-plugin", mock(PluginInstance.class))));
-    when(snapshot.pluginTools("owned-plugin")).thenReturn(List.of(ownedTool, failingTool));
+    when(snapshot.mcpService("owned-plugin"))
+        .thenReturn(
+            Optional.of(
+                new PluginCatalogSnapshot.McpService("Owned", List.of(ownedTool, failingTool))));
     when(ownedTool.definition()).thenReturn(definition("echo"));
     when(failingTool.definition()).thenReturn(definition("fail"));
     when(failingTool.execute(any())).thenReturn(PluginTool.Result.failure("sign in again"));
@@ -154,24 +164,27 @@ class PluginCliDaemonPeerInteropTest {
         .thenReturn(
             new PluginTool.Result(List.of(new TextResultContent("other-owner-result")), false));
 
-    UUID sessionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    Long sessionId = 936L;
     String cwd = workdir.toRealPath().toString();
+    var environments = mock(EnvironmentRepository.class);
+    when(environments.getById(ENVIRONMENT.value())).thenReturn(new Environment());
     var admittedExecution =
         new ExecutionLookup.Execution(
-            TURN_ID,
+            CONTROL_ID,
             ACTOR,
             sessionId,
             sessionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextId(),
+            nextId(),
             ENVIRONMENT.value(),
-            cwd);
+            cwd,
+            null);
     byte[] uploadContent = "uploaded input\n".getBytes(StandardCharsets.UTF_8);
     byte[] downloadContent = "downloaded artifact\n".getBytes(StandardCharsets.UTF_8);
     var uploadedContent = new AtomicReference<byte[]>();
-    var uploadId = UUID.fromString("99999999-9999-4999-8999-999999999999");
-    var failingUploadId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-    var blobId = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    var uploadId = nextId();
+    var failingUploadId = nextId();
+    var blobId = nextId();
     HttpServer storageServer = createObjectStorage(uploadedContent, downloadContent);
     String storageUrl = "http://127.0.0.1:" + storageServer.getAddress().getPort();
     String uploadDigest = sha256(uploadContent);
@@ -179,13 +192,14 @@ class PluginCliDaemonPeerInteropTest {
     var uploads = mock(StorageUploadService.class);
     var blobs = mock(StorageBlobManager.class);
     var refs = mock(SessionBlobRefManager.class);
+    var grants = mock(StorageFileGrants.class);
     var storage =
         new PluginExecutionStorage(
             uploads,
             blobs,
             new GlobalStorageToolResultHistoryMaterializer(
-                uploads, blobs, refs, mock(HarnessPlacementQuery.class), () -> 1 << 20),
-            refs);
+                uploads, blobs, refs, mock(HarnessPlacementQuery.class), () -> 1 << 20, grants),
+            grants);
     when(uploads.reserveStaged(any()))
         .thenAnswer(
             call -> {
@@ -221,8 +235,8 @@ class PluginCliDaemonPeerInteropTest {
               throw new IllegalStateException("verification failed");
             });
     when(blobs.getBlob(blobId)).thenReturn(blob(blobId, uploadContent, uploadDigest));
-    var outputId = UUID.randomUUID();
-    when(refs.contains(sessionId, outputId)).thenReturn(true);
+    var outputId = nextId();
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(outputId));
     when(blobs.getBlob(outputId)).thenReturn(blob(outputId, downloadContent, downloadDigest));
     when(blobs.presignOriginalUrl(outputId))
         .thenReturn(StoragePresignedUrlDTO.builder().url(storageUrl + "/download").build());
@@ -233,7 +247,7 @@ class PluginCliDaemonPeerInteropTest {
                     new TextResultContent("owner-plugin-result"),
                     new ResourceResultContent(
                         new ResourceRef(
-                            ResourceRef.sessionResourceUri(outputId),
+                            ResourceRef.sessionResourceUri(FILE_TOKEN),
                             "text/plain",
                             "output.txt",
                             (long) downloadContent.length,
@@ -243,8 +257,10 @@ class PluginCliDaemonPeerInteropTest {
     var pluginCall = new PluginCallOperation(catalog, pluginRegistry, json, storage);
     ExecutionCallHandler calls =
         new ExecutionOperations(
-            ignored -> Optional.of(admittedExecution),
-            List.of(new PluginListOperation(catalog, pluginRegistry, json), pluginCall));
+            id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
+            List.of(
+                new PluginListOperation(catalog, pluginRegistry, environments, null, json),
+                pluginCall));
     var leaseStore = new FakeLeaseStore();
     var server = environmentServer(calls, leaseStore);
     Path cli = buildGoArtifact("kk-cli", List.of("go", "build"));
@@ -287,15 +303,15 @@ class PluginCliDaemonPeerInteropTest {
           String command =
               "set +e; "
                   + quote(cli.toString())
-                  + " plugin list --all-parameters; list_status=$?; "
+                  + " mcp list user:owned-plugin --all-parameters; list_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call owned-plugin.echo --value @value.txt --files @upload.txt; owner_status=$?; "
+                  + " mcp call user:owned-plugin --tool echo --value @value.txt --files @upload.txt; owner_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call owned-plugin.echo --value @value.txt --files @bad.txt; verify_status=$?; "
+                  + " mcp call user:owned-plugin --tool echo --value @value.txt --files @bad.txt; verify_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call hidden-plugin.echo --args '{}'; hidden_status=$?; "
+                  + " mcp call user:hidden-plugin --tool echo --args '{}'; hidden_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call owned-plugin.fail --args '{}' > fail.json; fail_status=$?; "
+                  + " --json mcp call user:owned-plugin --tool fail --args '{}' 2> fail.json; fail_status=$?; "
                   + "printf '\\nPLUGIN_STATUS=%s,%s,%s,%s,%s\\n' \"$list_status\" \"$owner_status\" \"$verify_status\" \"$hidden_status\" \"$fail_status\"";
           var arguments =
               json.writeValueAsString(
@@ -306,7 +322,8 @@ class PluginCliDaemonPeerInteropTest {
                   new EnvironmentCapabilityCall(EXECUTION_ID.toString(), arguments),
                   Duration.ofSeconds(30),
                   null,
-                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd),
+                  new EnvironmentCapabilityExecutionRequest.Execution(
+                      EXECUTION_ID, CONTROL_ID, cwd),
                   null);
           // This framed-control fixture has no Mux capabilities stream; apply its selection
           // explicitly before invoking a capability.
@@ -329,40 +346,43 @@ class PluginCliDaemonPeerInteropTest {
           var result = listenerResult.completed.get();
           assertNotNull(result);
           String output = text(result);
-          assertTrue(output.contains("owned-plugin.echo"), output);
+          assertTrue(output.contains("echo("), output);
           assertTrue(output.contains("owner-plugin-result"), output);
-          assertTrue(output.contains("\"target\":\"hidden-plugin\""), output);
+          assertTrue(output.contains("user:hidden-plugin"), output);
           assertTrue(output.contains("plugin file verification failed"), output);
-          assertTrue(output.contains("\"issue\":\"Plugin tool not found\""), output);
+          assertTrue(output.contains("tool operation is unavailable"), output);
           assertTrue(output.contains("PLUGIN_STATUS=0,0,1,1,1"), output);
           assertEquals(
-              "{\"target\":\"owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
+              "{\"target\":\"user:owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
               Files.readString(workdir.resolve("fail.json")));
           Matcher tempPath =
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);
           assertTrue(tempPath.find(), output);
           Path downloaded = Path.of(tempPath.group(1));
-          assertTrue(
-              downloaded.startsWith(
-                  Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT.value().toString())));
+          Path root =
+              Path.of(cwd, ".kk-studio", "temp", DEPLOYMENT.toString(), ENVIRONMENT.toString());
+          assertEquals(root, downloaded.normalize().getParent().getParent());
+          String entry = downloaded.getParent().getFileName().toString();
+          assertEquals(entry, UUID.fromString(entry).toString());
           assertArrayEquals(downloadContent, Files.readAllBytes(downloaded));
           var request = ArgumentCaptor.forClass(PluginTool.Request.class);
           verify(ownedTool).execute(request.capture());
           verify(failingTool).execute(any());
           var requestArguments = json.readTree(request.getValue().argumentsJson());
           assertEquals("hello\nworld\n", requestArguments.get("value").asText());
-          assertEquals("resource://files/" + blobId, requestArguments.get("files").get(0).asText());
+          assertEquals(
+              ResourceRef.blobUploadUri(uploadId), requestArguments.get("files").get(0).asText());
           assertFalse(output.contains(storageUrl), output);
           verify(uploads).delete(uploadId);
           verify(uploads).complete(uploadId);
           verify(uploads).complete(failingUploadId);
           verify(uploads).delete(failingUploadId);
-          verify(refs).contains(sessionId, outputId);
+          verify(grants).resolve(FILE_TOKEN);
           assertEquals(sessionId, request.getValue().sessionId());
           assertTrue(request.getValue().operationId().length() > 0);
           verify(hiddenTool, never()).execute(any());
-          verify(snapshot, never()).pluginTools("hidden-plugin");
-          verify(catalog, atLeastOnce()).acquire(ACTOR);
+          verify(snapshot, never()).mcpService("hidden-plugin");
+          verify(catalog, never()).acquire(ACTOR);
           verify(catalog, atLeastOnce()).acquire(ACTOR, "owned-plugin");
           verify(catalog).acquire(ACTOR, "hidden-plugin");
           verify(catalog, never()).acquire(OTHER_ACTOR);
@@ -401,7 +421,8 @@ class PluginCliDaemonPeerInteropTest {
         Runnable::run,
         (environmentId, invocationId) -> false,
         Clock.systemUTC(),
-        calls);
+        calls,
+        (execution, control, environment) -> false);
   }
 
   private Path buildGoArtifact(String name, List<String> goCommand)
@@ -517,7 +538,7 @@ class PluginCliDaemonPeerInteropTest {
     return server;
   }
 
-  private static StorageBlob blob(UUID id, byte[] bytes, String digest) {
+  private static StorageBlob blob(Long id, byte[] bytes, String digest) {
     var blob = new StorageBlob();
     blob.setId(id);
     blob.setSizeBytes(bytes.length);
@@ -559,13 +580,17 @@ class PluginCliDaemonPeerInteropTest {
                 "value", new StringSchema("Value"),
                 "files", new ArraySchema("Files", new StringSchema("File"))),
             Set.of(),
-            false));
+            false),
+        Set.of("files"));
   }
 
   private static PluginCatalogSnapshot.ConfiguredPlugin configured(
       String pluginId, PluginInstance instance) {
     return new PluginCatalogSnapshot.ConfiguredPlugin(
-        new PluginDescriptor(pluginId, "Plugin", "1"), new PluginConfig(1, "{}"), instance);
+        new PluginDescriptor(pluginId, "Plugin", "1"),
+        new PluginConfig(1, "{}"),
+        instance,
+        mock(PluginCredentialAccess.class));
   }
 
   private static String text(EnvironmentCapabilityResult result) {

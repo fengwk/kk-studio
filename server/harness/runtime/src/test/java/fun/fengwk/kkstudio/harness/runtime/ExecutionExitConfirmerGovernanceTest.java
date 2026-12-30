@@ -586,7 +586,7 @@ class ExecutionExitConfirmerGovernanceTest {
   }
 
   private static ExecutionExitFact register(
-      InMemoryHarnessStore store, UUID threadId, UUID invocationId) {
+      InMemoryHarnessStore store, Long threadId, Long invocationId) {
     ExecutionExitFact fact = expected(threadId, invocationId, T0);
     register(store, fact);
     return fact;
@@ -600,14 +600,14 @@ class ExecutionExitConfirmerGovernanceTest {
         });
   }
 
-  private static ExecutionExitFact execution(HarnessStore store, UUID executionId) {
+  private static ExecutionExitFact execution(HarnessStore store, Long executionId) {
     return store.transaction(tx -> tx.exits().find(executionId).orElseThrow());
   }
 
   private static ExecutionExitFact expected(
-      UUID threadId, UUID invocationId, Instant registeredAt) {
+      Long threadId, Long invocationId, Instant registeredAt) {
     return ExecutionExitFixtures.fact(
-        UUID.randomUUID(),
+        TestIds.id(25000L + invocationId),
         threadId,
         invocationId,
         1,
@@ -713,7 +713,7 @@ class ExecutionExitConfirmerGovernanceTest {
     }
 
     @Override
-    public synchronized void delete(UUID executionId) {
+    public synchronized void delete(Long executionId) {
       if (failDeletes > 0) {
         failDeletes--;
         throw new ExecutionExitJournalException("cannot delete");

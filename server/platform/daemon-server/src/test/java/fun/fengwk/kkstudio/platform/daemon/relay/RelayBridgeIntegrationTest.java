@@ -36,10 +36,7 @@ class RelayBridgeIntegrationTest {
   private static final int STREAM_WINDOW = 262_144;
   private static final Daemon DAEMON =
       new Daemon(
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          RelayTypes.encodePublicKey(new byte[32]));
+          7001L, UUID.randomUUID(), UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
 
   @Test
   void relaysOpaqueBytesAndSlowConsumerDoesNotBlockAnotherStream() throws Exception {

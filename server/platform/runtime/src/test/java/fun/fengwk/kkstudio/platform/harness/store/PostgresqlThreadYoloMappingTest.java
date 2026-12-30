@@ -15,13 +15,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-
-import java.util.UUID;
 
 class PostgresqlThreadYoloMappingTest {
 
-  private static final UUID USER_ID = new UUID(1, 1);
+  private static final Long USER_ID = TestIds.id(10000L + 1);
 
   private HarnessStore store;
 
@@ -46,7 +45,7 @@ class PostgresqlThreadYoloMappingTest {
                 """
 insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, ?, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, current_timestamp, current_timestamp)
 """,
-                new UUID(1, 2),
+                TestIds.id(10002),
                 root.sessionId(),
                 root.threadId(),
                 root.rootEntryId(),
@@ -58,10 +57,10 @@ insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, req
   void insertsAndLoadsYoloEnablerUuid() {
     var root = seedThreadBaseline(store);
 
-    UUID threadId =
+    Long threadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               var now = tx.now();
               tx.threads()
                   .insert(
@@ -92,7 +91,7 @@ insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, req
 
   @Test
   void mapsYoloEnablerToAndFromPostgresql() {
-    UUID threadId = seedThreadBaseline(store).threadId();
+    Long threadId = seedThreadBaseline(store).threadId();
 
     store.transaction(
         tx -> {

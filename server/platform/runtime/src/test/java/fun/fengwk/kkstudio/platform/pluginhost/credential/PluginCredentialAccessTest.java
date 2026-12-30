@@ -23,7 +23,7 @@ import java.util.UUID;
 /** 单 Plugin 访问视图：作用域视图只读写自己的凭据，候选视图绝不触碰真实凭据。 */
 class PluginCredentialAccessTest {
 
-  private static final UUID OWNER_USER_ID = UUID.randomUUID();
+  private static final Long OWNER_USER_ID = 701L;
   private static final UUID GENERATION = UUID.randomUUID();
   private static final PluginCredentialSnapshot SNAPSHOT =
       new PluginCredentialSnapshot(

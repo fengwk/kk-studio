@@ -380,7 +380,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
   @Test
   void abandonDuringHeartbeatStartupBouncesWithoutStartingGateway() {
     AtomicReference<ModelProcessor> processorRef = new AtomicReference<>();
-    AtomicReference<UUID> cancelId = new AtomicReference<>();
+    AtomicReference<Long> cancelId = new AtomicReference<>();
     ScheduledExecutorService base = newScheduler();
     ScheduledExecutorService hooked =
         (ScheduledExecutorService)
@@ -1121,7 +1121,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
   void heartbeatCannotRestartAfterStop() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     Baseline baseline = seedBaseline(store, NOW);
-    UUID invocationId = seedInvocation(store, baseline, requestSpec(), NOW);
+    Long invocationId = seedInvocation(store, baseline, requestSpec(), NOW);
     ClaimedWork claimed = claim(store, invocationId);
     WorkHeartbeat heartbeat =
         new WorkHeartbeat(store, newScheduler(), Runnable::run, LEASE_CONFIG, () -> {});
@@ -1267,7 +1267,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
   void closeHandsRunningCallsOverToTheNextOwner() {
     Fixture fixture = fixture();
     Baseline secondBaseline = seedBaseline(fixture.store, NOW);
-    UUID secondInvocationId = seedInvocation(fixture.store, secondBaseline, requestSpec(), NOW);
+    Long secondInvocationId = seedInvocation(fixture.store, secondBaseline, requestSpec(), NOW);
     fixture.gateway.queueControlled();
     fixture.gateway.queueControlled();
     assertEquals(
@@ -1283,7 +1283,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     awaitTrue(() -> first.interrupted.get() && second.interrupted.get());
     awaitExecutionExit(fixture);
     assertFalse(fixture.processor.hasActiveExecution());
-    for (UUID invocationId : List.of(fixture.invocationId, secondInvocationId)) {
+    for (Long invocationId : List.of(fixture.invocationId, secondInvocationId)) {
       ModelInvocation handedOver = model(fixture.store, invocationId);
       assertEquals(ModelInvocationStatus.RUNNING, handedOver.status());
       assertNull(handedOver.error());
@@ -1317,7 +1317,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
         assertEquals(ProcessResult.RESCHEDULED, nextOwner.process(claimed));
       }
     }
-    for (UUID invocationId : List.of(fixture.invocationId, secondInvocationId)) {
+    for (Long invocationId : List.of(fixture.invocationId, secondInvocationId)) {
       ModelInvocation retrying = model(fixture.store, invocationId);
       assertEquals(ModelInvocationStatus.READY, retrying.status());
       assertEquals(1, retrying.attempt());
@@ -1331,7 +1331,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     Baseline baseline = seedBaseline(store, now);
-    UUID invocationId = seedInvocation(store, baseline, requestSpec(), now);
+    Long invocationId = seedInvocation(store, baseline, requestSpec(), now);
     FakeGateway gateway = new FakeGateway();
     RecordingSink sink = new RecordingSink();
     ModelProcessor processor =

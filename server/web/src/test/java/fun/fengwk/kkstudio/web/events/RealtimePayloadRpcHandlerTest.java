@@ -21,10 +21,9 @@ import java.util.UUID;
 class RealtimePayloadRpcHandlerTest {
 
   private static final UUID PEER = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-  private static final UUID THREAD = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long THREAD = 18764998447377L;
   private static final UUID PAYLOAD = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final String EVENT_JSON =
-      "{\"threadId\":\"11111111-1111-1111-1111-111111111111\",\"text\":\"界面\"}";
+  private static final String EVENT_JSON = "{\"threadId\":\"18764998447377\",\"text\":\"界面\"}";
 
   @Test
   void registersTypedHandlerAndReturnsExactBufferedCanonicalEvent() throws IOException {

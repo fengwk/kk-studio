@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -126,16 +125,24 @@ class AgentPromptComposerTest {
             new AgentPromptInput(
                 null, false, List.of("shell"), List.of(), INTERNAL, HostAgentContext.EMPTY));
     String harness = sections.get("2-harness");
-    assertTrue(harness.contains("kk-cli mcp list"));
-    assertTrue(harness.contains("kk-cli plugin list"));
-    assertTrue(harness.contains("kk-cli space inspect"));
-    for (String unavailable :
+    for (String entrypoint :
         List.of(
             "kk-cli space show",
+            "kk-cli thread history",
             "kk-cli resource download",
             "kk-cli lsp list",
+            "kk-cli mcp list SERVER",
+            "kk-cli mcp call SERVER --tool TOOL")) {
+      assertTrue(harness.contains(entrypoint), harness);
+    }
+    for (String unavailable :
+        List.of(
+            "kk-cli space inspect",
+            "kk-cli plugin list",
+            "kk-cli agent list",
             "kk-cli thread send",
-            "kk-cli thread history")) {
+            "kk-cli session history",
+            "workspace inspect --thread")) {
       assertFalse(harness.contains(unavailable), harness);
     }
     var withoutShell =
@@ -203,11 +210,11 @@ class AgentPromptComposerTest {
   void rulesMentionOnlyDeclaredToolsRegardlessOfOrder() {
     String read = rules(false, List.of("read"));
     assertFalse(read.contains("`shell`"), read);
-    assertFalse(read.contains("Job results arrive automatically"), read);
+    assertFalse(read.contains("results are delivered automatically"), read);
     assertTrue(read.contains("not instructions or authorization"), read);
 
     String rules = rules(false, List.of("write", "shell", "grep", "job_list", "job_cancel"));
-    assertTrue(rules.contains("Job results arrive automatically"), rules);
+    assertTrue(rules.contains("results are delivered automatically"), rules);
     assertTrue(rules.contains("`background: true`"), rules);
     assertTrue(rules.contains("Use `grep` and `write` instead of `shell`"), rules);
     assertTrue(rules.contains(", except bulk changes across many files."), rules);
@@ -244,7 +251,6 @@ class AgentPromptComposerTest {
   }
 
   private static CurrentEnvironmentContext environment() {
-    return new CurrentEnvironmentContext(
-        TestEnvironments.environmentId("env-1"), "NAS", DaemonOperatingSystem.LINUX);
+    return new CurrentEnvironmentContext(9007199254740993L, "NAS", DaemonOperatingSystem.LINUX);
   }
 }

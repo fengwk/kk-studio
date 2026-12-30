@@ -36,7 +36,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
   @Test
   void identicalPortableYamlCreatesIndependentOwnerScopedRows() throws Exception {
-    UUID adminId = testAdminUserId();
+    Long adminId = testAdminUserId();
     UserSession user = createUser("config-sync-user");
     String sharedName = "sync_shared_" + unique();
     String adminOnlyName = "sync_admin_only_" + unique();
@@ -380,7 +380,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     return null;
   }
 
-  private String providerRowId(UUID ownerId, String name) {
+  private String providerRowId(Long ownerId, String name) {
     return jdbc.queryForObject(
         "select id::text from provider where owner_user_id = ? and name = ?",
         String.class,
@@ -421,7 +421,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     return Map.of("kind", kind, "name", name);
   }
 
-  private record UserSession(UUID id, Cookie cookie) {}
+  private record UserSession(Long id, Cookie cookie) {}
 
   private static String unique() {
     return UUID.randomUUID().toString().substring(0, 8);

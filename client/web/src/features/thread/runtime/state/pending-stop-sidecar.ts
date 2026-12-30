@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
 
 const STORAGE_PREFIX = 'kk-studio.pending-stop:'
@@ -85,8 +86,8 @@ function validOperation(value: unknown): value is PendingStopOperation {
   return (
     nonBlank(value.stopRequestId)
     && nonBlank(value.expectedVersion)
-    && nonBlank(value.requestHeadEntryId)
+    && isCanonicalPositiveSigned64(value.requestHeadEntryId)
     && nonBlank(value.basisVersion)
-    && nonBlank(value.controlId)
+    && isCanonicalPositiveSigned64(value.controlId)
   )
 }

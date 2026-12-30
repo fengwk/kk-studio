@@ -18,15 +18,15 @@ public class ChatSpaceDelegationLedger {
           + " target_thread_id, target_sequence, target_control_id, starts_control";
 
   public record Entry(
-      UUID sourceControlId,
+      Long sourceControlId,
       UUID commandKey,
       String requestHash,
-      @Nullable UUID sourceThreadId,
-      UUID actorId,
-      UUID spaceId,
-      UUID targetThreadId,
+      @Nullable Long sourceThreadId,
+      Long actorId,
+      Long spaceId,
+      Long targetThreadId,
       long targetSequence,
-      UUID targetControlId,
+      Long targetControlId,
       boolean startsControl) {}
 
   private final JdbcClient jdbc;
@@ -57,7 +57,7 @@ public class ChatSpaceDelegationLedger {
         .update();
   }
 
-  public Optional<Entry> findByKey(UUID sourceControlId, UUID commandKey) {
+  public Optional<Entry> findByKey(Long sourceControlId, UUID commandKey) {
     return jdbc.sql(
             "select "
                 + COLUMNS
@@ -69,7 +69,7 @@ public class ChatSpaceDelegationLedger {
         .optional();
   }
 
-  public boolean isDelegatedTargetControl(UUID targetControlId) {
+  public boolean isDelegatedTargetControl(Long targetControlId) {
     return jdbc.sql(
             "select exists(select 1 from chat_space_delegation where target_control_id = :id)")
         .param("id", targetControlId)
@@ -77,7 +77,7 @@ public class ChatSpaceDelegationLedger {
         .single();
   }
 
-  public List<Entry> listBySourceControl(UUID sourceControlId) {
+  public List<Entry> listBySourceControl(Long sourceControlId) {
     return jdbc.sql(
             "select "
                 + COLUMNS
@@ -88,49 +88,17 @@ public class ChatSpaceDelegationLedger {
         .list();
   }
 
-  public Optional<Entry> findCommand(
-      UUID sourceControlId, UUID actorId, UUID targetThreadId, long sequence) {
-    return jdbc.sql(
-            "select "
-                + COLUMNS
-                + " from chat_space_delegation where source_control_id = :source"
-                + " and actor_user_id = :actor and target_thread_id = :target"
-                + " and target_sequence = :sequence")
-        .param("source", sourceControlId)
-        .param("actor", actorId)
-        .param("target", targetThreadId)
-        .param("sequence", sequence)
-        .query(this::map)
-        .optional();
-  }
-
-  public Optional<Entry> findStoppableControl(
-      UUID sourceControlId, UUID actorId, UUID targetThreadId, UUID controlId) {
-    return jdbc.sql(
-            "select "
-                + COLUMNS
-                + " from chat_space_delegation where source_control_id = :source"
-                + " and actor_user_id = :actor and target_thread_id = :target"
-                + " and target_control_id = :control and starts_control")
-        .param("source", sourceControlId)
-        .param("actor", actorId)
-        .param("target", targetThreadId)
-        .param("control", controlId)
-        .query(this::map)
-        .optional();
-  }
-
   private Entry map(ResultSet rs, int row) throws SQLException {
     return new Entry(
-        rs.getObject("source_control_id", UUID.class),
+        rs.getObject("source_control_id", Long.class),
         rs.getObject("command_key", UUID.class),
         rs.getString("request_hash").trim(),
-        rs.getObject("source_thread_id", UUID.class),
-        rs.getObject("actor_user_id", UUID.class),
-        rs.getObject("space_id", UUID.class),
-        rs.getObject("target_thread_id", UUID.class),
+        rs.getObject("source_thread_id", Long.class),
+        rs.getObject("actor_user_id", Long.class),
+        rs.getObject("space_id", Long.class),
+        rs.getObject("target_thread_id", Long.class),
         rs.getLong("target_sequence"),
-        rs.getObject("target_control_id", UUID.class),
+        rs.getObject("target_control_id", Long.class),
         rs.getBoolean("starts_control"));
   }
 }

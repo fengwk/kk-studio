@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import javax.sql.DataSource;
 
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -51,10 +50,10 @@ class PostgresqlBranchSettingsQueryTest {
   void coldCacheBranchSettingsQueryExecutesNarrowCteAndZeroFullPathCte() {
     Baseline baseline = seedThreadBaseline(store);
     BranchSettings expectedSettings = branchSettings();
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(

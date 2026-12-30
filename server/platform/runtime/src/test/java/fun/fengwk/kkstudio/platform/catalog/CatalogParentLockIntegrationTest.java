@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
@@ -49,7 +50,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -72,15 +72,15 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @MockitoBean private SpaceAccess spaceAccess;
   @MockitoBean private HarnessTurnAuthorization harnessTurnAuthorization;
-  private UUID ownerId;
+  private Long ownerId;
 
   @BeforeEach
   void createOwner() {
-    ownerId = UUID.randomUUID();
+    ownerId = TestIds.next();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerId,
-        "catalog-lock-" + ownerId.toString().substring(0, 8));
+        "catalog-lock-" + ownerId);
   }
 
   @Test

@@ -13,7 +13,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const capabilityTestEnvironmentID = "123e4567-e89b-12d3-a456-426614174000"
+const capabilityTestEnvironmentID = 9007199254740993
+
+// With an int64 environment ID these payloads keep the 65th frame crossing the receive window.
+const flowControlTestMessageSize = 4028
 
 func TestHostCapabilityConfigRepliesAndKeepsStreamActive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -72,7 +75,7 @@ func TestHostCapabilityConfigRepliesAndKeepsStreamActive(t *testing.T) {
 		t.Helper()
 		request := &protocol.Envelope{
 			MessageType:   protocol.MessageType_CAPABILITY_CONFIG,
-			EnvironmentId: proto.String(capabilityTestEnvironmentID),
+			EnvironmentId: proto.Int64(capabilityTestEnvironmentID),
 			Payload: &protocol.Envelope_CapabilityConfig{CapabilityConfig: &protocol.CapabilityConfig{
 				Capability: capability,
 				Version:    version,
@@ -201,10 +204,10 @@ func TestHostSendLocalCancelDoesNotResetCapabilitiesStream(t *testing.T) {
 	<-host.Negotiated()
 
 	makeEnvelope := func(id, tag string) *protocol.Envelope {
-		msg := tag + ":" + strings.Repeat("z", 4000-len(tag)-1)
+		msg := tag + ":" + strings.Repeat("z", flowControlTestMessageSize-len(tag)-1)
 		return &protocol.Envelope{
 			MessageType:   protocol.MessageType_FAILED,
-			EnvironmentId: proto.String(capabilityTestEnvironmentID),
+			EnvironmentId: proto.Int64(capabilityTestEnvironmentID),
 			InvocationId:  proto.String(id),
 			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(msg)}},
 		}
@@ -280,9 +283,9 @@ func TestHostSendConnectionFailureAndWriteTimeoutTerminateStream(t *testing.T) {
 	makeEnvelope := func(id string) *protocol.Envelope {
 		return &protocol.Envelope{
 			MessageType:   protocol.MessageType_FAILED,
-			EnvironmentId: proto.String(capabilityTestEnvironmentID),
+			EnvironmentId: proto.Int64(capabilityTestEnvironmentID),
 			InvocationId:  proto.String(id),
-			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(strings.Repeat("w", 4000))}},
+			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(strings.Repeat("w", flowControlTestMessageSize))}},
 		}
 	}
 

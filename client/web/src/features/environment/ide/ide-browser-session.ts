@@ -77,15 +77,22 @@ export function useIdeBrowserSession(options: UseIdeBrowserSessionOptions): IdeB
     }
     function onMessage({ data }: MessageEvent<ProbeMessage>) {
       if (data == null || data.documentId === documentId || data.browserSessionId !== current.current.browserSessionId) return
-      if (data.type === 'probe' && isIdeBrowserSessionReady(current.current.status)) {
-        channel?.postMessage({ ...data, type: 'ready', documentId } satisfies ProbeMessage)
+      // Two copied documents can start together. If neither is ready, elect one
+      // responder so both cannot restore the same session after the timeout.
+      if (data.type === 'probe') {
+        if (isIdeBrowserSessionReady(current.current.status) || (probeId != null && documentId < data.documentId)) {
+          channel?.postMessage({ ...data, type: 'ready', documentId } satisfies ProbeMessage)
+        } else if (probeId != null) {
+          // The other document may have subscribed after our first probe.
+          channel?.postMessage({ ...data, documentId, probeId } satisfies ProbeMessage)
+        }
       } else if (data.type === 'ready' && probeId != null && data.probeId === probeId) {
         stopProbe()
         const browserSessionId = createUuid()
         activeStatus = 'cloned'
         const sessionSaved = saveIdeSession(userId, browserSessionId, {}, storage)
-        publish({ browserSessionId, status: 'cloned', sessionSaved })
         callbacks.current.onClone(browserSessionId)
+        publish({ browserSessionId, status: 'cloned', sessionSaved })
       }
     }
     function listen() {
@@ -105,15 +112,19 @@ export function useIdeBrowserSession(options: UseIdeBrowserSessionOptions): IdeB
     }
     function restore(event: PageTransitionEvent) {
       if (!event.persisted || current.current.status !== 'suspended') return
-      listen()
-      finish()
+      const restoredChannel = listen()
+      if (restoredChannel != null && current.current.sessionSaved) probe(restoredChannel)
+      else finish()
+    }
+    function probe(target: BroadcastChannel) {
+      probeId = createUuid()
+      target.postMessage({ type: 'probe', browserSessionId: current.current.browserSessionId, documentId, probeId } satisfies ProbeMessage)
+      timer = setTimeout(finish, PROBE_TIMEOUT_MS)
     }
 
     const startupChannel = listen()
     if (startupChannel != null && shouldProbe && current.current.status === 'initializing') {
-      probeId = createUuid()
-      startupChannel.postMessage({ type: 'probe', browserSessionId: current.current.browserSessionId, documentId, probeId } satisfies ProbeMessage)
-      timer = setTimeout(finish, PROBE_TIMEOUT_MS)
+      probe(startupChannel)
     } else if (current.current.status === 'initializing') {
       queueMicrotask(() => { if (!cancelled && current.current.status === 'initializing') finish() })
     }

@@ -154,10 +154,13 @@ export function presentEnvironmentConfig(
   environment: EnvironmentDTO,
   runtime: EnvironmentRuntimeStatusDTO | undefined,
 ): EnvironmentConfigView {
-  // 没有有效连接租约时，即使 react-query 仍缓存着上一代快照，也只能显示待连接；
-  // 旧快照不能冒充当前进程仍已应用，更不能把 proxy null 说成直连。
+  // 连接中可报告当前版本的失败，但不能声称配置已应用或代理已生效。
+  // 离线时不使用缓存快照。
   if (environment.status !== 'READY') {
-    return { ...unknownConfigView(), state: 'pendingConnect' }
+    const error = environment.status === 'CONNECTING'
+      ? currentConfigError(runtime?.status.configuration.error ?? null, environment.version)
+      : null
+    return { ...unknownConfigView(), state: error ? 'failed' : 'pendingConnect', error }
   }
   if (runtime == null) {
     return unknownConfigView()

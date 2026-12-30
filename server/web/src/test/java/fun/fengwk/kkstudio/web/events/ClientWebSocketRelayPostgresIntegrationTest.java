@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.events;
 
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
+import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,33 +78,33 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   void browserFileGrantWaitsForDaemonAckAndLogoutRevokesIt() throws Exception {
     String cookie = adminCookieHeader();
     String token = cookie.substring(StudioBrowserSession.COOKIE.length() + 1);
-    UUID actor = accounts.authenticate(token).orElseThrow().userId();
-    UUID space = spaces.create(actor, "File grant lifecycle").id();
+    Long actor = accounts.authenticate(token).orElseThrow().userId();
+    Long space = spaces.create(actor, "File grant lifecycle").id();
     try (var http = HttpClient.newHttpClient()) {
       BoundCard card = createAndBindEnvironment(http, cookie);
-      UUID sessionId = UUID.randomUUID();
+      Long sessionId = nextId();
       jdbc.sql(
               "insert into harness_session(id, title, created_at) values (:id, 'File grant', current_timestamp)")
           .param("id", sessionId)
           .update();
       jdbc.sql(
               """
-          insert into chat_space_session(workspace_mode,
+          insert into chat_space_session(group_id,workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values ('EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
+          values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)
-          .param("environment", UUID.fromString(card.environmentId()))
+          .param("environment", Long.valueOf(card.environmentId()))
           .param("actor", actor)
           .update();
-      UUID threadId = seedTarget(sessionId, UUID.fromString(card.environmentId()));
+      Long threadId = seedTarget(sessionId, Long.valueOf(card.environmentId()));
       try (var daemon = registerDaemon(http, card);
           var browser =
               MuxWebSocketTestClient.connect(
                   http, ws(ClientWebSocketHandler.PATH), cookie, origin())) {
         assertEquals("connected", json.readTree(browser.nextText()).path("type").asText());
-        var target = relayGrants.requireReadyDaemon(UUID.fromString(card.environmentId()));
+        var target = relayGrants.requireReadyDaemon(Long.valueOf(card.environmentId()));
         UUID operationId = UUID.randomUUID();
         tempAuthorization.authorizeUpload(
             actor, space, target, "/workspace", sessionId, threadId, null, operationId);
@@ -190,33 +191,33 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   void browserFileGrantTimesOutWithoutDaemonAckAndCompensates() throws Exception {
     String cookie = adminCookieHeader();
     String token = cookie.substring(StudioBrowserSession.COOKIE.length() + 1);
-    UUID actor = accounts.authenticate(token).orElseThrow().userId();
-    UUID space = spaces.create(actor, "File grant ACK timeout").id();
+    Long actor = accounts.authenticate(token).orElseThrow().userId();
+    Long space = spaces.create(actor, "File grant ACK timeout").id();
     try (var http = HttpClient.newHttpClient()) {
       BoundCard card = createAndBindEnvironment(http, cookie);
-      UUID sessionId = UUID.randomUUID();
+      Long sessionId = nextId();
       jdbc.sql(
               "insert into harness_session(id, title, created_at) values (:id, 'File grant timeout', current_timestamp)")
           .param("id", sessionId)
           .update();
       jdbc.sql(
               """
-          insert into chat_space_session(workspace_mode,
+          insert into chat_space_session(group_id,workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values ('EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
+          values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)
-          .param("environment", UUID.fromString(card.environmentId()))
+          .param("environment", Long.valueOf(card.environmentId()))
           .param("actor", actor)
           .update();
-      UUID threadId = seedTarget(sessionId, UUID.fromString(card.environmentId()));
+      Long threadId = seedTarget(sessionId, Long.valueOf(card.environmentId()));
       try (var daemon = registerDaemon(http, card);
           var browser =
               MuxWebSocketTestClient.connect(
                   http, ws(ClientWebSocketHandler.PATH), cookie, origin())) {
         assertEquals("connected", json.readTree(browser.nextText()).path("type").asText());
-        var target = relayGrants.requireReadyDaemon(UUID.fromString(card.environmentId()));
+        var target = relayGrants.requireReadyDaemon(Long.valueOf(card.environmentId()));
         UUID operationId = UUID.randomUUID();
         tempAuthorization.authorizeUpload(
             actor, space, target, "/workspace", sessionId, threadId, null, operationId);
@@ -324,7 +325,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
     UUID instanceId = UUID.randomUUID();
     byte[] register =
         Register.newBuilder()
-            .setEnvironmentId(environment)
+            .setEnvironmentId(Long.parseLong(environment))
             .setDaemonInstanceId(instanceId.toString())
             .setToken(card.token())
             .setProtocolVersion(ControlProtocolCodec.PROTOCOL_VERSION)
@@ -361,7 +362,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   private static Envelope ready(String environment, Envelope config) {
     String version = "1.2.3";
     return Envelope.newBuilder()
-        .setEnvironmentId(environment)
+        .setEnvironmentId(Long.parseLong(environment))
         .setMessageType(MessageType.READY)
         .setReady(
             Ready.newBuilder()
@@ -387,9 +388,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         .build();
   }
 
-  private UUID seedTarget(UUID sessionId, UUID environmentId) {
-    UUID entryId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
+  private Long seedTarget(Long sessionId, Long environmentId) {
+    Long entryId = nextId();
+    Long threadId = nextId();
     jdbc.sql(
             "insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count) values (:id,:session,null,'ROOT','{}',0,0)")
         .param("id", entryId)

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -22,7 +23,6 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Set;
-import java.util.UUID;
 
 /** 真实 PostgreSQL 验证 fork 的历史持久化及创建重放。 */
 class PostgresqlForkContractTest {
@@ -38,10 +38,10 @@ class PostgresqlForkContractTest {
                     .withPublicSettingFields(Set.of("modelId", "variant"))),
             () -> null);
     Baseline baseline = seedThreadBaseline(store);
-    UUID cut = appendClosedInputTurn(store, baseline);
+    Long cut = appendClosedInputTurn(store, baseline);
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
-    UUID sessionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
+    Long sessionId = nextFixtureId();
+    Long threadId = nextFixtureId();
 
     var fork =
         runtime.createForkedSession(
@@ -87,14 +87,14 @@ class PostgresqlForkContractTest {
     assertTrue(store.transaction(tx -> loadCommandsByThread(tx, threadId)).isEmpty());
 
     runtime.stopRoot(baseline.threadId());
-    UUID stopCut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
+    Long stopCut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
     var stopError =
         assertThrows(
             DomainException.class,
             () ->
                 runtime.createForkedSession(
-                    UUID.randomUUID(),
-                    UUID.randomUUID(),
+                    nextFixtureId(),
+                    nextFixtureId(),
                     "fork-stop",
                     baseline.threadId(),
                     stopCut,
@@ -117,11 +117,11 @@ class PostgresqlForkContractTest {
                     .withPublicSettingFields(Set.of("modelId", "variant"))),
             () -> null);
     Baseline baseline = seedThreadBaseline(store);
-    UUID cut = appendClosedInputTurn(store, baseline);
+    Long cut = appendClosedInputTurn(store, baseline);
     var fork =
         runtime.createForkedSession(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextFixtureId(),
+            nextFixtureId(),
             "fork",
             baseline.threadId(),
             cut,

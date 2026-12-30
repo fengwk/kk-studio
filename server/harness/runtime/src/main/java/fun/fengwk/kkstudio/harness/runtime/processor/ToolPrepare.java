@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.spi.ToolGateway.ExecutionScope;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -36,7 +37,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Tool prepare 阶段：在 own Thread -&gt; ToolInvocation -&gt; Work 的锁序内读取 durable 状态，并决定本次 claim
@@ -74,7 +74,7 @@ final class ToolPrepare {
       ClaimedWork claim,
       Instant now,
       ProcessorLeaseConfig leaseConfig) {
-    UUID invocationId = claim.target().id();
+    Long invocationId = claim.target().id();
     ToolInvocation peek = tx.tools().find(invocationId).orElse(null);
     if (peek == null) {
       return new Step.Lost();
@@ -119,7 +119,16 @@ final class ToolPrepare {
       return new Step.Lost();
     }
     // READY 边界临时构造 transient executable request（不持久化）。
-    ToolInvocationRequest request = new ToolInvocationRequest(tool.call(), tool.binding());
+    ToolInvocationRequest request;
+    try {
+      request = new ToolInvocationRequest(tool.call(), tool.binding());
+    } catch (IllegalArgumentException invalid) {
+      if (!BuiltinTools.SHELL.equals(tool.call().toolName())) {
+        throw invalid;
+      }
+      return new Step.Denied(
+          thread.id(), tool.attempt(), ToolDeclarationPlanner.invalidArguments(invalid));
+    }
     TurnStartPayload start = turnStart(tx, thread, tool);
     TurnIdentity identity = start.identity();
     if (identity == null) {
@@ -145,11 +154,12 @@ final class ToolPrepare {
     if (tool.approval() == null) {
       if (effectiveYoloEnabled(tx, thread)) {
         // YOLO=true：锁内快照直接 Allow，绝不调用 permission evaluator / ToolGateway.preflight。
-        return new Step.Allowed(scope, tool.attempt(), request);
+        return new Step.Allowed(scope, tool.attempt(), request, tool.taskChildThreadId());
       }
-      return new Step.Preflight(scope, tool.attempt(), request);
+      return new Step.Preflight(scope, tool.attempt(), request, tool.taskChildThreadId());
     }
-    return new Step.Dispatched(scope, tool.attempt(), request, tool.approval());
+    return new Step.Dispatched(
+        scope, tool.attempt(), request, tool.approval(), tool.taskChildThreadId());
   }
 
   /**
@@ -173,8 +183,8 @@ final class ToolPrepare {
   /** 上下文事实的实际读取；读取失败由 {@link #executionScope} 统一包装为回滚信号。 */
   private ExecutionScope readExecutionScope(
       HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool, TurnIdentity identity) {
-    UUID rootThreadId = thread.rootThreadId();
-    UUID rootSessionId =
+    Long rootThreadId = thread.rootThreadId();
+    Long rootSessionId =
         rootThreadId.equals(thread.id())
             ? thread.sessionId()
             : tx.threads()
@@ -313,7 +323,7 @@ final class ToolPrepare {
    *
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
-  boolean freezeInput(ClaimedWork claim, UUID threadId) {
+  boolean freezeInput(ClaimedWork claim, Long threadId) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -404,26 +414,32 @@ final class ToolPrepare {
     record Lost() implements Step {}
 
     /** 内部人工输入工具：READY 边界已冻结为 WAITING_INPUT，不进入 preflight / gateway。 */
-    record Input(UUID threadId) implements Step {}
+    record Input(Long threadId) implements Step {}
 
     /** 当前 Agent 不再允许该工具：READY 边界确定性失败，不进入 preflight / gateway。 */
-    record Denied(UUID threadId, int attempt, ToolInvocationError error) implements Step {}
+    record Denied(Long threadId, int attempt, ToolInvocationError error) implements Step {}
 
     /** 普通 gateway preflight（锁内 YOLO 快照为 false）。 */
-    record Preflight(ExecutionScope scope, int attempt, ToolInvocationRequest request)
+    record Preflight(
+        ExecutionScope scope, int attempt, ToolInvocationRequest request, Long taskChildThreadId)
         implements Step {}
 
     /** 锁内 YOLO 快照为 true 的直接 Allow：不调用 gateway preflight，transient 决策标志。 */
-    record Allowed(ExecutionScope scope, int attempt, ToolInvocationRequest request)
+    record Allowed(
+        ExecutionScope scope, int attempt, ToolInvocationRequest request, Long taskChildThreadId)
         implements Step {}
 
     record Dispatched(
-        ExecutionScope scope, int attempt, ToolInvocationRequest request, ToolApproval approval)
+        ExecutionScope scope,
+        int attempt,
+        ToolInvocationRequest request,
+        ToolApproval approval,
+        Long taskChildThreadId)
         implements Step {}
 
     /** 远端重新挂接：只需要所属 Thread id，不携带执行上下文快照。 */
     record Reattach(
-        UUID threadId, int attempt, ToolInvocationRequest request, ExecutionExitFact remoteFact)
+        Long threadId, int attempt, ToolInvocationRequest request, ExecutionExitFact remoteFact)
         implements Step {}
 
     record Terminated() implements Step {}
@@ -437,16 +453,16 @@ final class ToolPrepare {
    */
   static final class ExecutionScopeReadFailure extends RuntimeException {
 
-    private final UUID threadId;
+    private final Long threadId;
     private final int attempt;
 
-    ExecutionScopeReadFailure(UUID threadId, int attempt, RuntimeException cause) {
+    ExecutionScopeReadFailure(Long threadId, int attempt, RuntimeException cause) {
       super("tool execution scope read failed", cause);
       this.threadId = Objects.requireNonNull(threadId, "threadId");
       this.attempt = attempt;
     }
 
-    UUID threadId() {
+    Long threadId() {
       return threadId;
     }
 

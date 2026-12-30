@@ -19,26 +19,13 @@ import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Bridge envelope validation and deterministic tool invocation identity. */
+/** Bridge envelope and frame validation. */
 public final class LocalStepProtocol {
   private static final int MAX_CALL_ID_BYTES = 256;
 
   private LocalStepProtocol() {}
-
-  /** Stable identity scoped to an execution, independent of clocks and random ID generators. */
-  public static UUID invocationId(UUID executionId, String callId) {
-    if (executionId == null
-        || callId == null
-        || callId.isBlank()
-        || callId.getBytes(StandardCharsets.UTF_8).length > MAX_CALL_ID_BYTES) {
-      throw new ProtocolException("Invalid invocation identity");
-    }
-    return UUID.nameUUIDFromBytes(
-        ("local-step-tool:" + executionId + ":" + callId).getBytes(StandardCharsets.UTF_8));
-  }
 
   /**
    * Parses only the common envelope, not a type-specific frame payload. Payload validation must

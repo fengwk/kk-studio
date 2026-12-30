@@ -5,6 +5,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
@@ -69,10 +70,8 @@ public final class BrowserGrants {
   }
 
   void logout(String payload) {
-    final UUID id;
-    try {
-      id = UUID.fromString(payload);
-    } catch (IllegalArgumentException invalid) {
+    UUID id = Uuids.parseCanonicalOrNull(payload);
+    if (id == null) {
       log.warn("Ignoring malformed browser grant revocation notification");
       return;
     }
@@ -84,7 +83,7 @@ public final class BrowserGrants {
   void reconcile(
       DaemonGrantRegistry registry,
       List<Entry> entries,
-      Map<UUID, Optional<GrantEligibility>> eligibility) {
+      Map<Long, Optional<GrantEligibility>> eligibility) {
     Map<Owner, Boolean> presence = new HashMap<>();
     revoke(
         registry,

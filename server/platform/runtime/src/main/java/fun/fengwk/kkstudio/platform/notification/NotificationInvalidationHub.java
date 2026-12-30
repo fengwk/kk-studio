@@ -2,16 +2,15 @@ package fun.fengwk.kkstudio.platform.notification;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
  * PostgreSQL NOTIFY 提示型失效信号的进程内 fan-out：按 key 定点分发，全局订阅额外接收全部合法通知。
  *
- * <p>事实提交后由生产方投递 canonical UUID payload；本 Hub 不复制领域事实、不做持久游标，只把「需要回读」的信号转成通用失效事件。空 payload
+ * <p>事实提交后由生产方投递 canonical Long payload；本 Hub 不复制领域事实、不做持久游标，只把「需要回读」的信号转成通用失效事件。空 payload
  * 表示来源事实已不存在，与畸形 payload、LISTEN 重连一样退化为全量 resync。
  *
  * <p>本类不创建连接或线程：统一 LISTEN 循环把 payload 交给 {@link #onNotification(String)}，建连/重连调用 {@link
@@ -25,14 +24,14 @@ public final class NotificationInvalidationHub implements NotificationInvalidati
   private final SubscriptionFanOut<Event> subscribers = new SubscriptionFanOut<>();
 
   @Override
-  public Runnable subscribe(UUID key, Consumer<Event> consumer) {
+  public Runnable subscribe(Long key, Consumer<Event> consumer) {
     Objects.requireNonNull(consumer, "consumer");
     return subscribers.subscribe(key, consumer);
   }
 
   /** PostgreSQL LISTEN 通知入口。 */
   public void onNotification(String payload) {
-    UUID key = parseCanonicalUuid(payload);
+    Long key = parseKey(payload);
     if (key == null) {
       if (payload != null && !payload.isEmpty()) {
         log.warn("malformed invalidation notification payload={}; broadcasting resync", payload);
@@ -48,12 +47,12 @@ public final class NotificationInvalidationHub implements NotificationInvalidati
     subscribers.broadcast(new Event.Resync());
   }
 
-  private static UUID parseCanonicalUuid(String value) {
+  private static Long parseKey(String value) {
     if (value == null) {
       return null;
     }
     try {
-      return Uuids.parseCanonical(value, "payload");
+      return DecimalLongs.parsePositive(value, "payload");
     } catch (IllegalArgumentException error) {
       return null;
     }

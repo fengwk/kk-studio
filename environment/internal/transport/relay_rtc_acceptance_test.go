@@ -26,7 +26,7 @@ func testPeerSessionP2PUpgrade(t *testing.T, earlyGoAway bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	environmentID := "123e4567-e89b-42d3-a456-426614174000"
+	environmentID := productionEnvironmentID
 	instanceID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	initiatorKey, responderKey := p2pTestKey(t), p2pTestKey(t)
 
@@ -318,7 +318,7 @@ func onlyLoopbackICECandidates(sdp string) (string, error) {
 	return strings.Join(retained, "\r\n"), nil
 }
 
-func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, peerKey []byte, environmentID string, signalErrors chan<- error, observe func(*protocol.P2PSignal)) {
+func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, peerKey []byte, environmentID int64, signalErrors chan<- error, observe func(*protocol.P2PSignal)) {
 	for {
 		frame, err := protocol.ReadFrame(source)
 		if err != nil {

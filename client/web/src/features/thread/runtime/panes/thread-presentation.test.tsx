@@ -10,15 +10,15 @@ import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
 vi.mock('@/shared/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
 
 const thread: HarnessThreadDTO = {
-  threadId: 'child', name: 'worker', sessionId: 'session', headEntryId: 'head',
-  parentThreadId: 'parent', rootThreadId: 'root', yoloEnabled: false,
+  threadId: '81', name: 'worker', sessionId: 'session', headEntryId: 'head',
+  parentThreadId: '82', rootThreadId: '83', yoloEnabled: false,
   version: '1', status: 'IDLE',
   executionControl: 'RUNNABLE', contextWindow: 128_000, createdAt: 0, updatedAt: 0,
   branchSettings: {
     agentId: 'agent-researcher',
     agentName: 'researcher',
     driver: 'builtin',
-    execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'deep', 'model'),
+    execution: createBuiltinExecution('9007199254740993', 'deep', 'model'),
     modelName: 'model',
     variant: 'deep',
   },
@@ -27,7 +27,7 @@ const thread: HarnessThreadDTO = {
 function options(onParent = vi.fn(), active = true) {
   return {
     projection: { thread },
-    threadId: 'child', active, onParent,
+    threadId: '81', active, onParent,
   }
 }
 
@@ -70,7 +70,7 @@ describe('child thread presentation', () => {
         ...thread,
         branchSettings: {
           ...thread.branchSettings,
-          execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'deep', null),
+          execution: createBuiltinExecution('9007199254740993', 'deep', null),
           modelName: null,
           variant: null,
         },
@@ -85,24 +85,24 @@ describe('child thread presentation', () => {
     })
     const action = result.current.act
     act(() => action('stale', 'parent'))
-    act(() => action('child', 'parent'))
-    expect(initialCallback).toHaveBeenCalledExactlyOnceWith('parent')
+    act(() => action('81', 'parent'))
+    expect(initialCallback).toHaveBeenCalledExactlyOnceWith('82')
 
     const inactiveCallback = vi.fn()
     rerender({ ...options(inactiveCallback, false) })
-    act(() => action('child', 'parent'))
+    act(() => action('81', 'parent'))
     expect(inactiveCallback).not.toHaveBeenCalled()
 
     const changedCallback = vi.fn()
-    rerender({ ...options(changedCallback), threadId: 'other' })
-    act(() => action('child', 'parent'))
+    rerender({ ...options(changedCallback), threadId: '84' })
+    act(() => action('81', 'parent'))
     expect(changedCallback).not.toHaveBeenCalled()
     expect(result.current.act).toBe(action)
   })
 
   it('uses a button for parent navigation and preserves child identity and copy behavior', async () => {
     setLocale('zh-CN')
-    const threadId = '0f3c9a2e-1111-4000-8000-000000000001'
+    const threadId = '255629870000000001'
     const onParent = vi.fn()
     const initial = {
       ...options(onParent),
@@ -112,14 +112,14 @@ describe('child thread presentation', () => {
     const { result } = renderHook(useThreadPresentation, { initialProps: initial })
     render(<ThreadPresentationActions view={result.current} />)
 
-    expect(screen.getByText('0f3c9a2e')).toHaveAttribute('title', threadId)
-    expect(document.body.textContent).not.toContain('1111-4000')
+    expect(screen.getByText('25562987')).toHaveAttribute('title', threadId)
+    expect(document.body.textContent).not.toContain(threadId)
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.getByRole('button', { name: '回到父 Agent' })).toBeInTheDocument()
     expect(screen.getByText('researcher · model (deep)')).toHaveAttribute('title', 'researcher · model (deep)')
 
     fireEvent.click(screen.getByRole('button', { name: '回到父 Agent' }))
-    expect(onParent).toHaveBeenCalledExactlyOnceWith('parent')
+    expect(onParent).toHaveBeenCalledExactlyOnceWith('82')
 
     vi.mocked(copyTextToClipboard).mockResolvedValue(true)
     fireEvent.click(screen.getByRole('button', { name: '复制 Thread ID' }))
@@ -135,8 +135,8 @@ describe('child thread presentation', () => {
       initialProps: { ...options(onParent), projection: { thread: namedMain } },
     })
     expect(result.current.name).toBe('main')
-    act(() => result.current.act('child', 'parent'))
-    expect(onParent).toHaveBeenCalledExactlyOnceWith('parent')
+    act(() => result.current.act('81', 'parent'))
+    expect(onParent).toHaveBeenCalledExactlyOnceWith('82')
   })
 
   it('does not offer child identity or parent navigation for a root thread', () => {

@@ -33,27 +33,27 @@ afterEach(() => {
 describe('environmentIdeService', () => {
   /** 普通关闭等待 IDE 内用户确认，不施加客户端超时；只有 discard 关闭才走有界超时。 */
   it('waits without a client timeout unless the close discards', async () => {
-    await closeIdeView('env-1', 'view-1', {
-      browserSessionId: 'browser-1',
+    await closeIdeView('301', 'a1000000-0000-4000-8000-000000000001', {
+      browserSessionId: 'b1000000-0000-4000-8000-000000000001',
       bindingEpoch: '7',
-      expectedDaemonInstanceId: 'daemon-1',
+      expectedDaemonInstanceId: 'd1000000-0000-4000-8000-000000000001',
       discard: false,
     })
     expect(requestMock).toHaveBeenLastCalledWith(
       'POST /api/ide/environments/{environmentId}/views/{viewId}/close',
-      { path: { environmentId: 'env-1', viewId: 'view-1' }, body: expect.objectContaining({ discard: false }) },
+      { path: { environmentId: '301', viewId: 'a1000000-0000-4000-8000-000000000001' }, body: expect.objectContaining({ discard: false }) },
       { timeoutMs: 0 },
     )
 
-    await closeIdeView('env-1', 'view-1', {
-      browserSessionId: 'browser-1',
+    await closeIdeView('301', 'a1000000-0000-4000-8000-000000000001', {
+      browserSessionId: 'b1000000-0000-4000-8000-000000000001',
       bindingEpoch: '7',
-      expectedDaemonInstanceId: 'daemon-1',
+      expectedDaemonInstanceId: 'd1000000-0000-4000-8000-000000000001',
       discard: true,
     })
     expect(requestMock).toHaveBeenLastCalledWith(
       'POST /api/ide/environments/{environmentId}/views/{viewId}/close',
-      { path: { environmentId: 'env-1', viewId: 'view-1' }, body: expect.objectContaining({ discard: true }) },
+      { path: { environmentId: '301', viewId: 'a1000000-0000-4000-8000-000000000001' }, body: expect.objectContaining({ discard: true }) },
       undefined,
     )
   })

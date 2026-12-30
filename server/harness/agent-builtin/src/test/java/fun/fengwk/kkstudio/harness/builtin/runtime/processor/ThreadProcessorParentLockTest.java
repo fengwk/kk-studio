@@ -47,24 +47,24 @@ import java.util.UUID;
 class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
 
   @Test
-  void terminalJoinDeliveryLocksSelfAndDirectParentOnlyInUuidOrder() {
-    // 测试意图：深度 3 的实际 processor 终态 Join 交付只锁 self + 直接父（Session/Thread 均按 UUID 升序），
+  void terminalJoinDeliveryLocksSelfAndDirectParentOnlyInNumericOrder() {
+    // 测试意图：深度 3 的实际 processor 终态 Join 交付只锁 self + 直接父（Session/Thread 均按 Long 升序），
     // 不锁 grandparent 或 sibling，且父通知/Work 成功而更远祖先 head/version 不变。
     var fixture = fixture();
-    UUID rootSession = TestIds.id(100);
-    UUID parentSession = TestIds.id(101);
-    UUID childSession = TestIds.id(102);
-    UUID rootId = TestIds.id(203);
-    UUID parentId = TestIds.id(202);
-    UUID childId = TestIds.id(201);
-    UUID siblingId = TestIds.id(200);
+    Long rootSession = TestIds.id(100);
+    Long parentSession = TestIds.id(101);
+    Long childSession = TestIds.id(102);
+    Long rootId = TestIds.id(203);
+    Long parentId = TestIds.id(202);
+    Long childId = TestIds.id(201);
+    Long siblingId = TestIds.id(200);
 
-    UUID rootHead = seedRootSession(fixture.store, rootSession);
+    Long rootHead = seedRootSession(fixture.store, rootSession);
     insertThread(fixture.store, rootId, rootSession, null, rootHead, rootId, ThreadKind.USER);
-    UUID parentHead = seedRootSession(fixture.store, parentSession);
+    Long parentHead = seedRootSession(fixture.store, parentSession);
     insertThread(
         fixture.store, parentId, parentSession, rootId, parentHead, rootId, ThreadKind.SUBAGENT);
-    UUID childHead = seedRootSession(fixture.store, childSession);
+    Long childHead = seedRootSession(fixture.store, childSession);
     insertThread(
         fixture.store, childId, childSession, parentId, childHead, rootId, ThreadKind.SUBAGENT);
     insertThread(
@@ -73,7 +73,7 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
     UUID sourceId =
         ThreadProcessorTestSupport.seedChildCommand(
             fixture.store, childId, new UserMessageCommandPayload(userMessage("delegated-task")));
-    UUID joinId = TestIds.id(500);
+    Long joinId = TestIds.id(500);
     insertJoin(fixture.store, joinId, parentId, childId, 1L);
     ThreadProcessorTestSupport.requestThreadWork(fixture.store, childId);
     fixture.resolver.results.add(
@@ -140,11 +140,11 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
     assertEquals(parentHead, parentAfter.headEntryId());
   }
 
-  private static UUID seedRootSession(InMemoryBuiltinHarnessStore store, UUID sessionId) {
+  private static Long seedRootSession(InMemoryBuiltinHarnessStore store, Long sessionId) {
     return store.transaction(
         tx -> {
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          UUID rootEntryId = tx.nextId();
+          Long rootEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
@@ -154,11 +154,11 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
 
   private static void insertThread(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
-      UUID sessionId,
-      UUID parentThreadId,
-      UUID headEntryId,
-      UUID rootThreadId,
+      Long threadId,
+      Long sessionId,
+      Long parentThreadId,
+      Long headEntryId,
+      Long rootThreadId,
       ThreadKind kind) {
     store.transaction(
         tx -> {
@@ -187,9 +187,9 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
 
   private static void insertJoin(
       InMemoryBuiltinHarnessStore store,
-      UUID joinId,
-      UUID parentId,
-      UUID childId,
+      Long joinId,
+      Long parentId,
+      Long childId,
       long sourceSequence) {
     store.transaction(
         tx -> {

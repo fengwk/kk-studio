@@ -11,7 +11,7 @@ package fun.fengwk.kkstudio.platform.plugin;
  * URI、远端正文或任何秘密：已定义的失败必须由实现投影为维度， 不得把异常文本当作结论；未定义的运行时失败与进程级 {@code Error}
  * 原样上抛，既不降级为健康结果也不伪装成维度；线程中断必须保留。
  */
-public interface PluginConnectionCheck {
+public interface PluginConnectionCheck extends PluginCapability {
 
   /** 执行一次只读连接检查；调用方负责保证租用与期望坐标已经在本次调用前判定完成。 */
   PluginConnectionCheckResult check();

@@ -59,19 +59,17 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** terminal Model attempt 状态清空前的 EntryPath 精确物化契约。 */
 class ModelAttemptMaterializationTest {
-  private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
+  private static final Long OWNER_THREAD_ID = id(1);
 
   private static final Instant T0 = Instant.parse("2026-08-01T00:00:00Z");
   private static final Instant T1 = T0.plusSeconds(1);
@@ -80,10 +78,7 @@ class ModelAttemptMaterializationTest {
   private static final Instant T4 = T0.plusSeconds(4);
   private static final Instant T6 = T0.plusSeconds(6);
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          BuiltinExecution.of(
-              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+      new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
 
   @Test
   void acceptsExactFailedAttemptAndTerminalPartial() {
@@ -640,16 +635,16 @@ class ModelAttemptMaterializationTest {
     if (group) {
       groupExecution =
           new ModelGroupExecution(
-              "group",
+              id(201),
               1,
               List.of(
                   new ModelGroupMemberExecution(
                       ProviderType.OPENAI,
-                      modelDescriptor("first"),
+                      modelDescriptor(id(102), "first"),
                       new ModelVariant("first", "medium", PromptCacheRetention.NONE, null)),
                   new ModelGroupMemberExecution(
                       ProviderType.OPENAI,
-                      modelDescriptor("second"),
+                      modelDescriptor(id(202), "second"),
                       new ModelVariant("second", "high", PromptCacheRetention.NONE, null))),
               Set.of(),
               0);
@@ -658,7 +653,7 @@ class ModelAttemptMaterializationTest {
     ModelRequestSpec request =
         new ModelRequestSpec(
             ProviderType.OPENAI,
-            modelDescriptor(group ? "group" : "model"),
+            modelDescriptor(group ? id(201) : id(102), group ? "group" : "model"),
             selectedVariant,
             1024,
             List.of(),
@@ -772,7 +767,7 @@ class ModelAttemptMaterializationTest {
         3,
         "retry partial",
         "retry thinking",
-        ModelSelection.model("model", "v1"),
+        ModelSelection.model(id(102), "v1"),
         null,
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "temporary outage"),
         T3,
@@ -780,7 +775,7 @@ class ModelAttemptMaterializationTest {
   }
 
   private static Entry failureEntry(
-      UUID entryId, UUID parentId, ModelAttemptFailure failure, Instant createdAt, String text) {
+      Long entryId, Long parentId, ModelAttemptFailure failure, Instant createdAt, String text) {
     return new Entry(
         entryId,
         id(100L),
@@ -796,8 +791,8 @@ class ModelAttemptMaterializationTest {
   }
 
   private static Entry assistantError(
-      UUID entryId,
-      UUID parentId,
+      Long entryId,
+      Long parentId,
       ModelInvocationError error,
       ModelAttemptSnapshot attempt,
       Instant createdAt) {
@@ -857,12 +852,12 @@ class ModelAttemptMaterializationTest {
   }
 
   private static ModelDescriptor modelDescriptor() {
-    return modelDescriptor("model");
+    return modelDescriptor(id(102), "model");
   }
 
-  private static ModelDescriptor modelDescriptor(String name) {
+  private static ModelDescriptor modelDescriptor(Long modelRef, String name) {
     return new ModelDescriptor(
-        "provider", name, name, Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), modelRef, name, Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   /**
@@ -874,7 +869,7 @@ class ModelAttemptMaterializationTest {
   }
 
   /** attached SUCCEEDED tool phase，可显式配置 attempt 与 requestHeadEntryId 以构造 retry 审计场景。 */
-  private static ModelInvocation succeededToolPhase(int attempt, UUID requestHeadEntryId) {
+  private static ModelInvocation succeededToolPhase(int attempt, Long requestHeadEntryId) {
     return new ModelInvocation(
         id(10L),
         id(20L),
@@ -938,14 +933,14 @@ class ModelAttemptMaterializationTest {
   }
 
   /** 第 {@code attempt} 个尝试失败的 ModelAttemptFailure entry；本校验只核对 attempt 前缀序号，详情字段不参与。 */
-  private static Entry attemptFailureEntry(int attempt, UUID entryId, UUID parentId) {
+  private static Entry attemptFailureEntry(int attempt, Long entryId, Long parentId) {
     ModelAttemptFailure failure =
         new ModelAttemptFailure(
             attempt,
             1,
             "retry partial",
             "retry thinking",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "temporary outage"),
             T3,
@@ -954,7 +949,7 @@ class ModelAttemptMaterializationTest {
   }
 
   /** call-1 的 assistant head（payload 与映射一致），可指定 created_at 以满足 retry 链的 parent 时间顺序。 */
-  private static Entry assistantToolMessageAt(UUID entryId, UUID parentId, Instant createdAt) {
+  private static Entry assistantToolMessageAt(Long entryId, Long parentId, Instant createdAt) {
     return assistantToolMessageAt(entryId, parentId, createdAt, assistantToolPayload());
   }
 
@@ -970,12 +965,12 @@ class ModelAttemptMaterializationTest {
   private static AssistantMessageMetadata assistantMetadata(GenerationStopReason stopReason) {
     // Direct terminal fixtures have no confirmed RUNNING timestamp or provider-reported tier.
     return new AssistantMessageMetadata(
-        stopReason, usage(), null, ModelSelection.model("model", "v1"), null, null);
+        stopReason, usage(), null, ModelSelection.model(id(102), "v1"), null, null);
   }
 
   /** call-1 的 assistant head，允许自定义完整 payload（供 payload 漂移场景）。 */
   private static Entry assistantToolMessageAt(
-      UUID entryId, UUID parentId, Instant createdAt, MessagePayload payload) {
+      Long entryId, Long parentId, Instant createdAt, MessagePayload payload) {
     return new Entry(entryId, id(100L), parentId, payload, createdAt);
   }
 
@@ -992,7 +987,7 @@ class ModelAttemptMaterializationTest {
   }
 
   /** 与 assistant 的 call-1 匹配的 TOOL result（用于让 head 前进到 ToolResult Entry 的合法形状）。 */
-  private static Entry toolResultMessage(UUID entryId, UUID parentId) {
+  private static Entry toolResultMessage(Long entryId, Long parentId) {
     return new Entry(
         entryId,
         id(100L),
@@ -1022,7 +1017,7 @@ class ModelAttemptMaterializationTest {
         T1);
   }
 
-  private static Entry assistantToolMessage(UUID entryId, UUID parentId) {
+  private static Entry assistantToolMessage(Long entryId, Long parentId) {
     return new Entry(entryId, id(100L), parentId, assistantToolPayload(), T2);
   }
 

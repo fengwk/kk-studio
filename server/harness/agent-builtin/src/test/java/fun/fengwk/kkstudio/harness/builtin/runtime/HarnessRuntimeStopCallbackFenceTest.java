@@ -51,7 +51,7 @@ class HarnessRuntimeStopCallbackFenceTest {
 
     HarnessRuntime runtime = runtime(store, Clock.fixed(T5, ZoneOffset.UTC));
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
 
     assertTrue(store.transaction(tx -> tx.work().lockClaimed(claim)).isEmpty());
     // stopModel 关闭 turn 后 Model 行被物理删除；迟到 callback 的 claim 也因 Work 已删而 no-op。
@@ -79,7 +79,7 @@ class HarnessRuntimeStopCallbackFenceTest {
 
     HarnessRuntime runtime = runtime(store, Clock.fixed(T5, ZoneOffset.UTC));
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     assertTrue(store.transaction(tx -> tx.work().lockClaimed(claim)).isEmpty());
     // stopTools 关闭 turn 后全部 Tool 行被物理删除；迟到 callback 的 claim 也因 Work 已删而 no-op。

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -47,7 +46,7 @@ func checkDaemon(store card.Store, selector string) error {
 }
 
 func loadCardConfig(metadata card.Metadata, dataDir, distribution string) (config.DaemonConfig, error) {
-	return config.LoadCardConfig(dataDir, distribution, metadata.EnvironmentID, metadata.StudioOrigin, metadata.StudioPublicKey)
+	return config.LoadCardConfig(dataDir, distribution, metadata.EnvironmentID, metadata.DeploymentID, metadata.StudioOrigin, metadata.StudioPublicKey)
 }
 
 func startDaemon(ctx context.Context, store card.Store, selector, distribution string) error {
@@ -107,12 +106,4 @@ func safeError(err error) string {
 		return "operation cancelled"
 	}
 	return strings.NewReplacer("\r", " ", "\n", " ", "\x00", " ").Replace(err.Error())
-}
-
-// runMaintenance dispatches top-level host administration commands shared with the CLI tests.
-func runMaintenance(ctx context.Context, args []string, stdout, stderr io.Writer) (bool, int) {
-	if handled, code := runLSPCLI(ctx, args, stdout, stderr); handled {
-		return true, code
-	}
-	return runIDERecoveryCLI(args, stdout, stderr)
 }

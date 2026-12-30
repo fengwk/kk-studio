@@ -69,7 +69,7 @@ class HarnessRuntimeStopContinuationTest {
   void continuationStopAppendsSingleControlBoundaryAndCancelsQueuedCommands() {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
     // chain.threadId 是 owner-aware 分类器下该 CONTINUATION obligation 的唯一 owner；直接在其上冻结 YOLO。
-    UUID threadId = chain.threadId();
+    Long threadId = chain.threadId();
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
@@ -82,12 +82,12 @@ class HarnessRuntimeStopContinuationTest {
         threadId,
         1L,
         new UserMessageCommandPayload(AgentMessage.user("cancelled while continuing")),
-        TestIds.id(1));
+        TestIds.key(1));
     seedThreadWork(store, threadId);
 
     StopResult result =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(threadId, TestIds.id(1), 2)));
+            TurnControlCommands.stop(runtime, new StopCommand(threadId, TestIds.key(1), 2)));
     assertStopped(result);
     assertEquals(1, targetReceipt(result).cancelledCommandCount());
     assertEquals(3L, result.thread().version());
@@ -111,7 +111,7 @@ class HarnessRuntimeStopContinuationTest {
 
     ThreadCommand command =
         store.transaction(
-            tx -> tx.commands().findByIdempotencyKey(threadId, TestIds.id(1)).orElseThrow());
+            tx -> tx.commands().findByIdempotencyKey(threadId, TestIds.key(1)).orElseThrow());
     assertEquals(ThreadCommandState.CANCELLED, command.state());
     assertNull(command.appliedEntryId());
     assertFalse(
@@ -125,7 +125,8 @@ class HarnessRuntimeStopContinuationTest {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
     StopResult result =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(chain.threadId(), TestIds.id(1), 1)));
+            TurnControlCommands.stop(
+                runtime, new StopCommand(chain.threadId(), TestIds.key(1), 1)));
     assertStopped(result);
     assertEquals(0, targetReceipt(result).cancelledCommandCount());
     ThreadState stored = store.transaction(tx -> tx.threads().lock(chain.threadId()).orElseThrow());
@@ -148,19 +149,19 @@ class HarnessRuntimeStopContinuationTest {
   @Test
   void stopClosesOwnedHistoryPhaseGapWithExactCompactionBarrier() {
     // HISTORY 成功后的 continueModel obligation 必须可被 Stop durable 关闭，不能只依赖删除 THREAD Work。
-    UUID[] ids =
+    Long[] ids =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
-              UUID inputStartId = tx.nextId();
-              UUID userId = tx.nextId();
-              UUID assistantId = tx.nextId();
-              UUID inputEndId = tx.nextId();
-              UUID historyStartId = tx.nextId();
-              UUID historyResultId = tx.nextId();
-              UUID historyEndId = tx.nextId();
-              UUID threadId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
+              Long inputStartId = tx.nextId();
+              Long userId = tx.nextId();
+              Long assistantId = tx.nextId();
+              Long inputEndId = tx.nextId();
+              Long historyStartId = tx.nextId();
+              Long historyResultId = tx.nextId();
+              Long historyEndId = tx.nextId();
+              Long threadId = tx.nextId();
               tx.sessions().insert(HarnessRuntimeTestSupport.session(sessionId));
               tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(rootId, sessionId));
               tx.entries()
@@ -216,10 +217,10 @@ class HarnessRuntimeStopContinuationTest {
                           T5));
               tx.threads()
                   .insert(HarnessRuntimeTestSupport.thread(threadId, sessionId, historyEndId));
-              return new UUID[] {threadId, historyEndId, historyResultId, assistantId, userId};
+              return new Long[] {threadId, historyEndId, historyResultId, assistantId, userId};
             });
 
-    UUID stopRequestId = TestIds.id(99);
+    UUID stopRequestId = TestIds.key(99);
     StopResult first =
         runtime.stopTurn(
             TurnControlCommands.stop(runtime, new StopCommand(ids[0], stopRequestId, 0)));

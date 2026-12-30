@@ -14,12 +14,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Lock-free observations for one page or a locked execution. Archive is not revocation. */
 public final class ExecutionGrants {
-  public record Check(TurnIdentity turn, List<UUID> remote, long operationEpoch) {
-    public Check(TurnIdentity turn, UUID target, UUID source, long epoch) {
+  public record Check(TurnIdentity turn, List<Long> remote, long operationEpoch) {
+    public Check(TurnIdentity turn, Long target, Long source, long epoch) {
       this(turn, source == null ? List.of(target) : List.of(target, source), epoch);
     }
 
@@ -28,9 +27,9 @@ public final class ExecutionGrants {
     }
   }
 
-  private final Map<UUID, UUID> agentOwners;
-  private final Map<UUID, UUID> environmentOwners;
-  private final Map<UUID, StudioUserLock.Availability> accounts;
+  private final Map<Long, Long> agentOwners;
+  private final Map<Long, Long> environmentOwners;
+  private final Map<Long, StudioUserLock.Availability> accounts;
   private final Map<TurnIdentity, List<Edge>> chains = new HashMap<>();
   private final Map<Edge, Long> edges;
   private final Map<GrantKey, Long> grants;
@@ -42,9 +41,9 @@ public final class ExecutionGrants {
       EnvironmentAccessQuery environmentQuery,
       AgentAccessQuery agents) {
     Set<Edge> requested = new HashSet<>();
-    Set<UUID> agentIds = new HashSet<>();
-    Set<UUID> environments = new HashSet<>();
-    Set<UUID> usersNeeded = new HashSet<>();
+    Set<Long> agentIds = new HashSet<>();
+    Set<Long> environments = new HashSet<>();
+    Set<Long> usersNeeded = new HashSet<>();
     Set<GrantKey> keys = new HashSet<>();
     for (var check : checks) {
       var turn = check.turn();
@@ -86,7 +85,7 @@ public final class ExecutionGrants {
   public boolean revoked(Check check) {
     var turn = check.turn();
     long epoch = turn.authorizationEpoch();
-    UUID owner = turn.agent().ownerId();
+    Long owner = turn.agent().ownerId();
     if (accountRevoked(turn.actorId(), epoch)
         || accountRevoked(owner, epoch)
         || missing(new GrantKey(GrantKind.MEMBER, turn.spaceId(), turn.actorId()), epoch)
@@ -118,7 +117,7 @@ public final class ExecutionGrants {
             .anyMatch(id -> environmentRevoked(turn, id, check.operationEpoch()));
   }
 
-  private boolean environmentRevoked(TurnIdentity turn, UUID id, long epoch) {
+  private boolean environmentRevoked(TurnIdentity turn, Long id, long epoch) {
     var owner = environmentOwners.get(id);
     return owner == null
         || accountRevoked(owner, epoch)
@@ -131,7 +130,7 @@ public final class ExecutionGrants {
     return since == null || since > epoch;
   }
 
-  private boolean accountRevoked(UUID id, long epoch) {
+  private boolean accountRevoked(Long id, long epoch) {
     var account = accounts.get(id);
     return account == null || account.revokes(epoch);
   }

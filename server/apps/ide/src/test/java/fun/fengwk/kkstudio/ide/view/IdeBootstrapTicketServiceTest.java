@@ -13,15 +13,11 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 
-import java.util.UUID;
-
 /** 意图：bootstrap 票据按完整绑定精确撤销；晚到的旧清理和 older-than 清理都不能删除新 epoch 票据。 */
 class IdeBootstrapTicketServiceTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId OTHER_ENV =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
+  private static final EnvironmentId OTHER_ENV = EnvironmentId.parse("9007199254740994");
   private static final DaemonConnectionIdentity CURRENT =
       new DaemonConnectionIdentity(ENV, "44444444-4444-4444-8444-444444444444");
   private static final DaemonConnectionIdentity REPLACEMENT =
@@ -30,7 +26,7 @@ class IdeBootstrapTicketServiceTest {
       new DaemonConnectionIdentity(OTHER_ENV, "55555555-5555-4555-8555-555555555555");
   private static final String VIEW_1 = "11111111-2222-3333-4444-555555555555";
   private static final String VIEW_2 = "66666666-7777-8888-9999-aaaaaaaaaaaa";
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER_ID = 9007199254740993L;
   private static final StudioSessionDigest SESSION_DIGEST = new StudioSessionDigest("a".repeat(64));
 
   @ParameterizedTest

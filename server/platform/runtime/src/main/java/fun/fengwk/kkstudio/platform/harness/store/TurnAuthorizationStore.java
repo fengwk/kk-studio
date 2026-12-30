@@ -4,8 +4,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -61,7 +62,7 @@ final class TurnAuthorizationStore {
       insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
           environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as uuid[]), ?)
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as bigint[]), ?)
       on conflict (control_id) do nothing
       """;
 
@@ -71,7 +72,7 @@ final class TurnAuthorizationStore {
              anchor.root_thread_id as anchor_root_thread_id
       from harness_control_authorization a
       left join harness_thread anchor on anchor.session_id = a.session_id and anchor.id = a.thread_id
-      where a.control_id = any(cast(? as uuid[]))
+      where a.control_id = any(cast(? as bigint[]))
       """;
 
   static final RowMapper<TurnIdentity> ROW = (resultSet, rowNumber) -> mapRow(resultSet, "");
@@ -79,9 +80,9 @@ final class TurnAuthorizationStore {
   private static final RowMapper<RawEntry> RAW_ENTRY =
       (rs, rowNumber) ->
           new RawEntry(
-              rs.getObject("id", UUID.class),
-              rs.getObject("session_id", UUID.class),
-              rs.getObject("parent_entry_id", UUID.class),
+              rs.getObject("id", Long.class),
+              rs.getObject("session_id", Long.class),
+              rs.getObject("parent_entry_id", Long.class),
               rs.getString("kind"),
               rs.getString("payload"),
               rs.getTimestamp("created_at").toInstant());
@@ -89,31 +90,32 @@ final class TurnAuthorizationStore {
   private static final RowMapper<RawCommand> RAW_COMMAND =
       (rs, rowNumber) ->
           new RawCommand(
-              rs.getObject("thread_id", UUID.class),
+              rs.getObject("thread_id", Long.class),
               rs.getLong("sequence"),
               rs.getString("kind"),
               rs.getString("payload"),
+              CommandKeyKind.valueOf(rs.getString("key_kind")),
               rs.getObject("idempotency_key", UUID.class),
               rs.getString("request_hash"),
-              rs.getObject("applied_entry_id", UUID.class),
+              rs.getObject("applied_entry_id", Long.class),
               rs.getObject("stop_request_id", UUID.class),
               rs.getTimestamp("cancelled_at") == null
                   ? null
                   : rs.getTimestamp("cancelled_at").toInstant(),
               rs.getTimestamp("created_at").toInstant(),
-              rs.getObject("submitted_by_user_id", UUID.class));
+              rs.getObject("submitted_by_user_id", Long.class));
 
   private TurnAuthorizationStore() {}
 
-  record Source(UUID sessionId, UUID threadId, TurnIdentity identity) {}
+  record Source(Long sessionId, Long threadId, TurnIdentity identity) {}
 
-  private record Ref(@Nullable UUID sessionId, UUID threadId, UUID controlId) {}
+  private record Ref(@Nullable Long sessionId, Long threadId, Long controlId) {}
 
   private record ThreadScope(
-      UUID threadId, UUID sessionId, UUID rootThreadId, @Nullable UUID compactionParentId) {}
+      Long threadId, Long sessionId, Long rootThreadId, @Nullable Long compactionParentId) {}
 
   private record ScopedSnapshot(
-      TurnIdentity identity, UUID sessionId, @Nullable UUID rootThreadId, UUID anchorThreadId) {}
+      TurnIdentity identity, Long sessionId, @Nullable Long rootThreadId, Long anchorThreadId) {}
 
   static String selectColumns(String alias, String prefix) {
     String qualifier = alias.isEmpty() ? "" : alias + ".";
@@ -123,23 +125,23 @@ final class TurnAuthorizationStore {
   }
 
   static TurnIdentity mapRow(ResultSet rs, String prefix) throws SQLException {
-    UUID environmentId = rs.getObject(prefix + "environment_id", UUID.class);
+    Long environmentId = rs.getObject(prefix + "environment_id", Long.class);
     TurnIdentity.Placement placement =
         environmentId == null
             ? null
             : new TurnIdentity.Placement(
                 environmentId,
-                rs.getObject(prefix + "environment_owner_id", UUID.class),
+                rs.getObject(prefix + "environment_owner_id", Long.class),
                 rs.getString(prefix + "cwd"));
     Object[] path = (Object[]) rs.getArray(prefix + "delegation_path").getArray();
-    List<UUID> delegationPath = Arrays.stream(path).map(value -> (UUID) value).toList();
+    List<Long> delegationPath = Arrays.stream(path).map(value -> (Long) value).toList();
     return new TurnIdentity(
-        rs.getObject(prefix + "control_id", UUID.class),
-        rs.getObject(prefix + "actor_id", UUID.class),
-        rs.getObject(prefix + "space_id", UUID.class),
+        rs.getObject(prefix + "control_id", Long.class),
+        rs.getObject(prefix + "actor_id", Long.class),
+        rs.getObject(prefix + "space_id", Long.class),
         new TurnIdentity.AgentRef(
-            rs.getObject(prefix + "agent_id", UUID.class),
-            rs.getObject(prefix + "agent_owner_id", UUID.class),
+            rs.getObject(prefix + "agent_id", Long.class),
+            rs.getObject(prefix + "agent_owner_id", Long.class),
             rs.getString(prefix + "driver_id")),
         placement,
         delegationPath,
@@ -158,7 +160,7 @@ final class TurnAuthorizationStore {
 
   /** 在本事务内一次持久化控制授权；已存在控制目标必须与冻结事实及同 Session/同根范围一致。 */
   static void persist(PostgresqlHarnessTransaction tx, Collection<Source> sources) {
-    Map<UUID, Source> firstByControl = new LinkedHashMap<>();
+    Map<Long, Source> firstByControl = new LinkedHashMap<>();
     for (Source source : sources) {
       Source previous = firstByControl.putIfAbsent(source.identity().controlId(), source);
       if (previous != null && !previous.identity().equals(source.identity())) {
@@ -193,8 +195,8 @@ final class TurnAuthorizationStore {
             .toList();
     tx.batchUpdateJdbc(INSERT_SQL, batch);
 
-    Map<UUID, ScopedSnapshot> stored = loadSnapshots(tx, firstByControl.keySet());
-    for (Map.Entry<UUID, Source> entry : firstByControl.entrySet()) {
+    Map<Long, ScopedSnapshot> stored = loadSnapshots(tx, firstByControl.keySet());
+    for (Map.Entry<Long, Source> entry : firstByControl.entrySet()) {
       ScopedSnapshot snapshot = stored.get(entry.getKey());
       if (snapshot == null) {
         throw new IllegalStateException(
@@ -219,19 +221,19 @@ final class TurnAuthorizationStore {
     return decodeEntries(tx, tx.queryList(sql, RAW_ENTRY, arguments));
   }
 
-  static Map<UUID, List<Entry>> queryEntriesByHead(
+  static Map<Long, List<Entry>> queryEntriesByHead(
       PostgresqlHarnessTransaction tx, String sql, Object... arguments) {
-    List<UUID> heads = new ArrayList<>();
+    List<Long> heads = new ArrayList<>();
     List<RawEntry> raw =
         tx.queryList(
             sql,
             (rs, row) -> {
-              heads.add(rs.getObject("query_head_id", UUID.class));
+              heads.add(rs.getObject("query_head_id", Long.class));
               return RAW_ENTRY.mapRow(rs, row);
             },
             arguments);
     List<Entry> entries = decodeEntries(tx, raw);
-    Map<UUID, List<Entry>> grouped = new LinkedHashMap<>();
+    Map<Long, List<Entry>> grouped = new LinkedHashMap<>();
     for (int i = 0; i < entries.size(); i++) {
       grouped.computeIfAbsent(heads.get(i), key -> new ArrayList<>()).add(entries.get(i));
     }
@@ -251,13 +253,13 @@ final class TurnAuthorizationStore {
       }
       JsonNode tree = parse(row.payload());
       trees.set(i, tree);
-      UUID controlId = referenceOf(tree);
+      Long controlId = referenceOf(tree);
       if (controlId != null) {
-        UUID ownerThreadId = requiredUuid(tree.get("ownerThreadId"), "ownerThreadId");
+        Long ownerThreadId = requiredId(tree.get("ownerThreadId"), "ownerThreadId");
         refs.add(new Ref(row.sessionId(), ownerThreadId, controlId));
       }
     }
-    Map<UUID, ScopedSnapshot> snapshots =
+    Map<Long, ScopedSnapshot> snapshots =
         refs.isEmpty() ? Map.of() : loadSnapshots(tx, refs.stream().map(Ref::controlId).toList());
     if (!refs.isEmpty()) {
       requireInScope(tx, refs, snapshots, true);
@@ -304,12 +306,12 @@ final class TurnAuthorizationStore {
       }
       JsonNode tree = parse(row.payload());
       trees.set(i, tree);
-      UUID controlId = referenceOf(tree);
+      Long controlId = referenceOf(tree);
       if (controlId != null) {
         refs.add(new Ref(null, row.threadId(), controlId));
       }
     }
-    Map<UUID, ScopedSnapshot> snapshots =
+    Map<Long, ScopedSnapshot> snapshots =
         refs.isEmpty() ? Map.of() : loadSnapshots(tx, refs.stream().map(Ref::controlId).toList());
     if (!refs.isEmpty()) {
       requireInScope(tx, refs, snapshots, true);
@@ -337,7 +339,8 @@ final class TurnAuthorizationStore {
               row.stopRequestId(),
               row.cancelledAt(),
               row.createdAt(),
-              row.submittedBy()));
+              row.submittedBy(),
+              row.keyKind()));
     }
     return List.copyOf(commands);
   }
@@ -355,22 +358,22 @@ final class TurnAuthorizationStore {
   private static void requireInScope(
       PostgresqlHarnessTransaction tx,
       List<Ref> refs,
-      Map<UUID, ScopedSnapshot> snapshots,
+      Map<Long, ScopedSnapshot> snapshots,
       boolean read) {
-    List<UUID> threadIds = refs.stream().map(Ref::threadId).distinct().toList();
-    Map<UUID, ThreadScope> threads = new LinkedHashMap<>();
+    List<Long> threadIds = refs.stream().map(Ref::threadId).distinct().toList();
+    Map<Long, ThreadScope> threads = new LinkedHashMap<>();
     tx.queryList(
             """
             select id, session_id, root_thread_id,
                    case when kind = 'COMPACTION' then parent_thread_id end as compaction_parent_id
-            from harness_thread where id = any(cast(? as uuid[]))
+            from harness_thread where id = any(cast(? as bigint[]))
             """,
             (rs, row) ->
                 new ThreadScope(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("session_id", UUID.class),
-                    rs.getObject("root_thread_id", UUID.class),
-                    rs.getObject("compaction_parent_id", UUID.class)),
+                    rs.getObject("id", Long.class),
+                    rs.getObject("session_id", Long.class),
+                    rs.getObject("root_thread_id", Long.class),
+                    rs.getObject("compaction_parent_id", Long.class)),
             arrayLiteral(threadIds))
         .forEach(scope -> threads.put(scope.threadId(), scope));
     for (Ref ref : refs) {
@@ -407,8 +410,8 @@ final class TurnAuthorizationStore {
     }
   }
 
-  private static Map<UUID, ScopedSnapshot> loadSnapshots(
-      PostgresqlHarnessTransaction tx, Collection<UUID> controlIds) {
+  private static Map<Long, ScopedSnapshot> loadSnapshots(
+      PostgresqlHarnessTransaction tx, Collection<Long> controlIds) {
     if (controlIds.isEmpty()) {
       return Map.of();
     }
@@ -418,18 +421,18 @@ final class TurnAuthorizationStore {
             (rs, row) ->
                 new ScopedSnapshot(
                     mapRow(rs, ""),
-                    rs.getObject("anchor_session_id", UUID.class),
-                    rs.getObject("anchor_root_thread_id", UUID.class),
-                    rs.getObject("anchor_thread_id", UUID.class)),
+                    rs.getObject("anchor_session_id", Long.class),
+                    rs.getObject("anchor_root_thread_id", Long.class),
+                    rs.getObject("anchor_thread_id", Long.class)),
             arrayLiteral(controlIds));
-    Map<UUID, ScopedSnapshot> byId = new LinkedHashMap<>();
+    Map<Long, ScopedSnapshot> byId = new LinkedHashMap<>();
     for (ScopedSnapshot row : rows) {
       byId.put(row.identity().controlId(), row);
     }
     return Map.copyOf(byId);
   }
 
-  private static ScopedSnapshot snapshotOf(Map<UUID, ScopedSnapshot> snapshots, UUID controlId) {
+  private static ScopedSnapshot snapshotOf(Map<Long, ScopedSnapshot> snapshots, Long controlId) {
     ScopedSnapshot snapshot = snapshots.get(controlId);
     if (snapshot == null) {
       throw new IllegalStateException("missing control authorization snapshot " + controlId);
@@ -445,43 +448,45 @@ final class TurnAuthorizationStore {
     return tree;
   }
 
-  private static @Nullable UUID referenceOf(JsonNode tree) {
+  private static @Nullable Long referenceOf(JsonNode tree) {
     JsonNode identity = tree.get("identity");
     if (identity == null || identity.isNull()) {
       return null;
     }
-    return requiredUuid(identity, "identity");
+    return requiredId(identity, "identity");
   }
 
-  private static UUID requiredUuid(JsonNode node, String field) {
+  private static Long requiredId(JsonNode node, String field) {
     if (node == null || !node.isString()) {
-      throw new IllegalArgumentException(field + " must be a canonical UUID reference string");
+      throw new IllegalArgumentException(
+          field + " must be a canonical positive decimal reference string");
     }
-    return Uuids.parseCanonical(node.stringValue(), field);
+    return DecimalLongs.parsePositive(node.stringValue(), field);
   }
 
-  private static String arrayLiteral(Collection<UUID> ids) {
-    return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
+  private static String arrayLiteral(Collection<Long> ids) {
+    return ids.stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
   }
 
   private record RawEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentEntryId,
+      Long id,
+      Long sessionId,
+      Long parentEntryId,
       String kind,
       String payload,
       Instant createdAt) {}
 
   private record RawCommand(
-      UUID threadId,
+      Long threadId,
       long sequence,
       String kind,
       @Nullable String payload,
+      CommandKeyKind keyKind,
       UUID idempotencyKey,
       String requestHash,
-      @Nullable UUID appliedEntryId,
+      @Nullable Long appliedEntryId,
       @Nullable UUID stopRequestId,
       @Nullable Instant cancelledAt,
       Instant createdAt,
-      @Nullable UUID submittedBy) {}
+      @Nullable Long submittedBy) {}
 }

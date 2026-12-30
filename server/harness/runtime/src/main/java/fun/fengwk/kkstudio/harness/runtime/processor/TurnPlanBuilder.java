@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -26,8 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * 纯 turn planner：基于同一事务内捕获的 source EntryPath 与 queued Command 快照构造完整合法 candidate EntryPath，不接触
@@ -41,12 +40,12 @@ import java.util.function.Supplier;
 final class TurnPlanBuilder {
 
   TurnPlan build(
-      UUID threadId,
+      Long threadId,
       EntryPath sourcePath,
       TurnStartReason reason,
       List<ThreadCommand> plannedCommands,
       long cutoffSequence,
-      Supplier<UUID> idAllocator,
+      IdGenerator idAllocator,
       Instant now,
       boolean pendingNotificationInput,
       List<ThreadCommand> pendingAppliedNotifications,
@@ -75,12 +74,12 @@ final class TurnPlanBuilder {
     BranchSettings settings =
         explicitSettings != null ? explicitSettings : sourcePath.baseSettings();
     String preparationJson = inputPreparation(reason, consumedCommands);
-    UUID sessionId = sourcePath.root().sessionId();
+    Long sessionId = sourcePath.root().sessionId();
     CandidateEntries candidates =
         new CandidateEntries(sessionId, sourcePath.head().id(), idAllocator, now);
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         appendTurnStart(candidates, sourcePath, reason, settings, threadId, identity);
-    Map<Long, UUID> appliedEntryIds =
+    Map<Long, Long> appliedEntryIds =
         appendConsumedCommands(candidates, reason, consumedCommands, turnStartEntryId);
     return new TurnPlan(
         threadId,
@@ -159,7 +158,7 @@ final class TurnPlanBuilder {
   }
 
   private static TurnIdentity identityForTurn(
-      UUID threadId,
+      Long threadId,
       EntryPath sourcePath,
       TurnStartReason reason,
       List<ThreadCommand> consumedCommands,
@@ -212,12 +211,12 @@ final class TurnPlanBuilder {
   }
 
   /** INPUT 先追加历史规范化 suffix，再追加挂在 suffix 末尾的 TURN_START。 */
-  private static UUID appendTurnStart(
+  private static Long appendTurnStart(
       CandidateEntries candidates,
       EntryPath sourcePath,
       TurnStartReason reason,
       BranchSettings settings,
-      UUID threadId,
+      Long threadId,
       TurnIdentity identity) {
     if (reason == TurnStartReason.INPUT) {
       candidates.appendNormalization(sourcePath);
@@ -229,12 +228,12 @@ final class TurnPlanBuilder {
   }
 
   /** 消息与通知按 consumed 顺序追加并记录 applied Entry；消息的 applied 坐标为 TURN_START。 */
-  private static Map<Long, UUID> appendConsumedCommands(
+  private static Map<Long, Long> appendConsumedCommands(
       CandidateEntries candidates,
       TurnStartReason reason,
       List<ThreadCommand> consumedCommands,
-      UUID turnStartEntryId) {
-    Map<Long, UUID> appliedEntryIds = new LinkedHashMap<>();
+      Long turnStartEntryId) {
+    Map<Long, Long> appliedEntryIds = new LinkedHashMap<>();
     if (carriesMessages(reason)) {
       for (ThreadCommand command : consumedCommands) {
         switch (command.payload()) {
@@ -264,21 +263,21 @@ final class TurnPlanBuilder {
   /** candidate Entry 的追加器：统一分配 ID、维护 parent 链，追加顺序即 candidate 顺序。 */
   private static final class CandidateEntries {
 
-    private final UUID sessionId;
-    private final Supplier<UUID> idAllocator;
+    private final Long sessionId;
+    private final IdGenerator idAllocator;
     private final Instant now;
     private final List<Entry> entries = new ArrayList<>();
-    private UUID parentId;
+    private Long parentId;
 
-    CandidateEntries(UUID sessionId, UUID parentId, Supplier<UUID> idAllocator, Instant now) {
+    CandidateEntries(Long sessionId, Long parentId, IdGenerator idAllocator, Instant now) {
       this.sessionId = sessionId;
       this.parentId = parentId;
       this.idAllocator = idAllocator;
       this.now = now;
     }
 
-    UUID append(EntryPayload payload) {
-      UUID entryId = idAllocator.get();
+    Long append(EntryPayload payload) {
+      Long entryId = idAllocator.nextId();
       entries.add(new Entry(entryId, sessionId, parentId, payload, now));
       parentId = entryId;
       return entryId;
@@ -295,7 +294,7 @@ final class TurnPlanBuilder {
       return entries;
     }
 
-    UUID parentId() {
+    Long parentId() {
       return parentId;
     }
 

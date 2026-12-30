@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -13,7 +16,9 @@ import java.util.Objects;
  * payload，从未 READY 时为 null，绝不从 Platform 主机回退。未选择 Environment 时上下文只保留空身份。
  */
 public record CurrentEnvironmentContext(
-    EnvironmentId environmentId, String environmentName, DaemonOperatingSystem operatingSystem) {
+    @JsonFormat(shape = JsonFormat.Shape.STRING) Long environmentId,
+    String environmentName,
+    DaemonOperatingSystem operatingSystem) {
 
   public CurrentEnvironmentContext {
     environmentName = environmentName == null ? null : environmentName.strip();
@@ -21,8 +26,11 @@ public record CurrentEnvironmentContext(
       if (environmentName != null || operatingSystem != null) {
         throw new IllegalArgumentException("unselected environment context must not carry facts");
       }
-    } else if (environmentName == null || environmentName.isEmpty()) {
-      throw new IllegalArgumentException("selected environment context must carry a name");
+    } else {
+      DecimalLongs.requirePositive(environmentId, "environmentId");
+      if (environmentName == null || environmentName.isEmpty()) {
+        throw new IllegalArgumentException("selected environment context must carry a name");
+      }
     }
   }
 
@@ -36,6 +44,8 @@ public record CurrentEnvironmentContext(
       EnvironmentId environmentId, String environmentName, DaemonHostInfo hostFacts) {
     Objects.requireNonNull(environmentId, "environmentId");
     return new CurrentEnvironmentContext(
-        environmentId, environmentName, hostFacts == null ? null : hostFacts.operatingSystem());
+        environmentId.value(),
+        environmentName,
+        hostFacts == null ? null : hostFacts.operatingSystem());
   }
 }

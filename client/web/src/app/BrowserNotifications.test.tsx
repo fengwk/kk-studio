@@ -64,6 +64,24 @@ it('ignores initial/recovery snapshots; sends fresh hints once and navigates', a
   await act(async () => {})
   expect(mocks.show).toHaveBeenCalledOnce()
 })
+it('silently baselines a paged backlog and notifies new items beyond the first page', async () => {
+  const approval = (createdAt: number) => ({ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt, toolInvocationId: `approval-${createdAt}`, toolName: 'read' })
+  const tail = [approval(101)]
+  mocks.list.mockReset()
+  mocks.list.mockImplementation(async (_root, cursor) => cursor === null
+    ? { items: Array.from({ length: 100 }, (_, i) => approval(i + 1)), nextCursor: 'tail' }
+    : { items: [...tail] })
+  render(<BrowserNotifications />)
+  await act(async () => { mocks.listeners.onSubscribed() })
+  expect(mocks.show).not.toHaveBeenCalled()
+  tail.push(approval(102))
+  await act(async () => { changed() })
+  await act(async () => { changed() })
+  expect(mocks.show).toHaveBeenCalledOnce()
+  expect(mocks.show.mock.calls[0][1]).toContain('approval-102')
+  expect(mocks.list.mock.calls.map(([, cursor]) => cursor)).toEqual([null, 'tail', 'tail', 'tail'])
+})
+
 it('does not fetch while disabled and invalidates in-flight responses on reconnect', async () => {
   mocks.enabled = false
   mocks.list.mockClear()

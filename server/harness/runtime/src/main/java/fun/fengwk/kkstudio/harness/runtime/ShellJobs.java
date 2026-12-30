@@ -8,8 +8,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.util.UUID;
-
 /** 后台 shell 的事务内调度、取消与终结入口；取消与终结会写父线程命令，调用方须先持有执行树锁与 owning Thread 锁。 */
 public final class ShellJobs {
   private ShellJobs() {}
@@ -37,7 +35,7 @@ public final class ShellJobs {
 
   /** 调用方必须先锁 Thread；重复取消和已结束任务都是 no-op。 */
   public static void requestCancel(
-      HarnessStore.Transaction tx, UUID jobId, JobCancelReason reason) {
+      HarnessStore.Transaction tx, Long jobId, JobCancelReason reason) {
     ShellJob job = tx.shellJobs().lockForUpdate(jobId).orElseThrow();
     if (!job.status().terminal()) {
       job = job.requestCancellation(reason, tx.now());

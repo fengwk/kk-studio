@@ -48,7 +48,7 @@ class MiniMaxMavisToolFailureTest {
   private static final String SECRET = "super-secret-mavis-token-xyz-98765";
   private static final String CLIENT_UUID = "11111111-2222-3333-4444-555555555555";
   private static final String BLOB_UUID = CLIENT_UUID;
-  private static final UUID SESSION_ID = UUID.fromString(CLIENT_UUID);
+  private static final Long SESSION_ID = 701L;
   private static final ObjectMapper JSON = JsonMapper.builder().build();
   private static final String CATALOG =
       "{\"tools\":["
@@ -884,7 +884,7 @@ class MiniMaxMavisToolFailureTest {
   }
 
   private PluginTool.Result execute(
-      PluginTool tool, String operationId, String arguments, UUID sessionId)
+      PluginTool tool, String operationId, String arguments, Long sessionId)
       throws InterruptedException {
     return tool.execute(new PluginTool.Request(operationId, arguments, sessionId));
   }
@@ -943,7 +943,7 @@ class MiniMaxMavisToolFailureTest {
     return new PluginCredentialSnapshot(
         UUID.randomUUID(),
         MiniMaxMavisPlugin.PLUGIN_ID,
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         MavisRegion.CN.id().toUpperCase(),
         Instant.now().plusSeconds(3600),
         version,
@@ -1102,7 +1102,7 @@ class MiniMaxMavisToolFailureTest {
     }
 
     @Override
-    public URI resolveSessionResource(UUID sessionId, String resourceUri) {
+    public URI resolveSessionResource(Long sessionId, String resourceUri) {
       return URI.create("https://stage.local/file");
     }
 
@@ -1115,7 +1115,7 @@ class MiniMaxMavisToolFailureTest {
 
   private static final class HttpDownloadGateway implements PluginResourceGateway {
     @Override
-    public URI resolveSessionResource(UUID sessionId, String resourceUri) {
+    public URI resolveSessionResource(Long sessionId, String resourceUri) {
       return URI.create("http://insecure.local/file");
     }
 
@@ -1178,7 +1178,7 @@ class MiniMaxMavisToolFailureTest {
   }
 
   private static final class FakeGateway implements PluginResourceGateway {
-    private final List<UUID> sessions = Collections.synchronizedList(new ArrayList<>());
+    private final List<Long> sessions = Collections.synchronizedList(new ArrayList<>());
     private final List<String> uris = Collections.synchronizedList(new ArrayList<>());
     private final List<Runnable> beforeRequests = Collections.synchronizedList(new ArrayList<>());
     private final List<String> stagedUris = Collections.synchronizedList(new ArrayList<>());
@@ -1186,7 +1186,7 @@ class MiniMaxMavisToolFailureTest {
         Collections.synchronizedList(new ArrayList<>());
 
     @Override
-    public URI resolveSessionResource(UUID sessionId, String resourceUri) {
+    public URI resolveSessionResource(Long sessionId, String resourceUri) {
       sessions.add(sessionId);
       uris.add(resourceUri);
       return URI.create(
@@ -1202,14 +1202,14 @@ class MiniMaxMavisToolFailureTest {
       beforeRequest.run();
       beforeRequest.run();
       return new ResourceRef(
-          "blob-upload:" + BLOB_UUID,
+          "blob-upload:901",
           "image/png",
           name,
           1024L,
           "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     }
 
-    List<UUID> resolvedSessionIds() {
+    List<Long> resolvedSessionIds() {
       return List.copyOf(sessions);
     }
 

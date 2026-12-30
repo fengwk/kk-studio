@@ -12,16 +12,17 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Function;
 
 class JobCancellationAdmissionTest {
@@ -30,10 +31,10 @@ class JobCancellationAdmissionTest {
       mock(HarnessStore.Transaction.class, RETURNS_DEEP_STUBS);
   private final ThreadJoin join = mock(ThreadJoin.class);
   private final ThreadState child = mock(ThreadState.class);
-  private final UUID parent = UUID.randomUUID(),
-      job = UUID.randomUUID(),
-      childId = UUID.randomUUID(),
-      actor = UUID.randomUUID();
+  private final Long parent = TestIds.id(25001L),
+      job = TestIds.id(25002L),
+      childId = TestIds.id(25003L),
+      actor = TestIds.id(25004L);
   private final StopControl control =
       new StopControl(store, mock(DriverRegistry.class), ignored -> {});
 
@@ -51,6 +52,7 @@ class JobCancellationAdmissionTest {
     when(identity.actorId()).thenReturn(actor);
     var command = mock(ThreadCommand.class);
     when(command.type()).thenReturn(ThreadCommandType.USER_MESSAGE);
+    when(command.appliedEntryId()).thenReturn(null);
     when(command.payload())
         .thenReturn(new UserMessageCommandPayload(AgentMessage.user("task"), identity, null, null));
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
@@ -63,9 +65,11 @@ class JobCancellationAdmissionTest {
     when(join.matched()).thenReturn(true);
     control.cancelJob(
         parent,
+        JobSource.KK,
         job.toString(),
+        job,
         actor,
-        UUID.randomUUID(),
+        TestIds.id(25005L),
         ignored -> {
           throw new AssertionError("no callback");
         });
@@ -75,7 +79,13 @@ class JobCancellationAdmissionTest {
         DomainException.class,
         () ->
             control.cancelJob(
-                parent, job.toString(), UUID.randomUUID(), UUID.randomUUID(), ignored -> {}));
+                parent,
+                JobSource.KK,
+                job.toString(),
+                job,
+                TestIds.id(25006L),
+                TestIds.id(25007L),
+                ignored -> {}));
   }
 
   @Test
@@ -83,9 +93,11 @@ class JobCancellationAdmissionTest {
     when(child.executionControl()).thenReturn(ThreadExecutionControl.STOPPED);
     control.cancelJob(
         parent,
+        JobSource.KK,
         job.toString(),
+        job,
         actor,
-        UUID.randomUUID(),
+        TestIds.id(25008L),
         ignored -> {
           throw new AssertionError("no callback");
         });
@@ -97,16 +109,40 @@ class JobCancellationAdmissionTest {
     when(join.delivery()).thenReturn(JoinDelivery.SETTLE_OWNER_TURN);
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
+        () ->
+            control.cancelJob(
+                parent,
+                JobSource.KK,
+                job.toString(),
+                job,
+                actor,
+                TestIds.id(25009L),
+                ignored -> {}));
     when(join.delivery()).thenReturn(JoinDelivery.NOTIFY_PARENT);
-    when(join.parentThreadId()).thenReturn(UUID.randomUUID());
+    when(join.parentThreadId()).thenReturn(TestIds.id(25010L));
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
+        () ->
+            control.cancelJob(
+                parent,
+                JobSource.KK,
+                job.toString(),
+                job,
+                actor,
+                TestIds.id(25011L),
+                ignored -> {}));
     when(tx.joins().find(job)).thenReturn(Optional.empty());
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
+        () ->
+            control.cancelJob(
+                parent,
+                JobSource.KK,
+                job.toString(),
+                job,
+                actor,
+                TestIds.id(25012L),
+                ignored -> {}));
   }
 
   @Test
@@ -114,12 +150,21 @@ class JobCancellationAdmissionTest {
     when(join.matched()).thenReturn(true);
     var command = mock(ThreadCommand.class);
     when(command.type()).thenReturn(ThreadCommandType.USER_MESSAGE);
+    when(command.appliedEntryId()).thenReturn(null);
     when(command.payload())
         .thenReturn(new UserMessageCommandPayload(AgentMessage.user("internal")));
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
+        () ->
+            control.cancelJob(
+                parent,
+                JobSource.KK,
+                job.toString(),
+                job,
+                actor,
+                TestIds.id(25013L),
+                ignored -> {}));
     verify(tx, never()).nextId();
   }
 }

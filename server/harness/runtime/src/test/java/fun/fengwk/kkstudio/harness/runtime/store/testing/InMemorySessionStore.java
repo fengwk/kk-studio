@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.spi.store.SessionStore;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Session 聚合原语：append-only 身份记录，只有显示名称可更新；行锁位于锁阶梯最底层。 */
 final class InMemorySessionStore implements SessionStore {
@@ -52,13 +51,13 @@ final class InMemorySessionStore implements SessionStore {
   }
 
   @Override
-  public Optional<Session> find(UUID id) {
+  public Optional<Session> find(Long id) {
     tx.checkOpen();
     return Optional.ofNullable(state.sessions.get(id));
   }
 
   @Override
-  public Optional<Session> lockForKeyShare(UUID id) {
+  public Optional<Session> lockForKeyShare(Long id) {
     tx.checkOpen();
     // 已持有的行锁重复获取不改变加锁顺序，因此不做 rank 回退检查（幂等重锁）。
     InMemoryHarnessLocks.LockKey lockKey = InMemoryHarnessLocks.LockKey.session(id);
@@ -73,13 +72,13 @@ final class InMemorySessionStore implements SessionStore {
   }
 
   @Override
-  public Optional<Session> lockForUpdate(UUID id) {
+  public Optional<Session> lockForUpdate(Long id) {
     // 单 monitor 参考实现没有真正的并发，但为与生产实现一致的锁序记账，FOR UPDATE 与 KEY SHARE 走同一路径。
     return lockForKeyShare(id);
   }
 
   @Override
-  public boolean delete(UUID sessionId) {
+  public boolean delete(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     return state.sessions.remove(sessionId) != null;

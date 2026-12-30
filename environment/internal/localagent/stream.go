@@ -14,7 +14,7 @@ var ErrJournalGap = errors.New("local turn stream identity or cursor is unavaila
 // A slow consumer is refused at the first gap rather than skipping to the tail.
 type Subscription struct {
 	service *Service
-	id      string
+	id      int64
 	record  *journalRecord
 }
 

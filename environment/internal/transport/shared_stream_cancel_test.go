@@ -17,7 +17,7 @@ func largeErrorEnvelope(tag string) *protocol.Envelope {
 	msg := tag + ":" + strings.Repeat("x", 4000-len(tag)-1)
 	return &protocol.Envelope{
 		MessageType:   protocol.MessageType_ERROR,
-		EnvironmentId: proto.String(productionEnvironmentID),
+		EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String(msg)}},
 	}
 }
@@ -25,7 +25,7 @@ func largeErrorEnvelope(tag string) *protocol.Envelope {
 func runtimeStatusSampleEnvelope(revision int64) *protocol.Envelope {
 	return &protocol.Envelope{
 		MessageType:   protocol.MessageType_RUNTIME_STATUS,
-		EnvironmentId: proto.String(productionEnvironmentID),
+		EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &protocol.Envelope_RuntimeStatus{RuntimeStatus: &protocol.RuntimeStatus{
 			RuntimeStatus: &protocol.RuntimeSnapshot{
 				Revision: proto.Int64(revision),
@@ -39,9 +39,12 @@ func runtimeStatusSampleEnvelope(revision int64) *protocol.Envelope {
 // the 256 KiB mux stream window so the next 4 KiB frame blocks mid-write.
 func fillControlWindow(t *testing.T, ctx context.Context, conn *ControlConnection) int {
 	t.Helper()
-	// Each 4000-byte ERROR envelope encodes to ~4050 bytes on the wire (4-byte length + protobuf).
-	// 64 frames = ~259,200 bytes (< 262,144), leaving ~2.9 KiB of stream credit so frame 65 splits mid-frame.
-	const prefillFrames = 64
+	const streamWindow = 256 << 10
+	frameSize := 4 + proto.Size(largeErrorEnvelope("prefill"))
+	prefillFrames := streamWindow / frameSize
+	if streamWindow%frameSize <= 4 {
+		t.Fatal("fixture must leave room for the length prefix and part of the payload")
+	}
 	for i := range prefillFrames {
 		if err := conn.SendManagement(ctx, largeErrorEnvelope("prefill")); err != nil {
 			t.Fatalf("prefill frame %d failed: %v", i, err)
@@ -105,7 +108,7 @@ func TestControlStreamLocalCancelDoesNotResetSharedStream(t *testing.T) {
 	defer cancelUpgrade()
 	p2pErr := conn.sendP2PSignal(upgradeCtx, &protocol.P2PSignal{
 		SignalId:         uuid.New(),
-		EnvironmentId:    productionEnvironmentID,
+		EnvironmentId:    proto.Int64(productionEnvironmentID),
 		DaemonInstanceId: uuid.New(),
 		Description:      &protocol.P2PSignal_Offer{Offer: "offer-sdp"},
 	})
@@ -275,7 +278,7 @@ func TestConfirmManagedControlIsolatesCancelAndSerializesWaitPeerRead(t *testing
 		if remaining := streamWindow - usedBytes; remaining >= 4+len(sampleRaw) {
 			overheadEnv := &protocol.Envelope{
 				MessageType:   protocol.MessageType_ERROR,
-				EnvironmentId: proto.String(productionEnvironmentID),
+				EnvironmentId: proto.Int64(productionEnvironmentID),
 				Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("x")}},
 			}
 			baseRaw, err := protocol.MarshalEnvelope(overheadEnv)
@@ -288,7 +291,7 @@ func TestConfirmManagedControlIsolatesCancelAndSerializesWaitPeerRead(t *testing
 			}
 			filler := &protocol.Envelope{
 				MessageType:   protocol.MessageType_ERROR,
-				EnvironmentId: proto.String(productionEnvironmentID),
+				EnvironmentId: proto.Int64(productionEnvironmentID),
 				Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String(strings.Repeat("f", msgLen))}},
 			}
 			if err := conn.SendManagement(ctx, filler); err != nil {
@@ -398,7 +401,7 @@ func TestCapabilitiesStreamLocalCancelDoesNotResetOnSendBusiness(t *testing.T) {
 		msg := tag + ":" + strings.Repeat("b", 4000-len(tag)-1)
 		return &protocol.Envelope{
 			MessageType:   protocol.MessageType_FAILED,
-			EnvironmentId: proto.String(productionEnvironmentID),
+			EnvironmentId: proto.Int64(productionEnvironmentID),
 			InvocationId:  proto.String(uuid.New()),
 			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(msg)}},
 		}
@@ -516,7 +519,7 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 		msg := tag + ":" + strings.Repeat("r", 4000-len(tag)-1)
 		return &protocol.Envelope{
 			MessageType:   protocol.MessageType_FAILED,
-			EnvironmentId: proto.String(productionEnvironmentID),
+			EnvironmentId: proto.Int64(productionEnvironmentID),
 			InvocationId:  proto.String(uuid.New()),
 			Payload:       &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: proto.String(msg)}},
 		}
@@ -543,9 +546,9 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 		RequestId: uuid.New(),
 		Operations: []*protocol.EnvOperationKey{{
 			Kind:              protocol.EnvOperationKey_EXEC,
-			OperationId:       uuid.New(),
-			SourceExecutionId: uuid.New(),
-			ControlId:         uuid.New(),
+			OperationId:       nextNumericTestID(),
+			SourceExecutionId: nextNumericTestID(),
+			ControlId:         nextNumericTestID(),
 		}},
 	}
 	encodedQuery, err := protocol.MarshalEnvelope(&protocol.Envelope{
@@ -582,9 +585,9 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 		RequestId: uuid.New(),
 		Operations: []*protocol.EnvOperationKey{{
 			Kind:              protocol.EnvOperationKey_EXEC,
-			OperationId:       uuid.New(),
-			SourceExecutionId: uuid.New(),
-			ControlId:         uuid.New(),
+			OperationId:       nextNumericTestID(),
+			SourceExecutionId: nextNumericTestID(),
+			ControlId:         nextNumericTestID(),
 		}},
 	}
 	encodedQuery2, err := protocol.MarshalEnvelope(&protocol.Envelope{

@@ -416,7 +416,7 @@ func validFiles(request Request) bool {
 	if len(request.Files) == 0 {
 		return true
 	}
-	if request.Operation != PluginCall || len(request.Files) > 64 {
+	if request.Operation != MCPCall || len(request.Args) < 3 || !strings.HasPrefix(request.Args[0], "user:") || len(request.Files) > 64 {
 		return false
 	}
 	for key, path := range request.Files {

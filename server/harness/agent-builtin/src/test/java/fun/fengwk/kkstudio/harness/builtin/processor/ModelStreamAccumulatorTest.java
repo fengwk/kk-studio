@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -554,8 +555,8 @@ class ModelStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(60)));
     ModelDescriptor sameModel =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.4-mini",
+            id(303),
+            id(216),
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -638,8 +639,8 @@ class ModelStreamAccumulatorTest {
 
     ModelDescriptor otherModel =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-other",
+            id(303),
+            id(217),
             "gpt-other",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -682,8 +683,8 @@ class ModelStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     ModelDescriptor sameModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            id(302),
+            id(108),
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -781,8 +782,8 @@ class ModelStreamAccumulatorTest {
 
     ModelDescriptor otherModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-other",
+            id(302),
+            id(218),
             "claude-other",
             Set.of(ModelInputModality.TEXT),
             true,

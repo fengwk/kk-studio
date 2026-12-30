@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -35,13 +36,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /** {@link CatalogToolHistoryActionResolver} 单元测试：直接经过真实 {@link HarnessCatalog} 与冻结绑定校验。 */
 class CatalogToolHistoryActionResolverTest {
 
   private static final String TOOL_NAME = "read";
-  private static final EnvironmentId ENV_ID = new EnvironmentId(UUID.randomUUID());
+  private static final EnvironmentId ENV_ID = new EnvironmentId(nextTestId());
 
   @Test
   void constructorRequiresNonNullCatalog() {

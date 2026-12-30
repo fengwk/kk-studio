@@ -12,10 +12,10 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 class CompactionJobsTest {
   @Test
@@ -26,12 +26,12 @@ class CompactionJobsTest {
 
   @Test
   void appendsAuthoritativeIdentitiesAndEscapesTaskText() {
-    UUID job = UUID.randomUUID();
-    UUID child = UUID.randomUUID();
+    Long job = TestIds.id(25001L);
+    Long child = TestIds.id(25002L);
     var join =
         new ThreadJoin(
             job,
-            UUID.randomUUID(),
+            TestIds.id(25003L),
             child,
             1L,
             null,
@@ -46,10 +46,10 @@ class CompactionJobsTest {
             "call");
     var shell =
         new ShellJob(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            EnvironmentId.of(UUID.randomUUID()),
+            TestIds.id(25004L),
+            TestIds.id(25005L),
+            TestIds.id(25006L),
+            EnvironmentId.of(TestIds.id(25007L)),
             "call",
             "Build",
             "{\"command\":\"echo \\\"ok\\\"\\npwd\"}",

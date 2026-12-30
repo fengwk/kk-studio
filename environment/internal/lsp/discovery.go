@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -197,6 +198,7 @@ func (r *ExecutableResolver) executable(path string) (string, bool) {
 
 // Discovery owns ordered server declarations and lazy executable resolution.
 type Discovery struct {
+	local       *localCatalog
 	servers     []ServerConfig
 	environment []string
 	resolver    *ExecutableResolver
@@ -209,7 +211,7 @@ type resolution struct {
 	ok   bool
 }
 
-func NewDiscovery(configured []config.LSPServerConfig, options ResolverOptions) (*Discovery, error) {
+func NewDiscovery(configured []ServerConfig, options ResolverOptions) (*Discovery, error) {
 	servers := make([]ServerConfig, len(configured))
 	for i, c := range configured {
 		servers[i] = ServerConfig{ID: c.ID, Command: c.Command, Extensions: c.Extensions, RootMarkers: c.RootMarkers, FirstMatchMarkers: c.FirstMatchMarkers, Env: cloneEnvironmentMap(c.Env)}
@@ -274,6 +276,17 @@ func (d *Discovery) Server(path string) (ServerConfig, bool) {
 	return ServerConfig{}, false
 }
 func (d *Discovery) Executable(s ServerConfig) (string, bool) {
+	if d.local != nil {
+		e := d.local.entries[s.ID]
+		if e == nil {
+			return "", false
+		}
+		info, server := d.local.resolve(context.Background(), e)
+		if info.Status != available {
+			return "", false
+		}
+		return server.Command[0], true
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if len(s.Command) == 0 {
@@ -314,6 +327,9 @@ func (d *Discovery) Support(path string) Support {
 func (d *Discovery) RequireServer(path string) (ServerConfig, error) {
 	s, ok := d.Server(path)
 	if !ok {
+		if d.local != nil {
+			return ServerConfig{}, &LspError{Message: "No LSP server supports this file"}
+		}
 		return ServerConfig{}, &LspError{Message: fmt.Sprintf("No LSP server configured for %s. Add the server to lsp.servers in the daemon configuration.", path)}
 	}
 	return s, nil

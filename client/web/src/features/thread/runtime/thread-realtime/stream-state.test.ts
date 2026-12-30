@@ -203,14 +203,14 @@ describe('thread realtime state', () => {
   it('parses only strict TOOL_PARTIAL envelopes into their canonical payload', () => {
     const partial = parseRealtimeToolPartial(toolPartialEvent({
       threadId: '7',
-      subjectId: 'inv-t',
+      subjectId: '92',
       attempt: 2,
       payload: { toolCallId: 'call-1', contents: [{ type: 'text', text: 'one' }], error: false },
     }))
     // 严格的 envelope 校验通过后，payload 原样暴露（聚合阶段再解释字段）。
     expect(partial).toEqual({
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 2,
       payload: { toolCallId: 'call-1', contents: [{ type: 'text', text: 'one' }], error: false },
@@ -226,7 +226,7 @@ describe('thread realtime state', () => {
     const base = {
       threadId: '7',
       subjectKind: 'TOOL_INVOCATION',
-      subjectId: 'inv-t',
+      subjectId: '92',
       attempt: 1,
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       type: 'TOOL_PARTIAL',
@@ -264,8 +264,8 @@ describe('thread realtime state', () => {
 
   it('projects terminal tool result/error while the durable result Entry is pending', () => {
     const base: ToolInvocationDTO = {
-      id: 'inv-t',
-      threadId: 'thread-1',
+      id: '92',
+      threadId: '97',
       turnStartEntryId: 'turn-1',
       assistantEntryId: 'e-1',
       callIndex: 0,
@@ -298,7 +298,7 @@ describe('thread realtime state', () => {
           toolCallId: 'call-1',
           contents: [
             { type: 'text', text: 'answer' },
-            { type: 'resource', uri: 'blob-upload:00000000-0000-4000-8000-000000000001', mediaType: 'image/png', name: 'a.png' },
+            { type: 'resource', uri: 'blob-upload:1', mediaType: 'image/png', name: 'a.png' },
           ],
           error: null,
           details: null,
@@ -337,7 +337,7 @@ describe('thread realtime state', () => {
   it('projects managed resources and tolerates invalid terminal payloads for tools', () => {
     const base: ToolInvocationDTO = {
       id: 'inv-t2',
-      threadId: 'thread-1',
+      threadId: '97',
       turnStartEntryId: 'turn-1',
       assistantEntryId: 'e-1',
       callIndex: 0,
@@ -369,7 +369,7 @@ describe('thread realtime state', () => {
             { type: 'text', text: 'ok' },
             {
               type: 'resource',
-              uri: 'blob-upload:00000000-0000-4000-8000-000000000001',
+              uri: 'blob-upload:1',
               mediaType: 'image/png',
               name: 'a.png',
               size: 10,
@@ -403,14 +403,14 @@ describe('thread realtime state', () => {
   it('ignores Resource contents in TOOL_PARTIAL chunks (the runtime forbids them)', () => {
     const partial = {
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 1,
       payload: {
         toolCallId: 'call-1',
         contents: [
           { type: 'text', text: 'one' },
-          { type: 'resource', uri: 'blob-upload:00000000-0000-4000-8000-000000000001', mediaType: 'application/octet-stream', name: 'r.bin' },
+          { type: 'resource', uri: 'blob-upload:1', mediaType: 'application/octet-stream', name: 'r.bin' },
         ],
         error: null,
         details: null,
@@ -437,7 +437,7 @@ describe('thread realtime state', () => {
 
       expect(stream).toMatchObject({
         threadId: '7',
-        invocationId: 'gen-1',
+        invocationId: '94',
         attempt: 1,
         sequence: 2,
         text: 'newer',
@@ -625,7 +625,7 @@ describe('thread realtime state', () => {
   it('replaces the tool overlay when the invocation attempt changes (retry)', () => {
     const partial = (attempt: number, text: string, createdAt: number) => ({
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt,
       payload: {
@@ -648,7 +648,7 @@ describe('thread realtime state', () => {
   it('joins text/json chunks and keeps error=true sticky across chunks', () => {
     const chunk = (text: unknown, error: unknown) => ({
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 1,
       payload: {
@@ -675,7 +675,7 @@ describe('thread realtime state', () => {
   it('falls back to an empty toolCallId when the partial payload lacks one', () => {
     const partial = {
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 1,
       payload: { contents: [{ type: 'text', text: 'x' }], error: null, details: null },
@@ -691,7 +691,7 @@ describe('thread realtime state', () => {
   it('appends streaming tool chunks incrementally', () => {
     const first = reduceRealtimeToolStream(null, {
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 1,
       payload: {
@@ -703,7 +703,7 @@ describe('thread realtime state', () => {
     })
     const appended = reduceRealtimeToolStream(first, {
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 1,
       payload: {
@@ -788,7 +788,7 @@ describe('thread realtime state', () => {
   it('projects the active attempt and anchors the HTTP snapshot to its generation time', () => {
     // HTTP 快照没有流事件时间，采用该 generation 的创建时间（epoch 毫秒）。
     expect(snapshotModelStream('7', activeOutput({ attempt: 3 }))).toMatchObject({
-      invocationId: 'gen-1',
+      invocationId: '94',
       attempt: 3,
       sequence: 0,
       text: '',
@@ -829,7 +829,7 @@ describe('thread realtime state', () => {
     // contents 中的非 record 条目（数字/字符串）被跳过，只聚合合法 text/json 分片。
     const partial = (contents: unknown[]) => ({
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       eventId: DEFAULT_PARTIAL_EVENT_ID,
       attempt: 1,
       payload: { toolCallId: 'call-1', contents, error: null, details: null },
@@ -856,8 +856,8 @@ describe('thread realtime state', () => {
 
   it('accepts a tool overlay only for the matching invocation attempt', () => {
     const invocation = (attempt: number): ToolInvocationDTO => ({
-      id: 'inv-t',
-      threadId: 'thread-1',
+      id: '92',
+      threadId: '97',
       turnStartEntryId: 'turn-1',
       assistantEntryId: 'e-1',
       callIndex: 0,
@@ -881,7 +881,7 @@ describe('thread realtime state', () => {
     })
     const overlay: RealtimeToolStream = {
       threadId: '7',
-      invocationId: 'inv-t',
+      invocationId: '92',
       attempt: 2,
       toolCallId: 'call-1',
       text: 'partial',
@@ -897,7 +897,7 @@ describe('thread realtime state', () => {
   it('matches failed generations by generation id and attempt', () => {
     // 验证 isFailedGeneration 精确按 generationId + attempt 匹配，不误伤其他 generation 或未失败 attempt
     const failureForCurrent: HarnessGenerationFailureDTO = {
-      generationId: 'gen-1',
+      generationId: '94',
       turnStartEntryId: 'entry-1',
       requestHeadEntryId: 'entry-1',
       attempt: 1,
@@ -916,17 +916,17 @@ describe('thread realtime state', () => {
     }
 
     // 1. 匹配当前 generation 的失败 attempt
-    expect(isFailedGeneration('gen-1', 1, [failureForCurrent])).toBe(true)
+    expect(isFailedGeneration('94', 1, [failureForCurrent])).toBe(true)
     // 2. 跨 generation failure 不误判
-    expect(isFailedGeneration('gen-1', 1, [failureForOther])).toBe(false)
+    expect(isFailedGeneration('94', 1, [failureForOther])).toBe(false)
     // 3. 当前 generation 的其他 attempt（未记录失败）不被拦截
-    expect(isFailedGeneration('gen-1', 2, [failureForCurrent])).toBe(false)
+    expect(isFailedGeneration('94', 2, [failureForCurrent])).toBe(false)
     // 4. generationId 缺失或 attempt 非正整数时的安全边界
     expect(isFailedGeneration(null, 1, [failureForCurrent])).toBe(false)
     expect(isFailedGeneration('', 1, [failureForCurrent])).toBe(false)
-    expect(isFailedGeneration('gen-1', 0, [failureForCurrent])).toBe(false)
-    expect(isFailedGeneration('gen-1', -1, [failureForCurrent])).toBe(false)
-    expect(isFailedGeneration('gen-1', 1, [])).toBe(false)
+    expect(isFailedGeneration('94', 0, [failureForCurrent])).toBe(false)
+    expect(isFailedGeneration('94', -1, [failureForCurrent])).toBe(false)
+    expect(isFailedGeneration('94', 1, [])).toBe(false)
   })
 
   it('classifies the frozen assistant output statuses', () => {
@@ -943,20 +943,20 @@ describe('thread realtime state', () => {
     // 其它 generation 的失败记录不影响当前 generation。
     const otherFailure = generationFailure(1, 'gen-other')
     // 活跃 attempt：generationId 与 attempt 都匹配，且尚未进入终态。
-    expect(isActiveModelGeneration(activeOutput(), 'gen-1', 1, [otherFailure])).toBe(true)
+    expect(isActiveModelGeneration(activeOutput(), '94', 1, [otherFailure])).toBe(true)
     // 终态状态拒绝一切迟到 delta。
-    expect(isActiveModelGeneration(activeOutput({ status: 'SUCCEEDED' }), 'gen-1', 1, [otherFailure])).toBe(false)
-    expect(isActiveModelGeneration(activeOutput({ status: 'FAILED' }), 'gen-1', 1, [otherFailure])).toBe(false)
-    expect(isActiveModelGeneration(activeOutput({ status: 'CANCELLED' }), 'gen-1', 1, [otherFailure])).toBe(false)
-    expect(isActiveModelGeneration(activeOutput({ status: 'BLOCKED' }), 'gen-1', 1, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput({ status: 'SUCCEEDED' }), '94', 1, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput({ status: 'FAILED' }), '94', 1, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput({ status: 'CANCELLED' }), '94', 1, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput({ status: 'BLOCKED' }), '94', 1, [otherFailure])).toBe(false)
     // resultEntryId 挂接后由 durable Entry 接管，不再接受实时 delta。
-    expect(isActiveModelGeneration(activeOutput({ resultEntryId: 'entry-9' }), 'gen-1', 1, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput({ resultEntryId: 'entry-9' }), '94', 1, [otherFailure])).toBe(false)
     // 已记录失败的 attempt 不再是活跃 generation。
-    expect(isActiveModelGeneration(activeOutput(), 'gen-1', 1, [generationFailure(1, 'gen-1')])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput(), '94', 1, [generationFailure(1, '94')])).toBe(false)
     // generationId 或 attempt 不匹配时同样不是活跃 generation。
     expect(isActiveModelGeneration(activeOutput(), 'gen-other', 1, [otherFailure])).toBe(false)
-    expect(isActiveModelGeneration(activeOutput(), 'gen-1', 2, [otherFailure])).toBe(false)
-    expect(isActiveModelGeneration(null, 'gen-1', 1, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(activeOutput(), '94', 2, [otherFailure])).toBe(false)
+    expect(isActiveModelGeneration(null, '94', 1, [otherFailure])).toBe(false)
   })
 
   describe('process.output bounded real-time stream', () => {
@@ -1071,7 +1071,7 @@ describe('thread realtime state', () => {
     it('processes sequential contiguous APPEND chunks in order', () => {
       const p1 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1090,7 +1090,7 @@ describe('thread realtime state', () => {
       }
       const p2 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1128,7 +1128,7 @@ describe('thread realtime state', () => {
     it('ignores duplicate and overlapping APPEND frames', () => {
       const p1 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1155,7 +1155,7 @@ describe('thread realtime state', () => {
       // Overlapping frame (startOffset < current.endOffset)
       const pOverlap = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1180,7 +1180,7 @@ describe('thread realtime state', () => {
     it('detects gaps, ignores discontinuous APPEND chunks, and converges on SNAPSHOT', () => {
       const p1 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1202,7 +1202,7 @@ describe('thread realtime state', () => {
       // Gap: startOffset 20 > endOffset 7
       const pGap = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1227,7 +1227,7 @@ describe('thread realtime state', () => {
       // SNAPSHOT arrives and repairs the gap
       const pSnapshot = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1252,7 +1252,7 @@ describe('thread realtime state', () => {
       // Subsequent contiguous APPEND works normally
       const p4 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1427,7 +1427,7 @@ describe('thread realtime state', () => {
 
       const staleWithError = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1541,7 +1541,7 @@ describe('thread realtime state', () => {
     ) {
       return {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1563,7 +1563,7 @@ describe('thread realtime state', () => {
     it('resets progress overlay when attempt changes on retry', () => {
       const p1 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 1,
         payload: {
@@ -1586,7 +1586,7 @@ describe('thread realtime state', () => {
 
       const p2 = {
         threadId: '7',
-        invocationId: 'inv-proc',
+        invocationId: '95',
         eventId: DEFAULT_PARTIAL_EVENT_ID,
         attempt: 2,
         payload: {
@@ -1666,7 +1666,7 @@ const DEFAULT_PARTIAL_EVENT_ID = '00000000-0000-4000-8000-0000000000e1'
 
 function toolPartialEvent({
   threadId = '7',
-  subjectId = 'inv-t',
+  subjectId = '92',
   attempt = 1,
   eventId = DEFAULT_PARTIAL_EVENT_ID,
   payload,
@@ -1691,8 +1691,8 @@ function toolPartialEvent({
 
 function toolInvocation(overrides: Partial<ToolInvocationDTO> = {}): ToolInvocationDTO {
   return {
-    id: 'inv-t',
-    threadId: 'thread-1',
+    id: '92',
+    threadId: '97',
     turnStartEntryId: 'turn-1',
     assistantEntryId: 'e-1',
     callIndex: 0,
@@ -1722,7 +1722,7 @@ function activeOutput(
   overrides: Partial<HarnessActiveAssistantOutputDTO> = {},
 ): HarnessActiveAssistantOutputDTO {
   return {
-    generationId: 'gen-1',
+    generationId: '94',
     turnStartEntryId: 'entry-1',
     requestHeadEntryId: 'entry-1',
     status: 'RUNNING',
@@ -1748,7 +1748,7 @@ function content(
 /** generation 的 failed attempt 审计夹具。 */
 function generationFailure(
   attempt = 1,
-  generationId = 'gen-1',
+  generationId = '94',
   sequence = '2',
 ): HarnessGenerationFailureDTO {
   return {

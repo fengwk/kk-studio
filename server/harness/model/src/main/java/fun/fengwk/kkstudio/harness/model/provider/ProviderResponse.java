@@ -99,6 +99,18 @@ public record ProviderResponse(
   /** 返回以给定 toolCalls 替换后的副本；其余事实（含 diagnostics 与 usage/计时）原样保留。 */
   public ProviderResponse withToolCalls(List<ProviderToolCall> value) {
     List<ProviderContentBlock> updated = new ArrayList<>();
+    if (sameToolCallSlots(value)) {
+      int callIndex = 0;
+      for (ProviderContentBlock block : blocks) {
+        if (block instanceof ProviderToolCallBlock callBlock) {
+          updated.add(
+              new ProviderToolCallBlock(value.get(callIndex++), callBlock.providerBlockData()));
+        } else {
+          updated.add(block);
+        }
+      }
+      return copyWithBlocks(updated, decodeDurationMillis);
+    }
     int insertAt = -1;
     Map<String, ProviderBlockData> nativeDataByCallId = new HashMap<>();
     for (ProviderContentBlock block : blocks) {
@@ -122,6 +134,17 @@ public record ProviderResponse(
     }
     updated.addAll(insertAt, callBlocks);
     return copyWithBlocks(updated, decodeDurationMillis);
+  }
+
+  private boolean sameToolCallSlots(List<ProviderToolCall> replacements) {
+    var next = replacements.iterator();
+    for (ProviderContentBlock block : blocks) {
+      if (block instanceof ProviderToolCallBlock callBlock
+          && (!next.hasNext() || !callBlock.toolCall().id().equals(next.next().id()))) {
+        return false;
+      }
+    }
+    return !next.hasNext();
   }
 
   /** 返回以给定 Harness 观测计时替换后的副本；其余事实原样保留（{@code null} 表示无可信流计时）。 */

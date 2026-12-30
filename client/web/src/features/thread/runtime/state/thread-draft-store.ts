@@ -1,3 +1,4 @@
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   hasMessageContent,
   partsKey,
@@ -266,6 +267,6 @@ function isPersistablePart(value: unknown): value is ComposerPart {
     return typeof value.text === 'string'
   }
   return value.type === 'resource'
-    && typeof value.blobId === 'string'
+    && isCanonicalUuid(value.fileToken)
     && typeof value.name === 'string'
 }

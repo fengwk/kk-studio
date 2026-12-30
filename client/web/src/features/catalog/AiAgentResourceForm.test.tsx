@@ -40,12 +40,12 @@ beforeEach(() => {
   ])
 })
 
-const environment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000100', name: 'Build host' })
-const secondEnvironment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000101', name: 'Second host' })
-const offlineEnvironment: EnvironmentDTO = testEnvironment({ id: '00000000-0000-4000-8000-000000000102', name: 'Offline host', status: 'OFFLINE' })
+const environment: EnvironmentDTO = testEnvironment({ id: '256', name: 'Build host' })
+const secondEnvironment: EnvironmentDTO = testEnvironment({ id: '257', name: 'Second host' })
+const offlineEnvironment: EnvironmentDTO = testEnvironment({ id: '258', name: 'Offline host', status: 'OFFLINE' })
 
-const modelId = '00000000-0000-4000-8000-000000000001'
-const agentId = '00000000-0000-4000-8000-000000000002'
+const modelId = '1'
+const agentId = '2'
 
 function model(): ModelDTO {
   return {

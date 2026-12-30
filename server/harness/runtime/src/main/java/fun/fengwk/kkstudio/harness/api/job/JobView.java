@@ -1,8 +1,9 @@
 package fun.fengwk.kkstudio.harness.api.job;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一个后台任务的读取投影。
@@ -30,15 +31,23 @@ public record JobView(
     Integer waitingJobs,
     Integer turns,
     Integer toolCalls,
-    UUID childThreadId,
+    Long childThreadId,
     Instant startedAt,
     Instant deadlineAt,
     Instant endedAt,
-    boolean stoppable) {
+    boolean stoppable,
+    JobSource source) {
 
   public JobView {
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
     if (jobId == null || jobId.isBlank()) {
       throw new IllegalArgumentException("jobId must not be blank");
+    }
+    Objects.requireNonNull(source, "source");
+    if (source == JobSource.KK) {
+      DecimalLongs.parsePositive(jobId, "jobId");
     }
     Objects.requireNonNull(kind, "kind");
     Objects.requireNonNull(status, "status");

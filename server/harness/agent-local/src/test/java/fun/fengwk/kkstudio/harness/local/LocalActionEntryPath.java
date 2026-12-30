@@ -1,11 +1,13 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
+import static fun.fengwk.kkstudio.harness.local.TestIds.key;
+
 import fun.fengwk.kkstudio.harness.api.entry.*;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 
@@ -13,25 +15,23 @@ import java.util.*;
 final class LocalActionEntryPath {
   private final List<Entry> entries = new ArrayList<>();
   private final BranchSettings settings =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("fixture".getBytes(StandardCharsets.UTF_8)),
-          new ExecutionSelection("local", "{}"));
-  private UUID start;
+      new BranchSettings(id(106), new ExecutionSelection("local", "{}"));
+  private Long start;
 
   LocalActionEntryPath() {
     add(new RootPayload(settings));
   }
 
-  private UUID add(EntryPayload payload) {
-    UUID id = new UUID(0, entries.size() + 1);
+  private Long add(EntryPayload payload) {
+    Long entryId = id(entries.size() + 1);
     entries.add(
         new Entry(
-            id,
-            new UUID(1, 1),
+            entryId,
+            id(1001),
             entries.isEmpty() ? null : entries.getLast().id(),
             payload,
             Instant.EPOCH));
-    return id;
+    return entryId;
   }
 
   private static AgentMessage user(String text) {
@@ -47,7 +47,7 @@ final class LocalActionEntryPath {
                 new TurnStartPayload(
                     continuation ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT,
                     settings,
-                    new UUID(2, 1)));
+                    id(2001)));
         if (!continuation) {
           add(new MessagePayload(user(open.opening().toString()), null, null));
         }
@@ -62,7 +62,7 @@ final class LocalActionEntryPath {
                           : close.errorMessage()),
                   null));
         } else {
-          UUID assistant =
+          Long assistant =
               add(
                   new MessagePayload(
                       new AgentMessage(AgentMessageRole.ASSISTANT, close.contents()),
@@ -83,7 +83,12 @@ final class LocalActionEntryPath {
                     new AgentMessage(AgentMessageRole.TOOL, List.of(result.content())),
                     null,
                     new ToolResultMetadata(
-                        result.invocationId(), assistant, index++, result.status(), null, null)));
+                        id(5000 + entries.size()),
+                        assistant,
+                        index++,
+                        result.status(),
+                        null,
+                        null)));
           }
         }
         var outcome = TurnEndOutcome.valueOf(close.outcome().name());
@@ -98,9 +103,9 @@ final class LocalActionEntryPath {
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         add(
             new NotificationPayload(
-                new UUID(4, entries.size()),
+                key(4000 + entries.size()),
                 NotificationKind.JOB_RESULT,
-                new UUID(2, 1),
+                id(2001),
                 receipt.receipt(),
                 null));
       } else if (action instanceof LocalStepAction.WriteCompaction compact) {

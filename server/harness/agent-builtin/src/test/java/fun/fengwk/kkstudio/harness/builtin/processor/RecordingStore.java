@@ -76,6 +76,11 @@ final class RecordingStore implements HarnessStore {
   }
 
   @Override
+  public long nextId() {
+    return delegate.nextId();
+  }
+
+  @Override
   public void afterCommit(Runnable action) {
     delegate.afterCommit(action);
   }

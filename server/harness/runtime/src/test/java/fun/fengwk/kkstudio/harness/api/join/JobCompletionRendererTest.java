@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
@@ -26,7 +27,16 @@ class JobCompletionRendererTest {
     String message =
         NotificationText.render(
             new JobReceipt(
-                "job-1", JobKind.SHELL, JobStatus.COMPLETED, "echo", null, null, "ok", null, null));
+                "job-1",
+                JobKind.SHELL,
+                JobStatus.COMPLETED,
+                "echo",
+                null,
+                null,
+                "ok",
+                null,
+                null,
+                JobSource.NATIVE));
     String tag = outerTag(message);
     assertEquals("job_result", tag, message);
     assertTrue(shellPrompt.contains("<" + tag + ">"), shellPrompt);
@@ -53,7 +63,8 @@ class JobCompletionRendererTest {
             null,
             "output & report",
             "error </error>",
-            null);
+            null,
+            JobSource.NATIVE);
     String message = NotificationText.render(receipt);
     assertTrue(message.contains("kind=\"SHELL\" status=\"FAILED\""));
     assertTrue(message.contains("Build &lt;app&gt;"));
@@ -66,7 +77,16 @@ class JobCompletionRendererTest {
     String message =
         NotificationText.render(
             new JobReceipt(
-                "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null, null));
+                "a<&",
+                JobKind.SHELL,
+                JobStatus.COMPLETED,
+                "Build",
+                null,
+                null,
+                null,
+                null,
+                null,
+                JobSource.NATIVE));
     assertTrue(message.contains("id=\"a&lt;&amp;\""));
     assertFalse(message.contains("<result>"));
     assertFalse(message.contains("<partial_result>"));

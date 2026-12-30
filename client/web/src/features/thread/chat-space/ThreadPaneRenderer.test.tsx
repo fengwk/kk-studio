@@ -23,16 +23,16 @@ import { ApplicationEventProvider } from '@/platform/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
-const THREAD = '11111111-2222-4333-8444-555555555555'
-const CHILD_THREAD = '77777777-2222-4333-8444-555555555555'
-const SESSION = '22222222-2222-4333-8444-555555555555'
-const ROOT_ENTRY = '33333333-2222-4333-8444-555555555555'
-const MESSAGE_ENTRY = '66666666-2222-4333-8444-555555555555'
-const TURN_END_ENTRY = '88888888-2222-4333-8444-555555555555'
-const HEAD_MESSAGE_ENTRY = '99999999-2222-4333-8444-555555555555'
-const HEAD_TURN_END_ENTRY = 'aaaaaaaa-2222-4333-8444-555555555555'
-const BRANCH_AGENT_ID = 'bbbbbbbb-2222-4333-8444-555555555555'
-const BRANCHED_THREAD_ID = 'cccccccc-2222-4333-8444-555555555555'
+const THREAD = '286424977992236885'
+const CHILD_THREAD = '2004411895992236885'
+const SESSION = '572756130992236885'
+const ROOT_ENTRY = '859087283992236885'
+const MESSAGE_ENTRY = '1718080742992236885'
+const TURN_END_ENTRY = '2290743048992236885'
+const HEAD_MESSAGE_ENTRY = '2577074201992236885'
+const HEAD_TURN_END_ENTRY = '2863405354992236885'
+const BRANCH_AGENT_ID = '3149736507992236885'
+const BRANCHED_THREAD_ID = '3436067660992236885'
 
 function treeNode(threadId: string, parentThreadId: string | null = null) {
   return {
@@ -1196,7 +1196,7 @@ describe('ThreadPaneRenderer', () => {
           driver: 'builtin',
           execution: {
             driver: 'builtin',
-            settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+            settings: { modelId: '286349917998447377', variant: 'high' },
             modelName: 'Shared model',
           },
           modelName: 'Shared model',

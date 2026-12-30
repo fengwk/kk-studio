@@ -18,12 +18,13 @@ import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
 import '@/styles.css'
 
+const CHAT_SPACE_ID = '268435456000000001'
 setLocale('zh-CN')
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
 function PaneHarness() {
   const { environments } = useIdeWorkspace()
-  const [state, setState] = usePaneState('ide-pane-harness', 'ide-pane-space', isPaneTarget)
+  const [state, setState] = usePaneState('101', CHAT_SPACE_ID, isPaneTarget)
   const [fullscreen, setFullscreen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
@@ -93,7 +94,7 @@ function PaneHarness() {
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
       <aside className="ide-harness-sidebar">
-        <EnvironmentList environments={environments} userId="u-harness" open={open} />
+        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="101" open={open} />
       </aside>
       <div className="ide-harness-stage">
         <PaneLayout
@@ -157,10 +158,10 @@ function PaneHarness() {
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    <AccountContext.Provider value={{ user: { id: 'u-harness', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
+    <AccountContext.Provider value={{ user: { id: '101', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
       <ApplicationEventProvider>
-        <IdeBrowserSessionProvider userId="u-harness">
-          <IdeWorkspaceProvider userId="u-harness" chatSpaceId="10000000-0000-4000-8000-000000000001"><PaneHarness /></IdeWorkspaceProvider>
+        <IdeBrowserSessionProvider userId="101">
+          <IdeWorkspaceProvider userId="101" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
       </ApplicationEventProvider>
     </AccountContext.Provider>

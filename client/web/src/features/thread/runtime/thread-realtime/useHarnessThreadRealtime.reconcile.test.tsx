@@ -35,14 +35,14 @@ import type { RealtimeModelStream } from '@/features/thread/runtime/thread-realt
 import type { RealtimeToolStream } from '@/features/thread/runtime/thread-realtime/tool-stream'
 import type { ModelRecovery } from '@/features/thread/runtime/thread-realtime/model-recovery'
 
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
+const THREAD_ID = '286424977992236885'
 const threadResource = { kind: 'thread', id: THREAD_ID } as const
 
 function makeActiveOutput(
   overrides: Partial<HarnessActiveAssistantOutputDTO> = {},
 ): HarnessActiveAssistantOutputDTO {
   return {
-    generationId: 'gen-1',
+    generationId: '94',
     turnStartEntryId: 'entry-1',
     requestHeadEntryId: 'entry-1',
     status: 'RUNNING',
@@ -61,7 +61,7 @@ function makeInvocation(
   overrides: Partial<ToolInvocationDTO> = {},
 ): ToolInvocationDTO {
   return {
-    id: 'inv-1',
+    id: '93',
     threadId: THREAD_ID,
     turnStartEntryId: 'turn-1',
     assistantEntryId: 'entry-2',
@@ -167,7 +167,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
           data: {
             threadId: THREAD_ID,
             subjectKind: 'MODEL_INVOCATION',
-            subjectId: 'gen-1',
+            subjectId: '94',
             attempt: 1,
             sequence: seq,
             type: 'MODEL_DELTA',
@@ -191,7 +191,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
           data: {
             threadId: THREAD_ID,
             subjectKind: 'TOOL_INVOCATION',
-            subjectId: 'inv-1',
+            subjectId: '93',
             attempt: 1,
             eventId: `00000000-0000-4000-8000-00000000000${idx}`,
             type: 'TOOL_PARTIAL',
@@ -207,7 +207,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
       })
       flushFrame()
     }
-    expect(result.current.toolStreams.get('inv-1')?.text).toBe('line-1\nline-2\nline-3\n')
+    expect(result.current.toolStreams.get('93')?.text).toBe('line-1\nline-2\nline-3\n')
     expect(reconcileSpy).toHaveBeenCalledTimes(1)
 
     // Updating authoritative snapshot props triggers exactly one reconciliation and applies terminal state.
@@ -240,14 +240,14 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
     const scheduler = createRealtimeFrameScheduler({ raf: () => 1, caf: () => {} })
     const existingStream: RealtimeToolStream = {
       threadId: THREAD_ID,
-      invocationId: 'inv-1',
+      invocationId: '93',
       attempt: 1,
       toolCallId: 'call-1',
       text: 'streamed partial',
       error: false,
       createdAt: 1767225600,
     }
-    const initialMap = new Map<string, RealtimeToolStream>([['inv-1', existingStream]])
+    const initialMap = new Map<string, RealtimeToolStream>([['93', existingStream]])
     const iterSpy = vi.spyOn(initialMap, Symbol.iterator)
 
     const modelStreamRef = { current: null as RealtimeModelStream | null }
@@ -309,7 +309,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
     })
 
     expect(toolStreamsRef.current).not.toBe(initialMap)
-    expect(toolStreamsRef.current.get('inv-1')?.text).toBe('done')
+    expect(toolStreamsRef.current.get('93')?.text).toBe('done')
     expect(publishToolStreams).toHaveBeenCalledTimes(1)
   })
 
@@ -363,7 +363,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
         data: {
           threadId: THREAD_ID,
           subjectKind: 'MODEL_INVOCATION',
-          subjectId: 'gen-1',
+          subjectId: '94',
           attempt: 1,
           sequence: 1,
           type: 'MODEL_DELTA',
@@ -378,7 +378,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
         data: {
           threadId: THREAD_ID,
           subjectKind: 'TOOL_INVOCATION',
-          subjectId: 'inv-1',
+          subjectId: '93',
           attempt: 1,
           eventId: '00000000-0000-4000-8000-000000000099',
           type: 'TOOL_PARTIAL',
@@ -393,7 +393,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
       })
     })
     expect(result.current.modelStream).toBeNull()
-    expect(result.current.toolStreams.get('inv-1')?.text).toBe('')
+    expect(result.current.toolStreams.get('93')?.text).toBe('')
 
     // Snapshot arrives matching seq=1 and same RUNNING invocation BEFORE rAF fires:
     // both pending updates must be published synchronously without waiting for rAF.
@@ -406,7 +406,7 @@ describe('useHarnessThreadRealtime snapshot reconciliation efficiency & invarian
       schedulerOptions: { raf, caf },
     })
     expect(result.current.modelStream?.text).toBe('pending-delta')
-    expect(result.current.toolStreams.get('inv-1')?.text).toBe('pending-tool-output')
+    expect(result.current.toolStreams.get('93')?.text).toBe('pending-tool-output')
     expect(caf).toHaveBeenCalled()
   })
 })

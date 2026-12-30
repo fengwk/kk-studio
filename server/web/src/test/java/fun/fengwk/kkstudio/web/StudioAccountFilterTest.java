@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -95,8 +96,7 @@ class StudioAccountFilterTest {
   @Test
   void passesIdeRoutesWithoutStudioAuthentication() throws Exception {
     String sessionPath =
-        "/ide/11111111-1111-1111-1111-111111111111/"
-            + "22222222-2222-2222-2222-222222222222/__ide/session";
+        "/ide/9007199254740993/" + "22222222-2222-2222-2222-222222222222/__ide/session";
     var request = new MockHttpServletRequest("GET", sessionPath);
     request.setCookies(
         new Cookie(StudioBrowserSession.COOKIE, "studio-cookie-must-not-authenticate"));
@@ -135,7 +135,7 @@ class StudioAccountFilterTest {
   @CsvSource({"GET", "HEAD"})
   void allowsAuthenticatedUserToReadOnlyImageInputSettings(String method) throws Exception {
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(nextId(), StudioRole.USER)));
     var request = new MockHttpServletRequest(method, "/api/platform/settings/image-input");
     var response = new MockHttpServletResponse();
 
@@ -147,7 +147,7 @@ class StudioAccountFilterTest {
   @Test
   void fullSystemSettingsRemainAdminOnly() throws Exception {
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(nextId(), StudioRole.USER)));
     var request = new MockHttpServletRequest("GET", "/api/platform/settings");
     var response = new MockHttpServletResponse();
 
@@ -169,7 +169,7 @@ class StudioAccountFilterTest {
     var request = new MockHttpServletRequest("GET", "/api/platform/settings");
     var response = new MockHttpServletResponse();
     when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(nextId(), StudioRole.USER)));
 
     filter.doFilter(request, response, (req, res) -> fail("Expected rejection"));
 
@@ -186,7 +186,7 @@ class StudioAccountFilterTest {
 
   @Test
   void signedInUserCanManageOwnPluginsWithoutAdminRole() throws Exception {
-    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+    StudioPrincipal owner = new StudioPrincipal(nextId(), StudioRole.USER);
     when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
     String[][] routes = {
       {"/api/me/plugins", "GET"},
@@ -216,12 +216,11 @@ class StudioAccountFilterTest {
 
   @Test
   void signedInUserCanManageOwnEnvironmentsWithoutAdminRole() throws Exception {
-    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+    StudioPrincipal owner = new StudioPrincipal(nextId(), StudioRole.USER);
     when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
     for (String path :
         new String[] {
-          "/api/platform/environments",
-          "/api/platform/environments/11111111-1111-1111-1111-111111111111"
+          "/api/platform/environments", "/api/platform/environments/9007199254740993"
         }) {
       MockHttpServletRequest request =
           new MockHttpServletRequest(
@@ -262,8 +261,7 @@ class StudioAccountFilterTest {
   void shellScriptsDoNotRequireBrowserAuthentication() throws Exception {
     MockHttpServletRequest request =
         new MockHttpServletRequest(
-            "GET",
-            "/api/platform/environments/11111111-1111-1111-1111-111111111111/install-script");
+            "GET", "/api/platform/environments/9007199254740993/install-script");
     MockHttpServletResponse response = new MockHttpServletResponse();
     filter.doFilter(request, response, (req, res) -> response.setStatus(204));
     assertEquals(204, response.getStatus());
@@ -273,7 +271,7 @@ class StudioAccountFilterTest {
   @ParameterizedTest
   @CsvSource({"PUT,missing", "PUT,wrong", "PUT,duplicate", "GET,wrong"})
   void staleTabCannotAccessCurrentAccount(String method, String scenario) throws Exception {
-    var current = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+    var current = new StudioPrincipal(nextId(), StudioRole.USER);
     when(accounts.authenticate("current")).thenReturn(Optional.of(current));
     var request = new MockHttpServletRequest(method, "/api/me/plugins/my-plugin/configuration");
     request.setCookies(new Cookie(StudioBrowserSession.COOKIE, "current"));
@@ -298,7 +296,7 @@ class StudioAccountFilterTest {
   }
 
   private StudioPrincipal authorizeAdmin() {
-    var admin = new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN);
+    var admin = new StudioPrincipal(nextId(), StudioRole.ADMIN);
     when(accounts.authenticate(null)).thenReturn(Optional.of(admin));
     return admin;
   }

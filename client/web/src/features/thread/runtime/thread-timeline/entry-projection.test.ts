@@ -44,8 +44,8 @@ describe('ASSISTANT_ABORTED entry projection', () => {
   })
 })
 
-const MODEL_A = '11111111-1111-4111-8111-111111111111'
-const MODEL_B = '22222222-2222-4222-8222-222222222222'
+const MODEL_A = '286349917998447377'
+const MODEL_B = '572699835996894754'
 
 const settings = {
   agentId: 'agent-1',

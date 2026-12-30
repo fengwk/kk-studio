@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -26,22 +28,21 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 class HarnessTurnAuthorizationTest {
-  private static final UUID ACTOR = new UUID(0, 1);
-  private static final UUID ROOT = new UUID(0, 2);
-  private static final UUID SESSION = new UUID(0, 3);
-  private static final UUID SPACE = new UUID(0, 4);
-  private static final UUID ENVIRONMENT = new UUID(0, 5);
-  private static final UUID AGENT = new UUID(0, 6);
-  private static final UUID AGENT_OWNER = new UUID(0, 7);
+  private static final Long ACTOR = 1L;
+  private static final Long ROOT = 2L;
+  private static final Long SESSION = 3L;
+  private static final Long SPACE = 4L;
+  private static final Long ENVIRONMENT = 5L;
+  private static final Long AGENT = 6L;
+  private static final Long AGENT_OWNER = 7L;
   private static final Asset AGENT_ASSET = new Asset(AssetKind.AGENT, AGENT);
   private static final Asset ENVIRONMENT_ASSET = new Asset(AssetKind.ENVIRONMENT, ENVIRONMENT);
   private static final Placement PLACEMENT = new Placement(SPACE, ENVIRONMENT, "/test");
-  private static final UUID ROOT_AGENT = new UUID(0, 20);
-  private static final UUID PARENT_AGENT = new UUID(0, 21);
-  private static final UUID CHILD_AGENT = new UUID(0, 22);
+  private static final Long ROOT_AGENT = 20L;
+  private static final Long PARENT_AGENT = 21L;
+  private static final Long CHILD_AGENT = 22L;
   private static final Asset ROOT_ASSET = new Asset(AssetKind.AGENT, ROOT_AGENT);
   private static final List<Delegation> DELEGATION_CHAIN =
       List.of(
@@ -155,7 +156,7 @@ class HarnessTurnAuthorizationTest {
     var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
     var identity =
         new TurnIdentity(
-            new UUID(0, 8),
+            Long.valueOf(8),
             ACTOR,
             SPACE,
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
@@ -167,17 +168,39 @@ class HarnessTurnAuthorizationTest {
         .thenReturn(
             List.of(
                 new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
-                new Qualification(AGENT_ASSET, new UUID(0, 10), Source.SHARED)));
+                new Qualification(AGENT_ASSET, Long.valueOf(10), Source.SHARED)));
     var error =
         assertThrows(DomainException.class, () -> authorization.lockActive(ACTOR, ROOT, identity));
     assertEquals("TURN_AUTHORIZATION_CHANGED", error.reason());
+  }
+
+  @Test
+  void localExecutionSeparatesArchiveFromRevocationOfOriginalGrant() {
+    var target = identity(new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "local"), List.of());
+    when(access.lockUseAllowingArchived(
+            ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false, List.of()))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+    when(relations.isActive(SPACE)).thenReturn(true, false);
+
+    assertTrue(authorization.lockLocalExecution(ROOT, target));
+    assertFalse(authorization.lockLocalExecution(ROOT, target));
+
+    when(access.revoked(target)).thenReturn(true);
+    assertEquals(
+        "TURN_AUTHORIZATION_CHANGED",
+        assertThrows(DomainException.class, () -> authorization.lockLocalExecution(ROOT, target))
+            .reason());
+    authorization.lockActiveForStop(ACTOR, ROOT, target);
   }
 
   /** A changed placement cannot be accepted using the old set of asset locks. */
   @Test
   void rejectsPlacementChangeWithoutTakingAdditionalAssetLocks() {
     when(relations.lockPlacement(SPACE, SESSION))
-        .thenReturn(Optional.of(new Placement(SPACE, new UUID(0, 12), "/test")));
+        .thenReturn(Optional.of(new Placement(SPACE, Long.valueOf(12), "/test")));
     var error =
         assertThrows(DomainException.class, () -> authorization.lockStart(ACTOR, ROOT, AGENT));
     assertEquals("TURN_PLACEMENT_CHANGED", error.reason());
@@ -188,20 +211,20 @@ class HarnessTurnAuthorizationTest {
     var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
     var changedSpace =
         new TurnIdentity(
-            new UUID(0, 8),
+            Long.valueOf(8),
             ACTOR,
-            new UUID(0, 13),
+            Long.valueOf(13),
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             grant.placement(),
             List.of(),
             0);
     var changedOwner =
         new TurnIdentity(
-            new UUID(0, 8),
+            Long.valueOf(8),
             ACTOR,
             SPACE,
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
-            new TurnIdentity.Placement(ENVIRONMENT, new UUID(0, 13), "/test"),
+            new TurnIdentity.Placement(ENVIRONMENT, Long.valueOf(13), "/test"),
             List.of(),
             0);
     assertEquals(
@@ -223,7 +246,7 @@ class HarnessTurnAuthorizationTest {
 
     var error =
         assertThrows(
-            DomainException.class, () -> authorization.lockActive(new UUID(0, 14), ROOT, target));
+            DomainException.class, () -> authorization.lockActive(Long.valueOf(14), ROOT, target));
 
     assertEquals("RESOURCE_NOT_FOUND", error.reason());
     verifyNoInteractions(access);
@@ -257,7 +280,7 @@ class HarnessTurnAuthorizationTest {
   /** 重新取得的授权与父回合冻结的所有者不一致时，不能派生子回合。 */
   @Test
   void delegationRejectsAChangedAgentOrEnvironmentOwner() {
-    var otherOwner = new UUID(0, 13);
+    var otherOwner = Long.valueOf(13);
 
     stubDelegationGrants(ACTOR, otherOwner);
     assertDelegationConflict("TURN_AUTHORIZATION_CHANGED");
@@ -282,7 +305,7 @@ class HarnessTurnAuthorizationTest {
     assertDelegationConflict("TURN_AUTHORIZATION_CHANGED");
 
     when(relations.placement(SESSION))
-        .thenReturn(Optional.of(new Placement(new UUID(0, 13), ENVIRONMENT, "/test")));
+        .thenReturn(Optional.of(new Placement(Long.valueOf(13), ENVIRONMENT, "/test")));
     assertDelegationConflict("RESOURCE_NOT_FOUND");
   }
 
@@ -294,7 +317,7 @@ class HarnessTurnAuthorizationTest {
     assertEquals(reason, error.reason());
   }
 
-  private void stubDelegationGrants(UUID environmentOwner, UUID agentOwner) {
+  private void stubDelegationGrants(Long environmentOwner, Long agentOwner) {
     when(access.lockUse(
             ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, ROOT_ASSET), false, DELEGATION_CHAIN))
         .thenReturn(
@@ -308,9 +331,9 @@ class HarnessTurnAuthorizationTest {
         new TurnIdentity.AgentRef(PARENT_AGENT, AGENT_OWNER, "builtin"), List.of(ROOT_AGENT));
   }
 
-  private static TurnIdentity identity(TurnIdentity.AgentRef agent, List<UUID> delegationPath) {
+  private static TurnIdentity identity(TurnIdentity.AgentRef agent, List<Long> delegationPath) {
     return new TurnIdentity(
-        new UUID(0, 8),
+        Long.valueOf(8),
         ACTOR,
         SPACE,
         agent,

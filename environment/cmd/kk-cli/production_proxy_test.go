@@ -20,6 +20,7 @@ import (
 	runtimeapi "github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 )
 
 // Verifies production uploads use the currently applied proxy, including removal.
@@ -56,7 +57,7 @@ func TestDynamicResourceUploaderUsesCurrentProxy(t *testing.T) {
 		}
 	}()
 	uploader := dynamicResourceUploader{networks: networks, control: uploadProxyTestControl{url: target.URL}}
-	if _, err := uploader.Upload(context.Background(), "123e4567-e89b-42d3-a456-426614174000", runtimeapi.ResultContent{Type: "binary", Bytes: []byte("payload"), MediaType: "application/octet-stream"}); err != nil {
+	if _, err := uploader.Upload(context.Background(), "9007199254740993", runtimeapi.ResultContent{Type: "binary", Bytes: []byte("payload"), MediaType: "application/octet-stream"}); err != nil {
 		t.Fatalf("initial upload through proxy A: %v", err)
 	}
 	for _, proxyURL := range []*string{stringPointer(secondProxy.URL), nil} {
@@ -77,7 +78,7 @@ func TestDynamicResourceUploaderUsesCurrentProxy(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := uploader.Upload(context.Background(), "123e4567-e89b-42d3-a456-426614174000", runtimeapi.ResultContent{Type: "binary", Bytes: []byte("payload"), MediaType: "application/octet-stream"}); err != nil {
+		if _, err := uploader.Upload(context.Background(), "9007199254740993", runtimeapi.ResultContent{Type: "binary", Bytes: []byte("payload"), MediaType: "application/octet-stream"}); err != nil {
 			t.Fatalf("upload with proxy %v: %v", proxyURL, err)
 		}
 	}
@@ -147,7 +148,7 @@ func TestHostMCPUsesCurrentCardProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 		directBefore, cardBefore := directRequests.Load(), cardRequests.Load()
-		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		result, err := manager.HandleAuthorized(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}}, func(context.Context) error { return nil })
 		var decoded struct {
 			Contents []struct{ Text string }
 		}
@@ -249,7 +250,7 @@ func (c uploadProxyTestControl) RequestTicket(_ context.Context, _ string, reque
 	return &protocol.ResourceUploadTicket{
 		TransferId: &transferID,
 		State:      protocol.TicketState_TICKET_PENDING,
-		UploadId:   stringPointer("123e4567-e89b-42d3-a456-426614174001"),
+		UploadId:   proto.Int64(9007199254740994),
 		PresignedPut: &protocol.PresignedPut{
 			Method:           &method,
 			Url:              &c.url,
@@ -258,7 +259,7 @@ func (c uploadProxyTestControl) RequestTicket(_ context.Context, _ string, reque
 	}, nil
 }
 
-func (c uploadProxyTestControl) Commit(_ context.Context, _ string, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+func (c uploadProxyTestControl) Commit(_ context.Context, _ string, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 	return &protocol.ResourceUploadTicket{TransferId: &transferID, State: protocol.TicketState_TICKET_READY, UploadId: &uploadID}, nil
 }
 

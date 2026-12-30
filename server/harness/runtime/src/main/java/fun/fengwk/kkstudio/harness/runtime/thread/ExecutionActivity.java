@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 同一事务内读取的执行活动。IDLE 或 STOPPED 不携带身份；没有执行身份的内部线程（如维护压缩分支）也允许身份为空。 jobs 当前仅包含 Driver 的任务，尚不投影子 Join。
@@ -180,9 +179,9 @@ public record ExecutionActivity(
   }
 
   /** Controls with pending input or unfinished execution, including between model calls. */
-  public static Set<UUID> busyControls(
+  public static Set<Long> busyControls(
       HarnessStore.Transaction tx, List<ThreadState> threads, DriverRegistry drivers) {
-    Set<UUID> controls = new HashSet<>();
+    Set<Long> controls = new HashSet<>();
     for (var activity : readBatch(tx, threads, drivers)) {
       if (activity.status() == ThreadRuntimeStatus.IDLE) {
         continue;
@@ -218,7 +217,7 @@ public record ExecutionActivity(
   }
 
   private record BatchActivity(
-      UUID threadId,
+      Long threadId,
       EntryCurrentState state,
       List<ThreadCommand> queued,
       ThreadRuntimeStatus status) {}
@@ -228,10 +227,10 @@ public record ExecutionActivity(
     if (threads.isEmpty()) {
       return List.of();
     }
-    List<UUID> threadIds = threads.stream().map(ThreadState::id).toList();
-    List<UUID> headIds = threads.stream().map(ThreadState::headEntryId).distinct().toList();
-    Map<UUID, EntryCurrentState> byHead = tx.entries().loadCurrentBatch(headIds);
-    Map<UUID, EntryCurrentState> states = new HashMap<>();
+    List<Long> threadIds = threads.stream().map(ThreadState::id).toList();
+    List<Long> headIds = threads.stream().map(ThreadState::headEntryId).distinct().toList();
+    Map<Long, EntryCurrentState> byHead = tx.entries().loadCurrentBatch(headIds);
+    Map<Long, EntryCurrentState> states = new HashMap<>();
     for (ThreadState thread : threads) {
       states.put(thread.id(), Objects.requireNonNull(byHead.get(thread.headEntryId())));
     }
@@ -243,7 +242,7 @@ public record ExecutionActivity(
         byDriver.computeIfAbsent(driver, key -> new ArrayList<>()).add(thread);
       }
     }
-    Map<UUID, DriverExecution> liveByThread = new HashMap<>();
+    Map<Long, DriverExecution> liveByThread = new HashMap<>();
     for (var entry : byDriver.entrySet()) {
       liveByThread.putAll(
           entry
@@ -251,29 +250,29 @@ public record ExecutionActivity(
               .liveExecutions(DriverCommits.storageOf(tx, entry.getKey().id()), entry.getValue()));
     }
 
-    Map<UUID, List<ThreadCommand>> queuedByThread = new HashMap<>();
+    Map<Long, List<ThreadCommand>> queuedByThread = new HashMap<>();
     for (ThreadCommand command : tx.commands().listQueuedBatch(threadIds)) {
       queuedByThread.computeIfAbsent(command.threadId(), key -> new ArrayList<>()).add(command);
     }
-    Map<UUID, Long> afterByThread = new HashMap<>();
+    Map<Long, Long> afterByThread = new HashMap<>();
     for (ThreadState thread : threads) {
       afterByThread.put(thread.id(), thread.inputThroughSequence());
     }
-    Set<UUID> unconsumed = tx.commands().threadsWithUnconsumedNotification(afterByThread);
-    Set<UUID> ownerChildren = tx.joins().parentIdsWithIncompleteOwnerChild(threadIds);
-    Map<UUID, Integer> childCounts = tx.joins().countIncompleteChildrenByParent(threadIds);
-    Map<UUID, List<ShellJob>> shellsByThread = new HashMap<>();
+    Set<Long> unconsumed = tx.commands().threadsWithUnconsumedNotification(afterByThread);
+    Set<Long> ownerChildren = tx.joins().parentIdsWithIncompleteOwnerChild(threadIds);
+    Map<Long, Integer> childCounts = tx.joins().countIncompleteChildrenByParent(threadIds);
+    Map<Long, List<ShellJob>> shellsByThread = new HashMap<>();
     for (ShellJob job : tx.shellJobs().loadUnfinishedByThreads(threadIds)) {
       shellsByThread.computeIfAbsent(job.threadId(), key -> new ArrayList<>()).add(job);
     }
-    Map<UUID, List<ExecutionExitFact>> exitsByThread = new HashMap<>();
+    Map<Long, List<ExecutionExitFact>> exitsByThread = new HashMap<>();
     for (ExecutionExitFact fact : tx.exits().loadUnconfirmedByThreads(threadIds)) {
       exitsByThread.computeIfAbsent(fact.threadId(), key -> new ArrayList<>()).add(fact);
     }
 
     List<BatchActivity> result = new ArrayList<>(threads.size());
     for (ThreadState thread : threads) {
-      UUID id = thread.id();
+      Long id = thread.id();
       EntryCurrentState state = states.get(id);
       DriverExecution live = liveByThread.get(id);
       Entry open = state.openTurnStartEntry();
@@ -327,7 +326,7 @@ public record ExecutionActivity(
     return driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).orElse(null);
   }
 
-  private static TurnIdentity ownIdentity(Entry entry, UUID threadId) {
+  private static TurnIdentity ownIdentity(Entry entry, Long threadId) {
     return entry != null
             && entry.payload() instanceof IdentityPayload start
             && threadId.equals(start.ownerThreadId())

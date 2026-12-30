@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
@@ -436,13 +435,13 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstEnvironment := NewFacade(nil, PoolOptions{})
-	secondEnvironment := NewFacade(nil, PoolOptions{})
+	firstEnvironment := testService(nil, PoolOptions{})
+	secondEnvironment := testService(nil, PoolOptions{})
 	defer firstEnvironment.Close()
 	defer secondEnvironment.Close()
-	declaration := config.LSPServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
-	for _, facade := range []*Facade{firstEnvironment, secondEnvironment} {
-		prepared, err := facade.Prepare([]config.LSPServerConfig{declaration}, nil)
+	declaration := ServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
+	for _, owner := range []*Service{firstEnvironment, secondEnvironment} {
+		prepared, err := prepareTestServers(owner, []ServerConfig{declaration}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -453,7 +452,7 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 	secondService, releaseSecond := secondEnvironment.currentService()
 	defer releaseSecond()
 	if firstService == nil || secondService == nil || firstService == secondService || firstService.Pool == secondService.Pool {
-		t.Fatal("separate Environment facades shared an LSP runtime session")
+		t.Fatal("separate Environment owners shared an LSP runtime session")
 	}
 	workspaceRoots := []string{filepath.Join(t.TempDir(), "one"), filepath.Join(t.TempDir(), "two")}
 	var keys []string
@@ -467,8 +466,8 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(workspace, "index.ts"), []byte("export const value = 1;"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		declaration := config.LSPServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
-		discovery, err := NewDiscovery([]config.LSPServerConfig{declaration}, ResolverOptions{})
+		declaration := ServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
+		discovery, err := NewDiscovery([]ServerConfig{declaration}, ResolverOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -487,7 +486,7 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 	}
 }
 
-// Opt-in integration installs pinned packages, queries a real symbol through Facade, and exits cleanly.
+// Opt-in integration installs pinned packages, queries a real symbol through Service, and exits cleanly.
 func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 	requireLinuxTSProfile(t)
 	if os.Getenv("KK_STUDIO_TEST_TS_LSP") != "1" {
@@ -514,25 +513,25 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	processes := &execHelperSupervisor{}
-	facade := NewFacade(processes, PoolOptions{})
+	owner := testService(processes, PoolOptions{})
 	closed := false
 	defer func() {
 		if !closed {
-			if err := facade.Close(); err != nil {
-				t.Errorf("LSP facade cleanup failed: %v", err)
+			if err := owner.Close(); err != nil {
+				t.Errorf("LSP owner cleanup failed: %v", err)
 			}
 			if err := processes.Close(context.Background()); err != nil {
 				t.Errorf("server cleanup failed: %v", err)
 			}
 		}
 	}()
-	prepared, err := facade.Prepare([]config.LSPServerConfig{profile}, nil)
+	prepared, err := prepareTestServers(owner, []ServerConfig{profile}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	prepared.Publish()
 	queryCtx, cancelQuery := context.WithTimeout(ctx, time.Minute)
-	result, err := facade.Query(queryCtx, executionipc.LSPGotoDefinition, []string{filepath.Join(root, "index.ts"), "2", "5"})
+	result, err := owner.Query(queryCtx, executionipc.LSPGotoDefinition, []string{filepath.Join(root, "index.ts"), "2", "5"})
 	cancelQuery()
 	if err != nil || !strings.Contains(result, "index.ts:1:") {
 		t.Fatalf("real TypeScript definition query = %q, error = %v", result, err)
@@ -545,14 +544,14 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	// TypeScript needs a remaining open file to keep the project queryable.
-	if result, err := facade.Query(ctx, executionipc.LSPGotoDefinition, []string{anchor, "2", "1"}); err != nil {
+	if result, err := owner.Query(ctx, executionipc.LSPGotoDefinition, []string{anchor, "2", "1"}); err != nil {
 		t.Fatalf("anchor definition = %q, error = %v", result, err)
 	}
 	symbols := func() string {
 		t.Helper()
 		queryCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		result, err := facade.Query(queryCtx, executionipc.LSPWorkspaceSymbols, []string{anchor, "kkStudioVerifiedSymbol"})
+		result, err := owner.Query(queryCtx, executionipc.LSPWorkspaceSymbols, []string{anchor, "kkStudioVerifiedSymbol"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -572,7 +571,7 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 		t.Fatalf("expected definition and symbol queries to share one server, started %d", len(processes.processes))
 	}
 
-	if err := facade.Close(); err != nil {
+	if err := owner.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := processes.Close(ctx); err != nil {

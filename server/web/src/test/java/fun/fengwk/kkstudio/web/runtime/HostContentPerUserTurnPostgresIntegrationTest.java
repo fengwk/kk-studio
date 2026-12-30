@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -136,9 +137,9 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
 
   private MockMvc mvc;
   private Cookie actorCookie;
-  private UUID actorId;
-  private UUID modelId;
-  private UUID environmentId;
+  private Long actorId;
+  private Long modelId;
+  private Long environmentId;
   private final AtomicInteger hostReads = new AtomicInteger();
   private HarnessWorkDispatcher dispatcher;
   private final List<ExecutorService> executors = new ArrayList<>();
@@ -179,9 +180,9 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     modelId =
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
-            UUID.class,
+            Long.class,
             actorId);
-    environmentId = UUID.randomUUID();
+    environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         environmentId,
@@ -207,8 +208,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
   @Test
   void hostContentIsReadOncePerUserTurnAndSurvivesContinuationNotificationAndCompaction()
       throws Exception {
-    UUID agentId = createHostContentAgent();
-    UUID threadId = createThread(agentId);
+    Long agentId = createHostContentAgent();
+    Long threadId = createThread(agentId);
     gateway.script(
         toolCall("call-job-list", "job_list", "{}"),
         text("continuation answer"),
@@ -251,7 +252,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     assertLatestBaselineAfterCompaction(threadId);
   }
 
-  private UUID createHostContentAgent() {
+  private Long createHostContentAgent() {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName("host-content-" + UUID.randomUUID());
     dto.setDriver("builtin");
@@ -264,7 +265,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     return agents.createAgent(actorId, dto).getId();
   }
 
-  private UUID createThread(UUID agentId) throws Exception {
+  private Long createThread(Long agentId) throws Exception {
     var space = chatSpaces.create(actorId, "host content " + UUID.randomUUID());
     chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
     chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
@@ -287,8 +288,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     settings.update(update);
   }
 
-  private void submit(UUID threadId, UUID agentId, String text) throws Exception {
-    UUID expectedHead =
+  private void submit(Long threadId, Long agentId, String text) throws Exception {
+    Long expectedHead =
         store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
     String body =
         mapper.writeValueAsString(
@@ -306,8 +307,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
         .andExpect(status().isOk());
   }
 
-  private void compactIdle(UUID threadId) throws Exception {
-    UUID expectedHead =
+  private void compactIdle(Long threadId) throws Exception {
+    Long expectedHead =
         store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
     String body = mapper.writeValueAsString(Map.of("expectedHeadEntryId", expectedHead.toString()));
     mvc.perform(
@@ -319,7 +320,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
         .andExpect(status().isAccepted());
   }
 
-  private void enqueueNotification(UUID threadId, String text) {
+  private void enqueueNotification(Long threadId, String text) {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
@@ -369,7 +370,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     }
   }
 
-  private void assertLatestBaselineAfterCompaction(UUID threadId) {
+  private void assertLatestBaselineAfterCompaction(Long threadId) {
     List<Entry> history = history(threadId);
     int compactionIndex = -1;
     int baselineIndex = -1;
@@ -389,21 +390,21 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     assertTrue(baseline.sections().get("4-skills").contains(SKILL_MARKER));
   }
 
-  private boolean hasCompactionPayload(UUID threadId) {
+  private boolean hasCompactionPayload(Long threadId) {
     return history(threadId).stream()
         .anyMatch(entry -> entry.payload() instanceof CompactionPayload);
   }
 
-  private boolean isIdle(UUID threadId) {
+  private boolean isIdle(Long threadId) {
     return runtime.getThreadSnapshot(threadId).runtimeStatus() == ThreadRuntimeStatus.IDLE;
   }
 
-  private boolean lastTurnCompleted(UUID threadId) {
+  private boolean lastTurnCompleted(Long threadId) {
     EntryPayload payload = history(threadId).getLast().payload();
     return payload instanceof TurnEndPayload end && end.outcome() == TurnEndOutcome.COMPLETED;
   }
 
-  private List<Entry> history(UUID threadId) {
+  private List<Entry> history(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx.entries()
@@ -411,7 +412,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                 .entries());
   }
 
-  private String describeHistory(UUID threadId) {
+  private String describeHistory(Long threadId) {
     return history(threadId).stream()
         .map(
             entry -> {
@@ -425,7 +426,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
         .toString();
   }
 
-  private void await(BooleanSupplier condition, String description, UUID threadId)
+  private void await(BooleanSupplier condition, String description, Long threadId)
       throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
     while (System.nanoTime() < deadline) {

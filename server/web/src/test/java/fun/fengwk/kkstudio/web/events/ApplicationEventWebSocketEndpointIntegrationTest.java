@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -106,7 +107,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
   @LocalServerPort private int port;
-  private UUID adminId;
+  private Long adminId;
 
   @Autowired private IdeBrowserUseRegistry browserUseRegistry;
   @Autowired private IdeBrowserUseClient browserUseClient;
@@ -134,8 +135,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       CountDownLatch healthyReviewed) {}
 
   private record AdmissionReview(
-      UUID memberId,
-      List<UUID> threadIds,
+      Long memberId,
+      List<Long> threadIds,
       AtomicInteger reads,
       CountDownLatch admitted,
       CountDownLatch release) {}
@@ -217,7 +218,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     adminId =
         jdbc.sql("select id from studio_user where username = :username")
             .param("username", WebAccountTestFixture.ADMIN_USERNAME)
-            .query(UUID.class)
+            .query(Long.class)
             .single();
   }
 
@@ -305,9 +306,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   void removingMemberRevokesIdleThreadTreeSubscriptionOnNotify() throws Exception {
     String username = "removed-member";
     String password = "test-member-password";
-    UUID memberId = accounts.create(username, password, StudioRole.USER).id();
+    Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
-    UUID spaceId = chatSpaces.create(adminId, "Subscription access").id();
+    Long spaceId = chatSpaces.create(adminId, "Subscription access").id();
     chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
     String threadId = createChatSpaceThread(spaceId, "before membership removal");
     FrameCollector collector = new FrameCollector();
@@ -336,9 +337,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   void membershipNoticeDiscardsPendingAdmissionAndQueuedTreeBaseline() throws Exception {
     String username = "removed-during-admission";
     String password = "test-member-password";
-    UUID memberId = accounts.create(username, password, StudioRole.USER).id();
+    Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
-    UUID spaceId = chatSpaces.create(adminId, "Subscription admission race").id();
+    Long spaceId = chatSpaces.create(adminId, "Subscription admission race").id();
     chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
     String threadId = createChatSpaceThread(spaceId, "queued snapshot");
     var removed = new FrameCollector();
@@ -356,7 +357,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       hooks.admission.set(
           new AdmissionReview(
               memberId,
-              List.of(UUID.fromString(threadId)),
+              List.of(Long.valueOf(threadId)),
               visibilityReads,
               admittedBeforeRemoval,
               releaseAdmission));
@@ -437,8 +438,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             MuxException.class, () -> client.openStream("unsupported").awaitAcknowledgment());
     assertEquals(MuxException.UNSUPPORTED_STREAM_TYPE, rejection.code());
 
-    client.sendText(
-        "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\"00000000-0000-0000-0000-000000000999\"}}");
+    client.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\"999\"}}");
     assertEquals("RESOURCE_NOT_FOUND", MAPPER.readTree(collector.nextText()).path("code").asText());
   }
 
@@ -462,7 +462,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     MuxWebSocketTestClient socket = connect(collector);
     ConnectionIdentity identity = assertConnected(collector);
     UUID browserSessionId = UUID.fromString("44444444-4444-4444-4444-444444444444");
-    UUID environmentId = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    Long environmentId = 56294995342131L;
     UUID viewId = UUID.fromString("55555555-5555-5555-5555-555555555555");
     UUID claimId = UUID.fromString("66666666-6666-6666-6666-666666666666");
 
@@ -545,7 +545,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     MuxWebSocketTestClient socket = connect(collector);
     ConnectionIdentity identity = assertConnected(collector);
     UUID browserSessionId = UUID.fromString("44444444-4444-4444-4444-444444444444");
-    UUID environmentId = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    Long environmentId = 56294995342131L;
     UUID viewId = UUID.fromString("55555555-5555-5555-5555-555555555555");
     UUID claimId = UUID.fromString("66666666-6666-6666-6666-666666666666");
 
@@ -597,7 +597,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertConnected(collector);
 
     String browserSessionId = UUID.randomUUID().toString();
-    String environmentId = UUID.randomUUID().toString();
+    String environmentId = nextId().toString();
     String claimId = UUID.randomUUID().toString();
     StringBuilder views = new StringBuilder();
     for (int i = 0; i < 64; i++) {
@@ -638,7 +638,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
-    String unknown = "00000000-0000-0000-0000-000000000999";
+    String unknown = "999";
     socket
         .sendText(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
@@ -654,7 +654,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         collector.nextText());
 
     // 连接保持：第二个未知资源仍走资源级 error，而不是被关闭。
-    String another = "00000000-0000-0000-0000-000000000998";
+    String another = "998";
     socket
         .sendText(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
@@ -679,7 +679,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
     // Multiple application messages stay ordered on the Mux events stream.
     for (int i = 1; i <= 16; i++) {
-      String unknown = new UUID(0L, i).toString();
+      String unknown = Long.toString(100000L + i);
       socket
           .sendText(
               "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
@@ -690,7 +690,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     }
 
     for (int i = 1; i <= 16; i++) {
-      String unknown = new UUID(0L, i).toString();
+      String unknown = Long.toString(100000L + i);
       assertEquals(
           "{\"type\":\"error\",\"code\":\"RESOURCE_NOT_FOUND\",\"message\":\"Resource not found\",\"resource\":{\"kind\":\"thread\",\"id\":\""
               + unknown
@@ -711,47 +711,47 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, spaceResponse.statusCode(), spaceResponse.body());
-    UUID space = UUID.fromString(MAPPER.readTree(spaceResponse.body()).path("id").asText());
-    UUID actor =
+    Long space = Long.valueOf(MAPPER.readTree(spaceResponse.body()).path("id").asText());
+    Long actor =
         jdbc.sql("select user_id from chat_space_member where space_id = :space")
             .param("space", space)
-            .query(UUID.class)
+            .query(Long.class)
             .single();
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     jdbc.sql(
             "insert into environment(id, owner_user_id, name, config) values (:id, :actor, 'History host', '{}'::jsonb)")
         .param("id", environment)
         .param("actor", actor)
         .update();
-    UUID threadId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
+    Long threadId = nextId();
+    Long sessionId = nextId();
+    Long rootId = nextId();
     jdbc.sql(
             "insert into harness_session(id, title, created_at) values (:id, 'History', current_timestamp)")
         .param("id", sessionId)
         .update();
     jdbc.sql(
             """
-        insert into chat_space_session(workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',:space, 0, :session, :environment, '/history', :actor)
+        insert into chat_space_session(group_id,workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/history', :actor)
         """)
         .param("space", space)
         .param("session", sessionId)
         .param("environment", environment)
         .param("actor", actor)
         .update();
-    UUID deletedAgent = UUID.randomUUID();
+    Long deletedAgent = nextId();
     var settings =
         new BranchSettings(
             deletedAgent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var codec = new HistoryEntryPayloadJsonCodec();
-    UUID systemId = UUID.randomUUID();
-    UUID turnStartEntryId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
-    UUID assistantId = UUID.randomUUID();
-    UUID endId = UUID.randomUUID();
-    UUID followupStart = UUID.randomUUID();
-    UUID followupMessage = UUID.randomUUID();
+    Long systemId = nextId();
+    Long turnStartEntryId = nextId();
+    Long userId = nextId();
+    Long assistantId = nextId();
+    Long endId = nextId();
+    Long followupStart = nextId();
+    Long followupMessage = nextId();
     jdbc.sql(
             "insert into agent(id, owner_user_id, name, driver, environment_id, runtime, deleted_at) values (:id, :owner, 'deleted-history-agent', 'local', :environment, 'claude', current_timestamp)")
         .param("id", deletedAgent)
@@ -760,7 +760,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .update();
     var historical =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextId(),
             actor,
             space,
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
@@ -769,7 +769,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             0);
     var current =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextId(),
             actor,
             space,
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
@@ -814,7 +814,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                         GenerationStopReason.COMPLETE,
                         new ModelUsage(1, 1, 0, 0, Map.of(), null, null),
                         null,
-                        ModelSelection.model(UUID.randomUUID().toString(), "default"),
+                        ModelSelection.model(nextId(), "default"),
                         null,
                         null),
                     null)),
@@ -960,7 +960,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
 
-  private record TestHistoryEntry(UUID id, UUID parentId, EntryPayload payload) {}
+  private record TestHistoryEntry(Long id, Long parentId, EntryPayload payload) {}
 
   @Test
   void threadTreeResumesFromPostgresAndUnknownCursorRequestsSnapshotOverJetty() throws Exception {
@@ -982,7 +982,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
     jdbc.sql(
             "update harness_thread set name = 'resumed tree', version = version + 1 where id = :id")
-        .param("id", UUID.fromString(threadId))
+        .param("id", Long.valueOf(threadId))
         .update();
 
     FrameCollector resumedCollector = new FrameCollector();
@@ -1037,7 +1037,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Test
   void childJobChangesReachTheParentSocketWithoutIncreasingParentVersion() throws Exception {
     String parentId = createChatSpaceThread("parent job subscription");
-    UUID parent = UUID.fromString(parentId);
+    Long parent = Long.valueOf(parentId);
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
@@ -1050,12 +1050,12 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .get(10, TimeUnit.SECONDS);
     collector.nextText();
     JsonNode baseline = MAPPER.readTree(collector.nextText()).path("data");
-    UUID child =
+    Long child =
         harnessStore.transaction(
             tx -> {
               tx.threads().lockTree(parent);
               var owner = tx.threads().lock(parent).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               var now = tx.now();
               tx.threads()
                   .insert(
@@ -1084,7 +1084,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                               id,
                               1,
                               input,
-                              tx.nextId(),
+                              UUID.randomUUID(),
                               ThreadCommandPayloadJsonCodec.requestHash(input),
                               null,
                               null,
@@ -1151,7 +1151,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, initial.statusCode());
     String base = MAPPER.readTree(initial.body()).path("thread").path("headEntryId").asText();
-    assertEquals(base, UUID.fromString(base).toString());
+    assertEquals(base, Long.valueOf(base).toString());
 
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
@@ -1271,9 +1271,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     return createChatSpaceThread(chatSpaces.create(adminId, title).id(), userText);
   }
 
-  private String createChatSpaceThread(UUID spaceId, String userText) {
+  private String createChatSpaceThread(Long spaceId, String userText) {
     String title = "event-thread-" + UUID.randomUUID();
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     jdbc.sql(
             """
             insert into environment(id, owner_user_id, name, config)
@@ -1284,14 +1284,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .param("name", title)
         .update();
 
-    UUID sessionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
+    Long sessionId = nextId();
+    Long threadId = nextId();
     UUID commandId = UUID.randomUUID();
-    BranchSettings settings =
-        new BranchSettings(
-            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("event-test".getBytes(StandardCharsets.UTF_8)), null));
+    BranchSettings settings = new BranchSettings(2L, BuiltinExecution.of(11L, null));
     runtime.createSession(
         sessionId,
         threadId,
@@ -1301,10 +1297,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         placedSessionId ->
             jdbc.sql(
                     """
-                    insert into chat_space_session (workspace_mode,
+                    insert into chat_space_session (group_id,workspace_mode,
                         space_id, session_id, position, environment_id, cwd,
                         created_by_user_id)
-                    values ('EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
+                    values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
                     """)
                 .param("space", spaceId)
                 .param("session", placedSessionId)
@@ -1312,7 +1308,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                 .param("creator", adminId)
                 .update(),
         AcceptancePreflight.IDENTITY);
-    UUID head = runtime.findThreadState(threadId).orElseThrow().headEntryId();
+    Long head = runtime.findThreadState(threadId).orElseThrow().headEntryId();
     runtime.submitTurn(
         new TurnCommand.Start(
             threadId,
@@ -1401,7 +1397,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   private static String ideUseFrame(
-      UUID browserSessionId, UUID environmentId, UUID viewId, UUID claimId) {
+      UUID browserSessionId, Long environmentId, UUID viewId, UUID claimId) {
     return """
         {"type":"ide-use","browserSessionId":"%s","revision":"1","publicKey":"%s","views":[
           {"environmentId":"%s","viewId":"%s","claimId":"%s","bindingEpoch":"9"}]}

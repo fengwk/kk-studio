@@ -9,14 +9,12 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessLocks.Lo
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.util.UUID;
-
 class InMemoryHarnessLocksTest {
 
   @Test
   void highestLockRankRemainsMonotonicAfterInTreeCommandWriteBack() {
     // 与 PostgreSQL 的锁记账一致：同树回写 COMMAND 不得放行 WORK 之后的新 DRIVER 锁。
-    UUID threadId = TestIds.id(1);
+    Long threadId = TestIds.id(1);
     InMemoryHarnessLocks locks = new InMemoryHarnessLocks(id -> null);
     locks.lockTree(threadId);
     locks.recordThreadLock(threadId);

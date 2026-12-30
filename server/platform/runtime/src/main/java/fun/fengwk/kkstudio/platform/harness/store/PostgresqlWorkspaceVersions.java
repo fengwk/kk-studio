@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Reads workspace checkpoint associations from the caller's JDBC context. */
 @Repository
@@ -19,7 +18,7 @@ public class PostgresqlWorkspaceVersions implements WorkspaceVersions {
   }
 
   @Override
-  public Optional<Snapshot> findSnapshot(UUID sessionId, UUID turnEndEntryId) {
+  public Optional<Snapshot> findSnapshot(Long sessionId, Long turnEndEntryId) {
     return jdbc.sql(
             """
             select commit_id, unavailable_reason from workspace_checkpoint
@@ -34,7 +33,7 @@ public class PostgresqlWorkspaceVersions implements WorkspaceVersions {
   }
 
   @Override
-  public boolean isPending(UUID threadId) {
+  public boolean isPending(Long threadId) {
     return Boolean.TRUE.equals(
         jdbc.sql(
                 "select exists (select 1 from workspace_checkpoint where thread_id = :threadId and "

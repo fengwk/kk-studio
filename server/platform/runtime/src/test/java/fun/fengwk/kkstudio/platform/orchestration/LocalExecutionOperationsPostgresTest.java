@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
@@ -38,10 +39,10 @@ class LocalExecutionOperationsPostgresTest {
   void resolvesRunAndTurnSeparatelyWhileRunningAndWaitingAndRejectsInvalidSources() {
     for (boolean waiting : List.of(false, true)) {
       var store = resetStore();
-      var environment = EnvironmentId.of(UUID.randomUUID());
+      var environment = EnvironmentId.of(nextId());
       seedEnvironment(environment.value());
-      UUID run = UUID.randomUUID();
-      UUID turn = UUID.randomUUID();
+      Long run = nextId();
+      Long turn = nextId();
       var seed = seedLocalTurn(store, environment, run, "{}", turn);
       assertNotEquals(run, turn);
       var drivers = new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class)));
@@ -60,7 +61,7 @@ class LocalExecutionOperationsPostgresTest {
                 null,
                 environment,
                 seed.start());
-            var projector = new LocalStepProjector(run, "claude");
+            var projector = new LocalStepProjector("claude");
             var checkpoint = LocalStepCheckpoint.initial();
             var actions = new ArrayList<LocalStepAction>();
             var frames = new ArrayList<String>();
@@ -78,6 +79,7 @@ class LocalExecutionOperationsPostgresTest {
               checkpoint = projection.checkpoint();
               actions.addAll(projection.actions());
             }
+            var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
             new LocalHistoryWriter()
                 .write(
                     tx,
@@ -88,8 +90,8 @@ class LocalExecutionOperationsPostgresTest {
                       throw new AssertionError();
                     },
                     null,
-                    null);
-            var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
+                    null,
+                    data);
             checkpoint.writeTo(data);
             privateStore(tx).journal(run, data.toString());
             setNativeSessionId(tx, run, "native");
@@ -117,9 +119,10 @@ class LocalExecutionOperationsPostgresTest {
                                         active.sessionId(),
                                         active.sessionId(),
                                         active.rootThreadId(),
-                                        UUID.randomUUID(),
+                                        nextId(),
                                         environment.value(),
-                                        "/fixture"));
+                                        "/fixture",
+                                        null));
                       }),
               List.of(
                   new ExecutionOperations.Operation() {
@@ -139,8 +142,8 @@ class LocalExecutionOperationsPostgresTest {
               .setOperation("space.inspect")
               .setExecution(
                   ExecutionIdentity.newBuilder()
-                      .setExecutionId(run.toString())
-                      .setControlId(turn.toString())
+                      .setExecutionId(run)
+                      .setControlId(turn)
                       .setCwd("/fixture"))
               .build();
       assertEquals(
@@ -155,9 +158,7 @@ class LocalExecutionOperationsPostgresTest {
               .handle(
                   environment,
                   call.toBuilder()
-                      .setExecution(
-                          call.getExecution().toBuilder()
-                              .setControlId(UUID.randomUUID().toString()))
+                      .setExecution(call.getExecution().toBuilder().setControlId(nextId()))
                       .build())
               .getErrorCode());
       jdbc()
@@ -182,7 +183,8 @@ class LocalExecutionOperationsPostgresTest {
             privateStore(tx).lock(run).orElseThrow();
             privateStore(tx).journal(run, "{}");
             var thread = tx.threads().find(seed.threadId()).orElseThrow();
-            var projector = new LocalStepProjector(run, "claude");
+            var projector = new LocalStepProjector("claude");
+            var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
             new LocalHistoryWriter()
                 .write(
                     tx,
@@ -197,7 +199,8 @@ class LocalExecutionOperationsPostgresTest {
                       throw new AssertionError();
                     },
                     null,
-                    null);
+                    null,
+                    data);
             return null;
           });
       assertEquals(

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -98,6 +99,7 @@ class DaemonWebSocketEndpointTest {
   void setUp() throws Exception {
     var keyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
     StudioNoiseKeys noiseKeys = mock(StudioNoiseKeys.class);
+    when(noiseKeys.deploymentId()).thenReturn(UUID.randomUUID());
     when(noiseKeys.privateKey()).thenReturn(keyPair.getPrivate());
     studioPublicKey = Base64.getEncoder().encodeToString(rawX25519PublicKey(keyPair.getPublic()));
 
@@ -125,7 +127,8 @@ class DaemonWebSocketEndpointTest {
             configExecutor,
             receiptLookup,
             Clock.systemUTC(),
-            null);
+            null,
+            (execution, control, environment) -> false);
 
     timers = Executors.newSingleThreadScheduledExecutor();
     controller =
@@ -230,8 +233,7 @@ class DaemonWebSocketEndpointTest {
   void retainedStudioGrantIsReplayedAfterSameInstanceReconnectAndCapabilitiesApplied()
       throws Exception {
     Grant grant = newStudioFileGrant();
-    var owner =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(nextId(), nextId(), UUID.randomUUID());
 
     startPeer("grant-replay", VALID_TOKEN);
     awaitPeerReady();
@@ -258,8 +260,7 @@ class DaemonWebSocketEndpointTest {
   @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void productionGrantRenewalAdvancesGoObservedExpiry() throws Exception {
     Grant grant = newStudioFileGrant();
-    var owner =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(nextId(), nextId(), UUID.randomUUID());
 
     startPeer("grant-renewal", VALID_TOKEN);
     awaitPeerReady();

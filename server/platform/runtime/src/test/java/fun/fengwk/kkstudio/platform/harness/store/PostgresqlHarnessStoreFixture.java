@@ -9,8 +9,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -26,9 +28,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -39,9 +39,9 @@ import java.util.regex.Pattern;
  */
 final class PostgresqlHarnessStoreFixture {
 
-  static void seedEnvironment(UUID id) {
+  static void seedEnvironment(Long id) {
     JdbcTemplate jdbc = new JdbcTemplate(DATA_SOURCE);
-    UUID owner = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    Long owner = TestIds.id(384307168157543082L);
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, 'exit-owner', 'x', 'USER') on conflict do nothing",
         owner);
@@ -71,7 +71,7 @@ final class PostgresqlHarnessStoreFixture {
 
   private static final DataSource DATA_SOURCE;
 
-  private static final AtomicLong UUID_GENERATOR = new AtomicLong(1);
+  private static final AtomicLong ID_GENERATOR = new AtomicLong(1);
 
   static {
     POSTGRES.start();
@@ -102,8 +102,19 @@ final class PostgresqlHarnessStoreFixture {
         new JdbcTemplate(dataSource), () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
   }
 
-  static Supplier<UUID> idGenerator() {
-    return () -> new UUID(0L, UUID_GENERATOR.getAndIncrement());
+  private static final AtomicLong FIXTURE_IDS = new AtomicLong(100_000);
+
+  /** Matches the reserved child candidate supplied by SpawnTestSupport.acceptAndJoin. */
+  static Long spawnedThreadId(Long invocationId) {
+    return TestIds.id(100_000L + invocationId);
+  }
+
+  static Long nextFixtureId() {
+    return FIXTURE_IDS.getAndIncrement();
+  }
+
+  static IdGenerator idGenerator() {
+    return ID_GENERATOR::getAndIncrement;
   }
 
   static DataSource dataSource() {
@@ -112,7 +123,7 @@ final class PostgresqlHarnessStoreFixture {
 
   /** 显式为合成控制身份补齐真实 studio_user 行；须在 Store 事务或 SQL 计数前调用。 */
   static void seedAccounts(TurnIdentity... identities) {
-    Set<UUID> users = new LinkedHashSet<>();
+    Set<Long> users = new LinkedHashSet<>();
     for (TurnIdentity identity : identities) {
       users.add(identity.actorId());
       users.add(identity.agent().ownerId());
@@ -123,14 +134,14 @@ final class PostgresqlHarnessStoreFixture {
     insertAccounts(users);
   }
 
-  static void seedAccounts(UUID... userIds) {
+  static void seedAccounts(Long... userIds) {
     insertAccounts(new LinkedHashSet<>(List.of(userIds)));
   }
 
-  private static void insertAccounts(Set<UUID> users) {
+  private static void insertAccounts(Set<Long> users) {
     List<Object[]> batch = new ArrayList<>();
-    for (UUID user : users) {
-      batch.add(new Object[] {user, user.toString().replace("-", "")});
+    for (Long user : users) {
+      batch.add(new Object[] {user, user.toString()});
     }
     new JdbcTemplate(DATA_SOURCE)
         .batchUpdate(
@@ -160,7 +171,7 @@ final class PostgresqlHarnessStoreFixture {
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ACTOR, "turn-ctrl-actor"});
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_AGENT_OWNER, "turn-ctrl-agent-owner"});
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ENV_OWNER, "turn-ctrl-env-owner"});
-    accounts.add(new Object[] {new UUID(0L, 998L), "turn-ctrl-placement-env"});
+    accounts.add(new Object[] {TestIds.id(998), "turn-ctrl-placement-env"});
     new JdbcTemplate(
             new DriverManagerDataSource(
                 databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))
@@ -174,11 +185,12 @@ final class PostgresqlHarnessStoreFixture {
   /**
    * 删除并重建固定测试库，使其回到模板库的完整 V1 baseline。
    *
-   * <p>串行化与 UUID 重置保持原有契约。遗留连接由 PostgreSQL {@code DROP DATABASE} 自身的活动连接约束拒绝（SQLSTATE 55006），
+   * <p>串行化与 Long 重置保持原有契约。遗留连接由 PostgreSQL {@code DROP DATABASE} 自身的活动连接约束拒绝（SQLSTATE 55006），
    * 异常保留数据库 cause；绝不 terminate backend、预查会话或用 {@code DROP DATABASE ... WITH FORCE} 掩盖测试资源泄漏。
    */
   static synchronized void reset() {
-    UUID_GENERATOR.set(1L);
+    ID_GENERATOR.set(1L);
+    FIXTURE_IDS.set(100_000);
     String test = databaseIdentifier(TEST_DATABASE);
     String template = databaseIdentifier(TEMPLATE_DATABASE);
     try (Connection connection = ADMIN_DATA_SOURCE.getConnection();

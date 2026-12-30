@@ -3,7 +3,7 @@ import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { isRecord } from '@/shared/lib/value'
 import { initialPaneState, MAX_PANES, paneIds, type Layout, type PaneState } from './model'
 
-const VERSION = 1
+const VERSION = 2
 function validLayout(value: unknown, seen = new Set<string>()): value is Layout {
   if (!isRecord(value) || seen.size >= MAX_PANES * 2 - 1) return false
   const id = value.paneId ?? value.splitId
@@ -34,13 +34,26 @@ export function deserializePaneState<T>(raw: string | null, isTarget: (value: un
   return { layout: value.layout, focusedPaneId: value.focusedPaneId, bindings }
 }
 
-export function usePaneState<T>(userId: string, spaceId: string, isTarget: (value: unknown) => value is T):
+export function discardClonedPaneLayouts(userId: string): void {
+  const prefix = `chat-space-panes:[${JSON.stringify(userId)},`
+  try {
+    for (let index = sessionStorage.length - 1; index >= 0; index--) {
+      const key = sessionStorage.key(index)
+      if (key?.startsWith(prefix)) sessionStorage.removeItem(key)
+    }
+  } catch { /* Storage may be unavailable. */ }
+}
+
+export function usePaneState<T>(userId: string, spaceId: string, isTarget: (value: unknown) => value is T,
+  initial?: { target: T; consume: () => void }):
   [PaneState<T>, Dispatch<SetStateAction<PaneState<T>>>] {
   const key = `chat-space-panes:${JSON.stringify([userId, spaceId])}`
   const load = () => {
     let raw: string | null = null
-    try { raw = localStorage.getItem(key) } catch { /* Storage may be unavailable. */ }
-    return { key, state: deserializePaneState(raw, isTarget) }
+    try { raw = sessionStorage.getItem(key) } catch { /* Storage may be unavailable. */ }
+    const state = deserializePaneState(raw, isTarget)
+    if (raw === null && initial) state.bindings[state.focusedPaneId] = initial.target
+    return { key, state }
   }
   const [stored, setStored] = useState(load)
   // Reset before committing a render for a different account or space.
@@ -48,8 +61,10 @@ export function usePaneState<T>(userId: string, spaceId: string, isTarget: (valu
   if (current !== stored) setStored(current)
   useEffect(() => {
     const raw = serializePaneState(current.state)
-    try { localStorage.setItem(current.key, raw) } catch { /* Keep the layout in memory. */ }
+    try { sessionStorage.setItem(current.key, raw) } catch { /* Keep the layout in memory. */ }
   }, [current])
+  const consume = initial?.consume
+  useEffect(() => { consume?.() }, [consume])
   const setState = useCallback<Dispatch<SetStateAction<PaneState<T>>>>(action => setStored(previous => {
     if (previous.key !== key) return previous
     const state = typeof action === 'function' ? action(previous.state) : action

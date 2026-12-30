@@ -79,7 +79,7 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
                     value.identity(), viewId, value.bindingEpoch(), Set.of(view.workspacePath())));
   }
 
-  private boolean canUseEnvironment(UUID userId, EnvironmentId environmentId, UUID chatSpaceId) {
+  private boolean canUseEnvironment(Long userId, EnvironmentId environmentId, Long chatSpaceId) {
     return chatSpaceAccess.canUseEnv(userId, environmentId.value(), chatSpaceId);
   }
 }

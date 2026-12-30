@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,12 +50,12 @@ import java.util.UUID;
 /** Focused contract tests for frozen Local collaboration context at the preparation boundary. */
 class TurnPreparationTest {
 
-  private static final UUID ACTOR = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-  private static final UUID SPACE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-  private static final UUID SESSION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
-  private static final UUID THREAD = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
-  private static final UUID ENVIRONMENT = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
-  private static final UUID SKILL = UUID.fromString("99999999-9999-4999-8999-999999999999");
+  private static final Long ACTOR = 11184810L;
+  private static final Long SPACE = 12303291L;
+  private static final Long SESSION = 13421772L;
+  private static final Long THREAD = 14540253L;
+  private static final Long ENVIRONMENT = 15658734L;
+  private static final Long SKILL = 10066329L;
 
   @AfterEach
   void clearTransactionFlag() {
@@ -64,30 +65,30 @@ class TurnPreparationTest {
   @Test
   void requireBoundEnvironmentAllowsMatchingLocalAndUnboundBuiltinAgents() {
     TurnPreparation.requireBoundEnvironment(
-        localAgent(), new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work"));
+        localAgent(), new Placement(ENVIRONMENT, Long.valueOf(998L), "/work"));
 
     AgentRuntime builtin =
-        runtime(UUID.randomUUID(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
+        runtime(nextTestId(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
     TurnPreparation.requireBoundEnvironment(builtin, null);
   }
 
   @Test
   void requireBoundEnvironmentRejectsMissingAndWrongLocalBinding() {
     AgentRuntime missingBinding =
-        runtime(UUID.randomUUID(), LocalAgentDriver.ID, null, "node", null, null, List.of());
+        runtime(nextTestId(), LocalAgentDriver.ID, null, "node", null, null, List.of());
     DomainException missing =
         assertThrows(
             DomainException.class,
             () ->
                 TurnPreparation.requireBoundEnvironment(
-                    missingBinding, new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work")));
+                    missingBinding, new Placement(ENVIRONMENT, Long.valueOf(998L), "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", missing.reason());
 
     AgentRuntime wrongBinding =
         runtime(
-            UUID.randomUUID(),
+            nextTestId(),
             LocalAgentDriver.ID,
-            UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            Long.valueOf(16777215L),
             "node",
             null,
             null,
@@ -97,7 +98,7 @@ class TurnPreparationTest {
             DomainException.class,
             () ->
                 TurnPreparation.requireBoundEnvironment(
-                    wrongBinding, new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work")));
+                    wrongBinding, new Placement(ENVIRONMENT, Long.valueOf(998L), "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", wrong.reason());
   }
 
@@ -169,7 +170,7 @@ class TurnPreparationTest {
               ACTOR,
               new TurnPreparation.Target(SESSION, THREAD),
               SPACE,
-              new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work/&<project>"),
+              new Placement(ENVIRONMENT, Long.valueOf(998L), "/work/&<project>"),
               localAgent());
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
@@ -196,6 +197,18 @@ class TurnPreparationTest {
     String frozen;
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {
+      var otherActor =
+          preparation.select(
+              selection.purpose(),
+              nextTestId(),
+              selection.target(),
+              selection.spaceId(),
+              selection.placement(),
+              selection.agent());
+      assertEquals(
+          "TURN_AUTHORIZATION_CHANGED",
+          assertThrows(DomainException.class, () -> preparation.freeze(prepared, otherActor))
+              .reason());
       frozen = preparation.freeze(prepared, selection);
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
@@ -209,7 +222,8 @@ class TurnPreparationTest {
     String reminder = localNode.required("platformPrompt").asString();
     assertTrue(reminder.contains("<job_result>"), reminder);
     assertTrue(reminder.contains("kk-cli mcp list"));
-    assertTrue(reminder.contains("kk-cli plugin list"));
+    assertTrue(reminder.contains("kk-cli mcp call SERVER --tool TOOL"));
+    assertTrue(reminder.contains("kk-cli space show"));
     assertTrue(
         reminder.endsWith(
             "<environment os=\"linux\" arch=\"x86_64\" cwd=\"/work/&amp;&lt;project&gt;\"/>"));
@@ -217,6 +231,7 @@ class TurnPreparationTest {
         List.of(
             "Alpha",
             "zeta",
+            "kk-cli plugin list",
             "Work &amp;",
             SESSION.toString(),
             THREAD.toString(),
@@ -225,8 +240,11 @@ class TurnPreparationTest {
             "host_rules")) {
       assertTrue(!reminder.contains(absent), reminder);
     }
-    String appendPrompt = SkillsPrompt.local(List.of(skill));
-    assertEquals(appendPrompt, localNode.required("skillsPrompt").asString());
+    String appendPrompt = localNode.required("skillsPrompt").asString();
+    assertTrue(
+        appendPrompt.contains(
+            "<skill name=\"review\" location=\"/skills/review/SKILL.md\">Review changes</skill>"),
+        appendPrompt);
 
     var compactionSelection =
         new TurnPreparation.Selection(
@@ -257,7 +275,7 @@ class TurnPreparationTest {
     }
     var replacedLocal = HarnessJson.STRICT_DECIMAL.readTree(replacedFrozen).required("local");
     assertEquals(
-        SkillsPrompt.local(
+        SkillsPrompt.render(
             List.of(
                 new HostAgentContext.Skill(
                     "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),
@@ -276,7 +294,7 @@ class TurnPreparationTest {
 
   private static AgentRuntime localAgent(String runtime) {
     return runtime(
-        UUID.randomUUID(),
+        nextTestId(),
         LocalAgentDriver.ID,
         ENVIRONMENT,
         runtime,
@@ -286,13 +304,13 @@ class TurnPreparationTest {
   }
 
   private static AgentRuntime runtime(
-      UUID agentId,
+      Long agentId,
       String driver,
-      UUID environmentId,
+      Long environmentId,
       String runtime,
       String model,
       String effort,
-      List<UUID> skillIds) {
+      List<Long> skillIds) {
     Agent agent =
         Agent.builder()
             .id(agentId)

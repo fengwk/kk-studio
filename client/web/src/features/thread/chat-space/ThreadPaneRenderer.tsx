@@ -36,7 +36,7 @@ import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadMergeQuery, threadWorkspaceQuery } from '@/features/chat-space/queries'
-import { ApiError, isNotFoundError, request } from '@/shared/api/client'
+import { ApiError, executeFetch, isNotFoundError, request, url } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
 import { useApplicationEvents } from '@/platform/app-events'
@@ -84,10 +84,12 @@ function LoadedPane(props: Props) {
       }
     },
     async readArchive(receiptId: string, signal: AbortSignal) {
-      const { blobId } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
+      const { archived } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
         { path: { spaceId: chatSpaceId, sessionId, receiptId } }, { signal })
-      return blobId ? request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download',
-        { path: { spaceId: chatSpaceId, sessionId, blobId } }, { signal }) : null
+      if (!archived) return null
+      const download = url('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download',
+        { path: { spaceId: chatSpaceId, sessionId, receiptId } })
+      return executeFetch<Blob>(download, { signal, responseType: 'blob' })
     },
   } : null, [events, chatSpaceId, sessionId])
   const rootRef = useRef<HTMLDivElement>(null)
@@ -151,11 +153,11 @@ function LoadedPane(props: Props) {
         fileCapabilityUnavailable={fileCapabilityUnavailable}
         localAgentCapabilityUnavailable={localAgentCapabilityUnavailable}
         isEnvironmentOwner={isEnvironmentOwner} rootRef={rootRef} />
-      : <ReadOnlyPane projection={projection} environment={environment} spaceId={chatSpaceId} threadId={props.target.threadId} onUnsentChange={props.onUnsentChange} />}
+      : <ReadOnlyPane projection={projection} environment={environment} spaceId={chatSpaceId} threadId={props.target.threadId} onUnsentChange={props.onUnsentChange} open={props.open} openBeside={props.openBeside} />}
   </TempAttachmentContext.Provider>
 }
 
-function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChange }: {
+function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChange, open, openBeside }: Pick<Props, 'open' | 'openBeside'> & {
   projection: ThreadProjection
   environment: ThreadPaneEnvironment
   spaceId: string
@@ -165,7 +167,8 @@ function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChan
   useLayoutEffect(() => { onUnsentChange(false) }, [onUnsentChange])
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   return <ThreadPane projection={{ ...projection, unavailable }} environment={environment} activity={{}}
-    heading={<WorkspacePanel spaceId={spaceId} threadId={threadId} fallbackCwd={environment?.cwd} canRebuild={false} />}
+    heading={<WorkspacePanel spaceId={spaceId} threadId={threadId} fallbackCwd={environment?.cwd} canRebuild={false}
+       ide={environment ? { environmentId: environment.environmentId, open, openBeside } : undefined} />}
     views={{ initialConversationScrollTop: null }} />
 }
 
@@ -183,6 +186,7 @@ function RootPane({
   onConsumeFocusIntent,
   focusTree,
   replace,
+  open,
   openBeside,
   rootRef,
 }: Props & {
@@ -411,7 +415,8 @@ function RootPane({
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
               heading={<>
-                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked} />
+                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked}
+                   ide={environment ? { environmentId: environment.environmentId, open, openBeside } : undefined} />
                 {archived ? undefined : <ThreadMergePanel
                 spaceId={space.id}
                 targetThreadId={threadId}

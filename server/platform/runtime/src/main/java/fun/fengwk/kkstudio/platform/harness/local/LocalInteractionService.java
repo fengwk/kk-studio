@@ -59,8 +59,8 @@ public class LocalInteractionService {
 
   public LocalAnswerReceiptDTO answer(
       StudioPrincipal actor,
-      UUID threadId,
-      UUID runId,
+      Long threadId,
+      Long runId,
       UUID requestId,
       String questionId,
       JsonNode answer) {
@@ -116,8 +116,8 @@ public class LocalInteractionService {
    */
   public void decide(
       StudioPrincipal actor,
-      UUID threadId,
-      UUID runId,
+      Long threadId,
+      Long runId,
       String approvalId,
       UUID decisionId,
       boolean allow,
@@ -159,13 +159,13 @@ public class LocalInteractionService {
   /** Runs one interaction of the run's frozen actor under the authorization, tree and run locks. */
   private <T> T inRun(
       StudioPrincipal actor,
-      UUID threadId,
-      UUID runId,
+      Long threadId,
+      Long runId,
       Supplier<DomainException> inactive,
       Function<LockedRun, T> interaction) {
     FrozenTurn frozen = frozenTurn(threadId, runId, inactive);
     TurnIdentity identity = frozen.identity();
-    UUID rootId =
+    Long rootId =
         runtime.findRootThreadId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
     return transactions.execute(
         status ->
@@ -240,7 +240,7 @@ public class LocalInteractionService {
     }
   }
 
-  private FrozenTurn frozenTurn(UUID threadId, UUID runId, Supplier<DomainException> inactive) {
+  private FrozenTurn frozenTurn(Long threadId, Long runId, Supplier<DomainException> inactive) {
     LocalExecutionStore.Execution turn =
         store.readSnapshot(
             tx ->
@@ -394,5 +394,5 @@ public class LocalInteractionService {
         "LOCAL_QUESTION_NOT_ACTIVE", "No matching Local question is active");
   }
 
-  private record FrozenTurn(UUID launchEntryId, TurnIdentity identity) {}
+  private record FrozenTurn(Long launchEntryId, TurnIdentity identity) {}
 }

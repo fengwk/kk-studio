@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -57,21 +58,21 @@ class NativeLaunchVisibilityPostgresTest {
   void publicJsonAndForkSurviveWithoutSourceIdentityOrAuthorization() {
     HarnessStore store = LocalTurnStoreTestSupport.resetStore();
     var jdbc = LocalTurnStoreTestSupport.jdbc();
-    UUID userId = UUID.randomUUID();
+    Long userId = nextId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         userId,
         userId.toString().replace("-", ""));
 
-    UUID agentId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID runUuid = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
-    UUID turn2StartId = UUID.randomUUID();
-    UUID cutEndId = UUID.randomUUID();
-    assertFalse(runUuid.equals(controlId));
+    Long agentId = nextId();
+    Long sessionId = nextId();
+    Long threadId = nextId();
+    Long controlId = nextId();
+    Long runId = nextId();
+    UUID fileToken = UUID.randomUUID();
+    Long turn2StartId = nextId();
+    Long cutEndId = nextId();
+    assertFalse(runId.equals(controlId));
 
     var settings =
         new BranchSettings(agentId, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
@@ -79,13 +80,13 @@ class NativeLaunchVisibilityPostgresTest {
         new TurnIdentity(
             controlId,
             userId,
-            UUID.randomUUID(),
+            nextId(),
             new TurnIdentity.AgentRef(agentId, userId, "local"),
             null,
             List.of(),
             0);
-    UUID launchEntryId = UUID.randomUUID();
-    UUID terminalEntryId = UUID.randomUUID();
+    Long launchEntryId = nextId();
+    Long terminalEntryId = nextId();
     var launchPayload =
         NativeLaunchPayload.execution(
             identity,
@@ -96,12 +97,12 @@ class NativeLaunchVisibilityPostgresTest {
                     AgentMessageRole.USER,
                     List.of(
                         new TextMessageContent("fork launch text"),
-                        ResourceMessageContent.media(blobId, "photo.png")))));
+                        ResourceMessageContent.media(fileToken, "photo.png")))));
 
     store.transaction(
         tx -> {
           var now = tx.now();
-          UUID rootId = UUID.randomUUID();
+          Long rootId = nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(new Entry(rootId, sessionId, null, new RootPayload(settings), now));
           tx.entries().insert(new Entry(launchEntryId, sessionId, rootId, launchPayload, now));
@@ -127,7 +128,7 @@ class NativeLaunchVisibilityPostgresTest {
                       TurnStartPayload.execution(
                           TurnStartReason.INPUT, settings, threadId, identity),
                       now));
-          UUID user2 = UUID.randomUUID();
+          Long user2 = nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -136,7 +137,7 @@ class NativeLaunchVisibilityPostgresTest {
                       turn2StartId,
                       new MessagePayload(AgentMessage.user("turn2 input"), null, null),
                       now));
-          UUID assistant2 = UUID.randomUUID();
+          Long assistant2 = nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -190,12 +191,12 @@ class NativeLaunchVisibilityPostgresTest {
     assertFalse(publicTerminal.toString().contains("private native failure detail"));
     assertTrue(publicTerminal.toString().contains("fork unanswered text"));
 
-    assertEquals(List.of(blobId), SessionEntryResources.blobIds(List.of(storedLaunch)));
+    assertEquals(List.of(fileToken), SessionEntryResources.fileTokens(List.of(storedLaunch)));
 
     var runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("local")), () -> null);
-    UUID forkSessionId = UUID.randomUUID();
-    UUID forkThreadId = UUID.randomUUID();
+    Long forkSessionId = nextId();
+    Long forkThreadId = nextId();
     var fork =
         runtime.createForkedSession(
             forkSessionId, forkThreadId, "fork", threadId, cutEndId, id -> {}, (s, entries) -> {});
@@ -210,7 +211,7 @@ class NativeLaunchVisibilityPostgresTest {
                         && l.identity() == null
                         && l.input().toString().contains("fork launch text")));
     assertEquals(0, countAuthRows(forkSessionId));
-    assertTrue(SessionEntryResources.blobIds(forkEntries).contains(blobId));
+    assertTrue(SessionEntryResources.fileTokens(forkEntries).contains(fileToken));
 
     // Delete source auth rows, thread, entries, session and even the source user row in one tx /
     // after tx.
@@ -242,14 +243,14 @@ class NativeLaunchVisibilityPostgresTest {
                     e.payload() instanceof NativeTerminalPayload t
                         && t.identity() == null
                         && t.unansweredInput().toString().contains("fork unanswered text")));
-    assertTrue(SessionEntryResources.blobIds(reloadedFork.entries()).contains(blobId));
+    assertTrue(SessionEntryResources.fileTokens(reloadedFork.entries()).contains(fileToken));
     boolean sawLaunchBody =
         HistoryBodyMessages.bodyMessages(reloadedFork.entries()).stream()
             .anyMatch(m -> m.toString().contains("fork launch text"));
     assertTrue(sawLaunchBody);
   }
 
-  private static int countAuthRows(UUID sessionId) {
+  private static int countAuthRows(Long sessionId) {
     Integer count =
         LocalTurnStoreTestSupport.jdbc()
             .queryForObject(

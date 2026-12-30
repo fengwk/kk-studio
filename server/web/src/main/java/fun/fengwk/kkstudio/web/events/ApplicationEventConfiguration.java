@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
@@ -33,7 +34,6 @@ import javax.sql.DataSource;
 
 import java.time.Duration;
 import java.util.HashSet;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -185,7 +185,8 @@ public class ApplicationEventConfiguration {
             (threadId, snapshot) -> {
               var ids = new HashSet<>(actors.placementEnvironments(threadId));
               spaces
-                  .placement(UUID.fromString(snapshot.getThread().getSessionId()))
+                  .placement(
+                      DecimalLongs.parsePositive(snapshot.getThread().getSessionId(), "sessionId"))
                   .ifPresent(binding -> ids.add(binding.environmentId()));
               return ids;
             });

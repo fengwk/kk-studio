@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -24,7 +25,6 @@ import fun.fengwk.kkstudio.platform.account.dto.UpdateStudioUserRequestDTO;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 public class StudioAccountController {
@@ -84,7 +84,10 @@ public class StudioAccountController {
   }
 
   @PatchMapping("/api/users/{id}")
-  public StudioUserDTO update(@PathVariable UUID id, @RequestBody UpdateStudioUserRequestDTO body) {
+  public StudioUserDTO update(@PathVariable Long id, @RequestBody UpdateStudioUserRequestDTO body) {
+    if (id <= 0) {
+      throw DomainException.validation("id", "A positive ID is required");
+    }
     return accounts.update(
         id, body.getUsername(), body.getRole(), body.getPassword(), body.getEnabled());
   }

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,6 +36,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import java.net.URI;
@@ -90,15 +92,15 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
     Path ready = files.resolve("daemon.ready");
     Path release = files.resolve("daemon.release");
     String origin = "http://127.0.0.1:" + port;
-    UUID environment = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID otherSpace = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID otherSession = UUID.randomUUID();
-    UUID actor =
+    Long environment = nextId();
+    Long space = nextId();
+    Long otherSpace = nextId();
+    Long session = nextId();
+    Long otherSession = nextId();
+    Long actor =
         jdbc.queryForObject(
             "select id from studio_user where username = ?",
-            UUID.class,
+            Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
     jdbc.update(
@@ -106,7 +108,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         environment,
         actor,
         RegistrationTokens.hash(token));
-    UUID threadId = place(space, session, actor, environment, cwd);
+    Long threadId = place(space, session, actor, environment, cwd);
     place(otherSpace, otherSession, actor, environment, cwd);
 
     run(
@@ -156,8 +158,8 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       browser.put("KK_TEMP_INTEROP_THREAD", threadId.toString());
       runBrowser(root, files, browser, "online", "");
       var receiptIds = Files.readAllLines(receiptFile);
-      UUID receipt = UUID.fromString(receiptIds.get(0));
-      UUID draftReceipt = UUID.fromString(receiptIds.get(1));
+      Long receipt = Long.valueOf(receiptIds.get(0));
+      Long draftReceipt = Long.valueOf(receiptIds.get(1));
       int count = jdbc.queryForObject("select count(*) from temp_upload", Integer.class);
       assertEquals(2, count, "only the successful session and draft uploads register receipts");
       assertEquals(
@@ -174,7 +176,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
           receipt,
           jdbc.queryForObject(
               "select id from temp_upload where id = ? and owner_user_id = ? and space_id = ? and target_session_id = ? and target_thread_id = ? and environment_id = ? and cwd = ?",
-              UUID.class,
+              Long.class,
               receipt,
               actor,
               space,
@@ -185,22 +187,22 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       Path entry =
           cwd.resolve(".kk-studio/temp")
               .resolve(environment.toString())
-              .resolve(receipt.toString());
+              .resolve(managedEntry(receipt));
       assertTrue(Files.isRegularFile(entry.resolve("attachment.txt")));
       assertFalse(Files.exists(entry.resolve("attachment.txt.part")));
       if ("1".equals(System.getenv("KK_RTC_INTEROP"))) {
         verifyRtc(root, files, browser);
       }
-      Path attachment = entry.getParent().resolve(draftReceipt.toString()).resolve("draft.txt");
+      Path attachment = entry.getParent().resolve(managedEntry(draftReceipt)).resolve("draft.txt");
       byte[] original = Files.readAllBytes(attachment);
       String cookie = browser.get("KK_TEMP_INTEROP_COOKIE");
       String existingSessionPath = "/api/chat-spaces/" + space + "/sessions/" + session;
       String wrongArchivePath =
           existingSessionPath + "/temp-attachments/" + draftReceipt + "/archive";
-      UUID createdSession = UUID.randomUUID();
+      Long createdSession = nextId();
       String sessionPath = "/api/chat-spaces/" + space + "/sessions/" + createdSession;
       String archivePath = sessionPath + "/temp-attachments/" + draftReceipt + "/archive";
-      UUID blob;
+      Long blob;
       try (var http = HttpClient.newHttpClient()) {
         assertArchiveScopeDenied(
             http,
@@ -245,7 +247,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             blob,
             jdbc.queryForObject(
                 "select blob_id from temp_upload_archive where session_id = ? and temp_upload_id = ?",
-                UUID.class,
+                Long.class,
                 createdSession,
                 draftReceipt));
         assertEquals(
@@ -327,8 +329,14 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private UUID archiveConcurrently(
-      HttpClient http, String origin, String cookie, String path, UUID receipt) throws Exception {
+  private String managedEntry(Long receipt) {
+    return jdbc.queryForObject(
+            "select managed_entry_id from temp_upload where id=?", UUID.class, receipt)
+        .toString();
+  }
+
+  private Long archiveConcurrently(
+      HttpClient http, String origin, String cookie, String path, Long receipt) throws Exception {
     var input = httpRequest(origin, cookie, "POST", path);
     var handler = HttpResponse.BodyHandlers.ofByteArray();
     try (var gate =
@@ -365,18 +373,18 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
           200,
           b.statusCode(),
           () -> "Second archive response: " + new String(b.body(), StandardCharsets.UTF_8));
-      UUID blobId = UUID.fromString(json.readTree(a.body()).get("blobId").asString());
+      Long blobId = Long.valueOf(json.readTree(a.body()).get("blobId").asString());
       assertEquals(blobId.toString(), json.readTree(b.body()).get("blobId").asString());
       return blobId;
     }
   }
 
   private void createSessionWithTemp(
-      UUID actor, UUID space, UUID environment, Path cwd, UUID session, UUID receipt) {
-    UUID agentId =
+      Long actor, Long space, Long environment, Path cwd, Long session, Long receipt) {
+    Long agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             actor);
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(
@@ -404,7 +412,8 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                       opening,
                       id ->
                           jdbc.update(
-                              "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,1,?,?,?,?)",
+                              "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,1,?,?,?,?)",
+                              space,
                               space,
                               id,
                               actor,
@@ -461,7 +470,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private boolean isReady(UUID environment) {
+  private boolean isReady(Long environment) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
             "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY' and lease_until > statement_timestamp())",
@@ -469,22 +478,24 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             environment));
   }
 
-  private UUID place(UUID space, UUID session, UUID actor, UUID environment, Path cwd) {
+  private Long place(Long space, Long session, Long actor, Long environment, Path cwd) {
     jdbc.update("insert into chat_space(id,title) values (?, 'Temp relay')", space);
+    WebTestIds.groups(jdbc, space);
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         "insert into harness_session(id,title,created_at) values (?, 'Temp relay', now())",
         session);
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,0,?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
+        space,
         space,
         session,
         actor,
         environment,
         cwd.toString());
-    UUID entry = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
+    Long entry = nextId();
+    Long thread = nextId();
     jdbc.update(
         "insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count) values (?,?,null,'ROOT','{}',0,0)",
         entry,

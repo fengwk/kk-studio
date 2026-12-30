@@ -46,6 +46,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -79,7 +80,6 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class HarnessRuntimeResponseMapperSnapshotTest {
 
@@ -102,7 +102,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             NOW,
             NOW.plusSeconds(60),
             null,
-            true);
+            true,
+            JobSource.NATIVE);
     var child = id(97);
     var subagentJob =
         new JobView(
@@ -120,7 +121,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             NOW,
             null,
             null,
-            true);
+            true,
+            JobSource.NATIVE);
     var snapshot =
         new ThreadSnapshot(
             base.thread(),
@@ -150,6 +152,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 driver -> Set.of()));
     assertEquals(ThreadRuntimeStatus.WAITING, dto.getThread().getStatus());
     var mapped = dto.getJobs().getFirst();
+    assertEquals(job.source(), mapped.getSource());
     assertEquals(job.jobId(), mapped.getJobId());
     assertEquals(job.kind(), mapped.getKind());
     assertEquals(job.status(), mapped.getStatus());
@@ -209,8 +212,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
 
   @Test
   void publicPayloadReplacesFrozenModelIdentitiesWithCurrentNames() {
-    UUID owner = id(90);
-    UUID modelId = id(91);
+    Long owner = id(90);
+    Long modelId = id(91);
     String frozen = modelId.toString();
     Entry assistant =
         new Entry(
@@ -295,7 +298,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
         new TurnIdentity(
             id(73),
             id(70),
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), id(70), "builtin"),
             null,
             List.of(),
@@ -541,7 +544,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
 
     assertEquals("bash", boundDto.getToolName());
     assertEquals("bash", boundDto.getRendererKey());
-    assertEquals("11111111-1111-1111-1111-111111111111", boundDto.getEnvironmentId());
+    assertEquals("1118481", boundDto.getEnvironmentId());
     assertEquals(approval, new ToolApprovalJsonCodec().decodeNode(boundDto.getApproval()));
     assertEquals(result, ToolResultJsonCodec.decode(JsonValues.write(boundDto.getResult())));
     assertNull(boundDto.getError());
@@ -590,7 +593,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     HarnessUsageCostDTO usageCost = new HarnessUsageCostDTO();
     usageCost.setCurrency("USD");
     usageCost.setAmount("0.010000000000");
-    Map<UUID, HarnessUsageCostDTO> usageCosts = Map.of(id(3), usageCost);
+    Map<Long, HarnessUsageCostDTO> usageCosts = Map.of(id(3), usageCost);
     HarnessThreadSnapshotDTO dto =
         HarnessRuntimeResponseMapper.toSnapshotDto(
             snapshot, usageCosts, HarnessResponseCatalog.Lookup.empty());

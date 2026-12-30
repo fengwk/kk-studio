@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
@@ -13,7 +15,6 @@ import java.lang.System.Logger.Level;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -48,7 +49,7 @@ final class DaemonInvocationCallbacks {
   }
 
   /** 已结束或从未登记的 invocation 会继续收到迟到回调；墓碑表示该调用已正常收尾，因此只有完全未知才值得排查。 */
-  private void logUnknown(String messageType, UUID invocationId) {
+  private void logUnknown(String messageType, String invocationId) {
     if (!invocationTracker.hasTombstone(environmentId, invocationId)) {
       LOG.log(
           Level.DEBUG,
@@ -63,7 +64,7 @@ final class DaemonInvocationCallbacks {
     if (envelope.getStarted().hasReplayed() && !envelope.getStarted().getReplayed()) {
       throw new ControlProtocolException("started.replayed must be true when present");
     }
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.callbackTarget(environmentId, invocationId);
     if (active == null) {
       logUnknown("STARTED", invocationId);
@@ -71,7 +72,7 @@ final class DaemonInvocationCallbacks {
   }
 
   void handleProgress(Envelope envelope, List<Runnable> deferred) {
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.callbackTarget(environmentId, invocationId);
     if (active == null) {
       logUnknown("PROGRESS", invocationId);
@@ -88,14 +89,14 @@ final class DaemonInvocationCallbacks {
   }
 
   void handleCompleted(Envelope envelope, List<Runnable> deferred, DaemonCallbackQueue callbacks) {
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
     if (active == null) {
       logUnknown("COMPLETED", invocationId);
       return;
     }
     EnvironmentCapabilityResult result;
-    Set<UUID> referenced;
+    Set<Long> referenced;
     try {
       result = DaemonProtoMapping.toDomainResult(envelope.getCompleted().getResult());
       referenced = transferCoordinator.requireCompletedUploads(active, result);
@@ -123,7 +124,7 @@ final class DaemonInvocationCallbacks {
   }
 
   void handleFailed(Envelope envelope, List<Runnable> deferred) {
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
     if (active == null) {
       logUnknown("FAILED", invocationId);
@@ -135,7 +136,7 @@ final class DaemonInvocationCallbacks {
   }
 
   void handleCancelled(Envelope envelope, List<Runnable> deferred) {
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
     if (active == null) {
       logUnknown("CANCELLED", invocationId);
@@ -148,7 +149,7 @@ final class DaemonInvocationCallbacks {
   }
 
   void handleRecoverNotFound(Envelope envelope, List<Runnable> deferred) {
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
     if (active == null) {
       logUnknown("RECOVER_NOT_FOUND", invocationId);
@@ -163,8 +164,8 @@ final class DaemonInvocationCallbacks {
   }
 
   void handleExecutionExited(
-      Envelope envelope, List<Runnable> deferred, Consumer<UUID> acknowledge) {
-    UUID invocationId = parseInvocationId(envelope);
+      Envelope envelope, List<Runnable> deferred, Consumer<String> acknowledge) {
+    String invocationId = envelope.getInvocationId();
     Optional<ExitConfirmation> confirmation =
         invocationTracker.claimExitConfirmation(environmentId, invocationId, daemonInstanceId);
     if (confirmation.isPresent()) {
@@ -201,7 +202,7 @@ final class DaemonInvocationCallbacks {
             return;
           }
           try {
-            if (exitReceiptLookup.isAcknowledged(environmentId, invocationId)) {
+            if (isExitAcknowledged(invocationId)) {
               if (!invocationTracker.isKnown(environmentId, invocationId)) {
                 acknowledge.accept(invocationId);
               }
@@ -220,8 +221,10 @@ final class DaemonInvocationCallbacks {
         });
   }
 
-  /** invocationId 的必填与 canonical UUID 校验由协议层负责；这里只转换为 UUID。 */
-  private static UUID parseInvocationId(Envelope envelope) {
-    return UUID.fromString(envelope.getInvocationId());
+  private boolean isExitAcknowledged(String invocationId) {
+    // Internal calls have no durable execution receipt.
+    return Uuids.parseCanonicalOrNull(invocationId) == null
+        && exitReceiptLookup.isAcknowledged(
+            environmentId, DecimalLongs.parsePositive(invocationId, "invocationId"));
   }
 }

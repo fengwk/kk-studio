@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -18,25 +18,23 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 @Service
 public class ChatSpaceService {
   static final String CHANGED_TOPIC = "chat_space_changed";
-  private static final String COLUMNS =
-      "id, title, default_for_user_id, archived_at, version, tree_version";
+  private static final String COLUMNS = "id, title, default_for_user_id, archived_at, version";
 
   public record Space(
-      UUID id,
+      Long id,
       String title,
-      @Nullable UUID defaultForUserId,
+      @Nullable Long defaultForUserId,
       @Nullable Instant archivedAt,
-      long version,
-      long treeVersion) {}
+      long version) {}
 
-  public record Member(UUID userId, Role role) {}
+  public record Member(Long userId, Role role) {}
 
+  private final IdGenerator ids;
   private final JdbcClient jdbc;
   private final StudioUserLock users;
   private final SpaceRelations relations;
@@ -50,8 +48,10 @@ public class ChatSpaceService {
       SpaceRelations relations,
       SpaceAccess access,
       ChatSpaceRevocations revocations,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      IdGenerator ids) {
     this.jdbc = jdbc;
+    this.ids = ids;
     this.users = users;
     this.relations = relations;
     this.access = access;
@@ -60,7 +60,7 @@ public class ChatSpaceService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public List<Space> openWorkbench(UUID actor, String defaultTitle) {
+  public List<Space> openWorkbench(Long actor, String defaultTitle) {
     lockEnabled(actor);
     if (!hasDefault(actor)) {
       // A concurrent insert may win; the subsequent list uses a fresh statement snapshot.
@@ -70,13 +70,13 @@ public class ChatSpaceService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public Space create(UUID actor, String requestedTitle) {
+  public Space create(Long actor, String requestedTitle) {
     lockEnabled(actor);
     return insertSpace(actor, title(requestedTitle), null).orElseThrow();
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Space requireMember(UUID actor, UUID spaceId) {
+  public Space requireMember(Long actor, Long spaceId) {
     if (!access.isMember(actor, spaceId)) {
       throw notFound();
     }
@@ -84,14 +84,14 @@ public class ChatSpaceService {
   }
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Space lockMember(UUID actor, UUID spaceId) {
+  public Space lockMember(Long actor, Long spaceId) {
     lockEnabled(actor);
     lockRole(actor, spaceId);
     return space(spaceId);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<Member> members(UUID actor, UUID spaceId) {
+  public List<Member> members(Long actor, Long spaceId) {
     requireMember(actor, spaceId);
     return jdbc.sql(
             "select user_id, role from chat_space_member where space_id = :space order by user_id")
@@ -101,7 +101,7 @@ public class ChatSpaceService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public Space rename(UUID actor, UUID spaceId, long expectedVersion, String requestedTitle) {
+  public Space rename(Long actor, Long spaceId, long expectedVersion, String requestedTitle) {
     lockEnabled(actor);
     requireOwner(lockRole(actor, spaceId));
     Space current = space(spaceId);
@@ -119,7 +119,7 @@ public class ChatSpaceService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public Space setArchived(UUID actor, UUID spaceId, long expectedVersion, boolean archived) {
+  public Space setArchived(Long actor, Long spaceId, long expectedVersion, boolean archived) {
     lockEnabled(actor);
     requireOwner(lockAnyRole(actor, spaceId));
     Space current = space(spaceId);
@@ -144,7 +144,7 @@ public class ChatSpaceService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void putMember(UUID actor, UUID spaceId, UUID member, Role role) {
+  public void putMember(Long actor, Long spaceId, Long member, Role role) {
     boolean targetEnabled = lockMemberAccounts(actor, member);
     requireOwner(lockRole(actor, spaceId));
     if (role == null) {
@@ -159,6 +159,11 @@ public class ChatSpaceService {
     }
     if (previous.orElse(null) == Role.OWNER) {
       requireOtherOwner(spaceId, member);
+      jdbc.sql(
+              "delete from chat_space_trash_confirmation where space_id = :space and actor_id = :actor")
+          .param("space", spaceId)
+          .param("actor", member)
+          .update();
     }
     jdbc.sql(
             """
@@ -176,7 +181,7 @@ public class ChatSpaceService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void removeMember(UUID actor, UUID spaceId, UUID member) {
+  public void removeMember(Long actor, Long spaceId, Long member) {
     lockMemberAccounts(actor, member);
     Role actorRole = lockRole(actor, spaceId);
     if (!actor.equals(member)) {
@@ -197,26 +202,19 @@ public class ChatSpaceService {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  public long advanceTree(UUID spaceId) {
-    long version =
-        jdbc.sql(
-                "update chat_space set updated_at = current_timestamp, tree_version = tree_version + 1 where id = :space returning tree_version")
-            .param("space", spaceId)
-            .query(Long.class)
-            .single();
+  public void directoryChanged(Long spaceId) {
     changed(spaceId);
-    return version;
   }
 
-  private boolean hasDefault(UUID actor) {
+  private boolean hasDefault(Long actor) {
     return jdbc.sql("select exists(select 1 from chat_space where default_for_user_id = :actor)")
         .param("actor", actor)
         .query(Boolean.class)
         .single();
   }
 
-  private Optional<Space> insertSpace(UUID actor, String title, @Nullable UUID defaultFor) {
-    UUID id = UUID.randomUUID();
+  private Optional<Space> insertSpace(Long actor, String title, @Nullable Long defaultFor) {
+    Long id = ids.nextId();
     var result =
         jdbc.sql(
                 """
@@ -235,12 +233,21 @@ public class ChatSpaceService {
           .param("space", id)
           .param("actor", actor)
           .update();
+      jdbc.sql(
+              """
+          insert into chat_space_group (id, space_id, kind, name)
+          values (:root, :space, 'ROOT', 'ROOT'), (:trash, :space, 'TRASH', 'TRASH')
+          """)
+          .param("root", ids.nextId())
+          .param("trash", ids.nextId())
+          .param("space", id)
+          .update();
       changed(id);
     }
     return result;
   }
 
-  private List<Space> listMemberSpaces(UUID actor) {
+  private List<Space> listMemberSpaces(Long actor) {
     return jdbc.sql(
             "select "
                 + COLUMNS
@@ -251,7 +258,7 @@ public class ChatSpaceService {
         .list();
   }
 
-  private Space space(UUID spaceId) {
+  private Space space(Long spaceId) {
     return jdbc.sql("select " + COLUMNS + " from chat_space where id = :id")
         .param("id", spaceId)
         .query(Space.class)
@@ -259,15 +266,15 @@ public class ChatSpaceService {
         .orElseThrow(ChatSpaceService::notFound);
   }
 
-  private void lockEnabled(UUID userId) {
+  private void lockEnabled(Long userId) {
     if (!users.shareEnabled(userId)) {
       throw notFound();
     }
   }
 
-  private boolean lockMemberAccounts(UUID actor, UUID target) {
+  private boolean lockMemberAccounts(Long actor, Long target) {
     boolean enabled = false;
-    for (UUID id : Stream.of(actor, target).distinct().sorted(UuidOrder.COMPARATOR).toList()) {
+    for (Long id : Stream.of(actor, target).distinct().sorted().toList()) {
       boolean current = users.shareEnabled(id);
       if (id.equals(actor) && !current) {
         throw notFound();
@@ -279,23 +286,47 @@ public class ChatSpaceService {
     return enabled;
   }
 
-  private Role lockRole(UUID actor, UUID spaceId) {
+  void lockDirectoryMember(Long actor, Long spaceId) {
+    lockEnabled(actor);
+    lockRole(actor, spaceId, false);
+  }
+
+  void requireTrashOwner(Long actor, Long spaceId) {
+    requireMember(actor, spaceId);
+    requireOwner(relations.membership(spaceId, actor).orElseThrow(ChatSpaceService::notFound));
+  }
+
+  void lockTrashOwner(Long actor, Long spaceId) {
+    lockEnabled(actor);
+    requireOwner(lockRole(actor, spaceId, false));
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void trashChanged(Long spaceId) {
+    notifications.publish("chat_space_trash_changed", spaceId.toString());
+  }
+
+  private Role lockRole(Long actor, Long spaceId) {
+    return lockRole(actor, spaceId, true);
+  }
+
+  private Role lockRole(Long actor, Long spaceId, boolean exclusive) {
     var membership =
-        relations.lockMembership(spaceId, actor, true).orElseThrow(ChatSpaceService::notFound);
+        relations.lockMembership(spaceId, actor, exclusive).orElseThrow(ChatSpaceService::notFound);
     if (membership.archived()) {
       throw SpaceAccess.spaceArchived();
     }
     return membership.role();
   }
 
-  private Role lockAnyRole(UUID actor, UUID spaceId) {
+  private Role lockAnyRole(Long actor, Long spaceId) {
     return relations
         .lockMembership(spaceId, actor, true)
         .orElseThrow(ChatSpaceService::notFound)
         .role();
   }
 
-  private void requireOtherOwner(UUID space, UUID member) {
+  private void requireOtherOwner(Long space, Long member) {
     boolean another =
         jdbc.sql(
                 """
@@ -311,7 +342,7 @@ public class ChatSpaceService {
     }
   }
 
-  private List<UUID> sharedAssets(UUID spaceId, UUID owner, SpaceRelations.AssetKind kind) {
+  private List<Long> sharedAssets(Long spaceId, Long owner, SpaceRelations.AssetKind kind) {
     return jdbc.sql(
             "select "
                 + ChatSpaceJdbcRelations.assetColumn(kind)
@@ -320,11 +351,11 @@ public class ChatSpaceService {
                 + " where space_id = :space and shared_by_user_id = :owner")
         .param("space", spaceId)
         .param("owner", owner)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  private void changed(UUID spaceId) {
+  private void changed(Long spaceId) {
     notifications.publish(CHANGED_TOPIC, spaceId.toString());
   }
 

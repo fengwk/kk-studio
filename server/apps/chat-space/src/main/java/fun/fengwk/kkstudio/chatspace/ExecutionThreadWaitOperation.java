@@ -14,7 +14,7 @@ import java.util.function.BooleanSupplier;
 @Component
 public class ExecutionThreadWaitOperation extends ChatSpaceDelegationOperation {
   private static final long DEFAULT_TIMEOUT_SECONDS = 10;
-  private static final Set<String> REQUIRED = Set.of("--thread", "--sequence");
+  private static final Set<String> REQUIRED = Set.of("--key");
 
   ExecutionThreadWaitOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
@@ -27,17 +27,16 @@ public class ExecutionThreadWaitOperation extends ChatSpaceDelegationOperation {
 
   @Override
   protected Object invoke(Execution execution, List<String> args, BooleanSupplier authorized) {
-    Map<String, String> flags = DelegationFlags.parse(args, REQUIRED, Set.of("--timeout"));
+    Long thread = DelegationFlags.thread(args);
+    Map<String, String> flags =
+        DelegationFlags.parse(args.subList(1, args.size()), REQUIRED, Set.of("--timeout"));
     long timeout =
         flags.containsKey("--timeout")
             ? DelegationFlags.timeoutSeconds(flags, "--timeout")
             : DEFAULT_TIMEOUT_SECONDS;
     return delegations.threadWait(
         execution,
-        new ChatSpaceDelegationService.Wait(
-            DelegationFlags.uuid(flags, "--thread"),
-            DelegationFlags.positiveLong(flags, "--sequence"),
-            timeout),
+        new ChatSpaceDelegationService.Wait(thread, DelegationFlags.uuid(flags, "--key"), timeout),
         authorized);
   }
 }

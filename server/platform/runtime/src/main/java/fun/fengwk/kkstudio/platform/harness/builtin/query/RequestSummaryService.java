@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.query;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -18,7 +17,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryMessageDTO;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Owner-scoped structural request summaries from visible history; never materializes a Provider
@@ -33,7 +31,7 @@ public final class RequestSummaryService {
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
   }
 
-  public HarnessRequestSummaryDTO getThreadRequestSummary(UUID actorId, UUID threadId) {
+  public HarnessRequestSummaryDTO getThreadRequestSummary(Long actorId, Long threadId) {
     var path = runtime.getThreadHistory(threadId).path();
     HarnessRequestSummaryDTO dto = new HarnessRequestSummaryDTO();
     dto.setMessages(
@@ -44,7 +42,7 @@ public final class RequestSummaryService {
   }
 
   public HarnessProviderRequestPreviewDTO previewHistorical(
-      UUID actorId, UUID sessionId, UUID entryId) {
+      Long actorId, Long sessionId, Long entryId) {
     EntryPath path = runtime.getSessionEntryPath(sessionId, entryId);
     var head = path.head();
     AssistantMessageMetadata metadata;
@@ -88,11 +86,11 @@ public final class RequestSummaryService {
     return dto;
   }
 
-  private String currentModelName(UUID ownerUserId, AssistantMessageMetadata metadata) {
+  private String currentModelName(Long ownerUserId, AssistantMessageMetadata metadata) {
     if (metadata == null || metadata.model() == null) {
       return null;
     }
-    UUID modelId = Uuids.parseCanonical(metadata.model().modelRef(), "modelRef");
+    Long modelId = metadata.model().modelRef();
     Model model = modelRepository.getById(ownerUserId, modelId);
     return model == null ? null : model.name();
   }

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.plugin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -301,7 +302,8 @@ class PluginConfigSchemaTest {
 
     schema.requireDeclaredSecrets(new PluginAuthSpec.StaticKey("apiKey", Set.of()));
     schema.requireDeclaredSecrets(new PluginAuthSpec.None());
-    schema.requireDeclaredSecrets(new PluginAuthSpec.DeepLink(List.of("CN")));
+    schema.requireDeclaredSecrets(
+        new PluginAuthSpec.Interactive(List.of("CN"), mock(AuthProvider.class)));
 
     assertThrows(
         IllegalStateException.class,

@@ -1,3 +1,4 @@
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   createResourcePart,
   createTextPart,
@@ -99,8 +100,7 @@ function contentToPart(content: unknown): ComposerPart | null {
   }
   if (
     content.type === 'resource'
-    && typeof content.blobId === 'string'
-    && content.blobId.trim()
+    && isCanonicalUuid(content.fileToken)
     && typeof content.name === 'string'
     && content.name.trim()
     && (content.preview == null || typeof content.preview === 'string')
@@ -110,7 +110,7 @@ function contentToPart(content: unknown): ComposerPart | null {
       || content.imageTier === 'ORIGINAL')
   ) {
     return createResourcePart(
-      content.blobId,
+      content.fileToken,
       content.name,
       typeof content.preview === 'string' ? content.preview : undefined,
       typeof content.imageTier === 'string' ? content.imageTier : undefined,

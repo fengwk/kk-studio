@@ -10,13 +10,13 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 class SubagentJobsTest {
   @Test
@@ -25,7 +25,7 @@ class SubagentJobsTest {
     var store = mock(JoinStore.class);
     var parent = mock(ThreadState.class);
     when(tx.joins()).thenReturn(store);
-    when(parent.id()).thenReturn(UUID.randomUUID());
+    when(parent.id()).thenReturn(TestIds.id(25001L));
     when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of());
     assertTrue(SubagentJobs.read(tx, parent, new DriverRegistry()).isEmpty());
     verify(store, never()).loadChildJobFacts(any());
@@ -37,9 +37,9 @@ class SubagentJobsTest {
     var store = mock(JoinStore.class);
     var parent = mock(ThreadState.class);
     when(tx.joins()).thenReturn(store);
-    when(parent.id()).thenReturn(UUID.randomUUID());
-    var first = join(parent.id(), "Inspect");
-    var second = join(parent.id(), "Review");
+    when(parent.id()).thenReturn(TestIds.id(25002L));
+    var first = join(parent.id(), 1L, "Inspect");
+    var second = join(parent.id(), 2L, "Review");
     when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of(first, second));
     when(store.loadChildJobFacts(parent.id()))
         .thenReturn(
@@ -73,8 +73,8 @@ class SubagentJobsTest {
     var store = mock(JoinStore.class);
     var parent = mock(ThreadState.class);
     when(tx.joins()).thenReturn(store);
-    when(parent.id()).thenReturn(UUID.randomUUID());
-    var join = join(parent.id(), "Inspect");
+    when(parent.id()).thenReturn(TestIds.id(25003L));
+    var join = join(parent.id(), 1L, "Inspect");
     when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of(join));
     when(store.loadChildJobFacts(parent.id()))
         .thenReturn(
@@ -93,11 +93,11 @@ class SubagentJobsTest {
         SubagentJobs.read(tx, parent, new DriverRegistry()).getFirst().activity());
   }
 
-  private static ThreadJoin join(UUID parent, String title) {
+  private static ThreadJoin join(Long parent, long sequence, String title) {
     return new ThreadJoin(
-        UUID.randomUUID(),
+        TestIds.id(25100L + sequence),
         parent,
-        UUID.randomUUID(),
+        TestIds.id(25200L + sequence),
         1,
         null,
         0,

@@ -69,6 +69,7 @@ import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.settings.PolicyHttpRequestSender;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
@@ -83,6 +84,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -103,7 +105,15 @@ class ProviderReplayMaterializationTransportTest {
       new ProviderMediaCapabilities(Set.of(), Set.of());
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
-  private static final UUID BLOB_ID = new UUID(0L, 7L);
+  private static final UUID FILE_TOKEN = new UUID(1, 1);
+
+  private static StorageFileGrants fileGrants() {
+    var grants = mock(StorageFileGrants.class);
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(BLOB_ID));
+    return grants;
+  }
+
+  private static final Long BLOB_ID = 7L;
   private static final String THINKING = "synthetic reasoning";
   private static final String ANSWER = "synthetic answer";
 
@@ -171,7 +181,8 @@ class ProviderReplayMaterializationTransportTest {
             blobManager,
             mock(StorageBlobContentService.class),
             () -> ImageInputTier.P720,
-            TestImageModelViews.of(mock(StorageBlobContentService.class)));
+            TestImageModelViews.of(mock(StorageBlobContentService.class)),
+            fileGrants());
     ProviderDescriptor descriptor = descriptor();
     ModelProvider provider = createProvider(descriptor, "sk-test");
 
@@ -186,7 +197,7 @@ class ProviderReplayMaterializationTransportTest {
     assertEquals(THINKING, firstCompletion.response().thinking());
     // 第一轮已发生物化：wire 上不再出现 durable blob 引用，且尚无 assistant replay。
     assertTrue(
-        requestBodies.get(0).contains("uri: " + SessionResourceUri.format(BLOB_ID)),
+        requestBodies.get(0).contains("uri: " + SessionResourceUri.format(FILE_TOKEN)),
         "Resource 必须在 wire 前被物化: " + requestBodies.get(0));
     assertFalse(requestBodies.get(0).contains("reasoning_content"), requestBodies.get(0));
 
@@ -242,7 +253,11 @@ class ProviderReplayMaterializationTransportTest {
         .thenReturn(new StorageBlobContent(BLOB_ID, bytes, "application/pdf", bytes.length));
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(
-            manager, content, () -> ImageInputTier.P720, TestImageModelViews.of(content));
+            manager,
+            content,
+            () -> ImageInputTier.P720,
+            TestImageModelViews.of(content),
+            fileGrants());
 
     AgentMessageJsonCodec messages = new AgentMessageJsonCodec();
     String durableUserJson =
@@ -250,8 +265,8 @@ class ProviderReplayMaterializationTransportTest {
             messages.encodeNode(
                 new AgentMessage(
                     AgentMessageRole.USER,
-                    List.of(ResourceMessageContent.media(BLOB_ID, "document.pdf")))));
-    assertTrue(durableUserJson.contains(BLOB_ID.toString()));
+                    List.of(ResourceMessageContent.media(FILE_TOKEN, "document.pdf")))));
+    assertTrue(durableUserJson.contains(FILE_TOKEN.toString()));
     assertFalse(durableUserJson.contains("base64"));
     AgentMessage durableUser = messages.decodeNode(MAPPER.readTree(durableUserJson));
     ProviderMessageProjector projector = new ProviderMessageProjector();
@@ -289,7 +304,7 @@ class ProviderReplayMaterializationTransportTest {
     JsonNode secondWire = MAPPER.readTree(requestBodies.get(1));
     for (String body : requestBodies) {
       assertTrue(body.contains(base64), "full attachment bytes must reach both requests");
-      assertFalse(body.contains(BLOB_ID.toString()), "Blob IDs are not provider media sources");
+      assertFalse(body.contains(FILE_TOKEN.toString()), "Blob IDs are not provider media sources");
       assertFalse(body.contains("http://minio"));
     }
     switch (type) {
@@ -381,7 +396,7 @@ class ProviderReplayMaterializationTransportTest {
         List.of(
             new ProviderTextBlock("hello"),
             new ProviderResourceBlock(
-                BLOB_ID,
+                FILE_TOKEN,
                 "notes.txt",
                 null,
                 null,

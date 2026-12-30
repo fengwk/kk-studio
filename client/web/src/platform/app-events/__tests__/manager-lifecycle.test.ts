@@ -1,30 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { relayPublicKey } from '@/platform/mux'
 import { ApplicationEventManager } from '@/platform/app-events/manager'
+import { SubscriptionRegistry } from '@/platform/app-events/subscriptions'
 import {
   PendingRequestLifecycle,
 } from '@/platform/app-events/request-lifecycle'
 import {
-  chatSpaceResumeVersion,
   createTreeRecoveryState,
   reduceTreeMessage,
-  startTreeRestart,
 } from '@/platform/app-events/tree-recovery'
 import type { ApplicationEventServerMessage } from '@/platform/app-events/protocol'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 const URL = 'ws://test/ws/client'
-const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
-const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
-const TREE_A = { kind: 'thread-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
-const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
+const THREAD_A = { kind: 'thread', id: '2863311530000000001' } as const
+const THREAD_B = { kind: 'thread', id: '3149642683000000002' } as const
+const TREE_A = { kind: 'thread-tree', id: '2863311530000000001' } as const
+const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: '2863311530000000001' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EVENT_NODE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab'
 const CONNECTION_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const CONNECTION_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc'
 const BROWSER_SESSION_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const BROWSER_SESSION_B = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde'
-const ENVIRONMENT_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const ENVIRONMENT_A = '4008898851978263278'
 const VIEW_A = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_A = '99999999-9999-4999-8999-999999999999'
 const DAEMON_A = 'd1000000-0000-4000-8000-000000000001'
@@ -34,15 +33,15 @@ const THIRD_CURSOR = 'c'.repeat(64)
 
 const NODE = {
   threadId: TREE_A.id, kind: 'USER', parentThreadId: null, name: 'Main',
-  agentId: '11111111-0000-4000-8000-000000000001', agentName: 'Agent', driver: 'builtin',
+  agentId: '286331153000000001', agentName: 'Agent', driver: 'builtin',
   execution: null, modelName: 'model', variant: null,
   status: 'IDLE', executionControl: 'RUNNABLE',
   turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1,
 } as const
 
 const intent = {
-  mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A,
-  cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A, threadId: TREE_A.id,
+  mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: '53',
+  cwd: '/repo', operationId: CLAIM_A, sessionId: '54', threadId: TREE_A.id,
 } as const
 const daemonTarget = {
   environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A,
@@ -138,20 +137,21 @@ describe('tree-recovery state transitions', () => {
     expect(state.recovering).toBe(false)
   })
 
-  it('deduplicates chat-space restarts and drops stale or non-canonical resume versions while recovering', () => {
-    const state = createTreeRecoveryState()
-    expect(startTreeRestart(state)).toBe(true)
-    expect(startTreeRestart(state)).toBe(false)
-    expect(chatSpaceResumeVersion(state, '12')).toBeUndefined()
-    expect(chatSpaceResumeVersion(state, '01')).toBeUndefined()
-    reduceTreeMessage(state, {
-      type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot',
-      cursor: '13', data: { groups: [], sessions: [], treeVersion: '13' },
-    }, () => true)
-    expect(state.recovering).toBe(false)
-    expect(chatSpaceResumeVersion(state, '13')).toBe('13')
-    expect(chatSpaceResumeVersion(state, '13.0')).toBeUndefined()
+  it('can restart the same tree after a failed subscribe or server resync', () => {
+    const send = vi.fn().mockReturnValue(true)
+    const registry = new SubscriptionRegistry(send, () => true)
+    registry.subscribe(CHAT_SPACE_TREE_A, {})
+    send.mockClear().mockReturnValueOnce(true).mockReturnValueOnce(false)
+    registry.restartResource(CHAT_SPACE_TREE_A)
+    registry.restartResource(CHAT_SPACE_TREE_A)
+    expect(send.mock.calls.map(([message]) => message.type)).toEqual(['unsubscribe', 'subscribe', 'unsubscribe', 'subscribe'])
+    registry.handleMessage({ type: 'resync', resource: CHAT_SPACE_TREE_A, subscriptionId: send.mock.calls[3]?.[0].subscriptionId })
+    registry.restartResource(CHAT_SPACE_TREE_A)
+    expect(send).toHaveBeenCalledTimes(6)
+    expect(send.mock.calls[5]?.[0]).toMatchObject({ type: 'subscribe', resource: CHAT_SPACE_TREE_A })
+    expect(send.mock.calls[5]?.[0].subscriptionId).not.toEqual(send.mock.calls[3]?.[0].subscriptionId)
   })
+
 })
 
 describe('PendingRequestLifecycle', () => {

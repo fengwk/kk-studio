@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryDTO;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** 已授权 Thread 与历史模型输出的只读请求摘要。 */
 @RestController
@@ -34,7 +33,8 @@ public class HarnessRequestSummaryController {
   @GetMapping("/threads/{threadId}/request-summary")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public HarnessRequestSummaryDTO getThreadRequestSummary(
-      @PathVariable UUID threadId, StudioPrincipal principal) {
+      @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
     visibility.requireThread(principal, threadId);
     return requestSummaryService.getThreadRequestSummary(principal.userId(), threadId);
   }
@@ -42,7 +42,11 @@ public class HarnessRequestSummaryController {
   @GetMapping("/sessions/{sessionId}/entries/{entryId}/provider-request")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public HarnessProviderRequestPreviewDTO getProviderRequest(
-      @PathVariable UUID sessionId, @PathVariable UUID entryId, StudioPrincipal principal) {
+      @PathVariable("sessionId") String sessionIdText,
+      @PathVariable("entryId") String entryIdText,
+      StudioPrincipal principal) {
+    Long sessionId = HarnessRuntimeRequestMapper.parseId(sessionIdText, "sessionId");
+    Long entryId = HarnessRuntimeRequestMapper.parseId(entryIdText, "entryId");
     visibility.requireSession(principal, sessionId);
     return requestSummaryService.previewHistorical(principal.userId(), sessionId, entryId);
   }

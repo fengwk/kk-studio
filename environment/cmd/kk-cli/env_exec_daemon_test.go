@@ -16,16 +16,17 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
 // Cancellation after the peer admits the inner exec OPEN releases the session without asking for status or exit evidence.
 func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	targetData := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
+	targetData := json.RawMessage(`{"operationId":"9007199254740993","target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
 	var requests []executionipc.Request
 	relayOpened := false
 	type relayPair struct {
@@ -43,7 +44,7 @@ func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
 				return nil, nil, fmt.Errorf("unexpected second peer open")
 			}
 			relayOpened = true
-			if target.EnvironmentID != targetID || target.DaemonInstanceID != "daemon-instance" || target.PublicKey != "peer-key" || target.P2P == nil {
+			if target.EnvironmentID != 333 || target.DaemonInstanceID != "daemon-instance" || target.PublicKey != "peer-key" || target.P2P == nil {
 				return nil, nil, fmt.Errorf("peer target = %+v, want environment %q", target, targetID)
 			}
 			left, right := net.Pipe()
@@ -82,7 +83,7 @@ func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
 	resultCh := make(chan executionResult, 1)
 	stdout := make(chan []byte, 1)
 	go func() {
-		result, err := d.execute(ctx, executionipc.Identity{ExecutionID: "source", ControlID: "turn"}, executionipc.ExecRequest{
+		result, err := d.execute(ctx, executionipc.Identity{ExecutionID: 11, ControlID: 12}, executionipc.ExecRequest{
 			Target: targetID, Workdir: "/workspace", Argv: []string{"sleep", "60"},
 		}, execDaemonTestWriter(stdout), io.Discard)
 		resultCh <- executionResult{result: result, err: err}
@@ -163,14 +164,14 @@ func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
 		t.Fatalf("source execution requests = %#v; want only the initial exec start target request, with no follow-up status, exit, or relocation request", requests)
 	}
 	request := requests[0]
-	if request.Operation != executionipc.EnvExec || len(request.Args) != 4 || request.Args[0] != "start" || request.Args[1] != endToEndOpen.GetReference() || request.Args[2] != targetID {
+	if request.Operation != executionipc.EnvExec || len(request.Args) != 4 || request.Args[0] != "start" || !uuid.Canonical(request.Args[1]) || endToEndOpen.GetReference() != "9007199254740993" || request.Args[2] != targetID {
 		t.Fatalf("source execution request = %#v; want initial start only", request)
 	}
 }
 
 // Real Mux target messages and status receipts must retain their meaning through HTTP IPC to the CLI.
 func TestEnvExecPreservesTargetOutcome(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	for _, test := range []struct {
 		name  string
 		state protocol.ExecOutcome_State
@@ -193,11 +194,11 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 				forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 					switch request.Args[0] {
 					case "start":
-						operations <- request.Args[1]
-						return json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
+						operations <- "9007199254740993"
+						return json.RawMessage(`{"operationId":"9007199254740993","target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
 					case "status":
 						if test.cut {
-							return json.Marshal(envOutcome{Status: test.state.String()})
+							return json.Marshal(envOutcome{OperationID: "9007199254740993", Status: test.state.String()})
 						}
 					}
 					return nil, fmt.Errorf("unexpected exec control request %v", request.Args)
@@ -217,7 +218,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 				},
 			}
 			registry := new(executionipc.Registry)
-			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
+			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 11, ControlID: 12, CWD: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +233,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 			}()
 			t.Setenv(executionipc.AddressEnv, ipc.Addr())
 			t.Setenv(executionipc.HandleEnv, handle)
-			err = runEnvExec(ctx, []string{"--env", targetID, "--workdir", "/workspace", "--", "command"}, io.Discard, io.Discard)
+			err = streamEnvExec(ctx, executionipc.ExecRequest{Target: targetID, Workdir: "/workspace", Argv: []string{"command"}}, io.Discard, io.Discard)
 			select {
 			case peerErr := <-peerDone:
 				if peerErr != nil {
@@ -259,18 +260,18 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 }
 
 func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	var calls []executionipc.Request
 	d := execDaemon{
 		forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 			calls = append(calls, request)
-			return json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
+			return json.RawMessage(`{"operationId":"9007199254740993","target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
 		},
 		openPeer: func(context.Context, transport.PeerTarget) (*mux.Session, func(), error) {
 			return nil, nil, executionipc.ErrUnavailable
 		},
 	}
-	result, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn"}, executionipc.ExecRequest{
+	result, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: 11, ControlID: 12}, executionipc.ExecRequest{
 		Target: targetID, Workdir: "/workspace", Argv: []string{"command"},
 	}, io.Discard, io.Discard)
 	if !errors.Is(err, executionipc.ErrUnavailable) {
@@ -279,13 +280,13 @@ func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
 	if result.OperationID != "" {
 		t.Fatalf("unavailable exec returned an operation result: %+v", result)
 	}
-	if len(calls) != 1 || len(calls[0].Args) == 0 || calls[0].Args[0] != "start" {
-		t.Fatalf("exec control requests = %#v; want only the initial start request", calls)
+	if len(calls) != 2 || calls[1].Args[0] != "not-started" || calls[1].Args[1] != "9007199254740993" || len(calls[0].Args) == 0 || calls[0].Args[0] != "start" {
+		t.Fatalf("exec control requests = %#v; want start then non-start evidence", calls)
 	}
 }
 
 func TestExecDaemonRejectsInvalidExecStartBeforeOpeningPeer(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	for _, tc := range []struct {
 		name string
 		argv []string
@@ -307,7 +308,7 @@ func TestExecDaemonRejectsInvalidExecStartBeforeOpeningPeer(t *testing.T) {
 					return nil, nil, errors.New("unexpected openPeer")
 				},
 			}
-			_, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn"}, executionipc.ExecRequest{
+			_, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: 11, ControlID: 12}, executionipc.ExecRequest{
 				Target: targetID, Workdir: "/workspace", Argv: tc.argv,
 			}, io.Discard, io.Discard)
 			if !errors.Is(err, executionipc.ErrInvalidArguments) {

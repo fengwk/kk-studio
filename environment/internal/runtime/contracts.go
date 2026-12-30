@@ -28,9 +28,10 @@ type CapabilityCall struct {
 // ImageInputTier is the image scaling tier carried by each INVOKE; it selects the box that
 // local images are scaled into before they leave the daemon.
 type ExecutionIdentity struct {
-	ExecutionID string
-	ControlID   string
-	CWD         string
+	ExecutionID      int64
+	ControlID        int64
+	EnvironmentOwner bool
+	CWD              string
 }
 
 type ImageInputTier string
@@ -55,7 +56,7 @@ type ResultContent struct {
 	Bytes     []byte
 	MediaType string
 	Name      *string
-	UploadID  string
+	UploadID  int64
 	Size      int64
 	SHA256    string
 	Preview   string

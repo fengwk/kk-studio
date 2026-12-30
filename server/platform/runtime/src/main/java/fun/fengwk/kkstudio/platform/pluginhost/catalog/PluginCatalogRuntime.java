@@ -1,9 +1,13 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
@@ -15,7 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
 /** Owns the node's bounded, versioned instances. */
@@ -34,7 +37,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
 
   @FunctionalInterface
   public interface Contexts {
-    PluginContext create(UUID ownerUserId, Plugin plugin, PluginConfig config);
+    PluginContext create(Long ownerUserId, Plugin plugin, PluginConfig config);
   }
 
   public PluginCatalogRuntime(
@@ -56,7 +59,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
   }
 
   /** Lease all of the actor's installed plugins for tool discovery. */
-  public Lease acquire(UUID ownerUserId) {
+  public Lease acquire(Long ownerUserId) {
     requireOpen();
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     var entries = new ArrayList<Entry>();
@@ -74,7 +77,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
   }
 
   /** Lease exactly one of the actor's plugins. No other plugin gains access to this context. */
-  public Lease acquire(UUID ownerUserId, String pluginId) {
+  public Lease acquire(Long ownerUserId, String pluginId) {
     requireOpen();
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
@@ -82,7 +85,34 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     return new Lease(entry.snapshot, List.of(entry));
   }
 
-  private Entry acquireEntry(UUID ownerUserId, Plugin plugin) {
+  /** Recheck both configuration and credentials immediately before an MCP operation. */
+  public void requireMcpAccess(Long ownerUserId, PluginCatalogSnapshot.ConfiguredPlugin applied) {
+    String pluginId = applied.descriptor().pluginId();
+    Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
+    var currentConfig = readConfig(new Key(ownerUserId, pluginId), plugin);
+    var resolved =
+        new PluginConfig(
+            currentConfig.revision(),
+            plugin.configurationSchema().resolveValues(currentConfig.valuesJson()));
+    if (!applied.config().equals(resolved)) {
+      throw configurationChanged();
+    }
+    var auth = plugin.authenticationSpec();
+    if (!(auth instanceof PluginAuthSpec.None)) {
+      var credential = applied.credentials().resolve();
+      if (auth instanceof PluginAuthSpec.StaticKey key
+          && JsonValues.readTree(credential.payloadJson())
+              .path(key.secretField())
+              .asString("")
+              .isBlank()) {
+        throw new PluginCredentialUnavailableException(
+            PluginCredentialUnavailableReason.NOT_CONNECTED,
+            "configured plugin credential is missing");
+      }
+    }
+  }
+
+  private Entry acquireEntry(Long ownerUserId, Plugin plugin) {
     String pluginId = plugin.descriptor().pluginId();
     Key key = new Key(ownerUserId, pluginId);
     PluginConfig desired = readConfig(key, plugin);
@@ -313,7 +343,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     closeSnapshots(closing);
   }
 
-  private record Key(UUID ownerUserId, String pluginId) {}
+  private record Key(Long ownerUserId, String pluginId) {}
 
   private static final class Entry {
     private final PluginConfig config;

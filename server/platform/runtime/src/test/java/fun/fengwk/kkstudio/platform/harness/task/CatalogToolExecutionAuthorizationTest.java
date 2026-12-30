@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,22 +23,21 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Tool execution rechecks the current Agent without resolving its model. */
 class CatalogToolExecutionAuthorizationTest {
 
-  private static final UUID AGENT_ID = UUID.randomUUID();
-  private static final UUID OWNER_ID = UUID.randomUUID();
-  private static final UUID ENVIRONMENT_ID = UUID.randomUUID();
-  private static final UUID OTHER_ENVIRONMENT_ID = UUID.randomUUID();
+  private static final Long AGENT_ID = nextTestId();
+  private static final Long OWNER_ID = nextTestId();
+  private static final Long ENVIRONMENT_ID = nextTestId();
+  private static final Long OTHER_ENVIRONMENT_ID = nextTestId();
   private static final TurnIdentity IDENTITY =
       new TurnIdentity(
-          UUID.randomUUID(),
+          nextTestId(),
           OWNER_ID,
-          new UUID(0L, 999L),
+          Long.valueOf(999L),
           new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
-          new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
+          new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), "/work"),
           List.of(),
           0);
 
@@ -52,7 +52,7 @@ class CatalogToolExecutionAuthorizationTest {
                 List.of("shell", "task"),
                 List.of(
                     new AgentRuntime.SubagentRuntime(
-                        UUID.randomUUID(), "worker", "worker", ENVIRONMENT_ID))));
+                        nextTestId(), "worker", "worker", ENVIRONMENT_ID))));
 
     assertEquals(Optional.empty(), authorization.check(IDENTITY, request("shell")));
     assertEquals(Optional.empty(), authorization.check(IDENTITY, request("job_list")));
@@ -80,7 +80,7 @@ class CatalogToolExecutionAuthorizationTest {
     assertEquals(
         "TOOL_NOT_ALLOWED", authorization.check(IDENTITY, request("task")).orElseThrow().kind());
 
-    UUID worker = UUID.randomUUID();
+    Long worker = nextTestId();
     when(reader.readCurrentAgent(AGENT_ID, OWNER_ID))
         .thenReturn(
             runtime(

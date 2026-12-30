@@ -15,8 +15,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
-import java.util.UUID;
-
 /**
  * Shares and membership may change during the host round trip. Do not hold a transaction while
  * waiting.
@@ -34,8 +32,8 @@ public class ChatSpaceDirectoryBrowserController {
   @PostMapping("/api/chat-spaces/{spaceId}/environments/{environmentId}/directories")
   public ResponseEntity<HostDirectoryPage> directories(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID environmentId,
+      @PathVariable Long spaceId,
+      @PathVariable Long environmentId,
       @RequestBody HostDirectoryQuery query) {
     requireAccess(actor.userId(), spaceId, environmentId);
     var stamp =
@@ -48,7 +46,7 @@ public class ChatSpaceDirectoryBrowserController {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(page);
   }
 
-  private void requireAccess(UUID user, UUID space, UUID environment) {
+  private void requireAccess(Long user, Long space, Long environment) {
     if (!access.canUseEnv(user, environment, space)) {
       throw DomainException.notFound("environment", "Environment not available in this space");
     }

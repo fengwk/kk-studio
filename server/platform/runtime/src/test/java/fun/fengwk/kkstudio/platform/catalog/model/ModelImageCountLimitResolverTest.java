@@ -8,16 +8,16 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 
 import java.util.List;
-import java.util.UUID;
 
 class ModelImageCountLimitResolverTest {
 
-  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID PROVIDER_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final Long OWNER = TestIds.id(1);
+  private static final Long PROVIDER_ID = TestIds.id(3);
 
   private final ProviderRepository providers = mock(ProviderRepository.class);
   private final ModelRepository models = mock(ModelRepository.class);
@@ -40,7 +40,7 @@ class ModelImageCountLimitResolverTest {
         resolver.resolve(
             OWNER,
             Model.builder()
-                .id(UUID.fromString("00000000-0000-0000-0000-000000000021"))
+                .id(TestIds.id(21))
                 .ownerUserId(OWNER)
                 .name("vision-model")
                 .kind(ModelKind.MODEL)
@@ -51,8 +51,8 @@ class ModelImageCountLimitResolverTest {
 
   @Test
   void takesStrictestKnownLimitAcrossGroupMembers() {
-    UUID groupId = UUID.fromString("00000000-0000-0000-0000-000000000010");
-    UUID providerB = UUID.fromString("00000000-0000-0000-0000-000000000013");
+    Long groupId = TestIds.id(10);
+    Long providerB = TestIds.id(13);
     when(providers.getById(OWNER, PROVIDER_ID))
         .thenReturn(
             Provider.builder()

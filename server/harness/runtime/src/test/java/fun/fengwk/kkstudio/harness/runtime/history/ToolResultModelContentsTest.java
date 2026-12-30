@@ -17,10 +17,10 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * {@link ToolResultModelContents} 的纯运行时派生契约测试。
@@ -307,14 +307,14 @@ class ToolResultModelContentsTest {
 
   private static Entry toolEntry(ToolResultMessageContent result) {
     return new Entry(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
+        TestIds.id(25001L),
+        TestIds.id(25002L),
+        TestIds.id(25003L),
         new MessagePayload(
             new AgentMessage(AgentMessageRole.TOOL, List.of(result)),
             null,
             new ToolResultMetadata(
-                UUID.randomUUID(), UUID.randomUUID(), 0, ToolResultStatus.SUCCEEDED, null, null)),
+                TestIds.id(25004L), TestIds.id(25005L), 0, ToolResultStatus.SUCCEEDED, null, null)),
         Instant.parse("2026-01-01T00:00:00Z"));
   }
 }

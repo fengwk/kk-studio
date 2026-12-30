@@ -15,6 +15,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.toolInvocation;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -33,7 +34,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** 内存 Gateway 与 Store 契约：冷却共享核心快照，model invocation 在语义校验前按原顺序检查行锁。 */
 class InMemoryBuiltinHarnessStoreContractTest {
@@ -55,12 +55,12 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void groupCooldownKeyDistinguishesFieldTuplesThatWouldCollideWhenConcatenated() {
     store.setNow(T0);
-    String groupName = "group";
+    Long groupName = id(201);
     long groupVersion = 1L;
     inTransaction(store, tx -> gateway.setGroupVersion(tx, groupName, groupVersion));
-    String firstMember = "model:2";
+    Long firstMember = id(213);
     String firstVariant = "v";
-    String secondMember = "model";
+    Long secondMember = id(102);
     String secondVariant = "2:v";
 
     // typed key 下 freeze A 不得让 B 冷却（避免 key 拼接冲突）。
@@ -87,12 +87,12 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void cooldownGuardRejectsUseAfterItsTransactionEnds() {
     store.setNow(T0);
-    inTransaction(store, tx -> gateway.setGroupVersion(tx, "group", 7L));
+    inTransaction(store, tx -> gateway.setGroupVersion(tx, id(201), 7L));
     ModelGroupCooldowns.Guard[] escaped = new ModelGroupCooldowns.Guard[1];
 
     store.transaction(
         tx -> {
-          escaped[0] = cooldowns(tx).lock("group", 7L, "model", "v1").orElseThrow();
+          escaped[0] = cooldowns(tx).lock(id(201), 7L, id(102), "v1").orElseThrow();
           return null;
         });
 
@@ -102,11 +102,11 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void groupCooldownChangesRollBackWithTheSharedCoreSnapshot() {
     store.setNow(T0);
-    String groupName = "group";
+    Long groupName = id(201);
     long groupVersion = 7L;
     inTransaction(store, tx -> gateway.setGroupVersion(tx, groupName, groupVersion));
-    freeze(groupName, groupVersion, "model-a", "v1", T1);
-    freeze(groupName, groupVersion, "model-b", "v1", T2);
+    freeze(groupName, groupVersion, id(211), "v1", T1);
+    freeze(groupName, groupVersion, id(212), "v1", T2);
 
     RuntimeException failure = new IllegalStateException("rollback");
     assertSame(
@@ -117,11 +117,11 @@ class InMemoryBuiltinHarnessStoreContractTest {
                 store.transaction(
                     tx -> {
                       cooldowns(tx)
-                          .lock(groupName, groupVersion, "model-a", "v1")
+                          .lock(groupName, groupVersion, id(211), "v1")
                           .orElseThrow()
                           .freeze(T4);
                       cooldowns(tx)
-                          .lock(groupName, groupVersion, "model-b", "v1")
+                          .lock(groupName, groupVersion, id(212), "v1")
                           .orElseThrow()
                           .freeze(T5);
                       throw failure;
@@ -129,32 +129,32 @@ class InMemoryBuiltinHarnessStoreContractTest {
 
     // 回滚后保留原 deadline：T2 之后两者都已过期，而不是被失败事务延长到 T4 / T5。
     store.setNow(T2.plusMillis(500));
-    assertFalse(cooling(groupName, groupVersion, "model-a", "v1"));
-    assertFalse(cooling(groupName, groupVersion, "model-b", "v1"));
+    assertFalse(cooling(groupName, groupVersion, id(211), "v1"));
+    assertFalse(cooling(groupName, groupVersion, id(212), "v1"));
   }
 
   /** 切换目录版本后，先前版本的结果不能冻结新版本，且版本变化自身也随事务回滚。 */
   @Test
   void staleCooldownWritesAreRejectedAfterGroupVersionChanges() {
     store.setNow(T0);
-    inTransaction(store, tx -> gateway.setGroupVersion(tx, "group", 7L));
-    freeze("group", 7L, "model", "v1", T2);
+    inTransaction(store, tx -> gateway.setGroupVersion(tx, id(201), 7L));
+    freeze(id(201), 7L, id(102), "v1", T2);
     assertThrows(
         IllegalStateException.class,
         () ->
             store.transaction(
                 tx -> {
-                  gateway.setGroupVersion(tx, "group", 8L);
+                  gateway.setGroupVersion(tx, id(201), 8L);
                   throw new IllegalStateException("rollback");
                 }));
-    assertTrue(cooling("group", 7L, "model", "v1"));
-    inTransaction(store, tx -> gateway.setGroupVersion(tx, "group", 8L));
-    freeze("group", 7L, "model", "v1", T5);
-    assertFalse(cooling("group", 8L, "model", "v1"));
-    freeze("group", 8L, "model", "v1", T3);
-    freeze("group", 8L, "model", "v1", T1);
+    assertTrue(cooling(id(201), 7L, id(102), "v1"));
+    inTransaction(store, tx -> gateway.setGroupVersion(tx, id(201), 8L));
+    freeze(id(201), 7L, id(102), "v1", T5);
+    assertFalse(cooling(id(201), 8L, id(102), "v1"));
+    freeze(id(201), 8L, id(102), "v1", T3);
+    freeze(id(201), 8L, id(102), "v1", T1);
     store.setNow(T2);
-    assertTrue(cooling("group", 8L, "model", "v1"));
+    assertTrue(cooling(id(201), 8L, id(102), "v1"));
   }
 
   @Test
@@ -186,7 +186,7 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void updateModelInvocationChecksModelLockBeforeExistence() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID missingModelId = TestIds.id(999);
+    Long missingModelId = TestIds.id(999);
     ModelInvocation invocation =
         modelInvocation(
             missingModelId,
@@ -213,12 +213,12 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void deleteModelInvocationChecksModelLockBeforeChildScan() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(store, baseline.sessionId(), userEntryId, assistantPayload("call-1"));
-    UUID modelId = TestIds.id(1);
+    Long modelId = TestIds.id(1);
     inTransaction(
         store,
         tx -> {
@@ -329,9 +329,9 @@ class InMemoryBuiltinHarnessStoreContractTest {
   }
 
   private void freeze(
-      String groupName,
+      Long groupName,
       long groupVersion,
-      String memberModelName,
+      Long memberModelName,
       String memberVariant,
       Instant cooldownUntil) {
     inTransaction(
@@ -344,7 +344,7 @@ class InMemoryBuiltinHarnessStoreContractTest {
   }
 
   private boolean cooling(
-      String groupName, long groupVersion, String memberModelName, String memberVariant) {
+      Long groupName, long groupVersion, Long memberModelName, String memberVariant) {
     return store.transaction(
         tx -> cooldowns(tx).isCooling(groupName, groupVersion, memberModelName, memberVariant));
   }

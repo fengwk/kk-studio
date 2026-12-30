@@ -83,7 +83,7 @@ class DurableWorkStoreIntegrationTest {
   /** 重复请求递增 wakeVersion 并把未来 due 拉回数据库此刻；不同 target type 互不可见。 */
   @Test
   void requestMergesWakesAndPullsDueForward() {
-    UUID id = UUID.randomUUID();
+    Long id = 1001L;
     DurableWork first = issues.request(id);
     jdbc.sql(
             "update durable_work set available_at = statement_timestamp() + interval '5 minutes'"
@@ -102,7 +102,7 @@ class DurableWorkStoreIntegrationTest {
   /** 相对延迟 wake 的 due 使用数据库时钟。 */
   @Test
   void delayedRequestUsesDatabaseClock() {
-    UUID id = UUID.randomUUID();
+    Long id = 1002L;
     Duration delay = Duration.ofMinutes(10);
     Instant databaseTimeBefore =
         jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();
@@ -118,11 +118,11 @@ class DurableWorkStoreIntegrationTest {
   /** 已到期行只能被一个 worker 领取；租约有效期间新 wake 不影响所有权，续租按数据库时间延长。 */
   @Test
   void claimHonoursLeasesAndOrdersByDue() {
-    UUID first = UUID.randomUUID();
-    UUID second = UUID.randomUUID();
+    Long first = 1003L;
+    Long second = 1004L;
     issues.request(first);
     issues.request(second);
-    jobs.request(UUID.randomUUID());
+    jobs.request(9007199254740992L);
 
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     assertEquals(first, claim.targetId());
@@ -140,7 +140,7 @@ class DurableWorkStoreIntegrationTest {
   /** 完成匹配当前 wake 时删除；处理期间到达的新 wake 让行释放租约并立即可再领取。 */
   @Test
   void completeDeletesOrReleasesForANewerWake() {
-    UUID id = UUID.randomUUID();
+    Long id = 1005L;
     issues.request(id);
     WorkClaim stale = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     issues.request(id);
@@ -159,14 +159,14 @@ class DurableWorkStoreIntegrationTest {
   /** 重排按版本决定新 due：版本未变延后，有新 wake 时保留更早的 due；丢失所有权时明确拒绝。 */
   @Test
   void rescheduleDefersOrKeepsTheNewerWake() {
-    UUID id = UUID.randomUUID();
+    Long id = 1006L;
     issues.request(id);
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     issues.reschedule(claim, Duration.ofMinutes(10));
     assertTrue(issues.claimNext(UUID.randomUUID(), LEASE).isEmpty());
     assertThrows(IllegalArgumentException.class, () -> issues.reschedule(claim, Duration.ZERO));
 
-    UUID woken = UUID.randomUUID();
+    Long woken = 1007L;
     issues.request(woken);
     WorkClaim busy = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     DurableWork wake = issues.request(woken);
@@ -177,8 +177,8 @@ class DurableWorkStoreIntegrationTest {
   /** A reclaimed lease fences rescheduling and rolls back earlier writes. */
   @Test
   void rescheduleFencesAndRollsBackTheOldOwner() {
-    UUID id = UUID.randomUUID();
-    UUID sideEffect = UUID.randomUUID();
+    Long id = 1008L;
+    Long sideEffect = 1009L;
     Instant due = Instant.parse("2024-01-01T00:00:00.123Z");
     assertEquals(due, issues.requestAt(id, due).availableAt());
     WorkClaim old = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
@@ -215,7 +215,7 @@ class DurableWorkStoreIntegrationTest {
   /** 过期租约可被他人重新领取，旧 claim 随即失去全部写权限。 */
   @Test
   void expiredLeaseIsReclaimedAndFencesTheOldOwner() {
-    UUID id = UUID.randomUUID();
+    Long id = 1010L;
     issues.request(id);
     WorkClaim old = issues.claimNext(UUID.randomUUID(), Duration.ofMillis(1)).orElseThrow();
     jdbc.sql("select pg_sleep(0.01)").query(String.class).list();
@@ -231,7 +231,7 @@ class DurableWorkStoreIntegrationTest {
   /** 第二连接持锁跨过有效期后，续租、事务内锁定、完成与释放都必须拒绝旧 claim。 */
   @Test
   void ownershipOperationsRejectClaimWhenLockWaitCrossesLeaseExpiry() throws Exception {
-    UUID renewId = UUID.randomUUID();
+    Long renewId = 1011L;
     issues.request(renewId);
     WorkClaim renewClaim = issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
     runWithLockedClaim(
@@ -243,7 +243,7 @@ class DurableWorkStoreIntegrationTest {
         true);
     issues.delete(renewId);
 
-    UUID lockId = UUID.randomUUID();
+    Long lockId = 1012L;
     issues.request(lockId);
     WorkClaim lockClaim = issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
     AtomicBoolean lockedCallbackCalled = new AtomicBoolean();
@@ -266,7 +266,7 @@ class DurableWorkStoreIntegrationTest {
             .value());
     issues.delete(lockId);
 
-    UUID completeId = UUID.randomUUID();
+    Long completeId = 1013L;
     issues.request(completeId);
     WorkClaim completeClaim =
         issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
@@ -276,7 +276,7 @@ class DurableWorkStoreIntegrationTest {
         true);
     issues.delete(completeId);
 
-    UUID releaseId = UUID.randomUUID();
+    Long releaseId = 1014L;
     issues.request(releaseId);
     WorkClaim releaseClaim =
         issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
@@ -287,7 +287,7 @@ class DurableWorkStoreIntegrationTest {
   /** 续租确实等待短暂行锁后，以解锁后的数据库时间计算完整的新租期。 */
   @Test
   void renewalDeadlineStartsAtDatabaseTimeAfterLockWait() throws Exception {
-    UUID id = UUID.randomUUID();
+    Long id = 1015L;
     issues.request(id);
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(30)).orElseThrow();
     Duration renewalLease = Duration.ofMinutes(2);
@@ -306,7 +306,7 @@ class DurableWorkStoreIntegrationTest {
   /** 释放租约使 Work 立即可被他人领取，且不改变 wakeVersion；失权时返回 false。 */
   @Test
   void releaseMakesWorkImmediatelyClaimableAndRejectsStaleClaims() {
-    UUID id = UUID.randomUUID();
+    Long id = 1016L;
     issues.request(id);
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     assertEquals(1L, claim.claimedWakeVersion());
@@ -320,7 +320,7 @@ class DurableWorkStoreIntegrationTest {
     assertFalse(
         issues.release(
             new WorkClaim(
-                UUID.randomUUID(),
+                9007199254740992L,
                 claim.claimedWakeVersion(),
                 UUID.randomUUID(),
                 claim.leaseUntil())));
@@ -349,7 +349,7 @@ class DurableWorkStoreIntegrationTest {
   /** SCHEDULE 释放只清 claim；它精确拒绝旧 token、旧 wakeVersion 与过期租约。 */
   @Test
   void scheduleReleasePreservesDueAndRequiresExactClaim() {
-    UUID id = UUID.randomUUID();
+    Long id = 1017L;
     schedules.request(id);
     jdbc.sql(
             "update durable_work set available_at = statement_timestamp() - interval '5 minutes'"
@@ -404,7 +404,7 @@ class DurableWorkStoreIntegrationTest {
   /** 行锁 API 必须显式加入外层事务，且不接受错误或过期 token。 */
   @Test
   void lockRequiresTransactionAndRejectsWrongOrExpiredOwner() {
-    UUID id = UUID.randomUUID();
+    Long id = 1018L;
     issues.request(id);
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     assertThrows(IllegalStateException.class, () -> issues.lock(id));
@@ -431,7 +431,7 @@ class DurableWorkStoreIntegrationTest {
   /** 独立连接 NOWAIT 证明锁真实存在且持续至提交；竞争 claim 使用 SKIP LOCKED 返回空。 */
   @Test
   void lockHoldsRowUntilTransactionCompletes() throws SQLException {
-    UUID id = UUID.randomUUID();
+    Long id = 1019L;
     issues.request(id);
     WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     try (Connection competitor =
@@ -466,14 +466,14 @@ class DurableWorkStoreIntegrationTest {
 
   @Test
   void claimSkipsLockedPrefixAndLocksOnlyTheGlobalWinner() {
-    UUID first = UUID.randomUUID();
-    UUID second = UUID.randomUUID();
-    ServiceableRoutes routes = () -> new UUID[] {second, first};
-    UUID blocked = new UUID(0, 1);
-    UUID blockedAgain = new UUID(0, 2);
-    UUID winner = new UUID(0, 3);
-    UUID unbound = new UUID(0, 4);
-    UUID other = new UUID(0, 5);
+    Long first = 1020L;
+    Long second = 1021L;
+    ServiceableRoutes routes = () -> new Long[] {second, first};
+    Long blocked = 1L;
+    Long blockedAgain = 2L;
+    Long winner = 3L;
+    Long unbound = 4L;
+    Long other = 5L;
     jobs.request(blocked, first);
     jobs.request(blockedAgain, first);
     jobs.request(winner, first);
@@ -490,7 +490,7 @@ class DurableWorkStoreIntegrationTest {
             ignored -> {
               probe
                   .sql("select target_id from durable_work order by target_id limit 2 for update")
-                  .query(UUID.class)
+                  .query(Long.class)
                   .list();
               new TransactionTemplate(transactions)
                   .executeWithoutResult(
@@ -506,7 +506,7 @@ class DurableWorkStoreIntegrationTest {
                                 .sql(
                                     "select target_id from durable_work where target_id >= ? order by target_id for update skip locked")
                                 .param(winner)
-                                .query(UUID.class)
+                                .query(Long.class)
                                 .list());
                       });
             });
@@ -518,12 +518,12 @@ class DurableWorkStoreIntegrationTest {
   /** 路由只按事务内回调返回的可服务路由键集合过滤，不解释路由键含义也不读取平台表。 */
   @Test
   void claimUsesServiceableRoutesInTransaction() {
-    UUID routeKey = UUID.randomUUID();
-    UUID targetId = UUID.randomUUID();
+    Long routeKey = 1022L;
+    Long targetId = 1023L;
     tools.request(targetId, routeKey);
     assertTrue(tools.claimNext(UUID.randomUUID(), LEASE).isEmpty());
     assertTrue(
-        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {UUID.randomUUID()}).isEmpty());
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new Long[] {9007199254740992L}).isEmpty());
     WorkClaim claimed =
         tools
             .claimNext(
@@ -531,7 +531,7 @@ class DurableWorkStoreIntegrationTest {
                 LEASE,
                 () -> {
                   assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-                  return new UUID[] {routeKey};
+                  return new Long[] {routeKey};
                 })
             .orElseThrow();
     assertEquals(targetId, claimed.targetId());
@@ -541,18 +541,18 @@ class DurableWorkStoreIntegrationTest {
   /** 路由断线后旧租约过期不被无路由节点错领；工作中再次 wake 与路由键均保留，无路由排期不受影响。 */
   @Test
   void routeLossDuringLeaseDoesNotMisclaimOrSwallowWake() {
-    UUID routeKey = UUID.randomUUID();
-    UUID targetId = UUID.randomUUID();
-    UUID scheduleId = UUID.randomUUID();
+    Long routeKey = 1024L;
+    Long targetId = 1025L;
+    Long scheduleId = 1026L;
     tools.request(targetId, routeKey);
     schedules.request(scheduleId);
 
     WorkClaim first =
-        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {routeKey}).orElseThrow();
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new Long[] {routeKey}).orElseThrow();
     assertEquals(routeKey, first.routeKey());
     // 工作期间再次 wake，同时尝试改路由键被拒绝。
     tools.request(targetId);
-    assertThrows(IllegalArgumentException.class, () -> tools.request(targetId, UUID.randomUUID()));
+    assertThrows(IllegalArgumentException.class, () -> tools.request(targetId, 9007199254740992L));
 
     // 路由断线（可服务集合变空）：即使租约过期，无该路由的节点也不能领取带路由键任务；无路由排期仍可认领。
     jdbc.sql(
@@ -560,7 +560,7 @@ class DurableWorkStoreIntegrationTest {
                 + " where target_kind = 'TOOL' and target_id = :id")
         .param("id", targetId)
         .update();
-    ServiceableRoutes disconnected = () -> new UUID[0];
+    ServiceableRoutes disconnected = () -> new Long[0];
     assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, disconnected).isEmpty());
     WorkClaim scheduleClaim =
         schedules.claimNext(UUID.randomUUID(), LEASE, disconnected).orElseThrow();
@@ -569,7 +569,7 @@ class DurableWorkStoreIntegrationTest {
 
     // 路由恢复后新节点领到最新 wake（未吞唤醒）且路由键不变；旧持有者已失去租约所有权。
     WorkClaim reclaimed =
-        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {routeKey}).orElseThrow();
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new Long[] {routeKey}).orElseThrow();
     assertEquals(first.targetId(), reclaimed.targetId());
     assertEquals(2L, reclaimed.claimedWakeVersion());
     assertEquals(routeKey, reclaimed.routeKey());
@@ -580,14 +580,14 @@ class DurableWorkStoreIntegrationTest {
   @Test
   void queriesCheckRouteAssociationAcrossTargetTypes() {
     DurableWorkQueries queries = new DurableWorkQueries(jdbc);
-    UUID routeKey = UUID.randomUUID();
-    UUID issueId = UUID.randomUUID();
-    UUID toolId = UUID.randomUUID();
+    Long routeKey = 1027L;
+    Long issueId = 1028L;
+    Long toolId = 1029L;
     issues.request(issueId, routeKey);
     tools.request(toolId, routeKey);
 
     assertTrue(queries.existsByRouteKey(routeKey));
-    assertFalse(queries.existsByRouteKey(UUID.randomUUID()));
+    assertFalse(queries.existsByRouteKey(9007199254740992L));
     issues.delete(issueId);
     assertTrue(queries.existsByRouteKey(routeKey));
     tools.delete(toolId);
@@ -598,11 +598,11 @@ class DurableWorkStoreIntegrationTest {
   @Test
   void notifiesOnWritesThatLeaveOrCreateWork() throws SQLException {
     try (Connection listener = listen()) {
-      UUID id = UUID.randomUUID();
+      Long id = 1030L;
       issues.request(id);
       assertEquals(List.of("ISSUE"), notifications(listener));
 
-      issues.request(UUID.randomUUID());
+      issues.request(9007199254740992L);
       assertEquals(List.of("ISSUE"), notifications(listener));
 
       WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
@@ -625,7 +625,7 @@ class DurableWorkStoreIntegrationTest {
   /** 无外层事务时由 DurableWorkJdbc 开启短事务；加入调用方事务后回滚必须同时撤销行与提示。 */
   @Test
   void rollbackRestoresMailboxAndSuppressesNotification() throws SQLException {
-    UUID id = UUID.randomUUID();
+    Long id = 1031L;
     try (Connection listener = listen()) {
       assertThrows(
           IllegalStateException.class,
@@ -643,7 +643,7 @@ class DurableWorkStoreIntegrationTest {
 
   @Test
   void rejectsInvalidArguments() {
-    UUID id = UUID.randomUUID();
+    Long id = 1032L;
     assertThrows(IllegalArgumentException.class, () -> store(" ", jdbc));
     assertThrows(IllegalArgumentException.class, () -> store(null, jdbc));
     assertThrows(IllegalArgumentException.class, () -> store("custom", jdbc));
@@ -708,7 +708,7 @@ class DurableWorkStoreIntegrationTest {
     }
   }
 
-  private static Instant awaitOperationBlocked(Statement statement, int blockerPid, UUID targetId)
+  private static Instant awaitOperationBlocked(Statement statement, int blockerPid, Long targetId)
       throws SQLException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (System.nanoTime() < deadline) {

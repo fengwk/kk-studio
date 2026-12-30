@@ -17,7 +17,7 @@ import java.util.UUID;
 class RealtimePayloadBufferTest {
 
   private static final Instant NOW = Instant.parse("2026-10-01T00:00:00Z");
-  private static final UUID THREAD = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long THREAD = 1118481L;
 
   @Test
   void storesAndReadsCanonicalUnicodePayloadWithUtf8Counting() {

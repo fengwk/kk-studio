@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 import java.net.ProxySelector;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -89,7 +88,7 @@ class PluginCatalogWiringTest {
   }
 
   private static final String PLUGIN_ID = "wiring-plugin";
-  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long OWNER_USER_ID = 1L;
 
   /** 组合根只装配一个运行期所有者；空闲回收器绑在它上面，context 关闭即收敛。 */
   @Test
@@ -164,7 +163,7 @@ class PluginCatalogWiringTest {
               }
               assertEquals(0, requests.get());
               verify(credentials.store(), atLeastOnce())
-                  .scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class));
+                  .scope(any(Long.class), any(Plugin.class), any(PluginConfig.class));
               verifyNoMoreInteractions(credentials.store());
               verifyNoInteractions(credentials.access());
             });
@@ -173,7 +172,7 @@ class PluginCatalogWiringTest {
   private static CredentialFixture credentialFixture() {
     PluginCredentialStore store = mock(PluginCredentialStore.class);
     PluginCredentialAccess access = mock(PluginCredentialAccess.class);
-    when(store.scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class)))
+    when(store.scope(any(Long.class), any(Plugin.class), any(PluginConfig.class)))
         .thenReturn(access);
     return new CredentialFixture(store, access);
   }

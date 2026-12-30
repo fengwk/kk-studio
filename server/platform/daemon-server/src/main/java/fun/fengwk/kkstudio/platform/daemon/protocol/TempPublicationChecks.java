@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireInt64;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
@@ -18,7 +19,7 @@ final class TempPublicationChecks {
       var result = envelope.getTempPublicationResult();
       requireUuid(true, result.getRequestId(), "tempPublicationResult.requestId");
       if (result.hasReceiptId()) {
-        requireUuid(true, result.getReceiptId(), "tempPublicationResult.receiptId");
+        requirePositiveId(true, result.getReceiptId(), "tempPublicationResult.receiptId");
       }
       return;
     }

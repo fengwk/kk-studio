@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRo
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 /** 读取一次性配置同步快照；插件配置仅包含当前调用者已有的配置行。 */
 @AllArgsConstructor
@@ -40,7 +39,7 @@ public class ConfigSyncSnapshotReader {
    * <p>插件配置取自已安装插件的当前配置行，只含 pluginId、修订与普通值。
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ConfigSyncSnapshot read(UUID ownerUserId) {
+  public ConfigSyncSnapshot read(Long ownerUserId) {
     List<PluginConfigurationRow> plugins =
         pluginConfigurationRepository.findAll(ownerUserId).stream()
             .filter(row -> pluginRegistry.find(row.pluginId()).isPresent())

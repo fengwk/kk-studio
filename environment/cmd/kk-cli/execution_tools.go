@@ -15,43 +15,89 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Facade, storage *temp.Manager) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Service, storage *temp.Manager) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error
 		switch request.Operation {
 		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
-			text, err := servers.Query(ctx, request.Operation, request.Args)
+			if servers == nil {
+				return nil, executionipc.ErrUnavailable
+			}
+			args, ok := nativeLSPQueryOperands(request.Operation, request.Args)
+			if !ok {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			text, err := servers.Query(ctx, request.Operation, args)
 			if err != nil {
 				return nil, executionipc.Diagnostic(err.Error()) // Query writes its errors for the user.
 			}
 			return json.Marshal(text)
 		case executionipc.MCPCall, executionipc.MCPList:
-			result, err = mcp.Handle(ctx, request)
-		case executionipc.PluginCall:
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments
 			}
-			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks)
-		case executionipc.WorkspaceInspect, executionipc.WorkspaceCheckpoint, executionipc.WorkspaceDiff,
-			executionipc.SessionCreate, executionipc.ThreadBranch, executionipc.ThreadSend,
-			executionipc.ThreadStop, executionipc.ThreadWait:
-			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+			result, err = routeMCP(ctx, identity, request, forward, transfer, networks, mcp.HandleAuthorized)
+		case executionipc.ResourceDownload:
+			if len(request.Args) != 1 || !validLocalOperands(request.Operation, operands{subject: request.Args[0]}) {
 				return nil, executionipc.ErrInvalidArguments
 			}
-			result, err = forward(ctx, identity, request)
-		case executionipc.PluginList:
-			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+			// Studio streams the file back over the authenticated managed Temp relay.
+			return forward(ctx, identity, request)
+		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall:
+			if servers == nil {
+				return nil, executionipc.ErrUnavailable
+			}
+			if request.Operation == executionipc.LSPUninstall && !identity.EnvironmentOwner {
+				return nil, executionipc.ErrForbidden
+			}
+			if request.Operation == executionipc.LSPList {
+				if len(request.Args) != 0 {
+					return nil, executionipc.ErrInvalidArguments
+				}
+				items, err := servers.List(ctx)
+				if err != nil {
+					return nil, executionipc.Diagnostic(err.Error())
+				}
+				return json.Marshal(items)
+			}
+			if len(request.Args) != 1 || request.Args[0] == "" {
 				return nil, executionipc.ErrInvalidArguments
 			}
-			result, err = forward(ctx, identity, request)
+			var item lsp.ServerInfo
+			var changed bool
+			var err error
+			if request.Operation == executionipc.LSPInstall {
+				item, changed, err = servers.Install(ctx, request.Args[0])
+			} else {
+				item, changed, err = servers.Uninstall(ctx, request.Args[0])
+			}
+			if err != nil {
+				if errors.Is(err, lsp.ErrInUse) {
+					return nil, executionipc.Diagnostic(lsp.ErrInUse.Error())
+				}
+				if item.Reason != "" {
+					return nil, executionipc.Diagnostic("LSP server unavailable: " + item.Reason)
+				}
+				return nil, executionipc.Diagnostic("LSP server management failed")
+			}
+			return json.Marshal(struct {
+				Info    lsp.ServerInfo `json:"info"`
+				Changed bool           `json:"changed"`
+			}{item, changed})
 		default:
+			if _, studio := executionipc.StudioExecutionSyntax(string(request.Operation)); !studio {
+				return nil, executionipc.ErrUnavailable
+			}
+			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+				return nil, executionipc.ErrInvalidArguments
+			}
 			result, err = forward(ctx, identity, request)
 		}
-		if err != nil || (request.Operation != executionipc.MCPCall && request.Operation != executionipc.PluginCall) {
+		if err != nil || request.Operation != executionipc.MCPCall {
 			return result, err
 		}
-		if request.Operation == executionipc.PluginCall {
+		if personalMCP(request.Args[0]) {
 			result, err = downloadPluginResult(ctx, networks, storage, identity.CWD, result)
 			if err != nil {
 				return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
@@ -45,7 +44,7 @@ func testPool(t *testing.T, options PoolOptions) (*Pool, *fakeSupervisor, string
 	if err := os.WriteFile(file, []byte("package source\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	discovery, err := NewDiscovery([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
+	discovery, err := NewDiscovery([]ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

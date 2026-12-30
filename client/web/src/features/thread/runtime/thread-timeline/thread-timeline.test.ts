@@ -20,8 +20,8 @@ import type { HarnessActiveAssistantOutputDTO, HarnessGenerationFailureDTO, Harn
 import type { ToolInvocationStatus } from '@/shared/api/generated/contracts'
 import type { GenerationStatus } from '@/shared/api/generated/contracts'
 
-const MODEL_A = '11111111-1111-4111-8111-111111111111'
-const MODEL_B = '22222222-2222-4222-8222-222222222222'
+const MODEL_A = '286349917998447377'
+const MODEL_B = '572699835996894754'
 
 /**
  * 压缩卡的生命周期：卡片随 COMPACTION_START 出现，状态只由 ASSISTANT_ERROR、COMPACTION 与匹配的
@@ -1897,7 +1897,7 @@ describe('thread timeline', () => {
           result: {
             contents: [
               { type: 'text', text: 'listed files' },
-              { type: 'resource', uri: 'blob-upload:00000000-0000-4000-8000-000000000001', mediaType: 'text/plain', name: 'out.txt', size: 4, sha256: 'a'.repeat(64) },
+              { type: 'resource', uri: 'blob-upload:1', mediaType: 'text/plain', name: 'out.txt', size: 4, sha256: 'a'.repeat(64) },
             ],
             error: false,
           },

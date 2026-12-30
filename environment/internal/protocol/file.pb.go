@@ -108,8 +108,10 @@ type FileReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// SEND, RESULT, READ, READY, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy
 	// outcome.
-	Status        string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
-	ReceiptId     string `protobuf:"bytes,2,opt,name=receipt_id,json=receiptId,proto3" json:"receipt_id,omitempty"`
+	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	// Studio's temporary publication receipt, present only on a successful temp upload/status.
+	// Daemon-managed entry handles belong to FileReadGrant/TempPublication, not this reply.
+	ReceiptId     *int64 `protobuf:"varint,5,opt,name=receipt_id,json=receiptId,proto3,oneof" json:"receipt_id,omitempty"`
 	Size          *int64 `protobuf:"varint,3,opt,name=size,proto3,oneof" json:"size,omitempty"`
 	Sha256        string `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -153,11 +155,11 @@ func (x *FileReply) GetStatus() string {
 	return ""
 }
 
-func (x *FileReply) GetReceiptId() string {
-	if x != nil {
-		return x.ReceiptId
+func (x *FileReply) GetReceiptId() int64 {
+	if x != nil && x.ReceiptId != nil {
+		return *x.ReceiptId
 	}
-	return ""
+	return 0
 }
 
 func (x *FileReply) GetSize() int64 {
@@ -390,8 +392,8 @@ func (x *FileReadGrant) GetManagedEntryId() string {
 
 type FileCopyGrant struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
-	ExecutionId string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	ControlId   string                 `protobuf:"bytes,2,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
+	ExecutionId int64                  `protobuf:"varint,5,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
+	ControlId   int64                  `protobuf:"varint,6,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	// Absolute source path the peer may read.
 	ReadPath string `protobuf:"bytes,3,opt,name=read_path,json=readPath,proto3" json:"read_path,omitempty"`
 	// Absolute destination path the peer may write.
@@ -430,18 +432,18 @@ func (*FileCopyGrant) Descriptor() ([]byte, []int) {
 	return file_file_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *FileCopyGrant) GetExecutionId() string {
+func (x *FileCopyGrant) GetExecutionId() int64 {
 	if x != nil {
 		return x.ExecutionId
 	}
-	return ""
+	return 0
 }
 
-func (x *FileCopyGrant) GetControlId() string {
+func (x *FileCopyGrant) GetControlId() int64 {
 	if x != nil {
 		return x.ControlId
 	}
-	return ""
+	return 0
 }
 
 func (x *FileCopyGrant) GetReadPath() string {
@@ -508,8 +510,8 @@ func (*FileSkillGrant) Descriptor() ([]byte, []int) {
 // nothing and answers with FIN alone. An empty plan, in contrast, deletes every skill.
 type SkillPackage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Canonical lowercase UUID; also the directory name.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Positive KK Skill ID; its canonical decimal text is the directory name.
+	Id int64 `protobuf:"varint,5,opt,name=id,proto3" json:"id,omitempty"`
 	// Lowercase hex SHA-256 of the ZIP.
 	Sha256 string `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	// ZIP size in bytes, at most 17 MiB.
@@ -550,11 +552,11 @@ func (*SkillPackage) Descriptor() ([]byte, []int) {
 	return file_file_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *SkillPackage) GetId() string {
+func (x *SkillPackage) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *SkillPackage) GetSha256() string {
@@ -583,7 +585,7 @@ type SkillInventory struct {
 	Installed []*SkillPackage        `protobuf:"bytes,1,rep,name=installed,proto3" json:"installed,omitempty"`
 	// The skill that could not be installed or removed. An install failure ends the
 	// synchronization; the remaining packages are read and discarded.
-	FailedId string `protobuf:"bytes,2,opt,name=failed_id,json=failedId,proto3" json:"failed_id,omitempty"`
+	FailedId *int64 `protobuf:"varint,4,opt,name=failed_id,json=failedId,proto3,oneof" json:"failed_id,omitempty"`
 	// DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
 	// INSTALL_FAILED or REMOVE_FAILED.
 	ErrorCode     string `protobuf:"bytes,3,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
@@ -628,11 +630,11 @@ func (x *SkillInventory) GetInstalled() []*SkillPackage {
 	return nil
 }
 
-func (x *SkillInventory) GetFailedId() string {
-	if x != nil {
-		return x.FailedId
+func (x *SkillInventory) GetFailedId() int64 {
+	if x != nil && x.FailedId != nil {
+		return *x.FailedId
 	}
-	return ""
+	return 0
 }
 
 func (x *SkillInventory) GetErrorCode() string {
@@ -646,7 +648,7 @@ type SkillSyncPlan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Installed skills that may stay. Everything else under skills/ is deleted, generated files
 	// included, except the skills listed in install.
-	RetainIds []string `protobuf:"bytes,1,rep,name=retain_ids,json=retainIds,proto3" json:"retain_ids,omitempty"`
+	RetainIds []int64 `protobuf:"varint,3,rep,packed,name=retain_ids,json=retainIds,proto3" json:"retain_ids,omitempty"`
 	// Skills to install or replace.
 	Install       []*SkillPackage `protobuf:"bytes,2,rep,name=install,proto3" json:"install,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -683,7 +685,7 @@ func (*SkillSyncPlan) Descriptor() ([]byte, []int) {
 	return file_file_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *SkillSyncPlan) GetRetainIds() []string {
+func (x *SkillSyncPlan) GetRetainIds() []int64 {
 	if x != nil {
 		return x.RetainIds
 	}
@@ -810,7 +812,7 @@ type TempPublicationResult struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	// Absent when Studio denies registration or cannot complete it.
-	ReceiptId     *string `protobuf:"bytes,2,opt,name=receipt_id,json=receiptId,proto3,oneof" json:"receipt_id,omitempty"`
+	ReceiptId     *int64 `protobuf:"varint,3,opt,name=receipt_id,json=receiptId,proto3,oneof" json:"receipt_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -852,11 +854,11 @@ func (x *TempPublicationResult) GetRequestId() string {
 	return ""
 }
 
-func (x *TempPublicationResult) GetReceiptId() string {
+func (x *TempPublicationResult) GetReceiptId() int64 {
 	if x != nil && x.ReceiptId != nil {
 		return *x.ReceiptId
 	}
-	return ""
+	return 0
 }
 
 var File_file_proto protoreflect.FileDescriptor
@@ -872,14 +874,15 @@ const file_file_proto_rawDesc = "" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x17\n" +
 	"\x04size\x18\x04 \x01(\x03H\x00R\x04size\x88\x01\x01\x12\x16\n" +
 	"\x06sha256\x18\x05 \x01(\tR\x06sha256B\a\n" +
-	"\x05_size\"|\n" +
+	"\x05_size\"\x96\x01\n" +
 	"\tFileReply\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\"\n" +
 	"\n" +
-	"receipt_id\x18\x02 \x01(\tR\treceiptId\x12\x17\n" +
-	"\x04size\x18\x03 \x01(\x03H\x00R\x04size\x88\x01\x01\x12\x16\n" +
-	"\x06sha256\x18\x04 \x01(\tR\x06sha256B\a\n" +
-	"\x05_size\"\xae\x02\n" +
+	"receipt_id\x18\x05 \x01(\x03H\x00R\treceiptId\x88\x01\x01\x12\x17\n" +
+	"\x04size\x18\x03 \x01(\x03H\x01R\x04size\x88\x01\x01\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256B\r\n" +
+	"\v_receipt_idB\a\n" +
+	"\x05_sizeJ\x04\b\x02\x10\x03\"\xae\x02\n" +
 	"\x0fFileStreamGrant\x12G\n" +
 	"\x06upload\x18\x01 \x01(\v2-.kkstudio.environment.control.FileUploadGrantH\x00R\x06upload\x12A\n" +
 	"\x04read\x18\x02 \x01(\v2+.kkstudio.environment.control.FileReadGrantH\x00R\x04read\x12A\n" +
@@ -890,29 +893,31 @@ const file_file_proto_rawDesc = "" +
 	"\x03cwd\x18\x01 \x01(\tR\x03cwd\x12#\n" +
 	"\roperation_key\x18\x02 \x01(\tR\foperationKey\"9\n" +
 	"\rFileReadGrant\x12(\n" +
-	"\x10managed_entry_id\x18\x01 \x01(\tR\x0emanagedEntryId\"\x8d\x01\n" +
+	"\x10managed_entry_id\x18\x01 \x01(\tR\x0emanagedEntryId\"\x99\x01\n" +
 	"\rFileCopyGrant\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x1d\n" +
+	"\fexecution_id\x18\x05 \x01(\x03R\vexecutionId\x12\x1d\n" +
 	"\n" +
-	"control_id\x18\x02 \x01(\tR\tcontrolId\x12\x1b\n" +
+	"control_id\x18\x06 \x01(\x03R\tcontrolId\x12\x1b\n" +
 	"\tread_path\x18\x03 \x01(\tR\breadPath\x12\x1d\n" +
 	"\n" +
-	"write_path\x18\x04 \x01(\tR\twritePath\"\x10\n" +
-	"\x0eFileSkillGrant\"^\n" +
+	"write_path\x18\x04 \x01(\tR\twritePathJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\x10\n" +
+	"\x0eFileSkillGrant\"d\n" +
 	"\fSkillPackage\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x02id\x18\x05 \x01(\x03R\x02id\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x12\n" +
 	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\"\x96\x01\n" +
+	"\x04name\x18\x04 \x01(\tR\x04nameJ\x04\b\x01\x10\x02\"\xaf\x01\n" +
 	"\x0eSkillInventory\x12H\n" +
-	"\tinstalled\x18\x01 \x03(\v2*.kkstudio.environment.control.SkillPackageR\tinstalled\x12\x1b\n" +
-	"\tfailed_id\x18\x02 \x01(\tR\bfailedId\x12\x1d\n" +
+	"\tinstalled\x18\x01 \x03(\v2*.kkstudio.environment.control.SkillPackageR\tinstalled\x12 \n" +
+	"\tfailed_id\x18\x04 \x01(\x03H\x00R\bfailedId\x88\x01\x01\x12\x1d\n" +
 	"\n" +
-	"error_code\x18\x03 \x01(\tR\terrorCode\"t\n" +
+	"error_code\x18\x03 \x01(\tR\terrorCodeB\f\n" +
+	"\n" +
+	"_failed_idJ\x04\b\x02\x10\x03\"z\n" +
 	"\rSkillSyncPlan\x12\x1d\n" +
 	"\n" +
-	"retain_ids\x18\x01 \x03(\tR\tretainIds\x12D\n" +
-	"\ainstall\x18\x02 \x03(\v2*.kkstudio.environment.control.SkillPackageR\ainstall\"\xde\x02\n" +
+	"retain_ids\x18\x03 \x03(\x03R\tretainIds\x12D\n" +
+	"\ainstall\x18\x02 \x03(\v2*.kkstudio.environment.control.SkillPackageR\ainstallJ\x04\b\x01\x10\x02\"\xde\x02\n" +
 	"\x0fTempPublication\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12!\n" +
@@ -928,13 +933,13 @@ const file_file_proto_rawDesc = "" +
 	"\rexpires_at_ms\x18\n" +
 	" \x01(\x03R\vexpiresAtMsB\r\n" +
 	"\v_size_bytesJ\x04\b\x02\x10\x03R\n" +
-	"ticket_ref\"i\n" +
+	"ticket_ref\"o\n" +
 	"\x15TempPublicationResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\"\n" +
 	"\n" +
-	"receipt_id\x18\x02 \x01(\tH\x00R\treceiptId\x88\x01\x01B\r\n" +
-	"\v_receipt_idB;\n" +
+	"receipt_id\x18\x03 \x01(\x03H\x00R\treceiptId\x88\x01\x01B\r\n" +
+	"\v_receipt_idJ\x04\b\x02\x10\x03B;\n" +
 	",fun.fengwk.kkstudio.platform.daemon.protocolB\tFileProtoP\x01b\x06proto3"
 
 var (
@@ -991,6 +996,7 @@ func file_file_proto_init() {
 		(*FileStreamGrant_Copy)(nil),
 		(*FileStreamGrant_Skill)(nil),
 	}
+	file_file_proto_msgTypes[8].OneofWrappers = []any{}
 	file_file_proto_msgTypes[10].OneofWrappers = []any{}
 	file_file_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}

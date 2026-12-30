@@ -8,19 +8,6 @@ import (
 )
 
 func TestConfigValidationHelpers(t *testing.T) {
-	if validStringList(nil, true) || !validStringList(nil, false) || !validStringList([]string{"a", "b"}, true) || validStringList([]string{" "}, false) || validStringList([]string{"bad\x00value"}, false) {
-		t.Fatal("string-list validation returned an unexpected result")
-	}
-	for _, path := range []string{"a/b", "README.md"} {
-		if !validRelativePath(path) {
-			t.Fatalf("valid relative path %q rejected", path)
-		}
-	}
-	for _, path := range []string{"", ".", "..", "a/../b", "a//b", `/absolute`, `a\\b`, "a:b", "a\x00b"} {
-		if validRelativePath(path) {
-			t.Fatalf("invalid relative path %q accepted", path)
-		}
-	}
 	if hasControl("safe") || !hasControl("line\u2028break") {
 		t.Fatal("control-character validation returned an unexpected result")
 	}

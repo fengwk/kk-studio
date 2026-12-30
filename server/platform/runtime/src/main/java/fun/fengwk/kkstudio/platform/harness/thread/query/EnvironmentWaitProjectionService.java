@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.thread.query;
 
 import org.springframework.stereotype.Service;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -16,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 将引擎 Work 事实与平台环境租约、名称组合为线程工具行的读取时投影。 */
 @Service
@@ -32,11 +32,13 @@ public class EnvironmentWaitProjectionService {
 
   /** 批次内只读取一次权威等待事实，并把相同工具事实投影到各份快照 DTO。 */
   public void project(List<HarnessThreadSnapshotDTO> snapshots) {
-    Map<UUID, List<ToolInvocationDTO>> tools = new HashMap<>();
+    Map<Long, List<ToolInvocationDTO>> tools = new HashMap<>();
     for (HarnessThreadSnapshotDTO snapshot : snapshots) {
       for (ToolInvocationDTO tool : snapshot.getToolInvocations()) {
         tools
-            .computeIfAbsent(UUID.fromString(tool.getId()), ignored -> new ArrayList<>())
+            .computeIfAbsent(
+                DecimalLongs.parsePositive(tool.getId(), "invocationId"),
+                ignored -> new ArrayList<>())
             .add(tool);
       }
     }

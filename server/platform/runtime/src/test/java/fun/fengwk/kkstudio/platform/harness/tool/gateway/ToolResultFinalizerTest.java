@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -289,7 +290,7 @@ class ToolResultFinalizerTest {
     ResourceResultContent firstResource =
         new ResourceResultContent(
             new ResourceRef(
-                ResourceRef.blobUploadUri(UUID.randomUUID()),
+                ResourceRef.blobUploadUri(nextTestId()),
                 "image/png",
                 "first.png",
                 3L,
@@ -297,7 +298,7 @@ class ToolResultFinalizerTest {
     ResourceResultContent secondResource =
         new ResourceResultContent(
             new ResourceRef(
-                ResourceRef.blobUploadUri(UUID.randomUUID()),
+                ResourceRef.blobUploadUri(nextTestId()),
                 "image/jpeg",
                 "second.jpg",
                 4L,
@@ -433,7 +434,7 @@ class ToolResultFinalizerTest {
     byte[] bytes = new byte[] {1, 2, 3};
     ResourceRef upload =
         new ResourceRef(
-            ResourceRef.blobUploadUri(UUID.randomUUID()),
+            ResourceRef.blobUploadUri(nextTestId()),
             "image/png",
             "untrusted.png",
             (long) bytes.length,
@@ -458,7 +459,7 @@ class ToolResultFinalizerTest {
     byte[] bytes = new byte[] {1, 2, 3};
     ResourceRef upload =
         new ResourceRef(
-            ResourceRef.blobUploadUri(UUID.randomUUID()),
+            ResourceRef.blobUploadUri(nextTestId()),
             "application/octet-stream",
             null,
             (long) bytes.length,
@@ -740,7 +741,7 @@ class ToolResultFinalizerTest {
         (mediaType, name, content) -> {
           store.puts.add(new RecordingStager.PutRecord(mediaType, name, content));
           return new ResourceRef(
-              ResourceRef.blobUploadUri(UUID.randomUUID()),
+              ResourceRef.blobUploadUri(nextTestId()),
               mediaType,
               name,
               (long) content.length,
@@ -756,7 +757,7 @@ class ToolResultFinalizerTest {
         (mediaType, name, content) -> {
           stagedNames.add(name);
           return new ResourceRef(
-              ResourceRef.blobUploadUri(UUID.randomUUID()),
+              ResourceRef.blobUploadUri(nextTestId()),
               mediaType,
               name,
               (long) content.length,

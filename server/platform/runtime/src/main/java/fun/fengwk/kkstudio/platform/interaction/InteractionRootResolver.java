@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** 统一交互的窄共用根解析：沿来源 Thread 的不可变祖先链定位真实执行根。 */
 final class InteractionRootResolver {
@@ -16,7 +15,7 @@ final class InteractionRootResolver {
   }
 
   /** 返回来源 Thread 的真实执行根；不存在抛 not-found。 */
-  UUID requireRootId(UUID threadId) {
+  Long requireRootId(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return runtime
         .findRootThreadId(threadId)

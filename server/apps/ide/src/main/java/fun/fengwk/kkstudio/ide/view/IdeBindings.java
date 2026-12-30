@@ -61,7 +61,7 @@ final class IdeBindings {
       EnvironmentId environmentId,
       UUID viewId,
       UUID claimId,
-      UUID userId) {
+      Long userId) {
     boolean matched;
     try {
       matched =
@@ -89,7 +89,7 @@ final class IdeBindings {
       UUID browserSessionId,
       long bindingEpoch,
       String expectedDaemonInstanceId,
-      UUID userId) {
+      Long userId) {
     DaemonConnectionIdentity identity = requireReady(environmentId);
     requireKnownUserIfPresent(userId, identity, viewId);
     requireExpectedInstance(identity, expectedDaemonInstanceId);
@@ -128,8 +128,8 @@ final class IdeBindings {
         expectedDaemonInstanceId, "expectedDaemonInstanceId is required", identity);
   }
 
-  void requireKnownUserIfPresent(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
-    UUID boundUser = boundUser(identity, viewId);
+  void requireKnownUserIfPresent(Long userId, DaemonConnectionIdentity identity, UUID viewId) {
+    Long boundUser = boundUser(identity, viewId);
     if (boundUser != null && !boundUser.equals(userId)) {
       throw notFound();
     }
@@ -146,15 +146,15 @@ final class IdeBindings {
   IdeViewSnapshotStore.View confirmUser(
       DaemonConnectionIdentity identity,
       IdeViewSnapshotStore.View view,
-      UUID userId,
+      Long userId,
       OwnerEvidence evidence) {
     Objects.requireNonNull(userId, "userId");
-    UUID known = boundUser(identity, view.viewId());
+    Long known = boundUser(identity, view.viewId());
     if (known != null && !known.equals(userId)) {
       throw notFound();
     }
     if (known == null && evidence == OwnerEvidence.EXISTING) {
-      UUID originalUser =
+      Long originalUser =
           browserUse
               .authenticatedBoundProofs(
                   view.eventNodeId(), view.connectionId(), view.browserSessionId())
@@ -211,7 +211,7 @@ final class IdeBindings {
     }
   }
 
-  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
+  Long boundUser(DaemonConnectionIdentity identity, UUID viewId) {
     lock.lock();
     try {
       UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
@@ -221,7 +221,7 @@ final class IdeBindings {
     }
   }
 
-  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+  Long boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
     lock.lock();
     try {
       UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
@@ -231,7 +231,7 @@ final class IdeBindings {
     }
   }
 
-  static void requireSameScope(IdeViewSnapshotStore.View view, UUID chatSpaceId) {
+  static void requireSameScope(IdeViewSnapshotStore.View view, Long chatSpaceId) {
     if (!Objects.equals(view.chatSpaceId(), chatSpaceId)) {
       throw IdeProtocol.staleBinding("IDE view authorization scope has changed");
     }
@@ -279,7 +279,7 @@ final class IdeBindings {
     }
   }
 
-  private record UserBinding(UUID userId, long epoch) {}
+  private record UserBinding(Long userId, long epoch) {}
 
   /** 一条已确认的 owner 绑定：READY 实例与权威快照中的视图。 */
   record Binding(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {}

@@ -19,14 +19,12 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class TurnSystemMessageProjectorTest {
 
@@ -103,8 +101,8 @@ class TurnSystemMessageProjectorTest {
     when(context.systemSections()).thenReturn(sections);
     ModelDescriptor model =
         new ModelDescriptor(
-            "provider",
-            "model",
+            1001L,
+            1002L,
             "wire-model",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -119,18 +117,16 @@ class TurnSystemMessageProjectorTest {
   }
 
   private static EntryPath path(SystemPayload... systemEntries) {
-    UUID sessionId = new UUID(1, 0);
+    Long sessionId = 1001L;
     BranchSettings settings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection("builtin", "{}"));
+        new BranchSettings(Long.valueOf(993L), new ExecutionSelection("builtin", "{}"));
     List<Entry> entries = new ArrayList<>();
     entries.add(
-        new Entry(new UUID(0, 1), sessionId, null, new RootPayload(settings), Instant.EPOCH));
+        new Entry(Long.valueOf(1), sessionId, null, new RootPayload(settings), Instant.EPOCH));
     for (SystemPayload payload : systemEntries) {
       entries.add(
           new Entry(
-              new UUID(0, entries.size() + 1L),
+              Long.valueOf(entries.size() + 1L),
               sessionId,
               entries.getLast().id(),
               payload,

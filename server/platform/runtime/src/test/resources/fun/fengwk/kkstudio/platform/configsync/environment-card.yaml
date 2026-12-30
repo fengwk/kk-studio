@@ -4,10 +4,3 @@ environments:
     daemonConfig:
       bashExecutable: /bin/bash
       proxyUrl: http://127.0.0.1:7890
-      lsp:
-        servers:
-          jdtls:
-            command: ["~/.local/share/nvim/mason/bin/jdtls", "--stdio"]
-            extensions: [".java"]
-            rootMarkers: ["pom.xml"]
-            firstMatchMarkers: [".git"]

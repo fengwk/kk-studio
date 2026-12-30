@@ -4,10 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PluginConnectModal } from './PluginConnectModal'
 import { setLocale } from '@/shared/i18n'
-import type { PluginDTO } from '@/shared/api/generated/contracts'
+import type { PluginAuthStatusDTO, PluginDTO } from '@/shared/api/generated/contracts'
 
 /** 认证端点的替身：路由参数按业务动作还原，断言不依赖 URL 拼接。 */
-const api = vi.hoisted(() => ({ prepareAuth: vi.fn(), completeAuth: vi.fn() }))
+const api = vi.hoisted(() => ({ prepareAuth: vi.fn(), completeAuth: vi.fn(), status: vi.fn() }))
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
@@ -19,6 +19,8 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
           return api.prepareAuth(args.path?.pluginId, args.body)
         case 'POST /api/me/plugins/{pluginId}/auth/complete':
           return api.completeAuth(args.path?.pluginId, args.body)
+        case 'POST /api/me/plugins/{pluginId}/auth/status':
+          return api.status(args.path?.pluginId, args.body)
         default:
           throw new Error(`unexpected plugin route: ${route}`)
       }
@@ -31,7 +33,7 @@ const plugin: PluginDTO = {
   name: 'Demo',
   pluginVersion: '1',
   status: 'NOT_CONNECTED',
-  authKind: { type: 'DEEP_LINK', regionCandidates: ['CN', 'EN'] },
+  authKind: { type: 'INTERACTIVE', automaticCallback: false, regionCandidates: ['CN', 'EN'] },
   region: null,
   expiresAt: null,
   nextRefreshAt: null,
@@ -77,6 +79,7 @@ describe('PluginConnectModal lifecycle', () => {
 
   afterEach(() => {
     client.clear()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     setLocale('zh-CN')
   })
@@ -98,7 +101,7 @@ describe('PluginConnectModal lifecycle', () => {
     async (stage) => {
       const user = userEvent.setup()
       const prepare = deferred<{ authAttemptId: string; loginUrl: string }>()
-      const finish = deferred<PluginDTO>()
+      const finish = deferred<PluginAuthStatusDTO>()
       vi.mocked(api.prepareAuth).mockReturnValue(prepare.promise)
       vi.mocked(api.completeAuth).mockReturnValue(finish.promise)
 
@@ -151,14 +154,14 @@ describe('PluginConnectModal lifecycle', () => {
         if (stage === 'prepare') {
           prepare.resolve({ authAttemptId: 'attempt-1', loginUrl: '' })
         } else {
-          finish.reject(new Error('Rejected'))
+          finish.resolve({ status: 'FAILED' })
         }
       })
 
       await waitFor(() => expect(input()).not.toBeDisabled())
       if (stage === 'complete') {
         expect(input()).toHaveValue('')
-        expect(screen.getByRole('alert')).toHaveTextContent('Rejected')
+        expect(screen.getByRole('alert')).toHaveTextContent('本次登录未完成')
       }
       await user.keyboard('{Escape}')
       fireEvent.mouseDown(screen.getByRole('presentation'))
@@ -175,7 +178,7 @@ describe('PluginConnectModal lifecycle', () => {
     'never retries a failed %s request and permits an explicit retry',
     async (stage) => {
       vi.mocked(api.prepareAuth).mockRejectedValue(new Error('Prepare failed'))
-      vi.mocked(api.completeAuth).mockRejectedValue(new Error('Complete failed'))
+      vi.mocked(api.completeAuth).mockResolvedValue({ status: 'FAILED' })
       render(view())
 
       if (stage === 'prepare') {
@@ -193,7 +196,7 @@ describe('PluginConnectModal lifecycle', () => {
       }
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        stage === 'prepare' ? 'Prepare failed' : 'Complete failed',
+        stage === 'prepare' ? 'Prepare failed' : '本次登录未完成',
       )
       const service =
         stage === 'prepare' ? api.prepareAuth : api.completeAuth
@@ -222,7 +225,7 @@ describe('PluginConnectModal lifecycle', () => {
 
   it('uses shared secure input, trims callback, clears immediately and sends attempt handle with callback', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.completeAuth).mockResolvedValue(plugin)
+    vi.mocked(api.completeAuth).mockResolvedValue({ status: 'SUCCEEDED' })
     vi.mocked(api.prepareAuth).mockResolvedValue({
       authAttemptId: 'nonce-handle-xyz',
       loginUrl: 'https://example.invalid',
@@ -264,17 +267,37 @@ describe('PluginConnectModal lifecycle', () => {
     expect(client.getMutationCache().getAll()).toHaveLength(0)
   })
 
-  it('warns when region candidates are empty', () => {
-    setLocale('en-US')
-    render(
-      view({
-        ...plugin,
-        authKind: { type: 'DEEP_LINK', regionCandidates: [] },
-      }),
-    )
-    expect(screen.getByText('No regions available for this plugin')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
-    fireEvent.submit(input().closest('form')!)
+  it('automatically observes the same regionless OAuth attempt', async () => {
+    vi.useFakeTimers()
+    api.prepareAuth.mockResolvedValue({ authAttemptId: 'oauth-attempt', loginUrl: 'https://login.example.invalid' })
+    api.status.mockResolvedValueOnce({ status: 'PENDING' }).mockResolvedValueOnce({ status: 'SUCCEEDED' })
+    render(view({ ...plugin, authKind: { type: 'INTERACTIVE', automaticCallback: true, regionCandidates: [] } }))
+    await act(async () => fireEvent.click(login()))
+    expect(api.prepareAuth).toHaveBeenCalledWith('demo', {})
+    expect(screen.queryByRole('button', { name: '区域' })).not.toBeInTheDocument()
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(onSuccess).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(api.status).toHaveBeenLastCalledWith('demo', { authAttemptId: 'oauth-attempt' })
     expect(api.completeAuth).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks the receipt after a lost response without resubmitting the pasted URL', async () => {
+    vi.useFakeTimers()
+    api.prepareAuth.mockResolvedValue({ authAttemptId: 'manual-attempt', loginUrl: 'https://login.example.invalid' })
+    api.completeAuth.mockRejectedValue(new Error('synthetic network failure'))
+    api.status.mockResolvedValue({ status: 'SUCCEEDED' })
+    render(view())
+    await act(async () => fireEvent.click(login()))
+    fireEvent.change(input(), { target: { value: 'app://callback' } })
+    await act(async () => fireEvent.click(complete()))
+    expect(input()).toHaveValue('')
+    expect(complete()).toBeDisabled()
+    fireEvent.submit(input().closest('form')!)
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(api.completeAuth).toHaveBeenCalledTimes(1)
+    expect(api.status).toHaveBeenCalledWith('demo', { authAttemptId: 'manual-attempt' })
+    expect(onSuccess).toHaveBeenCalledTimes(1)
   })
 })

@@ -14,7 +14,7 @@ import (
 
 // Invalid exec starts must fail before OPEN reaches the peer.
 func TestStartExecValidatesStartBeforeOpeningStream(t *testing.T) {
-	const operationID = "123e4567-e89b-12d3-a456-426614174000"
+	const operationID = int64(9007199254740993)
 	cases := map[string]*protocol.ExecStart{
 		"nil start":   nil,
 		"empty argv":  {Workdir: "/work"},

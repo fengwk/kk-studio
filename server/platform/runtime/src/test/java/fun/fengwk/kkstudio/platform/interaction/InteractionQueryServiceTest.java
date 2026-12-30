@@ -48,22 +48,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.IntStream;
 
 /** 待处理交互统一查询用例 {@link InteractionQueryService} 的单元测试。 */
 class InteractionQueryServiceTest {
 
-  private static final UUID ZERO_UUID = new UUID(0L, 0L);
-  private static final UUID SPACE = id(9000);
+  private static final Long SPACE = id(9000);
   private static final StudioPrincipal ACTOR = new StudioPrincipal(id(1), StudioRole.ADMIN);
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return (value);
   }
 
   private static PendingInteraction waiting(
-      UUID invocation, UUID source, UUID session, Instant createdAt) {
+      Long invocation, Long source, Long session, Instant createdAt) {
     return new PendingInteraction(
         invocation,
         source,
@@ -77,7 +75,7 @@ class InteractionQueryServiceTest {
   }
 
   private static PendingInteraction approval(
-      UUID invocation, UUID source, UUID session, Instant at) {
+      Long invocation, Long source, Long session, Instant at) {
     return new PendingInteraction(
         invocation,
         source,
@@ -108,7 +106,7 @@ class InteractionQueryServiceTest {
 
   private HarnessRuntime runtime;
   private InteractionQueryService service;
-  private final Map<UUID, VisibleThread> visibleThreads = new HashMap<>();
+  private final Map<Long, VisibleThread> visibleThreads = new HashMap<>();
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -124,15 +122,15 @@ class InteractionQueryServiceTest {
     when(runtime.listEnvironmentWaitCandidates(any(), any(), anyInt()))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(), false));
     when(placements.environmentWorkFreshness(
-            nullable(UUID.class), nullable(EnvironmentWorkFreshness.class), anyInt()))
+            nullable(Long.class), nullable(EnvironmentWorkFreshness.class), anyInt()))
         .thenReturn(List.of());
     when(access.visibleThreads(eq(ACTOR), anyCollection()))
         .thenAnswer(
             invocation -> {
               @SuppressWarnings("unchecked")
-              List<UUID> sourceIds = List.copyOf(invocation.getArgument(1));
-              Map<UUID, VisibleThread> result = new HashMap<>();
-              for (UUID sourceId : sourceIds) {
+              List<Long> sourceIds = List.copyOf(invocation.getArgument(1));
+              Map<Long, VisibleThread> result = new HashMap<>();
+              for (Long sourceId : sourceIds) {
                 if (visibleThreads.containsKey(sourceId)) {
                   result.put(sourceId, visibleThreads.get(sourceId));
                 }
@@ -148,7 +146,7 @@ class InteractionQueryServiceTest {
             mock(LocalPendingInteractionQuery.class));
   }
 
-  private void visibleWorkspace(UUID source, UUID root, UUID session) {
+  private void visibleWorkspace(Long source, Long root, Long session) {
     visibleThreads.put(
         source,
         new VisibleThread(
@@ -157,15 +155,14 @@ class InteractionQueryServiceTest {
   }
 
   private void manualPage(List<PendingInteraction> rows, boolean hasMore) {
-    when(runtime.listPendingInteractions(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
+    when(runtime.listPendingInteractions(null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(rows, hasMore));
   }
 
-  private static final String ENVIRONMENT_ID = "33333333-3333-3333-3333-333333333333";
+  private static final String ENVIRONMENT_ID = "33333333333333333";
 
   private static PendingEnvironmentWait environmentWait(
-      UUID root, Instant at, UUID invocation, int count) {
+      Long root, Instant at, Long invocation, int count) {
     return new PendingEnvironmentWait(
         root, EnvironmentId.parse(ENVIRONMENT_ID), at, invocation, count);
   }
@@ -176,11 +173,11 @@ class InteractionQueryServiceTest {
    */
   @Test
   void batchesAuthorityForSourcesAndPreservesDescendantCoordinates() {
-    UUID root = id(10);
-    UUID rootSession = id(11);
-    UUID child = id(12);
-    UUID childSession = id(13);
-    UUID hidden = id(14);
+    Long root = id(10);
+    Long rootSession = id(11);
+    Long child = id(12);
+    Long childSession = id(13);
+    Long hidden = id(14);
     Instant at = Instant.parse("2026-03-01T10:00:00Z");
     PendingInteraction childRow = waiting(id(15), child, childSession, at);
     PendingInteraction hiddenRow = waiting(id(16), hidden, id(17), at.plusSeconds(1));
@@ -196,14 +193,14 @@ class InteractionQueryServiceTest {
     assertEquals(root.toString(), dto.rootThreadId());
     assertEquals(SPACE.toString(), dto.spaceId());
     verify(access).visibleThreads(ACTOR, List.of(child, hidden));
-    verify(runtime, never()).getThreadHistory(any(UUID.class));
+    verify(runtime, never()).getThreadHistory(any(Long.class));
   }
 
   /** 一页结果只需每个来源的 limit + 1 条可见项，不继续读取后续来源页。 */
   @Test
   void stopsReadingSourceAfterLimitPlusOneVisibleItems() {
-    UUID source = id(19);
-    UUID session = id(23);
+    Long source = id(19);
+    Long session = id(23);
     Instant at = Instant.parse("2026-03-01T10:00:00Z");
     visibleWorkspace(source, source, session);
     List<PendingInteraction> rows =
@@ -223,10 +220,10 @@ class InteractionQueryServiceTest {
   /** 后续页直接从请求游标读取并按游标之后的顺序返回。 */
   @Test
   void readsFollowingPagesFromRequestedCursor() {
-    UUID firstSource = id(20);
-    UUID secondSource = id(21);
-    UUID thirdSource = id(22);
-    UUID session = id(23);
+    Long firstSource = id(20);
+    Long secondSource = id(21);
+    Long thirdSource = id(22);
+    Long session = id(23);
     Instant at = Instant.parse("2026-03-01T10:00:00Z");
     PendingInteraction first = waiting(id(24), firstSource, session, at);
     PendingInteraction second = waiting(id(25), secondSource, session, at.plusSeconds(1));
@@ -255,10 +252,10 @@ class InteractionQueryServiceTest {
   /** An invisible tail cannot justify a cursor or supply its key. */
   @Test
   void hiddenTailDoesNotCreateCursorAndCursorJumpsToLastVisibleKey() {
-    UUID firstSource = id(30);
-    UUID hiddenSource = id(31);
-    UUID laterSource = id(32);
-    UUID session = id(33);
+    Long firstSource = id(30);
+    Long hiddenSource = id(31);
+    Long laterSource = id(32);
+    Long session = id(33);
     Instant firstAt = Instant.parse("2026-03-01T10:00:00Z");
     Instant hiddenAt = firstAt.plusSeconds(1);
     Instant laterAt = firstAt.plusSeconds(2);
@@ -292,7 +289,7 @@ class InteractionQueryServiceTest {
    */
   @Test
   void explicitRootRequiresVisibilityBeforeCanonicalRootValidation() {
-    UUID missing = id(40);
+    Long missing = id(40);
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
@@ -300,8 +297,8 @@ class InteractionQueryServiceTest {
             .code());
     verify(access).visibleThreads(eq(ACTOR), eq(List.of(missing)));
 
-    UUID child = id(41);
-    UUID root = id(42);
+    Long child = id(41);
+    Long root = id(42);
     visibleWorkspace(child, root, id(43));
     assertEquals(
         DomainErrorCode.VALIDATION,
@@ -314,10 +311,10 @@ class InteractionQueryServiceTest {
   /** An authorized root filter applies to both streams and excludes other visible roots. */
   @Test
   void explicitRootLimitsItemsAndFreshness() {
-    UUID root = id(44);
-    UUID child = id(45);
-    UUID otherRoot = id(46);
-    UUID session = id(47);
+    Long root = id(44);
+    Long child = id(45);
+    Long otherRoot = id(46);
+    Long session = id(47);
     Instant at = Instant.EPOCH.plusSeconds(1);
     visibleWorkspace(root, root, session);
     visibleWorkspace(child, root, session);
@@ -327,7 +324,7 @@ class InteractionQueryServiceTest {
         false);
     var otherWait = environmentWait(otherRoot, at, id(82), 3);
     when(runtime.listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
+            null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(otherWait), false));
     when(placements.environmentWorkFreshness(root, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(List.of(new EnvironmentWorkFreshness(root, id(83), at.plusSeconds(5))));
@@ -342,9 +339,9 @@ class InteractionQueryServiceTest {
   /** Approval payload and same-file queue projection remain intact under the new source DTO. */
   @Test
   void approvalRetainsApprovalDetailsAndWorkspaceCue() {
-    UUID source = id(50);
-    UUID session = id(51);
-    UUID invocation = id(52);
+    Long source = id(50);
+    Long session = id(51);
+    Long invocation = id(52);
     Instant at = Instant.parse("2026-03-01T10:00:00Z");
     PendingInteraction row = approval(invocation, source, session, at);
     visibleWorkspace(source, source, session);
@@ -363,8 +360,8 @@ class InteractionQueryServiceTest {
   /** Manual and environment waits share one ordered cursor sequence. */
   @Test
   void mergesEnvironmentWaitAndManualInteractionBySharedKey() {
-    UUID root = id(55);
-    UUID session = id(56);
+    Long root = id(55);
+    Long session = id(56);
     Instant environmentAt = Instant.parse("2026-03-01T10:00:00Z");
     Instant manualAt = environmentAt.plusSeconds(1);
     PendingEnvironmentWait waiting = environmentWait(root, environmentAt, id(57), 3);
@@ -372,7 +369,7 @@ class InteractionQueryServiceTest {
     visibleWorkspace(root, root, session);
     when(environmentService.requireName(EnvironmentId.parse(ENVIRONMENT_ID))).thenReturn("dev");
     when(runtime.listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
+            null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(waiting), false));
     manualPage(List.of(manual), false);
     when(runtime.listPendingInteractions(
@@ -394,19 +391,19 @@ class InteractionQueryServiceTest {
    */
   @Test
   void readyEnvironmentCandidatesAndHiddenFreshnessDoNotLeak() {
-    UUID visibleRoot = id(60);
-    UUID visibleSession = id(61);
-    UUID hiddenRoot = id(62);
+    Long visibleRoot = id(60);
+    Long visibleSession = id(61);
+    Long hiddenRoot = id(62);
     Instant now = Instant.parse("2026-03-01T10:00:00Z");
     PendingEnvironmentWait readyCandidate = environmentWait(visibleRoot, now, id(63), 1);
     visibleWorkspace(visibleRoot, visibleRoot, visibleSession);
     when(runtime.listEnvironmentWaitCandidates(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
+            null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(readyCandidate), false));
     when(environmentService.findReadyLeaseUntil(EnvironmentId.parse(ENVIRONMENT_ID)))
         .thenReturn(Optional.of(now.plusSeconds(30)));
     when(placements.environmentWorkFreshness(
-            nullable(UUID.class), nullable(EnvironmentWorkFreshness.class), anyInt()))
+            nullable(Long.class), nullable(EnvironmentWorkFreshness.class), anyInt()))
         .thenReturn(
             List.of(
                 new EnvironmentWorkFreshness(
@@ -424,9 +421,9 @@ class InteractionQueryServiceTest {
 
   @Test
   void excludesPendingInputFromInaccessibleSession() {
-    UUID root = id(70);
-    UUID session = id(71);
-    UUID child = id(72);
+    Long root = id(70);
+    Long session = id(71);
+    Long child = id(72);
     PendingInteraction row = waiting(id(73), child, session, Instant.EPOCH.plusSeconds(1));
     manualPage(List.of(waiting(id(74), root, id(75), Instant.EPOCH), row), false);
 

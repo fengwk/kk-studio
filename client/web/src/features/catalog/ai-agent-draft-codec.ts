@@ -14,9 +14,9 @@ import type {
   ModelDTO,
 } from '@/shared/api/generated/contracts'
 
-export const MAX_AGENT_SKILLS = 128
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const MAX_AGENT_SKILLS = 128
 
 function normalizeValues(items: string[] | null | undefined): string[] {
   if (!items?.length) return []
@@ -87,9 +87,9 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
 function editableProperties(draft: AgentDraft): AgentCreateDTO {
   const name = draft.name.trim()
   if (!name) throw new DraftError('name', translate('ai.catalog.validation.name'))
-  const defaultModelId = trimToNull(draft.defaultModelId)
-  if (defaultModelId && !UUID_PATTERN.test(defaultModelId)) {
-    throw new DraftError('defaultModelId', translate('ai.catalog.validation.uuidFormat'))
+  const defaultModelId = draft.defaultModelId || null
+  if (defaultModelId && !isCanonicalPositiveSigned64(defaultModelId)) {
+    throw new DraftError('defaultModelId', translate('ai.catalog.validation.businessIdFormat'))
   }
   const skillIds = [...draft.skillIds]
   if (skillIds.length > MAX_AGENT_SKILLS) {
@@ -121,12 +121,12 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
   if (driver !== 'local') {
     throw new DraftError('general', translate('ai.catalog.validation.saveForm'))
   }
-  const environmentId = draft.environmentId.trim()
+  const environmentId = draft.environmentId
   if (!environmentId) {
     throw new DraftError('environmentId', translate('ai.catalog.validation.environmentId'))
   }
-  if (!UUID_PATTERN.test(environmentId)) {
-    throw new DraftError('environmentId', translate('ai.catalog.validation.uuidFormat'))
+  if (!isCanonicalPositiveSigned64(environmentId)) {
+    throw new DraftError('environmentId', translate('ai.catalog.validation.businessIdFormat'))
   }
   const runtime = trimToNull(draft.runtime)
   if (!runtime || !isSupportedLocalRuntime(runtime)) {

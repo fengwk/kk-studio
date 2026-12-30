@@ -15,10 +15,10 @@ const LongTextLimit = 64 << 10
 
 // listedTool mirrors the MCP/plugin list wire representation.
 type listedTool struct {
-	Target      string          `json:"target"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
+	FileParameters []string        `json:"fileParameters"`
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	InputSchema    json.RawMessage `json:"inputSchema"`
 }
 
 // RenderList emits deterministic TypeScript-style signatures, descriptions, and (when
@@ -31,9 +31,6 @@ func RenderList(result json.RawMessage, allParameters bool) (string, error) {
 		return "", errors.New("invalid tool list result")
 	}
 	sort.Slice(wire.Tools, func(i, j int) bool {
-		if wire.Tools[i].Target != wire.Tools[j].Target {
-			return wire.Tools[i].Target < wire.Tools[j].Target
-		}
 		if wire.Tools[i].Name != wire.Tools[j].Name {
 			return wire.Tools[i].Name < wire.Tools[j].Name
 		}
@@ -44,7 +41,7 @@ func RenderList(result json.RawMessage, allParameters bool) (string, error) {
 	})
 	var output strings.Builder
 	for index, tool := range wire.Tools {
-		if tool.Target == "" || tool.Name == "" || len(tool.InputSchema) == 0 || !json.Valid(tool.InputSchema) {
+		if tool.Name == "" || len(tool.InputSchema) == 0 || !json.Valid(tool.InputSchema) {
 			return "", errors.New("invalid tool list entry")
 		}
 		var schema map[string]json.RawMessage
@@ -58,8 +55,6 @@ func RenderList(result json.RawMessage, allParameters bool) (string, error) {
 		if err != nil {
 			return "", errors.New("invalid tool input schema")
 		}
-		output.WriteString(tool.Target)
-		output.WriteByte('.')
 		output.WriteString(tool.Name)
 		output.WriteByte('(')
 		writeParameters(&output, properties, required, allParameters)
@@ -67,6 +62,9 @@ func RenderList(result json.RawMessage, allParameters bool) (string, error) {
 		output.WriteString("  ")
 		output.WriteString(strings.TrimSpace(tool.Description))
 		output.WriteByte('\n')
+		if len(tool.FileParameters) > 0 {
+			output.WriteString("  File inputs: --" + strings.Join(tool.FileParameters, " @path, --") + " @path\n")
+		}
 		optional := optionalNames(properties, required)
 		folded := len(optional) > 2 && !allParameters
 		for _, name := range sortedPropertyNames(properties) {

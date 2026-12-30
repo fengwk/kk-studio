@@ -16,7 +16,6 @@ import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * 媒体输入解析与生成结果暂存。
@@ -68,7 +67,7 @@ public final class MiniMaxMavisResourceAccess {
    *     必须确定性失败而不是退化为未鉴权访问
    * @throws PluginResourceUnavailableException 拿不到调用上下文，或资源无法在契约内解析
    */
-  public JsonNode resolveInputs(UUID sessionId, JsonNode arguments) {
+  public JsonNode resolveInputs(Long sessionId, JsonNode arguments) {
     if (!containsSessionResource(arguments)) {
       return arguments;
     }
@@ -200,7 +199,7 @@ public final class MiniMaxMavisResourceAccess {
       return false;
     }
     if (node.isTextual()) {
-      return node.textValue().startsWith(SESSION_RESOURCE_SCHEME);
+      return isResource(node.textValue());
     }
     if (node.isContainer()) {
       for (JsonNode child : node) {
@@ -212,10 +211,10 @@ public final class MiniMaxMavisResourceAccess {
     return false;
   }
 
-  private JsonNode resolve(UUID sessionId, JsonNode node) {
+  private JsonNode resolve(Long sessionId, JsonNode node) {
     if (node.isTextual()) {
       String value = node.textValue();
-      if (!value.startsWith(SESSION_RESOURCE_SCHEME)) {
+      if (!isResource(value)) {
         return node;
       }
       return StringNode.valueOf(resolveSessionResource(sessionId, value));
@@ -237,10 +236,15 @@ public final class MiniMaxMavisResourceAccess {
     return node;
   }
 
-  private String resolveSessionResource(UUID sessionId, String resourceUri) {
-    if (SessionResourceUri.parse(resourceUri).isEmpty()) {
+  private static boolean isResource(String value) {
+    return value.startsWith(SESSION_RESOURCE_SCHEME) || value.startsWith("blob-upload:");
+  }
+
+  private String resolveSessionResource(Long sessionId, String resourceUri) {
+    if (ResourceRef.blobUploadId(resourceUri) == null
+        && SessionResourceUri.parse(resourceUri).isEmpty()) {
       throw new PluginResourceUnavailableException(
-          "unsupported session resource reference: " + SessionResourceUri.PREFIX + "<blobId>");
+          "unsupported session resource reference: " + SessionResourceUri.PREFIX + "<fileToken>");
     }
     URI resolved = gateway.resolveSessionResource(sessionId, resourceUri);
     requireUsableDownloadUri(resolved);

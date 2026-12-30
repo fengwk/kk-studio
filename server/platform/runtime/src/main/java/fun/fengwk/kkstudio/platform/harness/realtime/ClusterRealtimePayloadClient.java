@@ -25,7 +25,7 @@ public final class ClusterRealtimePayloadClient implements RealtimePayloadFetche
    * Fetch one exact canonical event; failures become explicit unavailability and are never retried.
    */
   @Override
-  public String fetch(UUID originNodeId, UUID threadId, UUID payloadId) {
+  public String fetch(UUID originNodeId, Long threadId, UUID payloadId) {
     Objects.requireNonNull(originNodeId, "originNodeId");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(payloadId, "payloadId");

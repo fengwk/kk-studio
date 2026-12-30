@@ -46,7 +46,6 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -102,19 +101,22 @@ class ExecutionControlInteropTest {
                             "application/octet-stream"))));
     String cwd = workdir.toRealPath().toString();
     Path processWorkdir = Files.createDirectories(workdir.resolve("process-workdir")).toRealPath();
-    var execution = new Execution(UUID.randomUUID(), UUID.randomUUID(), cwd);
+    var execution = new Execution(9007199254740995L, 9007199254740996L, cwd);
     var fixture =
         new Fixture(
             Runnable::run,
             Clock.systemUTC(),
             (source, call) -> {
               assertEquals(ENVIRONMENT_ID, source);
-              assertEquals(
-                  execution.executionId().toString(), call.getExecution().getExecutionId());
-              assertEquals(execution.controlId().toString(), call.getExecution().getControlId());
+              assertEquals(execution.executionId(), call.getExecution().getExecutionId());
+              assertEquals(execution.controlId(), call.getExecution().getControlId());
               assertEquals(execution.cwd(), call.getExecution().getCwd());
-              if ("plugin.call".equals(call.getOperation())) {
-                assertEquals(List.of("fixture.media"), call.getArgsList());
+              if ("mcp.list".equals(call.getOperation())) {
+                assertEquals(List.of("local"), call.getArgsList());
+                return ExecutionResult.newBuilder().setResultJson("{\"server\":\"local\"}").build();
+              }
+              if ("mcp.call".equals(call.getOperation())) {
+                assertEquals(List.of("user:fixture", "--tool", "media"), call.getArgsList());
                 return ExecutionResult.newBuilder().setResultJson(pluginResult).build();
               }
               assertEquals("env.list", call.getOperation());
@@ -164,8 +166,8 @@ class ExecutionControlInteropTest {
               "kk-cli env list || exit 2; "
                   + "if env -u KK_EXECUTION_HANDLE kk-cli env list; then exit 3; fi; "
                   + "if kk-cli env list; then exit 4; fi; "
-                  + "kk-cli mcp call local.outputs > mcp-paths || exit 5; "
-                  + "kk-cli plugin call fixture.media > plugin-path || exit 6; "
+                  + "kk-cli mcp call local --tool outputs > mcp-paths || exit 5; "
+                  + "kk-cli mcp call user:fixture --tool media > plugin-path || exit 6; "
                   // Force process.exec to spill independently of the CLI result files.
                   + "printf '%060000d\\n' 0";
           var arguments =

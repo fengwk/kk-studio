@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.connectEnvironment;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.jdbc;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
@@ -55,8 +56,8 @@ import java.util.UUID;
 /** Native approvals from arrival to delivery, on the real schema. */
 class LocalApprovalPostgresqlTest {
   private final HarnessStore store = resetStore();
-  private final EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
-  private final UUID runId = UUID.randomUUID();
+  private final EnvironmentId environment = EnvironmentId.of(nextTestId());
+  private final Long runId = nextTestId();
   private final UUID node = UUID.randomUUID();
   private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
   private final Seed seed = seed(true);
@@ -159,8 +160,8 @@ class LocalApprovalPostgresqlTest {
     commit(claim, session());
     commit(claim, approval("approval-1", "ls"));
     var query = new LocalPendingInteractionQuery(jdbc());
-    var zero = new UUID(0, 0);
-    assertTrue(query.approvals(UUID.randomUUID(), null, Instant.EPOCH, zero, 10).isEmpty());
+    var zero = Long.valueOf(0);
+    assertTrue(query.approvals(nextTestId(), null, Instant.EPOCH, zero, 10).isEmpty());
     var first = pending().getFirst();
     assertTrue(
         query
@@ -194,7 +195,7 @@ class LocalApprovalPostgresqlTest {
 
   private List<Approval> pending() {
     return new LocalPendingInteractionQuery(jdbc())
-        .approvals(seed.actor(), seed.threadId(), Instant.EPOCH, new UUID(0, 0), 10);
+        .approvals(seed.actor(), seed.threadId(), Instant.EPOCH, Long.valueOf(0), 10);
   }
 
   private void decide(String approvalId, UUID decisionId, boolean allow, String reason) {
@@ -263,7 +264,7 @@ class LocalApprovalPostgresqlTest {
     public Prepared<PreparedPlan> prepare(
         Execution execution,
         LocalTurnPlan plan,
-        UUID cut,
+        Long cut,
         String summary,
         List<LocalTurnPlan.Input> history) {
       return new Prepared<>(

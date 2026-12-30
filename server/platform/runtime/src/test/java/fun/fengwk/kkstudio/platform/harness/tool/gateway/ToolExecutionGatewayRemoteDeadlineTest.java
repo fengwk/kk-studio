@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -44,7 +45,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -588,7 +588,8 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         () -> ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
         ToolGatewayTestSupport.OVERLOAD_RETRY_DELAY,
         ToolGatewayTestSupport.TEST_CLOCK,
-        new ConcurrencyAdmission(Integer.MAX_VALUE));
+        new ConcurrencyAdmission(Integer.MAX_VALUE),
+        () -> nextTestId());
   }
 
   private static HarnessCatalog catalog() {
@@ -662,7 +663,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
     @Override
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
-        UUID invocationId,
+        Long invocationId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       return delegate.attach(environmentId, invocationId, capability, listener);

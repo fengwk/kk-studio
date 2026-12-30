@@ -148,7 +148,7 @@ class ExecutionExitConfirmerDurabilityTest {
           }
 
           @Override
-          public void delete(UUID executionId) {
+          public void delete(Long executionId) {
             throw new AssertionError("delete must not be reached");
           }
 
@@ -418,7 +418,7 @@ class ExecutionExitConfirmerDurabilityTest {
   }
 
   private static ExecutionExitFact register(
-      InMemoryHarnessStore store, UUID threadId, UUID invocationId, Instant registeredAt) {
+      InMemoryHarnessStore store, Long threadId, Long invocationId, Instant registeredAt) {
     ExecutionExitFact fact = expected(threadId, invocationId, registeredAt);
     store.transaction(
         tx -> {
@@ -428,7 +428,7 @@ class ExecutionExitConfirmerDurabilityTest {
     return fact;
   }
 
-  private static long threadVersion(InMemoryHarnessStore store, UUID threadId) {
+  private static long threadVersion(InMemoryHarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().version());
   }
 
@@ -451,7 +451,7 @@ class ExecutionExitConfirmerDurabilityTest {
     }
 
     @Override
-    public void delete(UUID executionId) {
+    public void delete(Long executionId) {
       if (failNextDelete.compareAndSet(true, false)) {
         throw new ExecutionExitJournalException("delete failed");
       }
@@ -475,9 +475,9 @@ class ExecutionExitConfirmerDurabilityTest {
   }
 
   private static ExecutionExitFact expected(
-      UUID threadId, UUID invocationId, Instant registeredAt) {
+      Long threadId, Long invocationId, Instant registeredAt) {
     return ExecutionExitFixtures.fact(
-        UUID.randomUUID(),
+        TestIds.id(25000L + invocationId),
         threadId,
         invocationId,
         1,

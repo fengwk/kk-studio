@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -53,10 +54,10 @@ import java.util.function.Consumer;
 class RelayRouterTest {
   @Test
   void routesRelayOpenToLocalTargetWithEmptyTargetParameters() throws Exception {
-    UUID userId = UUID.randomUUID();
+    Long userId = nextId();
     Daemon target =
         new Daemon(
-            UUID.randomUUID(),
+            nextId(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             RelayTypes.encodePublicKey(new byte[32]));
@@ -90,7 +91,7 @@ class RelayRouterTest {
                   "relay",
                   1,
                   RelayOpen.newBuilder()
-                      .setEnvironmentId(target.environmentId().toString())
+                      .setEnvironmentId(target.environmentId())
                       .setDaemonInstanceId(target.instanceId().toString())
                       .build()
                       .toByteArray());
@@ -122,11 +123,11 @@ class RelayRouterTest {
     RelayRouter router =
         new RelayRouter(
             grants, connections, nodes, remote, destination, mock(RelayP2pSignalService.class));
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     UUID instance = UUID.randomUUID();
     RelayOpen valid =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environment.toString())
+            .setEnvironmentId(environment)
             .setDaemonInstanceId(instance.toString())
             .build();
     RelayOpen unknown =
@@ -143,8 +144,7 @@ class RelayRouterTest {
     assertRejected(router, new byte[] {(byte) 0xff}, true);
     assertRejected(router, unknown.toByteArray(), true);
     assertRejected(router, RelayOpen.getDefaultInstance().toByteArray(), true);
-    assertRejected(
-        router, valid.toBuilder().setEnvironmentId("not-a-uuid").build().toByteArray(), true);
+    assertRejected(router, valid.toBuilder().setEnvironmentId(-1).build().toByteArray(), true);
     assertRejected(
         router,
         valid.toBuilder()
@@ -157,11 +157,11 @@ class RelayRouterTest {
 
   @Test
   void refusesUnavailableChangedAndUnroutedTargetsBeforeOwnerAdmission() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -195,13 +195,13 @@ class RelayRouterTest {
 
   @Test
   void mapsLocalAdmissionRefusalsAndRefreshesOnceWhenLocalOwnerGoesOffline() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
     UUID remoteNode = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -246,12 +246,12 @@ class RelayRouterTest {
 
   @Test
   void adaptsDaemonSourceIdentityAndHandlesTargetRefreshAndOpenFailures() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
-    UUID sourceEnvironmentId = UUID.randomUUID();
+    Long sourceEnvironmentId = nextId();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -288,8 +288,7 @@ class RelayRouterTest {
             new RelayTarget.AdmissionResult(null, RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE));
     MuxStream refreshStream = mock(MuxStream.class);
     when(refreshStream.parameters()).thenReturn(open);
-    router.serve(
-        new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), refreshStream, () -> true);
+    router.serve(new BrowserSource(nextId(), UUID.randomUUID()), refreshStream, () -> true);
     verify(refreshStream).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
 
     when(grants.readyDaemon(environmentId))
@@ -302,20 +301,19 @@ class RelayRouterTest {
     when(destination.openAcknowledged(any())).thenThrow(new IOException("downstream open failed"));
     MuxStream ioFailureStream = mock(MuxStream.class);
     when(ioFailureStream.parameters()).thenReturn(open);
-    router.serve(
-        new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), ioFailureStream, () -> true);
+    router.serve(new BrowserSource(nextId(), UUID.randomUUID()), ioFailureStream, () -> true);
     verify(ioFailureStream).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
   }
 
   @Test
   void rejectsNonEmptyTargetAcknowledgementAndClosesTargetStream() throws Exception {
     // Exercise the real target handshake so cleanup and the source reset are both observable.
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -329,7 +327,7 @@ class RelayRouterTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var connections = mock(RelayConnections.class);
     var destination = spy(new RelayTarget(connections, grants, null, null, null));
-    doReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null))
+    doReturn(new RelayTarget.RelayAuthorization(target, nextId(), null))
         .when(destination)
         .authorizeRelay(any());
     MuxStream targetStream = mock(MuxStream.class);
@@ -339,7 +337,7 @@ class RelayRouterTest {
     MuxStream source = mock(MuxStream.class);
     when(source.parameters()).thenReturn(open);
 
-    router.serve(new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), source, () -> true);
+    router.serve(new BrowserSource(nextId(), UUID.randomUUID()), source, () -> true);
 
     verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
     verify(targetStream).close();
@@ -347,13 +345,13 @@ class RelayRouterTest {
 
   @Test
   void retriesRemoteAdmissionOnceAfterOwnerRouteChanges() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID firstOwner = UUID.randomUUID();
     UUID secondOwner = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -374,7 +372,7 @@ class RelayRouterTest {
     RelayRouter router = router(grants, nodes, remote, mock(RelayTarget.class));
     MuxStream source = mock(MuxStream.class);
     when(source.parameters()).thenReturn(open);
-    BrowserSource browser = new BrowserSource(UUID.randomUUID(), UUID.randomUUID());
+    BrowserSource browser = new BrowserSource(nextId(), UUID.randomUUID());
 
     router.serve(browser, source, () -> true);
 
@@ -388,12 +386,12 @@ class RelayRouterTest {
 
   @Test
   void refusesWhenRouteRefreshReturnsTheSameOwner() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -416,7 +414,7 @@ class RelayRouterTest {
     MuxStream source = mock(MuxStream.class);
     when(source.parameters()).thenReturn(open);
 
-    router.serve(new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), source, () -> true);
+    router.serve(new BrowserSource(nextId(), UUID.randomUUID()), source, () -> true);
 
     verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
     verify(destination).openAcknowledged(any());
@@ -424,12 +422,12 @@ class RelayRouterTest {
 
   @Test
   void rejectsChangedTargetDuringOneBoundedRouteRefresh() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -457,19 +455,19 @@ class RelayRouterTest {
     MuxStream source = mock(MuxStream.class);
     when(source.parameters()).thenReturn(open);
 
-    router.serve(new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), source, () -> true);
+    router.serve(new BrowserSource(nextId(), UUID.randomUUID()), source, () -> true);
 
     verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_CHANGED");
   }
 
   @Test
   void closesRemoteHopWhenSourceAuthenticationChangesBeforeAck() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID remoteNode = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -493,7 +491,7 @@ class RelayRouterTest {
     AtomicInteger authChecks = new AtomicInteger();
 
     router.serve(
-        new BrowserSource(UUID.randomUUID(), UUID.randomUUID()),
+        new BrowserSource(nextId(), UUID.randomUUID()),
         source,
         () -> authChecks.getAndIncrement() == 0);
 
@@ -504,12 +502,12 @@ class RelayRouterTest {
   @Test
   void mapsMuxRefusalsFromTheTargetOwnerBeforeAcknowledgingSource() throws Exception {
     // Explicit owner resets keep their protocol mappings through the shared handshake.
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
     var open =
         RelayOpen.newBuilder()
-            .setEnvironmentId(environmentId.toString())
+            .setEnvironmentId(environmentId)
             .setDaemonInstanceId(instanceId.toString())
             .build()
             .toByteArray();
@@ -523,7 +521,7 @@ class RelayRouterTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var connections = mock(RelayConnections.class);
     var destination = spy(new RelayTarget(connections, grants, null, null, null));
-    doReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null))
+    doReturn(new RelayTarget.RelayAuthorization(target, nextId(), null))
         .when(destination)
         .authorizeRelay(any());
     RelayRouter router = router(grants, nodes, mock(RelayNodeClient.class), destination);
@@ -544,7 +542,7 @@ class RelayRouterTest {
         MuxStream source = mock(MuxStream.class);
         when(source.parameters()).thenReturn(open);
 
-        router.serve(new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), source, () -> true);
+        router.serve(new BrowserSource(nextId(), UUID.randomUUID()), source, () -> true);
 
         verify(source).reset(expectedCodes[index], expectedReasons[index]);
       }
@@ -555,14 +553,14 @@ class RelayRouterTest {
   void wiresDaemonEventsTimersAndP2pDelegation() throws IOException {
     assertNotNull(new DaemonRelayConfiguration().relayConnections());
     ScheduledExecutorService timers = new DaemonRelayConfiguration().relayTimers();
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     Daemon daemon =
         new Daemon(
             environmentId,
             UUID.randomUUID(),
             UUID.randomUUID(),
             RelayTypes.encodePublicKey(new byte[32]));
-    UUID receiptId = UUID.randomUUID();
+    Long receiptId = nextId();
     TempPublication publication = TempPublication.newBuilder().build();
     var destination = mock(RelayTarget.class);
     when(destination.register(daemon, publication)).thenReturn(receiptId);
@@ -586,9 +584,9 @@ class RelayRouterTest {
     P2pSignal signal = P2pSignal.newBuilder().setSignalId(UUID.randomUUID().toString()).build();
     router.signalP2p(daemon, signal);
     Consumer<P2pSignal> reply = ignored -> {};
-    BrowserSource browser = new BrowserSource(UUID.randomUUID(), UUID.randomUUID());
+    BrowserSource browser = new BrowserSource(nextId(), UUID.randomUUID());
     UUID signalId = UUID.randomUUID();
-    UUID targetEnvironmentId = UUID.randomUUID();
+    Long targetEnvironmentId = nextId();
     UUID targetInstanceId = UUID.randomUUID();
     String key = RelayTypes.encodePublicKey(new byte[32]);
     router.offerP2p(browser, signalId, targetEnvironmentId, targetInstanceId, key, "offer", reply);
@@ -617,8 +615,7 @@ class RelayRouterTest {
       throws Exception {
     MuxStream stream = mock(MuxStream.class);
     when(stream.parameters()).thenReturn(parameters);
-    router.serve(
-        new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), stream, () -> authenticated);
+    router.serve(new BrowserSource(nextId(), UUID.randomUUID()), stream, () -> authenticated);
     verify(stream).reset(anyInt(), anyString());
   }
 

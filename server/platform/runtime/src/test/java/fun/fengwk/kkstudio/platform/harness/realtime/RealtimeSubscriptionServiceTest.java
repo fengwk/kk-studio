@@ -43,12 +43,12 @@ import java.util.stream.IntStream;
 class RealtimeSubscriptionServiceTest {
 
   private static final UUID LOCAL = UUID.fromString("00000000-0000-0000-0000-000000000900");
-  private static final UUID THREAD = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long THREAD = 1L;
 
   private JdbcClient jdbc;
   private JdbcClient.StatementSpec upsert;
   private JdbcClient.StatementSpec renew;
-  private JdbcClient.MappedQuerySpec<UUID> renewed;
+  private JdbcClient.MappedQuerySpec<Long> renewed;
   private JdbcClient.StatementSpec delete;
   private JdbcClient.StatementSpec deleteAll;
   private JdbcClient.StatementSpec query;
@@ -60,7 +60,7 @@ class RealtimeSubscriptionServiceTest {
     upsert = updateStatement(1);
     renew = mock(JdbcClient.StatementSpec.class);
     renewed = mock(JdbcClient.MappedQuerySpec.class);
-    var requested = new AtomicReference<List<UUID>>();
+    var requested = new AtomicReference<List<Long>>();
     when(renew.param(anyString(), any()))
         .thenAnswer(
             call -> {
@@ -69,7 +69,7 @@ class RealtimeSubscriptionServiceTest {
               }
               return renew;
             });
-    when(renew.query(UUID.class)).thenReturn(renewed);
+    when(renew.query(Long.class)).thenReturn(renewed);
     when(renewed.list()).thenAnswer(call -> requested.get());
     delete = updateStatement(1);
     deleteAll = updateStatement(1);
@@ -105,7 +105,7 @@ class RealtimeSubscriptionServiceTest {
     when(queryResult.single()).thenReturn(true, false, true);
     AtomicLong now = new AtomicLong(1_000_000_000L);
     RealtimeSubscriptionService service = service(Duration.ofSeconds(1), now::get);
-    UUID otherThread = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    Long otherThread = 2L;
 
     assertTrue(service.hasRemoteSubscription(THREAD));
     now.addAndGet(999_999_999L);
@@ -137,12 +137,12 @@ class RealtimeSubscriptionServiceTest {
     RealtimeSubscriptionService service = service(Duration.ofSeconds(1), () -> 0L);
 
     for (int i = 0; i <= RealtimeSubscriptionService.MAX_CACHE_ENTRIES; i++) {
-      assertFalse(service.hasRemoteSubscription(new UUID(0L, i)));
+      assertFalse(service.hasRemoteSubscription(Long.valueOf(i + 1L)));
     }
 
-    UUID hotThread = new UUID(0L, 1L);
+    Long hotThread = 2L;
     assertFalse(service.hasRemoteSubscription(hotThread));
-    assertFalse(service.hasRemoteSubscription(new UUID(0L, 0L)));
+    assertFalse(service.hasRemoteSubscription(Long.valueOf(1L)));
     assertFalse(service.hasRemoteSubscription(hotThread));
     verify(jdbc, times(RealtimeSubscriptionService.MAX_CACHE_ENTRIES + 2))
         .sql(RealtimeSubscriptionService.HAS_REMOTE_SUBSCRIPTION_SQL);
@@ -240,8 +240,8 @@ class RealtimeSubscriptionServiceTest {
   /** 某个 Thread 的外键失败不能阻断其它 Thread 续租；每个 Thread 独立进入失败与恢复状态。 */
   @Test
   void renewalIsolatesThreadFailuresAndRecoversEachThreadIndependently() {
-    UUID failingThread = THREAD;
-    UUID healthyThread = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    Long failingThread = THREAD;
+    Long healthyThread = 2L;
     AtomicInteger failingResyncs = new AtomicInteger();
     AtomicInteger healthyResyncs = new AtomicInteger();
     AtomicLong now = new AtomicLong();
@@ -313,7 +313,7 @@ class RealtimeSubscriptionServiceTest {
   /** 单个 Thread 的 resync 回调异常不能阻止同一轮其它 Thread 的恢复通知。 */
   @Test
   void resyncCallbackFailureDoesNotBlockRemainingThreads() {
-    UUID otherThread = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    Long otherThread = 2L;
     AtomicInteger successfulResyncs = new AtomicInteger();
     RealtimeSubscriptionService service = service(Duration.ofSeconds(1), System::nanoTime);
     service.register(
@@ -333,7 +333,7 @@ class RealtimeSubscriptionServiceTest {
   void renewalUsesBoundedMultiRowStatements() {
     var service = service(Duration.ofSeconds(1), System::nanoTime);
     for (int i = 0; i < 257; i++) {
-      service.register(new UUID(0, i), () -> {});
+      service.register(Long.valueOf(i + 1L), () -> {});
     }
     clearInvocations(upsert);
     assertTrue(service.renewLocalSubscriptions());
@@ -344,13 +344,13 @@ class RealtimeSubscriptionServiceTest {
   @Test
   void staleSecondBatchCannotRenewReplacementRegistration() throws Exception {
     var service = service(Duration.ofSeconds(1), System::nanoTime);
-    var ids = IntStream.range(0, 129).mapToObj(i -> new UUID(0, i)).toList();
+    var ids = IntStream.range(0, 129).mapToObj(i -> Long.valueOf(i + 1L)).toList();
     ids.forEach(id -> service.register(id, () -> {}));
     clearInvocations(upsert);
     var entered = new CountDownLatch(1);
     var resume = new CountDownLatch(1);
-    AtomicReference<List<UUID>> first = new AtomicReference<>();
-    var current = new AtomicReference<List<UUID>>();
+    AtomicReference<List<Long>> first = new AtomicReference<>();
+    var current = new AtomicReference<List<Long>>();
     when(renew.param(anyString(), any()))
         .thenAnswer(
             call -> {
@@ -370,7 +370,7 @@ class RealtimeSubscriptionServiceTest {
       try {
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         assertEquals(128, first.get().size());
-        UUID next = ids.stream().filter(id -> !first.get().contains(id)).findFirst().orElseThrow();
+        Long next = ids.stream().filter(id -> !first.get().contains(id)).findFirst().orElseThrow();
         service.unregister(next, Runnable::run);
         service.register(next, () -> {});
         verify(delete).update();

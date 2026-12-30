@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderSystemToolRemovalBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
@@ -192,6 +193,64 @@ class AnthropicContinuationReplayTest {
     assertEquals("new question", messages.get(1).path("content").get(0).path("text").asString(""));
   }
 
+  @Test
+  void compactionDropsOldEffortAndInlineToolBeta() throws IOException {
+    var model =
+        new ModelDescriptor(
+            9007199254740993L,
+            9007199254740994L,
+            "claude-3-5-sonnet",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            true,
+            true);
+    var request =
+        new ProviderRequest(
+            model,
+            new ModelVariant("default", "medium", PromptCacheRetention.NONE, null),
+            1024,
+            "System",
+            List.of(
+                userMsg("old question"),
+                new ProviderMessage(
+                    ProviderMessageRole.ASSISTANT,
+                    List.of(new ProviderTextBlock("old answer")),
+                    "high"),
+                new ProviderMessage(
+                    ProviderMessageRole.SYSTEM,
+                    List.of(new ProviderSystemToolRemovalBlock("old_tool"))),
+                new ProviderMessage(
+                    ProviderMessageRole.ASSISTANT, List.of(compactionBlock("summary")), "low"),
+                userMsg("new question")),
+            List.of(),
+            ProviderCacheControl.none());
+
+    var encoded = encoder.encode(request, descriptor);
+    JsonNode body = wire(encoded);
+    assertEquals("low", body.at("/output_config/effort").asString(""));
+    assertEquals("compaction", body.at("/messages/0/content/0/type").asString(""));
+    assertEquals("medium", body.at("/messages/2/output_config/effort").asString(""));
+    assertEquals(
+        List.of(
+            "mid-conversation-output-config-2026-07-01", "thinking-binding-controls-2026-08-01"),
+        encoded.betaFeatures());
+  }
+
+  @Test
+  void rejectsNullRedactedThinkingFromReplay() {
+    var block =
+        new ProviderOpaqueBlock(
+            "redacted_thinking",
+            new ProviderBlockData(
+                ProviderReplayFormat.ANTHROPIC_MESSAGES,
+                descriptor.affinity("claude-3-5-sonnet"),
+                NODES.objectNode().putNull("data")));
+    assertEquals(
+        "invalid redacted_thinking block in replay payload",
+        assertRejected(List.of(block)).getMessage());
+  }
+
   /** 测试意图：compaction block 必须唯一且位于消息首部，否则显式失败而不是编码出语义错误的请求。 */
   @Test
   void rejectsDuplicateOrMisplacedCompactionBlock() {
@@ -308,8 +367,8 @@ class AnthropicContinuationReplayTest {
 
   private static ModelDescriptor model() {
     return new ModelDescriptor(
-        "test-anthropic",
-        "claude-3-5-sonnet",
+        9007199254741002L,
+        9007199254741002L,
         "claude-3-5-sonnet",
         Set.of(ModelInputModality.TEXT),
         true,

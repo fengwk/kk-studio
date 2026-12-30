@@ -1,17 +1,16 @@
 package fun.fengwk.kkstudio.harness.api.compaction;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** Durable metadata for a parent COMPACTION_START coordination span. */
 public record CompactionStart(
     CompactionMode mode,
     CompactionTrigger trigger,
-    UUID cutEntryId,
-    UUID childThreadId,
-    UUID joinInvocationId) {
+    Long cutEntryId,
+    Long childThreadId,
+    Long joinInvocationId) {
 
-  public static CompactionStart pending(CompactionTrigger trigger, UUID cutEntryId) {
+  public static CompactionStart pending(CompactionTrigger trigger, Long cutEntryId) {
     return new CompactionStart(CompactionMode.SUMMARY, trigger, cutEntryId, null, null);
   }
 
@@ -22,6 +21,15 @@ public record CompactionStart(
   }
 
   public CompactionStart {
+    if (cutEntryId != null && cutEntryId <= 0) {
+      throw new IllegalArgumentException("cutEntryId must be positive");
+    }
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
+    if (joinInvocationId != null && joinInvocationId <= 0) {
+      throw new IllegalArgumentException("joinInvocationId must be positive");
+    }
     mode = Objects.requireNonNull(mode, "mode");
     trigger = Objects.requireNonNull(trigger, "trigger");
     if (mode == CompactionMode.NATIVE) {

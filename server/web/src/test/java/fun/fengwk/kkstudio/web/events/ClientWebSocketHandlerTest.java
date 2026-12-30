@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -36,6 +37,8 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -53,6 +56,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
@@ -112,17 +116,16 @@ import java.util.function.Predicate;
 /** ClientWebSocketHandler events state: authorization, refresh, snapshots, and cleanup. */
 class ClientWebSocketHandlerTest {
 
-  private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID BASE = new UUID(0L, 2L);
+  private static final Long ACTOR = 909L;
+  private static final Long THREAD = 1L;
+  private static final Long BASE = 2L;
   private static final UUID EVENT_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-  private static final UUID IDE_ENVIRONMENT =
-      UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final Long IDE_ENVIRONMENT = 56294995342131L;
   private static final UUID IDE_DOCUMENT = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final UUID IDE_VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID IDE_CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
-  private static final ResourceKey CHAT_SPACE_KEY =
-      new ResourceKey(ResourceKind.CHAT_SPACE, new UUID(0L, 2L));
+  private static final ResourceKey CHAT_SPACE_KEY = new ResourceKey(ResourceKind.CHAT_SPACE, 2L);
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
   private static final int DEFAULT_SENDER_CAPACITY = 512;
@@ -154,6 +157,8 @@ class ClientWebSocketHandlerTest {
   private ScheduledExecutorService snapshotScheduler;
   private HarnessThreadService treeThreadService;
   private ThreadTreeEventPublisher threadTreePublisher;
+  private final SpaceRelations relations = mock(SpaceRelations.class);
+  private ChatSpaceTreeProjection directoryProjection;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -245,13 +250,14 @@ class ClientWebSocketHandlerTest {
     doReturn(mock(ScheduledFuture.class))
         .when(heartbeatScheduler)
         .scheduleAtFixedRate(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
+    directoryProjection = mock(ChatSpaceTreeProjection.class);
     accounts = mock(StudioAccountService.class);
     treeThreadService = mock(HarnessThreadService.class);
-    when(treeThreadService.getTree(any(StudioPrincipal.class), any(UUID.class)))
+    when(treeThreadService.getTree(any(StudioPrincipal.class), any(Long.class)))
         .thenReturn(List.of());
     threadTreePublisher =
         new ThreadTreeEventPublisher(treeThreadService, JsonMapper.builder().build());
-    var principal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
+    var principal = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
     chatSpaceAccess = mock(SpaceAccess.class);
     harnessVisibility = mock(HarnessVisibility.class);
@@ -259,7 +265,7 @@ class ClientWebSocketHandlerTest {
         .thenAnswer(
             invocation -> {
               Collection<?> threadIds = invocation.getArgument(1);
-              UUID threadId = (UUID) threadIds.iterator().next();
+              Long threadId = (Long) threadIds.iterator().next();
               return Collections.singletonMap(
                   threadId,
                   new HarnessVisibility.VisibleThread(
@@ -282,7 +288,7 @@ class ClientWebSocketHandlerTest {
             chatSpaceAccess,
             harnessVisibility,
             relays,
-            null,
+            new ChatSpaceTreeEventPublisher(directoryProjection, relations),
             threadTreePublisher,
             treeExecutor,
             Runnable::run);
@@ -292,7 +298,7 @@ class ClientWebSocketHandlerTest {
   }
 
   private ClientEventConnection openEvents() {
-    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
+    StudioPrincipal principal = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
     return openEvents("test-session", principal, recorder);
   }
 
@@ -375,7 +381,7 @@ class ClientWebSocketHandlerTest {
                 StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
                 "test-session",
                 StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN)));
+                new StudioPrincipal(ACTOR, StudioRole.ADMIN)));
     doAnswer(
             invocation -> {
               handler.handleBinaryMessage(
@@ -437,7 +443,7 @@ class ClientWebSocketHandlerTest {
             {"type":"file-grant","mode":"read","requestId":"%s","chatSpaceId":"%s",
              "publicKey":"%s","operationId":"%s","receiptId":"%s"}
             """
-                .formatted(THREAD, BASE, key, IDE_CLAIM, BASE));
+                .formatted(IDE_DOCUMENT, BASE, key, IDE_CLAIM, BASE));
         case ACTIVE_RELAY -> assertFalse(relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean());
       }
       assertTrue(stateAtClose.get(5, TimeUnit.SECONDS), "4001 preceded revocation");
@@ -474,7 +480,7 @@ class ClientWebSocketHandlerTest {
               return handle;
             })
         .when(hub)
-        .subscribe(eq(THREAD_KEY), any(), nullable(UUID.class));
+        .subscribe(eq(THREAD_KEY), any(), nullable(Long.class));
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     var codec = testCodec();
@@ -556,8 +562,8 @@ class ClientWebSocketHandlerTest {
   void heartbeatTickIsolatesAuthenticationFailureBetweenConnections() throws Exception {
     AutoCloseable brokenSubscription = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(brokenSubscription));
-    UUID healthyUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    StudioPrincipal brokenPrincipal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
+    Long healthyUserId = 206414982921147L;
+    StudioPrincipal brokenPrincipal = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
     StudioPrincipal healthyPrincipal = new StudioPrincipal(healthyUserId, StudioRole.USER);
     when(accounts.authenticate("broken-session")).thenReturn(Optional.of(brokenPrincipal));
     when(accounts.authenticate("healthy-session")).thenReturn(Optional.of(healthyPrincipal));
@@ -632,7 +638,7 @@ class ClientWebSocketHandlerTest {
     verify(releaseEnvironments, never()).run();
 
     when(accounts.authenticate("test-session"))
-        .thenReturn(Optional.of(new StudioPrincipal(EVENT_NODE, StudioRole.USER)));
+        .thenReturn(Optional.of(new StudioPrincipal(ACTOR, StudioRole.USER)));
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
     handler.heartbeatTick();
     verify(releaseInteractions, never()).close();
@@ -667,8 +673,8 @@ class ClientWebSocketHandlerTest {
     handleMessage(
         textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"" + resource + "\"}}"));
 
-    UUID oldRoot = UUID.randomUUID();
-    UUID newRoot = UUID.randomUUID();
+    Long oldRoot = nextId();
+    Long newRoot = nextId();
     when(harnessVisibility.canReadExecutionRoot(any(), eq(oldRoot))).thenReturn(false);
     when(harnessVisibility.canReadExecutionRoot(any(), eq(newRoot))).thenReturn(true);
     events.get().accept(new NotificationInvalidationSource.Event.Changed(oldRoot));
@@ -700,7 +706,7 @@ class ClientWebSocketHandlerTest {
         TEST_HEARTBEAT_INTERVAL_MILLIS, connected.path("heartbeatIntervalMillis").asLong());
     assertTrue(recorder.sent.isEmpty(), "connected must be the first logical frame");
     ConnectionIdentity identity = new ConnectionIdentity(EVENT_NODE, connectionId);
-    assertEquals(EVENT_NODE, browserUseRegistry.userId(identity).orElseThrow());
+    assertEquals(ACTOR, browserUseRegistry.userId(identity).orElseThrow());
     assertFalse(browserUseRegistry.usage(identity).isPresent());
   }
 
@@ -896,7 +902,7 @@ class ClientWebSocketHandlerTest {
     assertEquals(1, spaceCloses.get());
   }
 
-  private static String spaceSubscribeFrame(UUID spaceId) {
+  private static String spaceSubscribeFrame(Long spaceId) {
     return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
         + spaceId
         + "\"}}";
@@ -1079,7 +1085,7 @@ class ClientWebSocketHandlerTest {
     NotificationInvalidationSource executionTree = mock(NotificationInvalidationSource.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     when(executionTree.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
-    when(treeThreadService.getTree(any(StudioPrincipal.class), any(UUID.class)))
+    when(treeThreadService.getTree(any(StudioPrincipal.class), any(Long.class)))
         .thenThrow(new IllegalStateException("projection failed"));
     connection = openEvents();
 
@@ -1128,12 +1134,242 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
+  void onlyOwnerReceivesTrashHintsAndQueuedHintsAreDeniedAfterDemotion() throws Exception {
+    var hints = new AtomicReference<Consumer<NotificationInvalidationSource.Event>>();
+    doAnswer(
+            invocation -> {
+              hints.set(invocation.getArgument(1));
+              return (Runnable) () -> hints.set(null);
+            })
+        .when(chatSpaceNotifications)
+        .subscribeTrash(eq(THREAD), any());
+    connection = openEvents();
+    String frame =
+        "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-trash\",\"id\":\""
+            + THREAD
+            + "\"}}";
+    handleMessage(textMessage(frame));
+    assertTrue(recorder.sent.get(0).contains("RESOURCE_NOT_FOUND"));
+    recorder.complete(0);
+    when(relations.membership(THREAD, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    handleMessage(textMessage(frame));
+    recorder.complete(1);
+    hints.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    assertTrue(recorder.sent.get(2).contains("\"name\":\"changed\",\"data\":{}"));
+    hints.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
+    when(relations.membership(THREAD, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.MEMBER));
+    recorder.complete(2);
+    assertTrue(recorder.sent.get(3).contains("RESOURCE_NOT_FOUND"));
+    assertNull(hints.get());
+  }
+
+  @Test
+  void directoryReadsAfterListeningAndCoalescesHintsDuringProjection() throws Exception {
+    var tasks = new ArrayDeque<Runnable>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
+    var second = directory("second");
+    when(directoryProjection.project(ACTOR, THREAD))
+        .thenAnswer(
+            ignored -> {
+              chatSpaceNotifications.onNotification(THREAD.toString());
+              return directory("initial");
+            })
+        .thenAnswer(
+            ignored -> {
+              chatSpaceNotifications.onNotification(THREAD.toString());
+              chatSpaceNotifications.onNotification(THREAD.toString());
+              return directory("first");
+            })
+        .thenReturn(second);
+    connection = openEvents();
+    subscribeDirectory("1");
+    assertDirectoryFrame(0, "subscribed", "1");
+    recorder.complete(0);
+    assertDirectoryEvent(1, "snapshot", "1", "initial");
+    recorder.complete(1);
+    assertEquals(1, tasks.size());
+    tasks.remove().run();
+    assertTrue(tasks.isEmpty());
+    assertDirectoryEvent(2, "delta", "1", "first");
+    recorder.complete(2);
+    assertDirectoryEvent(3, "delta", "1", "second");
+  }
+
+  @Test
+  void directoryInterruptionAndProjectionFailureRequireNewSnapshots() throws Exception {
+    var before = directory("before");
+    var afterInterruption = directory("after interruption");
+    var afterFailure = directory("after failure");
+    when(directoryProjection.project(ACTOR, THREAD))
+        .thenReturn(before, afterInterruption)
+        .thenThrow(new IllegalStateException("projection failed"))
+        .thenReturn(afterFailure);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    recorder.complete(1);
+    chatSpaceNotifications.onResync();
+    assertDirectoryFrame(2, "resync", "1");
+    recorder.complete(2);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    verify(directoryProjection, times(1)).project(ACTOR, THREAD);
+    subscribeDirectory("2");
+    recorder.complete(3);
+    assertDirectoryEvent(4, "snapshot", "2", "after interruption");
+    recorder.complete(4);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertDirectoryFrame(5, "resync", "2");
+    recorder.complete(5);
+    subscribeDirectory("3");
+    recorder.complete(6);
+    assertDirectoryEvent(7, "snapshot", "3", "after failure");
+  }
+
+  @Test
+  void oldDirectoryProjectionCannotDeliverAfterResubscribe() throws Exception {
+    var tasks = new ArrayDeque<Runnable>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
+    var before = directory("old baseline");
+    var late = directory("late old delta");
+    var fresh = directory("new baseline");
+    when(directoryProjection.project(ACTOR, THREAD))
+        .thenReturn(before)
+        .thenAnswer(
+            ignored -> {
+              handleMessage(
+                  textMessage(
+                      "{\"type\":\"unsubscribe\",\"resource\":" + directoryResource() + "}"));
+              subscribeDirectory("2");
+              return late;
+            })
+        .thenReturn(fresh);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    recorder.complete(1);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    tasks.remove().run();
+    assertDirectoryFrame(2, "subscribed", "2");
+    recorder.complete(2);
+    assertDirectoryEvent(3, "snapshot", "2", "new baseline");
+    recorder.complete(3);
+    assertEquals(4, recorder.sent.size());
+  }
+
+  @Test
+  void directoryRevocationDiscardsQueuedDeltaAndTerminatesSubscription() throws Exception {
+    var before = directory("before");
+    var next = directory("must not be sent");
+    when(directoryProjection.project(ACTOR, THREAD)).thenReturn(before, next);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertEquals(1, recorder.pending.size());
+    when(chatSpaceAccess.isMember(ACTOR, THREAD)).thenReturn(false);
+    recorder.complete(1);
+    assertEquals("RESOURCE_NOT_FOUND", assertDirectoryFrame(2, "error", "1").get("code").asText());
+    recorder.complete(2);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertEquals(3, recorder.sent.size());
+    verify(directoryProjection, times(2)).project(ACTOR, THREAD);
+  }
+
+  @Test
+  void directoryBackpressureClosesInsteadOfSkippingDelta() throws Exception {
+    rebuildHandler(2);
+    var before = directory("before");
+    var first = directory("first");
+    var second = directory("second");
+    var third = directory("third");
+    when(directoryProjection.project(ACTOR, THREAD)).thenReturn(before, first, second, third);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    recorder.complete(1);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertEquals(1, recorder.pending.size());
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertTrue(connection.isClosed());
+    assertTrue(recorder.pending.isEmpty());
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    verify(directoryProjection, times(4)).project(ACTOR, THREAD);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void oversizedDirectorySwitchesToInvalidationOnlyUntilResubscribed(boolean oversizedBaseline)
+      throws Exception {
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, 1024);
+    var oversized = directory("x".repeat(2048));
+    var small = directory("small");
+    when(directoryProjection.project(ACTOR, THREAD))
+        .thenReturn(
+            oversizedBaseline ? oversized : small, oversizedBaseline ? small : oversized, small);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    int index = 1;
+    if (!oversizedBaseline) {
+      assertDirectoryEvent(index, "snapshot", "1", "small");
+      recorder.complete(index++);
+      chatSpaceNotifications.onNotification(THREAD.toString());
+    }
+    assertDirectoryFrame(index, "snapshot-ref", "1");
+    recorder.complete(index++);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertDirectoryFrame(index, "snapshot-ref", "1");
+    recorder.complete(index++);
+    verify(directoryProjection, times(oversizedBaseline ? 1 : 2)).project(ACTOR, THREAD);
+    subscribeDirectory("2");
+    recorder.complete(index++);
+    assertDirectoryEvent(index, "snapshot", "2", "small");
+  }
+
+  private static ChatSpaceTreeDTO directory(String name) {
+    return ChatSpaceTreeEventPublisherTest.tree(
+        List.of(new ChatSpaceTreeDTO.Group(THREAD, null, name, 0)), List.of());
+  }
+
+  private static String directoryResource() {
+    return "{\"kind\":\"chat-space-tree\",\"id\":\"" + THREAD + "\"}";
+  }
+
+  private void subscribeDirectory(String id) {
+    handleMessage(
+        textMessage(
+            "{\"type\":\"subscribe\",\"resource\":"
+                + directoryResource()
+                + ",\"subscriptionId\":\""
+                + new UUID(0, Long.parseLong(id))
+                + "\"}"));
+  }
+
+  private JsonNode assertDirectoryFrame(int index, String type, String id) {
+    var frame = JsonMapper.builder().build().readTree(recorder.sent.get(index));
+    assertEquals(type, frame.get("type").asText());
+    assertEquals(new UUID(0, Long.parseLong(id)).toString(), frame.get("subscriptionId").asText());
+    assertFalse(frame.has("cursor"));
+    return frame;
+  }
+
+  private void assertDirectoryEvent(int index, String name, String id, String groupName) {
+    var frame = assertDirectoryFrame(index, "event", id);
+    assertEquals(name, frame.get("name").asText());
+    var data = frame.get("data");
+    assertEquals(groupName, data.get("groups").get(0).get("name").asText());
+    assertFalse(data.has("treeVersion"));
+    assertFalse(data.has("fromCursor"));
+  }
+
+  @Test
   void chatSpaceSubscriptionAndDeliveryRecheckMembership() throws Exception {
-    UUID spaceId = UUID.randomUUID();
+    Long spaceId = nextId();
     connection = openEvents();
     handleMessage(textMessage(chatSpaceSubscribeFrame(spaceId)));
     assertTrue(recorder.sent.stream().anyMatch(frame -> frame.contains("\"type\":\"subscribed\"")));
-    verify(chatSpaceAccess, times(2)).isMember(EVENT_NODE, spaceId);
+    verify(chatSpaceAccess, times(2)).isMember(ACTOR, spaceId);
     recorder.complete(0);
 
     chatSpaceNotifications.onNotification(spaceId.toString());
@@ -1144,10 +1380,10 @@ class ClientWebSocketHandlerTest {
                     frame.contains("\"type\":\"event\"")
                         && frame.contains("\"kind\":\"chat-space\"")
                         && frame.contains("\"name\":\"changed\",\"data\":{}")));
-    verify(chatSpaceAccess, times(3)).isMember(EVENT_NODE, spaceId);
+    verify(chatSpaceAccess, times(3)).isMember(ACTOR, spaceId);
     recorder.complete(1);
 
-    when(chatSpaceAccess.isMember(EVENT_NODE, spaceId)).thenReturn(false);
+    when(chatSpaceAccess.isMember(ACTOR, spaceId)).thenReturn(false);
     chatSpaceNotifications.onNotification(spaceId.toString());
     assertTrue(
         recorder.sent.stream()
@@ -1163,7 +1399,7 @@ class ClientWebSocketHandlerTest {
                     frame.contains("\"type\":\"event\"")
                         && frame.contains("\"kind\":\"chat-space\""))
             .count());
-    verify(chatSpaceAccess, times(4)).isMember(EVENT_NODE, spaceId);
+    verify(chatSpaceAccess, times(4)).isMember(ACTOR, spaceId);
   }
 
   @Test
@@ -1239,7 +1475,7 @@ class ClientWebSocketHandlerTest {
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
-    when(chatSpaceAccess.isMember(EVENT_NODE, CHAT_SPACE_KEY.id())).thenReturn(false);
+    when(chatSpaceAccess.isMember(ACTOR, CHAT_SPACE_KEY.id())).thenReturn(false);
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
     handleMessage(textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
@@ -1255,7 +1491,7 @@ class ClientWebSocketHandlerTest {
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
     handler.heartbeatTick();
     verify(releaseSpace).close();
-    verify(chatSpaceAccess, times(3)).isMember(EVENT_NODE, CHAT_SPACE_KEY.id());
+    verify(chatSpaceAccess, times(3)).isMember(ACTOR, CHAT_SPACE_KEY.id());
     assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
     assertTrue(recorder.sent.getLast().contains(space));
     recorder.complete(4);
@@ -1340,7 +1576,7 @@ class ClientWebSocketHandlerTest {
   void subscribedThreadRefreshPublishesFullSnapshotWithoutTransportCursor() throws Exception {
     hub.close();
     snapshotScheduler = Executors.newSingleThreadScheduledExecutor();
-    List<List<UUID>> cursorsSeen = new ArrayList<>();
+    List<List<Long>> cursorsSeen = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
             index(),
@@ -1352,7 +1588,7 @@ class ClientWebSocketHandlerTest {
                       cursor -> {
                         HarnessThreadDTO thread = new HarnessThreadDTO();
                         thread.setThreadId(THREAD.toString());
-                        thread.setHeadEntryId("00000000-0000-0000-0000-000000000007");
+                        thread.setHeadEntryId("7");
                         HarnessThreadSnapshotDTO snapshot = new HarnessThreadSnapshotDTO();
                         snapshot.setThread(thread);
                         snapshot.setBaseEntryId(cursor == null ? null : cursor.toString());
@@ -1380,16 +1616,14 @@ class ClientWebSocketHandlerTest {
     String subscribe =
         "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
             + THREAD
-            + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000002\"}";
+            + "\"},\"afterEntryId\":\"2\"}";
     handleMessage(textMessage(subscribe));
     assertEquals(1, recorder.sent.size());
     recorder.complete(0);
     assertEquals(2, recorder.sent.size());
     JsonNode incremental = JsonMapper.builder().build().readTree(recorder.sent.get(1));
     assertEquals("snapshot", incremental.path("name").asText());
-    assertEquals(
-        "00000000-0000-0000-0000-000000000002",
-        incremental.path("data").path("baseEntryId").asText());
+    assertEquals("2", incremental.path("data").path("baseEntryId").asText());
     assertFalse(incremental.has("cursor"));
 
     handleMessage(
@@ -1563,7 +1797,7 @@ class ClientWebSocketHandlerTest {
     recorder.complete(1);
     doReturn(Result.TOO_LARGE).when(sender).enqueueEvent(any(), nullable(BooleanSupplier.class));
 
-    environment.get().accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
+    environment.get().accept(new NotificationInvalidationSource.Event.Changed(nextId()));
 
     assertNull(recorder.terminalFrame);
     assertFalse(connection.isClosed());
@@ -1764,7 +1998,7 @@ class ClientWebSocketHandlerTest {
   @Test
   @Timeout(20)
   void concurrentThreadRefreshesReportSnapshotFailuresWithoutDeadlock() throws Exception {
-    UUID secondThread = new UUID(0L, 11L);
+    Long secondThread = 11L;
     AtomicBoolean rejecting = new AtomicBoolean(false);
     CyclicBarrier barrier = new CyclicBarrier(2);
     Executor executor =
@@ -1825,7 +2059,7 @@ class ClientWebSocketHandlerTest {
   @Test
   @Timeout(20)
   void concurrentThreadSubscriptionsReportSnapshotFailuresWithoutDeadlock() throws Exception {
-    UUID secondThread = new UUID(0L, 12L);
+    Long secondThread = 12L;
     AtomicBoolean rejecting = new AtomicBoolean(false);
     CyclicBarrier barrier = new CyclicBarrier(2);
     Executor executor =
@@ -1890,7 +2124,7 @@ class ClientWebSocketHandlerTest {
   }
 
   private ClientEventConnection openEventsFor(SentRecorder sentRecorder) {
-    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, StudioRole.ADMIN);
+    StudioPrincipal principal = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
     return openEvents("test-session", principal, sentRecorder);
   }
 
@@ -1915,7 +2149,7 @@ class ClientWebSocketHandlerTest {
     assertTrue(failures.isEmpty(), () -> "connection actions failed: " + failures);
   }
 
-  private static void assertSnapshotFailure(SentRecorder recorder, UUID threadId) {
+  private static void assertSnapshotFailure(SentRecorder recorder, Long threadId) {
     assertTrue(
         recorder.sent.stream()
             .anyMatch(
@@ -1925,13 +2159,13 @@ class ClientWebSocketHandlerTest {
         "expected THREAD_SNAPSHOT_FAILED for " + threadId + " in " + recorder.sent);
   }
 
-  private static String chatSpaceSubscribeFrame(UUID spaceId) {
+  private static String chatSpaceSubscribeFrame(Long spaceId) {
     return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
         + spaceId
         + "\"}}";
   }
 
-  private static String subscribeFrame(UUID threadId) {
+  private static String subscribeFrame(Long threadId) {
     return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
         + threadId
         + "\"}}";
@@ -1959,7 +2193,7 @@ class ClientWebSocketHandlerTest {
             bindingEpoch);
   }
 
-  private static String unsubscribeFrame(UUID threadId) {
+  private static String unsubscribeFrame(Long threadId) {
     return "{\"type\":\"unsubscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
         + threadId
         + "\"}}";
@@ -1999,7 +2233,7 @@ class ClientWebSocketHandlerTest {
   private static HarnessThreadSnapshotDTO snapshotWithName(String name) {
     HarnessThreadDTO thread = new HarnessThreadDTO();
     thread.setThreadId(THREAD.toString());
-    thread.setHeadEntryId("00000000-0000-0000-0000-000000000007");
+    thread.setHeadEntryId("7");
     thread.setName(name);
     HarnessThreadSnapshotDTO snapshot = new HarnessThreadSnapshotDTO();
     snapshot.setThread(thread);

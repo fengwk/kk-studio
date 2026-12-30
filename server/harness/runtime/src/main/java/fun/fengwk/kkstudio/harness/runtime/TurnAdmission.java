@@ -28,7 +28,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Admission, identity and replay for explicit user turns. Platform authorization precedes this
@@ -53,7 +52,8 @@ final class TurnAdmission {
     }
     var input = new UserMessageCommandPayload(command.message());
     String digest = requestDigest(command, input);
-    var existing = tx.commands().findByIdempotencyKey(root.id(), command.idempotencyKey());
+    var existing =
+        tx.commands().findByIdempotencyKey(root.id(), command.keyKind(), command.idempotencyKey());
     if (existing.isPresent()) {
       var saved = existing.get();
       requireMatchingRequest(saved, command.actorId(), digest);
@@ -157,6 +157,7 @@ final class TurnAdmission {
             tx,
             root,
             durable,
+            command.keyKind(),
             command.idempotencyKey(),
             digest,
             identity.actorId(),
@@ -169,7 +170,7 @@ final class TurnAdmission {
       HarnessStore.Transaction tx, TurnCommand.Append append) {
     String digest = requestDigest(append, new UserMessageCommandPayload(append.message()));
     return tx.commands()
-        .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
+        .findByIdempotencyKey(append.threadId(), append.keyKind(), append.idempotencyKey())
         .filter(command -> matchesRequest(command, append.actorId(), digest))
         .map(command -> CommandTurns.identity(tx, command))
         .filter(identity -> append.actorId().equals(identity.actorId()))
@@ -180,15 +181,15 @@ final class TurnAdmission {
   static void rejectAppendKeyReuse(HarnessStore.Transaction tx, TurnCommand.Append append) {
     String digest = requestDigest(append, new UserMessageCommandPayload(append.message()));
     tx.commands()
-        .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
+        .findByIdempotencyKey(append.threadId(), append.keyKind(), append.idempotencyKey())
         .ifPresent(saved -> requireMatchingRequest(saved, append.actorId(), digest));
   }
 
-  private static boolean matchesRequest(ThreadCommand saved, UUID actorId, String digest) {
+  private static boolean matchesRequest(ThreadCommand saved, Long actorId, String digest) {
     return Objects.equals(saved.submittedBy(), actorId) && saved.requestHash().equals(digest);
   }
 
-  private static void requireMatchingRequest(ThreadCommand saved, UUID actorId, String digest) {
+  private static void requireMatchingRequest(ThreadCommand saved, Long actorId, String digest) {
     if (!matchesRequest(saved, actorId, digest)) {
       throw conflict(
           HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, "key does not match the accepted request");
@@ -223,8 +224,8 @@ final class TurnAdmission {
   static TurnIdentity requireActor(
       HarnessStore.Transaction tx,
       ThreadState root,
-      UUID controlId,
-      UUID actorId,
+      Long controlId,
+      Long actorId,
       DriverRegistry drivers) {
     TurnIdentity active = current(tx, root, drivers);
     if (active == null

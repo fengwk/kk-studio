@@ -2,14 +2,13 @@ package fun.fengwk.kkstudio.harness.runtime.execution;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** 测试用两阶段日志：与文件实现相同阶段语义，只保存在内存中，并可观测目录锁保留请求。 */
 public final class MemoryExecutionExitJournal implements ExecutionExitJournal {
 
-  private final Map<UUID, ExecutionExitJournalRecord> records = new ConcurrentHashMap<>();
+  private final Map<Long, ExecutionExitJournalRecord> records = new ConcurrentHashMap<>();
   private final AtomicInteger holds = new AtomicInteger();
   private boolean closed;
 
@@ -47,7 +46,7 @@ public final class MemoryExecutionExitJournal implements ExecutionExitJournal {
   }
 
   @Override
-  public synchronized void delete(UUID executionId) {
+  public synchronized void delete(Long executionId) {
     ensureOpen();
     records.remove(executionId);
   }

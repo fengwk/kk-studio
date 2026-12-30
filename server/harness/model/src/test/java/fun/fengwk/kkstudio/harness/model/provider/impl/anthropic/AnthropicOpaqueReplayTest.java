@@ -546,8 +546,8 @@ class AnthropicOpaqueReplayTest {
 
   private static ModelDescriptor model() {
     return new ModelDescriptor(
-        "test-anthropic",
-        "claude-3-5-sonnet",
+        9007199254741002L,
+        9007199254741002L,
         "claude-3-5-sonnet",
         Set.of(ModelInputModality.TEXT),
         true,

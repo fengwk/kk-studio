@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
@@ -40,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 final class ManagedTempPublisher implements ExecutionTempPublisher {
   private static final long MAX_CONTENT_BYTES = 2L << 30;
   private static final int MAX_RECEIPT_BYTES = 4096;
+  private final TempRelayAuthorization authorization;
   private final FileGrants fileGrants;
   private final RelayTarget local;
   private final RelayNodeClient remote;
@@ -53,7 +55,9 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
       RelayNodeClient remote,
       EnvironmentOwnerRoutes nodes,
       StudioNoiseKeys keys,
-      @Qualifier("relayTimers") ScheduledExecutorService timers) {
+      @Qualifier("relayTimers") ScheduledExecutorService timers,
+      TempRelayAuthorization authorization) {
+    this.authorization = authorization;
     this.fileGrants = fileGrants;
     this.local = local;
     this.remote = remote;
@@ -183,25 +187,25 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                 throw DomainException.conflict(
                     "TEMP_PUBLISH_UNAVAILABLE", "Studio could not register the Temp publication");
               }
-              String receiptId = result.getReceiptId();
-              try {
-                UUID entryId = UUID.fromString(receiptId);
-                String cwd = execution.cwd();
-                String separator =
-                    cwd.endsWith("/") || (!cwd.startsWith("/") && cwd.endsWith("\\")) ? "" : "/";
-                String path =
-                    cwd
-                        + separator
-                        + ".kk-studio/temp/"
-                        + execution.environment()
-                        + "/"
-                        + entryId
-                        + "/"
-                        + filename;
-                return new Publication(entryId, filename, path);
-              } catch (IllegalArgumentException invalidReceipt) {
-                throw new IOException("Host returned an invalid Temp receipt", invalidReceipt);
+              long receiptId = result.getReceiptId();
+              if (receiptId <= 0) {
+                throw new IOException("Host returned an invalid Temp receipt");
               }
+              var reference =
+                  authorization.authorizeRead(execution.actor(), execution.space(), receiptId);
+              String cwd = execution.cwd();
+              if (!reference.environmentId().equals(execution.environment())
+                  || !reference.cwd().equals(cwd)
+                  || !reference.filename().equals(filename)
+                  || reference.sizeBytes() != size
+                  || !reference.sha256().equals(sha256)
+                  || !reference.mediaType().equals(mediaType)) {
+                throw new IOException("Host returned a receipt for a different Temp publication");
+              }
+              String separator =
+                  cwd.endsWith("/") || (!cwd.startsWith("/") && cwd.endsWith("\\")) ? "" : "/";
+              return new Publication(
+                  reference.managedEntryId(), filename, cwd + separator + reference.relativePath());
             }
           }
         } finally {

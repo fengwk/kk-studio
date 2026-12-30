@@ -29,7 +29,7 @@ public interface DaemonResourceTicketService {
   Ticket reserve(EnvironmentId environmentId, String invocationId, TransferRequest request);
 
   /** Renew only the existing reservation owned by the invocation's transfer binding. */
-  Ticket renew(EnvironmentId environmentId, String invocationId, UUID uploadId);
+  Ticket renew(EnvironmentId environmentId, String invocationId, Long uploadId);
 
   /**
    * 提交一次已完成直传的上传并请求权威状态。
@@ -40,7 +40,7 @@ public interface DaemonResourceTicketService {
    * @param invocationId 调用 id
    * @param uploadId Daemon 直传时使用的全局上传 id
    */
-  Ticket commit(EnvironmentId environmentId, String invocationId, UUID uploadId);
+  Ticket commit(EnvironmentId environmentId, String invocationId, Long uploadId);
 
   /**
    * 幂等释放一次传输：未消费的上传按全局上传契约请求清理。
@@ -51,7 +51,7 @@ public interface DaemonResourceTicketService {
    * @param invocationId 调用 id
    * @param uploadId 该传输已确定的全局上传 id；为 {@code null} 表示尚未申请到上传
    */
-  void release(EnvironmentId environmentId, String invocationId, UUID uploadId);
+  void release(EnvironmentId environmentId, String invocationId, Long uploadId);
 
   /** 协议校验通过的一次上传申请。 */
   record TransferRequest(UUID transferId, String mediaType, String name, long size, String sha256) {
@@ -71,7 +71,7 @@ public interface DaemonResourceTicketService {
   sealed interface Ticket permits Ticket.Pending, Ticket.Ready, Ticket.Failed {
 
     /** uploadId 已确定但内容尚未就绪：Daemon 必须按预签名 PUT 直传后再提交。 */
-    record Pending(UUID uploadId, DaemonPresignedPut presignedPut) implements Ticket {
+    record Pending(Long uploadId, DaemonPresignedPut presignedPut) implements Ticket {
 
       public Pending {
         Objects.requireNonNull(uploadId, "uploadId");
@@ -80,7 +80,7 @@ public interface DaemonResourceTicketService {
     }
 
     /** 内容已就绪（续签已完成上传或提交完成）。 */
-    record Ready(UUID uploadId) implements Ticket {
+    record Ready(Long uploadId) implements Ticket {
 
       public Ready {
         Objects.requireNonNull(uploadId, "uploadId");
@@ -98,7 +98,7 @@ public interface DaemonResourceTicketService {
     }
 
     /** 该票据对应的全局上传 id；{@link Failed} 不是任何上传的 owner 时可能为 {@code null}。 */
-    default UUID uploadId() {
+    default Long uploadId() {
       return switch (this) {
         case Pending pending -> pending.uploadId();
         case Ready ready -> ready.uploadId();
