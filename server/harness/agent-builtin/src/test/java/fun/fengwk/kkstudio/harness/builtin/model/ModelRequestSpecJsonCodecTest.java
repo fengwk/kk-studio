@@ -308,7 +308,13 @@ class ModelRequestSpecJsonCodecTest {
 
   @Test
   void rejectsNullEncodeAndMalformedDocuments() {
-    String json = codec.encode(environmentModelRequest());
+    ModelRequestSpec spec = environmentModelRequest();
+    String json = codec.encode(spec);
+    assertEquals(spec, codec.decode(json));
+    String model = "\"model\":{";
+    String duplicate =
+        json.replace(model, model + "\"modelRef\":\"" + spec.model().modelRef() + "\",");
+    assertThrows(IllegalArgumentException.class, () -> codec.decode(duplicate));
     assertThrows(NullPointerException.class, () -> codec.encode(null));
     assertThrows(NullPointerException.class, () -> codec.decode(null));
     assertThrows(IllegalArgumentException.class, () -> codec.decode("[]"));

@@ -16,6 +16,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -310,11 +311,8 @@ public final class ProviderResponseJsonCodec {
     for (String key : node.propertyNames()) {
       long ttl;
       try {
-        ttl = Long.parseLong(key);
-      } catch (NumberFormatException error) {
-        throw new IllegalArgumentException("cacheWriteByTtl keys must be positive integer seconds");
-      }
-      if (ttl <= 0) {
+        ttl = DecimalLongs.parsePositive(key, "cacheWriteByTtl");
+      } catch (IllegalArgumentException error) {
         throw new IllegalArgumentException("cacheWriteByTtl keys must be positive integer seconds");
       }
       tokens.put(ttl, nonNegativeLong(node, key));

@@ -115,7 +115,7 @@ class ProviderResponseJsonCodecTest {
             null,
             List.of(),
             GenerationStopReason.COMPLETE,
-            new ModelUsage(1, 8, 3, 5, Map.of(3600L, 5L), 6L, 21L),
+            new ModelUsage(1, 8, 3, 5, Map.of(300L, 2L, 3600L, 3L), 6L, 21L),
             "request-7",
             "priority");
 
@@ -128,15 +128,34 @@ class ProviderResponseJsonCodecTest {
     assertEquals("priority", decoded.serviceTier());
   }
 
+  @Test
+  void rejectsNonCanonicalTtlEvenWhenTotalsBalance() {
+    ObjectNode root = canonicalNode();
+    ObjectNode usage = (ObjectNode) root.get("usage");
+    long total = usage.get("cacheWriteTokens").asLong();
+    ObjectNode buckets = usage.putObject("cacheWriteByTtl");
+    buckets.put("300", total);
+    assertEquals(Map.of(300L, total), codec.decode(root.toString()).usage().cacheWriteByTtl());
+    buckets.put("0300", total);
+    assertThrows(IllegalArgumentException.class, () -> codec.decode(root.toString()));
+    buckets.remove("300");
+    assertThrows(IllegalArgumentException.class, () -> codec.decode(root.toString()));
+  }
+
   /** String 与 tool-argument JSON 必须拒绝 duplicate field 与 trailing document。 */
   @Test
   void rejectsDuplicateAndTrailingDocumentsAtStrictJsonBoundaries() {
     ProviderResponse response = canonicalResponse();
     String encoded = codec.encode(response);
-    String duplicateTopLevel = "{\"text\":\"duplicate\"," + encoded.substring(1);
+    assertEquals(response, codec.decode(encoded));
+    String duplicateTopLevel =
+        "{\"stopReason\":\"" + response.stopReason().name() + "\"," + encoded.substring(1);
 
     assertThrows(IllegalArgumentException.class, () -> codec.decode(encoded + " []"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(duplicateTopLevel));
+    assertTrue(
+        assertThrows(IllegalArgumentException.class, () -> codec.decode(duplicateTopLevel))
+                .getCause()
+            instanceof JacksonException);
 
     ObjectNode duplicateArguments = canonicalNode();
     toolCall(duplicateArguments).put("argumentsJson", "{\"city\":\"Paris\",\"city\":\"Lyon\"}");

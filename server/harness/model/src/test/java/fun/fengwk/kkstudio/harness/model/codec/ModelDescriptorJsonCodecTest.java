@@ -302,14 +302,11 @@ class ModelDescriptorJsonCodecTest {
   /** duplicate field 拒绝。 */
   @Test
   void rejectsDuplicateField() throws Exception {
-    String json =
-        "{"
-            + "\"providerName\":\"provider\",\"providerName\":\"other\","
-            + "\"modelName\":\"x\","
-            + "\"inputModalities\":[\"TEXT\"],"
-            + "\"tools\":false,\"reasoning\":false"
-            + "}";
-    assertThrows(IllegalArgumentException.class, () -> decodeDescriptor(json));
+    ModelDescriptor descriptor = canonicalDescriptor();
+    ObjectNode model = codec.encodeDescriptorNode(descriptor);
+    String duplicate =
+        "{\"modelRef\":" + model.get("modelRef") + "," + model.toString().substring(1);
+    assertThrows(IllegalArgumentException.class, () -> decodeDescriptor(duplicate));
   }
 
   /** inputModalities 必须是非空、无重复的合法 enum 字符串数组。 */

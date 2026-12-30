@@ -203,7 +203,7 @@ public class HttpSseTransport {
     if (contentType == null || contentType.isBlank()) {
       return false;
     }
-    String[] parts = contentType.split(";");
+    String[] parts = contentType.split(";", -1);
     String mediaType = parts[0].trim().toLowerCase(Locale.ROOT);
     if (!"text/event-stream".equals(mediaType)) {
       return false;

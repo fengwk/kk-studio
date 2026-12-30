@@ -137,6 +137,7 @@ class ProviderUserProjectedMediaWireTest {
     assertTrue(toolIndex >= 0, "tool message must be present");
     assertTrue(mediaIndex > toolIndex, "appended user media must follow the tool message");
 
+    assertEquals("user", messages.get(mediaIndex).path("role").asString(""));
     JsonNode part = messages.get(mediaIndex).get("content").get(1);
     switch (modality) {
       case IMAGE -> {

@@ -80,8 +80,8 @@ public final class ProviderMediaValidator {
   }
 
   /** 只校验 payload 可解码且非空，不保留解码后的字节。 */
-  private static boolean isNonEmptyBase64(String payload) {
-    if (payload.isEmpty()) {
+  public static boolean isNonEmptyBase64(String payload) {
+    if (payload == null || payload.isEmpty()) {
       return false;
     }
     try {

@@ -3,15 +3,26 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.transport;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
 
 /** 校验 HttpSseLimits 与 ServerSentEvent 基础数据载体与边界限制。 */
 class HttpSseLimitsTest {
@@ -76,8 +87,58 @@ class HttpSseLimitsTest {
     assertEquals(500, ex2.statusCode());
     assertEquals("error body", new String(ex2.errorBodyBytes(), StandardCharsets.UTF_8));
 
-    Throwable safeCause = ex2.getCause();
-    TransportException ex3 = new TransportException(TransportErrorKind.IO, "msg", safeCause);
-    assertEquals(safeCause, ex3.getCause());
+    assertNull(ex2.getCause());
+    Throwable cause = new IllegalStateException("private diagnostic");
+    TransportException ex3 = new TransportException(TransportErrorKind.IO, "msg", cause);
+    assertNotNull(ex3.getCause());
+    assertNotSame(cause, ex3.getCause());
+    assertEquals("IllegalStateException", ex3.getCause().getMessage());
+    assertNull(ex3.getCause().getCause());
+  }
+
+  @Test
+  void rejectsMissingEventStreamMediaType() {
+    List<ServerSentEvent> events = new ArrayList<>();
+    HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1/")).build();
+    try (var scheduler = Executors.newSingleThreadScheduledExecutor()) {
+      HttpSseTransport transport =
+          new HttpSseTransport(
+              (req, timeout) ->
+                  new InvalidResponse(
+                      new ByteArrayInputStream(
+                          "data: ignored\n\n".getBytes(StandardCharsets.UTF_8))),
+              scheduler);
+      TransportException error =
+          assertThrows(
+              TransportException.class,
+              () ->
+                  transport.execute(
+                      request, ModelCallTimeoutPolicy.DEFAULT, HttpSseLimits.DEFAULT, events::add));
+      assertEquals(TransportErrorKind.INVALID_RESPONSE, error.kind());
+      assertTrue(events.isEmpty());
+    }
+    assertFalse(HttpSseTransport.isValidEventStreamContentType(";;;"));
+  }
+
+  private record InvalidResponse(InputStream body) implements HttpRequestSender.Response {
+    @Override
+    public int statusCode() {
+      return 200;
+    }
+
+    @Override
+    public Map<String, List<String>> headers() {
+      return Map.of("Content-Type", List.of(";;;"));
+    }
+
+    @Override
+    public String firstHeader(String name) {
+      return "Content-Type".equalsIgnoreCase(name) ? ";;;" : null;
+    }
+
+    @Override
+    public void close() throws IOException {
+      body.close();
+    }
   }
 }

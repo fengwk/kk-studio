@@ -134,6 +134,12 @@ class ModelContractTest {
         "xHigh",
         new ModelVariant("default", "  xHigh ", PromptCacheRetention.NONE, null).reasoningEffort());
     assertTrue(new ModelVariant("default", "off", PromptCacheRetention.NONE, null).reasoningOff());
+    assertTrue(
+        new ModelVariant("default", "\u3000off\u3000", PromptCacheRetention.NONE, null)
+            .reasoningOff());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new ModelVariant("default", "\u3000", PromptCacheRetention.NONE, null));
     // 只有精确小写 off 是显式关闭；OFF 等原生值不构成 case-insensitive 别名
     assertFalse(new ModelVariant("default", "OFF", PromptCacheRetention.NONE, null).reasoningOff());
     assertFalse(new ModelVariant("default", null, PromptCacheRetention.NONE, null).reasoningOff());

@@ -61,16 +61,54 @@ class ModelPricingResolverTest {
                             "fast", factors("2", null, null, null, null, null))))));
     ModelUsage usage = new ModelUsage(1_000_000, 1_000_000, 0, 0, Map.of(), null, null);
 
-    ModelCost before =
-        ModelCost.calculate(pricing, usage, Instant.parse("2026-12-31T23:59:59Z"), "standard");
-    ModelCost firstChangeInstant =
-        ModelCost.calculate(pricing, usage, Instant.parse("2027-01-01T00:00:00Z"), "fast");
+    Instant change = Instant.parse("2027-01-01T00:00:00Z");
+    Instant previous = change.minusNanos(1);
+    ModelCost before = ModelCost.calculate(pricing, usage, previous, "fast");
+    ModelCost firstChangeInstant = ModelCost.calculate(pricing, usage, change, "fast");
+    var oldPreview = ModelPricingResolver.preview(pricing, usage.contextTokens(), previous, "fast");
+    var newPreview = ModelPricingResolver.preview(pricing, usage.contextTokens(), change, "fast");
+    assertNull(oldPreview.activeFrom());
+    assertEquals(List.of(), oldPreview.matchedRules());
+    assertEquals(before.input(), oldPreview.rates().input());
+    assertEquals(before.output(), oldPreview.rates().output());
+    assertEquals(LocalDate.parse("2027-01-01"), newPreview.activeFrom());
+    assertEquals(pricing.changes().getFirst().rules(), newPreview.matchedRules());
+    assertEquals(firstChangeInstant.input(), newPreview.rates().input());
+    assertEquals(firstChangeInstant.output(), newPreview.rates().output());
 
     assertEquals(dec("1"), before.input());
     assertEquals(dec("2"), before.output());
     assertEquals(dec("6"), firstChangeInstant.input());
     assertEquals(dec("8"), firstChangeInstant.output());
     assertNull(ModelCost.calculate(pricing, usage, null, "fast"));
+  }
+
+  @Test
+  void missingTierPreservesOtherPreviewMatchesOnChangeDate() {
+    var range =
+        new ModelPricing.InputTokenRange(
+            0, 2_000_000, dec("2"), null, null, null, null, null, false, false);
+    var tier =
+        new ModelPricing.ServiceTierMultiplier("fast", factors("2", null, null, null, null, null));
+    var time =
+        new ModelPricing.TimeMultiplier(
+            60, 240, ZoneOffset.UTC, List.of(1), factors("3", null, null, null, null, null));
+    LocalDate date = LocalDate.parse("2027-01-04");
+    var changed =
+        new ModelPricing.DateChange(
+            date, rates("1", "2", "0", "0", Map.of(), null), List.of(range, tier, time));
+    var pricing = new ModelPricing(ModelPricing.RateSet.ZERO, List.of(), List.of(changed));
+    var usage = new ModelUsage(1_000_000, 0, 0, 0, Map.of(), null, null);
+    Instant at = Instant.parse("2027-01-04T02:00:00Z");
+    var full = ModelPricingResolver.preview(pricing, usage.contextTokens(), at, "fast");
+    assertEquals(List.of(range, tier, time), full.matchedRules());
+    assertEquals(dec("12"), full.rates().input());
+    assertEquals(full.rates().input(), ModelCost.calculate(pricing, usage, at, "fast").input());
+    var missing = ModelPricingResolver.preview(pricing, usage.contextTokens(), at, null);
+    assertEquals(date, missing.activeFrom());
+    assertEquals(List.of(range, time), missing.matchedRules());
+    assertNull(missing.rates());
+    assertNull(ModelCost.calculate(pricing, usage, at, null));
   }
 
   @Test
