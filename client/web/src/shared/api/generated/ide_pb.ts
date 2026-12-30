@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ide.proto.
  */
 export const file_ide: GenFile = /*@__PURE__*/
-  fileDesc("CglpZGUucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiPAoLSWRlRGF0YU9wZW4SGgoScmVjb25uZWN0aW9uX3Rva2VuGAEgASgJEhEKCXJlY29ubmVjdBgCIAEoCCKYBQoKSWRlQ29tbWFuZBI3CgZhY3Rpb24YASABKA4yJy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLklkZUFjdGlvbhIUCgd2aWV3X2lkGAIgASgJSACIAQESHwoSYnJvd3Nlcl9zZXNzaW9uX2lkGAMgASgJSAGIAQESGgoNZXZlbnRfbm9kZV9pZBgEIAEoCUgCiAEBEhoKDWNvbm5lY3Rpb25faWQYBSABKAlIA4gBARIVCghjbGFpbV9pZBgGIAEoCUgEiAEBEhoKDWJpbmRpbmdfZXBvY2gYByABKANIBYgBARI3CgRtb2RlGAggASgOMikua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVPcGVuTW9kZRIWCglkaXJlY3RvcnkYCSABKAlIBogBARIUCgdkaXNjYXJkGAogASgISAeIAQESIwoWZXhwZWN0ZWRfYmluZGluZ19lcG9jaBgLIAEoA0gIiAEBEigKG2V4cGVjdGVkX2RhZW1vbl9pbnN0YW5jZV9pZBgMIAEoCUgJiAEBEhoKDWNoYXRfc3BhY2VfaWQYECABKANICogBAUIKCghfdmlld19pZEIVChNfYnJvd3Nlcl9zZXNzaW9uX2lkQhAKDl9ldmVudF9ub2RlX2lkQhAKDl9jb25uZWN0aW9uX2lkQgsKCV9jbGFpbV9pZEIQCg5fYmluZGluZ19lcG9jaEIMCgpfZGlyZWN0b3J5QgoKCF9kaXNjYXJkQhkKF19leHBlY3RlZF9iaW5kaW5nX2Vwb2NoQh4KHF9leHBlY3RlZF9kYWVtb25faW5zdGFuY2VfaWRCEAoOX2NoYXRfc3BhY2VfaWRKBAgPEBBKBAgNEA5KBAgOEA8iuQQKCUlkZVJlc3VsdBIPCgJvaxgBIAEoCEgAiAEBEhEKBGNvZGUYAiABKAlIAYgBARIUCgdtZXNzYWdlGAMgASgJSAKIAQESFAoHdmlld19pZBgEIAEoCUgDiAEBEh8KEmJyb3dzZXJfc2Vzc2lvbl9pZBgFIAEoCUgEiAEBEhoKDWV2ZW50X25vZGVfaWQYBiABKAlIBYgBARIaCg1jb25uZWN0aW9uX2lkGAcgASgJSAaIAQESFQoIY2xhaW1faWQYCCABKAlIB4gBARIaCg1iaW5kaW5nX2Vwb2NoGAkgASgDSAiIAQESFgoJZGlyZWN0b3J5GAogASgJSAmIAQESGwoOd29ya3NwYWNlX3BhdGgYCyABKAlICogBARI7CgV2aWV3cxgMIAMoCzIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuSWRlVmlld1N1bW1hcnkSFQoIcmV2aXNpb24YDiABKANIC4gBAUIFCgNfb2tCBwoFX2NvZGVCCgoIX21lc3NhZ2VCCgoIX3ZpZXdfaWRCFQoTX2Jyb3dzZXJfc2Vzc2lvbl9pZEIQCg5fZXZlbnRfbm9kZV9pZEIQCg5fY29ubmVjdGlvbl9pZEILCglfY2xhaW1faWRCEAoOX2JpbmRpbmdfZXBvY2hCDAoKX2RpcmVjdG9yeUIRCg9fd29ya3NwYWNlX3BhdGhCCwoJX3JldmlzaW9uSgQIDRAOUhFkaXJlY3RvcnlfbGlzdGluZyLFBAoOSWRlVmlld1N1bW1hcnkSFAoHdmlld19pZBgBIAEoCUgAiAEBEh8KEmJyb3dzZXJfc2Vzc2lvbl9pZBgCIAEoCUgBiAEBEhoKDWV2ZW50X25vZGVfaWQYAyABKAlIAogBARIaCg1jb25uZWN0aW9uX2lkGAQgASgJSAOIAQESFQoIY2xhaW1faWQYBSABKAlIBIgBARIaCg1iaW5kaW5nX2Vwb2NoGAYgASgDSAWIAQESFgoJZGlyZWN0b3J5GAcgASgJSAaIAQESGwoOd29ya3NwYWNlX3BhdGgYCCABKAlIB4gBARI5CgVzdGF0ZRgJIAEoDjIqLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuSWRlVmlld1N0YXRlEh0KEHJlbGVhc2VfZGVmZXJyZWQYCiABKAhICIgBARIdChBiaW5kaW5nX3JlbGVhc2VkGAsgASgISAmIAQESGgoNY2hhdF9zcGFjZV9pZBgNIAEoA0gKiAEBQgoKCF92aWV3X2lkQhUKE19icm93c2VyX3Nlc3Npb25faWRCEAoOX2V2ZW50X25vZGVfaWRCEAoOX2Nvbm5lY3Rpb25faWRCCwoJX2NsYWltX2lkQhAKDl9iaW5kaW5nX2Vwb2NoQgwKCl9kaXJlY3RvcnlCEQoPX3dvcmtzcGFjZV9wYXRoQhMKEV9yZWxlYXNlX2RlZmVycmVkQhMKEV9iaW5kaW5nX3JlbGVhc2VkQhAKDl9jaGF0X3NwYWNlX2lkSgQIDBANIrgCCg1JZGVTdHJlYW1PcGVuEg8KB3ZpZXdfaWQYASABKAkSFQoNYmluZGluZ19lcG9jaBgCIAEoAxIOCgZtZXRob2QYAyABKAkSFgoOcGF0aF9hbmRfcXVlcnkYBCABKAkSPgoHaGVhZGVycxgFIAMoCzItLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuSWRlU3RyZWFtSGVhZGVyEhsKDmNvbnRlbnRfbGVuZ3RoGAcgASgDSACIAQESGgoNc3R1ZGlvX29yaWdpbhgIIAEoCUgBiAEBEhgKC3N0YXRpY19iYXNlGAkgASgJSAKIAQFCEQoPX2NvbnRlbnRfbGVuZ3RoQhAKDl9zdHVkaW9fb3JpZ2luQg4KDF9zdGF0aWNfYmFzZUoECAYQB1IJd2Vic29ja2V0Ii8KD0lkZVN0cmVhbUhlYWRlchIMCgRuYW1lGAEgASgJEg4KBnZhbHVlcxgCIAMoCSJ9ChFJZGVTdHJlYW1SZXNwb25zZRIOCgZzdGF0dXMYASABKA0SPgoHaGVhZGVycxgCIAMoCzItLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuSWRlU3RyZWFtSGVhZGVySgQIAxAEUhJ3ZWJzb2NrZXRfYWNjZXB0ZWQq+AEKCUlkZUFjdGlvbhIaChZJREVfQUNUSU9OX1VOU1BFQ0lGSUVEEAASDQoJT1BFTl9WSUVXEAESFAoQQ0hBTkdFX0RJUkVDVE9SWRACEg4KCkNMT1NFX1ZJRVcQBBIOCgpMSVNUX1ZJRVdTEAYSEwoPQ09MTEFQU0VfTU9CSUxFEAgSFgoSUkVMRUFTRV9DT05ORUNUSU9OEAoSFgoSUkVWT0tFX1ZJRVdfQUNDRVNTEAsiBAgDEAMiBAgFEAUiBAgHEAciBAgJEAkqDkZPQ1VTX1RFUk1JTkFMKgtERVRBQ0hfVklFVyoQTElTVF9ESVJFQ1RPUklFUypECgtJZGVPcGVuTW9kZRIdChlJREVfT1BFTl9NT0RFX1VOU1BFQ0lGSUVEEAASCgoGQ1JFQVRFEAESCgoGUkVTVU1FEAIqRQoMSWRlVmlld1N0YXRlEh4KGklERV9WSUVXX1NUQVRFX1VOU1BFQ0lGSUVEEAASCAoET1BFThABEgsKB0NMT1NJTkcQAkI6CixmdW4uZmVuZ3drLmtrc3R1ZGlvLnBsYXRmb3JtLmRhZW1vbi5wcm90b2NvbEIISWRlUHJvdG9QAWIGcHJvdG8z");
+  fileDesc("CglpZGUucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiPAoLSWRlRGF0YU9wZW4SGgoScmVjb25uZWN0aW9uX3Rva2VuGAEgASgJEhEKCXJlY29ubmVjdBgCIAEoCCKABgoKSWRlQ29tbWFuZBI3CgZhY3Rpb24YASABKA4yJy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLklkZUFjdGlvbhIUCgd2aWV3X2lkGAIgASgJSACIAQESHwoSYnJvd3Nlcl9zZXNzaW9uX2lkGAMgASgJSAGIAQESGgoNZXZlbnRfbm9kZV9pZBgEIAEoCUgCiAEBEhoKDWNvbm5lY3Rpb25faWQYBSABKAlIA4gBARIVCghjbGFpbV9pZBgGIAEoCUgEiAEBEhoKDWJpbmRpbmdfZXBvY2gYByABKANIBYgBARI3CgRtb2RlGAggASgOMikua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVPcGVuTW9kZRIWCglkaXJlY3RvcnkYCSABKAlIBogBARIUCgdkaXNjYXJkGAogASgISAeIAQESIwoWZXhwZWN0ZWRfYmluZGluZ19lcG9jaBgLIAEoA0gIiAEBEigKG2V4cGVjdGVkX2RhZW1vbl9pbnN0YW5jZV9pZBgMIAEoCUgJiAEBEhoKDWNoYXRfc3BhY2VfaWQYECABKANICogBARIVCghhY3Rvcl9pZBgRIAEoA0gLiAEBEkIKCHJlY292ZXJ5GBIgASgLMjAua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVSZWNvdmVyeVJlcXVlc3RCCgoIX3ZpZXdfaWRCFQoTX2Jyb3dzZXJfc2Vzc2lvbl9pZEIQCg5fZXZlbnRfbm9kZV9pZEIQCg5fY29ubmVjdGlvbl9pZEILCglfY2xhaW1faWRCEAoOX2JpbmRpbmdfZXBvY2hCDAoKX2RpcmVjdG9yeUIKCghfZGlzY2FyZEIZChdfZXhwZWN0ZWRfYmluZGluZ19lcG9jaEIeChxfZXhwZWN0ZWRfZGFlbW9uX2luc3RhbmNlX2lkQhAKDl9jaGF0X3NwYWNlX2lkQgsKCV9hY3Rvcl9pZEoECA8QEEoECA0QDkoECA4QDyL+BAoJSWRlUmVzdWx0Eg8KAm9rGAEgASgISACIAQESEQoEY29kZRgCIAEoCUgBiAEBEhQKB21lc3NhZ2UYAyABKAlIAogBARIUCgd2aWV3X2lkGAQgASgJSAOIAQESHwoSYnJvd3Nlcl9zZXNzaW9uX2lkGAUgASgJSASIAQESGgoNZXZlbnRfbm9kZV9pZBgGIAEoCUgFiAEBEhoKDWNvbm5lY3Rpb25faWQYByABKAlIBogBARIVCghjbGFpbV9pZBgIIAEoCUgHiAEBEhoKDWJpbmRpbmdfZXBvY2gYCSABKANICIgBARIWCglkaXJlY3RvcnkYCiABKAlICYgBARIbCg53b3Jrc3BhY2VfcGF0aBgLIAEoCUgKiAEBEjsKBXZpZXdzGAwgAygLMiwua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVWaWV3U3VtbWFyeRIVCghyZXZpc2lvbhgOIAEoA0gLiAEBEkMKCHJlY292ZXJ5GA8gASgLMjEua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVSZWNvdmVyeVJlc3BvbnNlQgUKA19va0IHCgVfY29kZUIKCghfbWVzc2FnZUIKCghfdmlld19pZEIVChNfYnJvd3Nlcl9zZXNzaW9uX2lkQhAKDl9ldmVudF9ub2RlX2lkQhAKDl9jb25uZWN0aW9uX2lkQgsKCV9jbGFpbV9pZEIQCg5fYmluZGluZ19lcG9jaEIMCgpfZGlyZWN0b3J5QhEKD193b3Jrc3BhY2VfcGF0aEILCglfcmV2aXNpb25KBAgNEA5SEWRpcmVjdG9yeV9saXN0aW5nInQKEklkZVJlY292ZXJ5UmVxdWVzdBIOCgZjdXJzb3IYASABKAkSCwoDa2V5GAIgASgJEg8KB3ZlcnNpb24YAyABKAkSEAoIZG9jdW1lbnQYBCABKAUSDgoGb2Zmc2V0GAUgASgFEg4KBmRlbGV0ZRgGIAEoCCJpChBJZGVSZWNvdmVyeUVudHJ5EgsKA2tleRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhIKCmNyZWF0ZWRfYXQYAyABKAkSEAoIY29tcGxldGUYBCABKAgSEQoJZG9jdW1lbnRzGAUgASgFIpMBChNJZGVSZWNvdmVyeVJlc3BvbnNlEj8KB2VudHJpZXMYASADKAsyLi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLklkZVJlY292ZXJ5RW50cnkSDgoGY3Vyc29yGAIgASgJEgwKBHBhdGgYAyABKAkSDwoHY29udGVudBgEIAEoDBIMCgRtb3JlGAUgASgIIsUECg5JZGVWaWV3U3VtbWFyeRIUCgd2aWV3X2lkGAEgASgJSACIAQESHwoSYnJvd3Nlcl9zZXNzaW9uX2lkGAIgASgJSAGIAQESGgoNZXZlbnRfbm9kZV9pZBgDIAEoCUgCiAEBEhoKDWNvbm5lY3Rpb25faWQYBCABKAlIA4gBARIVCghjbGFpbV9pZBgFIAEoCUgEiAEBEhoKDWJpbmRpbmdfZXBvY2gYBiABKANIBYgBARIWCglkaXJlY3RvcnkYByABKAlIBogBARIbCg53b3Jrc3BhY2VfcGF0aBgIIAEoCUgHiAEBEjkKBXN0YXRlGAkgASgOMioua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVWaWV3U3RhdGUSHQoQcmVsZWFzZV9kZWZlcnJlZBgKIAEoCEgIiAEBEh0KEGJpbmRpbmdfcmVsZWFzZWQYCyABKAhICYgBARIaCg1jaGF0X3NwYWNlX2lkGA0gASgDSAqIAQFCCgoIX3ZpZXdfaWRCFQoTX2Jyb3dzZXJfc2Vzc2lvbl9pZEIQCg5fZXZlbnRfbm9kZV9pZEIQCg5fY29ubmVjdGlvbl9pZEILCglfY2xhaW1faWRCEAoOX2JpbmRpbmdfZXBvY2hCDAoKX2RpcmVjdG9yeUIRCg9fd29ya3NwYWNlX3BhdGhCEwoRX3JlbGVhc2VfZGVmZXJyZWRCEwoRX2JpbmRpbmdfcmVsZWFzZWRCEAoOX2NoYXRfc3BhY2VfaWRKBAgMEA0iuAIKDUlkZVN0cmVhbU9wZW4SDwoHdmlld19pZBgBIAEoCRIVCg1iaW5kaW5nX2Vwb2NoGAIgASgDEg4KBm1ldGhvZBgDIAEoCRIWCg5wYXRoX2FuZF9xdWVyeRgEIAEoCRI+CgdoZWFkZXJzGAUgAygLMi0ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVTdHJlYW1IZWFkZXISGwoOY29udGVudF9sZW5ndGgYByABKANIAIgBARIaCg1zdHVkaW9fb3JpZ2luGAggASgJSAGIAQESGAoLc3RhdGljX2Jhc2UYCSABKAlIAogBAUIRCg9fY29udGVudF9sZW5ndGhCEAoOX3N0dWRpb19vcmlnaW5CDgoMX3N0YXRpY19iYXNlSgQIBhAHUgl3ZWJzb2NrZXQiLwoPSWRlU3RyZWFtSGVhZGVyEgwKBG5hbWUYASABKAkSDgoGdmFsdWVzGAIgAygJIn0KEUlkZVN0cmVhbVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoDRI+CgdoZWFkZXJzGAIgAygLMi0ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5JZGVTdHJlYW1IZWFkZXJKBAgDEARSEndlYnNvY2tldF9hY2NlcHRlZCqGAgoJSWRlQWN0aW9uEhoKFklERV9BQ1RJT05fVU5TUEVDSUZJRUQQABINCglPUEVOX1ZJRVcQARIUChBDSEFOR0VfRElSRUNUT1JZEAISDgoKQ0xPU0VfVklFVxAEEg4KCkxJU1RfVklFV1MQBhITCg9DT0xMQVBTRV9NT0JJTEUQCBIWChJSRUxFQVNFX0NPTk5FQ1RJT04QChIWChJSRVZPS0VfVklFV19BQ0NFU1MQCxIMCghSRUNPVkVSWRAMIgQIAxADIgQIBRAFIgQIBxAHIgQICRAJKg5GT0NVU19URVJNSU5BTCoLREVUQUNIX1ZJRVcqEExJU1RfRElSRUNUT1JJRVMqRAoLSWRlT3Blbk1vZGUSHQoZSURFX09QRU5fTU9ERV9VTlNQRUNJRklFRBAAEgoKBkNSRUFURRABEgoKBlJFU1VNRRACKkUKDElkZVZpZXdTdGF0ZRIeChpJREVfVklFV19TVEFURV9VTlNQRUNJRklFRBAAEggKBE9QRU4QARILCgdDTE9TSU5HEAJCOgosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCElkZVByb3RvUAFiBnByb3RvMw");
 
 /**
  * EndToEndOpen.params of an ide-data stream: one VS Code data connection.
@@ -109,6 +109,18 @@ export type IdeCommand = Message<"kkstudio.environment.control.IdeCommand"> & {
    * @generated from field: optional int64 chat_space_id = 16;
    */
   chatSpaceId?: bigint | undefined;
+
+  /**
+   * Derived by Studio from the authenticated principal, never from the browser payload.
+   *
+   * @generated from field: optional int64 actor_id = 17;
+   */
+  actorId?: bigint | undefined;
+
+  /**
+   * @generated from field: kkstudio.environment.control.IdeRecoveryRequest recovery = 18;
+   */
+  recovery?: IdeRecoveryRequest | undefined;
 };
 
 /**
@@ -188,6 +200,11 @@ export type IdeResult = Message<"kkstudio.environment.control.IdeResult"> & {
    * @generated from field: optional int64 revision = 14;
    */
   revision?: bigint | undefined;
+
+  /**
+   * @generated from field: kkstudio.environment.control.IdeRecoveryResponse recovery = 15;
+   */
+  recovery?: IdeRecoveryResponse | undefined;
 };
 
 /**
@@ -196,6 +213,124 @@ export type IdeResult = Message<"kkstudio.environment.control.IdeResult"> & {
  */
 export const IdeResultSchema: GenMessage<IdeResult> = /*@__PURE__*/
   messageDesc(file_ide, 2);
+
+/**
+ * Empty key lists after cursor. Otherwise key + version select a single immutable copy.
+ *
+ * @generated from message kkstudio.environment.control.IdeRecoveryRequest
+ */
+export type IdeRecoveryRequest = Message<"kkstudio.environment.control.IdeRecoveryRequest"> & {
+  /**
+   * @generated from field: string cursor = 1;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string version = 3;
+   */
+  version: string;
+
+  /**
+   * @generated from field: int32 document = 4;
+   */
+  document: number;
+
+  /**
+   * @generated from field: int32 offset = 5;
+   */
+  offset: number;
+
+  /**
+   * @generated from field: bool delete = 6;
+   */
+  delete: boolean;
+};
+
+/**
+ * Describes the message kkstudio.environment.control.IdeRecoveryRequest.
+ * Use `create(IdeRecoveryRequestSchema)` to create a new message.
+ */
+export const IdeRecoveryRequestSchema: GenMessage<IdeRecoveryRequest> = /*@__PURE__*/
+  messageDesc(file_ide, 3);
+
+/**
+ * @generated from message kkstudio.environment.control.IdeRecoveryEntry
+ */
+export type IdeRecoveryEntry = Message<"kkstudio.environment.control.IdeRecoveryEntry"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string version = 2;
+   */
+  version: string;
+
+  /**
+   * @generated from field: string created_at = 3;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: bool complete = 4;
+   */
+  complete: boolean;
+
+  /**
+   * @generated from field: int32 documents = 5;
+   */
+  documents: number;
+};
+
+/**
+ * Describes the message kkstudio.environment.control.IdeRecoveryEntry.
+ * Use `create(IdeRecoveryEntrySchema)` to create a new message.
+ */
+export const IdeRecoveryEntrySchema: GenMessage<IdeRecoveryEntry> = /*@__PURE__*/
+  messageDesc(file_ide, 4);
+
+/**
+ * @generated from message kkstudio.environment.control.IdeRecoveryResponse
+ */
+export type IdeRecoveryResponse = Message<"kkstudio.environment.control.IdeRecoveryResponse"> & {
+  /**
+   * @generated from field: repeated kkstudio.environment.control.IdeRecoveryEntry entries = 1;
+   */
+  entries: IdeRecoveryEntry[];
+
+  /**
+   * @generated from field: string cursor = 2;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * @generated from field: bytes content = 4;
+   */
+  content: Uint8Array;
+
+  /**
+   * @generated from field: bool more = 5;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message kkstudio.environment.control.IdeRecoveryResponse.
+ * Use `create(IdeRecoveryResponseSchema)` to create a new message.
+ */
+export const IdeRecoveryResponseSchema: GenMessage<IdeRecoveryResponse> = /*@__PURE__*/
+  messageDesc(file_ide, 5);
 
 /**
  * @generated from message kkstudio.environment.control.IdeViewSummary
@@ -269,7 +404,7 @@ export type IdeViewSummary = Message<"kkstudio.environment.control.IdeViewSummar
  * Use `create(IdeViewSummarySchema)` to create a new message.
  */
 export const IdeViewSummarySchema: GenMessage<IdeViewSummary> = /*@__PURE__*/
-  messageDesc(file_ide, 3);
+  messageDesc(file_ide, 6);
 
 /**
  * The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
@@ -327,7 +462,7 @@ export type IdeStreamOpen = Message<"kkstudio.environment.control.IdeStreamOpen"
  * Use `create(IdeStreamOpenSchema)` to create a new message.
  */
 export const IdeStreamOpenSchema: GenMessage<IdeStreamOpen> = /*@__PURE__*/
-  messageDesc(file_ide, 4);
+  messageDesc(file_ide, 7);
 
 /**
  * @generated from message kkstudio.environment.control.IdeStreamHeader
@@ -349,7 +484,7 @@ export type IdeStreamHeader = Message<"kkstudio.environment.control.IdeStreamHea
  * Use `create(IdeStreamHeaderSchema)` to create a new message.
  */
 export const IdeStreamHeaderSchema: GenMessage<IdeStreamHeader> = /*@__PURE__*/
-  messageDesc(file_ide, 5);
+  messageDesc(file_ide, 8);
 
 /**
  * First application message from Daemon: u32 BE payload size, followed by this protobuf.
@@ -374,7 +509,7 @@ export type IdeStreamResponse = Message<"kkstudio.environment.control.IdeStreamR
  * Use `create(IdeStreamResponseSchema)` to create a new message.
  */
 export const IdeStreamResponseSchema: GenMessage<IdeStreamResponse> = /*@__PURE__*/
-  messageDesc(file_ide, 6);
+  messageDesc(file_ide, 9);
 
 /**
  * @generated from enum kkstudio.environment.control.IdeAction
@@ -419,6 +554,11 @@ export enum IdeAction {
    * @generated from enum value: REVOKE_VIEW_ACCESS = 11;
    */
   REVOKE_VIEW_ACCESS = 11,
+
+  /**
+   * @generated from enum value: RECOVERY = 12;
+   */
+  RECOVERY = 12,
 }
 
 /**
