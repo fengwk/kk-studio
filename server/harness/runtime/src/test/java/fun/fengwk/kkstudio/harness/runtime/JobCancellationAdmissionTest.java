@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -7,6 +8,7 @@ import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -107,42 +109,35 @@ class JobCancellationAdmissionTest {
   @Test
   void rejectsCompactionForeignAndMissingJobsBeforeReadingSourceCommands() {
     when(join.delivery()).thenReturn(JoinDelivery.SETTLE_OWNER_TURN);
-    assertThrows(
-        DomainException.class,
-        () ->
-            control.cancelJob(
-                parent,
-                JobSource.KK,
-                job.toString(),
-                job,
-                actor,
-                TestIds.id(25009L),
-                ignored -> {}));
+    assertJobNotFound();
     when(join.delivery()).thenReturn(JoinDelivery.NOTIFY_PARENT);
     when(join.parentThreadId()).thenReturn(TestIds.id(25010L));
-    assertThrows(
-        DomainException.class,
-        () ->
-            control.cancelJob(
-                parent,
-                JobSource.KK,
-                job.toString(),
-                job,
-                actor,
-                TestIds.id(25011L),
-                ignored -> {}));
+    assertJobNotFound();
     when(tx.joins().find(job)).thenReturn(Optional.empty());
-    assertThrows(
-        DomainException.class,
-        () ->
-            control.cancelJob(
-                parent,
-                JobSource.KK,
-                job.toString(),
-                job,
-                actor,
-                TestIds.id(25012L),
-                ignored -> {}));
+    var owner = mock(ThreadState.class);
+    when(owner.id()).thenReturn(parent);
+    when(tx.threads().lock(parent)).thenReturn(Optional.of(owner));
+    when(tx.shellJobs().find(job)).thenReturn(Optional.empty());
+    when(tx.commands().findByIdempotencyKey(eq(parent), any(), any())).thenReturn(Optional.empty());
+    assertJobNotFound();
+  }
+
+  private void assertJobNotFound() {
+    var error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                control.cancelJob(
+                    parent,
+                    JobSource.KK,
+                    job.toString(),
+                    job,
+                    actor,
+                    TestIds.id(25009L),
+                    ignored -> {}));
+    assertEquals(DomainErrorCode.NOT_FOUND, error.code());
+    assertEquals("job", error.resource());
+    verify(tx.commands(), never()).find(childId, 1L);
   }
 
   @Test

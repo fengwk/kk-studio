@@ -501,7 +501,8 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void activeCompactionIsUnsupportedEvenForTheAuthorizedActor() {
     // Admit a real active target; idle admission of the same thread must still report busy.
-    Fixture fixture = fixture();
+    var reads = new ActivityReadStore();
+    Fixture fixture = fixture(reads, reads);
     Long threadId = HarnessRuntimeTestSupport.seedBaseline(fixture.store).threadId();
     submitInput(fixture, threadId, "active input");
     ThreadState before = thread(fixture.store, threadId);
@@ -512,10 +513,14 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(
         ManualCompactionAvailability.disabled(DisabledReason.THREAD_BUSY),
         fixture.runtime.manualCompactionAvailability(manualCommand(fixture, threadId)));
+    reads.paths = 0;
     assertEquals(
         ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED),
         fixture.runtime.manualCompactionAvailability(command));
+    int availabilityPaths = reads.paths;
+    reads.paths = 0;
     var failure = assertThrows(DomainException.class, () -> fixture.runtime.compactThread(command));
+    assertEquals(List.of(0, 0), List.of(availabilityPaths, reads.paths));
     assertEquals(DomainErrorCode.CONFLICT, failure.code());
     assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), failure.reason());
     assertEquals(DisabledReason.EXECUTION_UNSUPPORTED.name(), failure.getMessage());
@@ -1045,6 +1050,28 @@ class HarnessRuntimeManualCompactionTest {
             tx -> tx.threads().listBySession(before.root().sessionId()).size()));
     assertDeferredCommandUnchanged(
         fixture, baseline.threadId(), beforeCommands, deferredCommandKey);
+  }
+
+  @Test
+  void revocationClosesOpenCompactionOnStoppedOwner() {
+    Fixture fixture = fixture();
+    Long owner = seedStoppedCompactionReadyClosedTurn(fixture).threadId();
+    fixture.resolver.autoConsistent = true;
+    var result = fixture.runtime.compactThread(manualCommand(fixture, owner));
+    var start = (CompactionStartPayload) path(fixture.store, owner).head().payload();
+    assertNotNull(start.compaction().joinInvocationId());
+    assertTrue(fixture.runtime.findActiveThreadTurn(owner).isEmpty());
+    fixture.runtime.stopRevokedTurns(
+        List.of(owner), start.identity()::equals, (turn, fact) -> false);
+    assertEquals(ThreadExecutionControl.STOPPED, thread(fixture.store, owner).executionControl());
+    var end =
+        new CompactionEndPayload(
+            result.compactionStartEntryId(),
+            TurnEndOutcome.STOPPED,
+            false,
+            TurnEndReason.ACCESS_REVOKED);
+    assertTrue(
+        path(fixture.store, owner).entries().stream().anyMatch(e -> end.equals(e.payload())));
   }
 
   /** open 的手动压缩 turn 与 Stop 的关系：同一 stopRequestId 的重放不动任何事实，新 Stop 取消该压缩并不留未结算 Join。 */

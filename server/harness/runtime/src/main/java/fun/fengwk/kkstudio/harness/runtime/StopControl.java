@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.runtime.StopNodeConverger.ThreadStopContext;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
-import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
@@ -315,6 +314,7 @@ final class StopControl {
                   .toList()) {
             locked.put(threadId, tx.threads().lock(threadId).orElseThrow());
           }
+          var statusReader = new ThreadStatusReader(driverRegistry);
           List<RevokedSubtree> subtrees = new ArrayList<>();
           List<StopTreeCollector.Candidate> candidates = new ArrayList<>();
           Map<Long, Long> subtreeByThread = new HashMap<>();
@@ -323,10 +323,10 @@ final class StopControl {
             for (var candidate : root.candidates()) {
               ThreadState thread = locked.get(candidate.thread().id());
               if (!subtreeByThread.containsKey(thread.id())) {
-                TurnIdentity identity =
-                    TurnAdmission.currentForRevocation(tx, thread, driverRegistry);
+                var current = statusReader.read(tx, thread);
+                TurnIdentity identity = TurnAdmission.currentForRevocation(thread, current);
                 // 仅残留退出时按账本撤权，不改写已经关闭的历史；用户显式 Stop 仍可处理 EXIT_PENDING。
-                var activity = ExecutionActivity.read(tx, thread, driverRegistry);
+                var activity = current.activity();
                 if (identity != null
                     && !activity.converged()
                     && activity.status() != ThreadRuntimeStatus.EXIT_PENDING

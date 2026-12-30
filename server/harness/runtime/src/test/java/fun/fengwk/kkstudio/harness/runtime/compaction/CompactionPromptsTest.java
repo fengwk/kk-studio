@@ -1,23 +1,19 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
-
-import java.util.Map;
-
 class CompactionPromptsTest {
-
-  private static final String ROOT = "fun/fengwk/kkstudio/harness/prompts/compaction/";
 
   @Test
   void compactedContextWrapsTheSummaryVerbatim() {
-    String summary = "the summary";
-
-    assertEquals(
-        PromptRenderer.render(ROOT + "compacted-context.md", Map.of("summary", summary)),
-        CompactionPrompts.compactedContext(summary));
+    String summary = "  <note> & \"quoted\"\n第二行 {{value}}  ";
+    String context = CompactionPrompts.compactedContext(summary);
+    assertTrue(context.contains("<summary>\n" + summary + "\n</summary>"));
+    for (String part : new String[] {"<summary>", summary, "</summary>"}) {
+      assertEquals(context.indexOf(part), context.lastIndexOf(part));
+    }
   }
 }

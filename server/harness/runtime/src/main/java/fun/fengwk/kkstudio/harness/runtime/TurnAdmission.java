@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -206,12 +205,15 @@ final class TurnAdmission {
    */
   static TurnIdentity currentForRevocation(
       HarnessStore.Transaction tx, ThreadState root, DriverRegistry drivers) {
-    EntryCurrentState state = tx.entries().loadCurrent(root.headEntryId());
-    TurnIdentity active = current(tx, root, drivers);
+    return currentForRevocation(root, new ThreadStatusReader(drivers).read(tx, root));
+  }
+
+  static TurnIdentity currentForRevocation(ThreadState root, ThreadStatusReader.Current current) {
+    TurnIdentity active = current.activity().identity();
     if (active != null || !root.executionControl().isStopped()) {
       return active;
     }
-    Entry openCompaction = state.openCompactionStartEntry();
+    Entry openCompaction = current.entryState().openCompactionStartEntry();
     if (openCompaction != null
         && openCompaction.payload() instanceof CompactionStartPayload start
         && start.ownerThreadId().equals(root.id())

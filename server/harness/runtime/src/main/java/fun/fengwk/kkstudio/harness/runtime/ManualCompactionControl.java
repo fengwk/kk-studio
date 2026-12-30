@@ -108,7 +108,6 @@ final class ManualCompactionControl {
 
   private Decision plan(
       HarnessStore.Transaction tx, CompactThreadCommand command, ThreadState thread) {
-    EntryPath path = tx.entries().loadPath(thread.headEntryId());
     if (command instanceof CompactThreadCommand.Active active) {
       TurnIdentity current =
           TurnAdmission.requireActor(
@@ -131,6 +130,7 @@ final class ManualCompactionControl {
     if (!tx.commands().listQueued(thread.id()).isEmpty() || !thread.allowsAutoCompaction()) {
       return new Disabled(DisabledReason.THREAD_BUSY);
     }
+    EntryPath path = tx.entries().loadPath(thread.headEntryId());
     requireAgent(thread, path, idle.agent().agentId());
     AgentDriver driver = driverRegistry.of(idle.agent().driverId());
     ManualCompaction mode = driver.manualCompaction();
