@@ -18,6 +18,33 @@ class LocalInteractionServiceTest {
       """);
 
   @Test
+  void rejectsCollapsedAnswersForDuplicateQuestionIds() {
+    var duplicate =
+        json("""
+        {"questions":[{"id":"a"},{"id":"a","secret":true}]}
+        """);
+    var collapsed =
+        json("""
+        {"kind":"answered","answers":{"a":{"selected":["Yes"]}}}
+        """);
+    var error =
+        assertThrows(
+            DomainException.class,
+            () -> LocalInteractionService.validateAndCanonicalize(duplicate, collapsed));
+    assertEquals("Duplicate question id", error.getMessage());
+  }
+
+  @Test
+  void preservesMatchingSelectionsForDistinctQuestionIds() {
+    var answer =
+        json(
+            """
+        {"kind":"answered","answers":{"name":{"selected":["Yes"]},"choice":{"selected":["Yes"]}}}
+        """);
+    assertEquals(answer, json(LocalInteractionService.validateAndCanonicalize(QUESTION, answer)));
+  }
+
+  @Test
   void canonicalizesKnownAnswerAndAllowsDecline() {
     assertEquals(
         "{\"answers\":{\"name\":{\"text\":\"hello\"}},\"kind\":\"answered\"}",
