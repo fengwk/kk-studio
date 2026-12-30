@@ -4,7 +4,6 @@ import { assertEntityId } from './wire-ids.mjs'
 import {
   archiveChatSpace,
   assertChatSpaceSessionPlacement,
-  canonicalUuid,
   createChatSpace,
   deleteChatSpaceSession,
   stopThreadForCleanup,
@@ -360,7 +359,7 @@ export async function runG2a({
     const turn = (await sending).postDataJSON()
     const attachments = turn.contents.filter(item => item.type === 'TEMP_ATTACHMENT')
     assert(attachments.length === 1, 'the first Composer send must include one uploaded Temp receipt')
-    const receiptId = canonicalUuid(attachments[0].receiptId, 'uploaded Temp receiptId')
+    const receiptId = assertEntityId(attachments[0].receiptId, 'uploaded Temp receiptId')
     const assistant = await waitForSettledAssistantText(memberPage, 60_000)
     assert(assistant.includes(reply), `assistant did not render host-mock reply: ${assistant}`)
     assert(mockCompletionsServer.requests.length === requestCount + 1, 'composer send did not make exactly one host-mock completion request')

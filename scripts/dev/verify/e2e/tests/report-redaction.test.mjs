@@ -85,7 +85,7 @@ test('mixed error text masks headers, cookie pairs and nested credential values 
 test('the real API runner redacts failures in cases, summary, markdown, error artifacts and stderr', async (t) => {
   // 真实 CLI 对隔离 HTTP 夹具发请求，验证实际报告链，不替换用例或写盘入口。
   const directory = temporaryReport(t)
-  const secrets = ['fixture-basic', 'fixture-provider-key', 'fixture-cookie', 'fixture-nested']
+  const secrets = ['fixture-basic', 'fixture-provider-key', 'fixture-cookie', 'fixture-nested', crypto.randomUUID()]
   // 仅提供执行所需的静态源码夹具；CLI 不能看到真实工作区的 runtime 日志或环境变量。
   const isolatedRoot = path.join(directory, 'repo')
   const catalogs = 'server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql'
@@ -107,7 +107,7 @@ test('the real API runner redacts failures in cases, summary, markdown, error ar
     }
     if (request.url === '/api/auth/me') {
       response.setHeader('Content-Type', 'application/json')
-      response.end(JSON.stringify({ id: '00000000-0000-0000-0000-000000000001', role: 'ADMIN' }))
+      response.end(JSON.stringify({ id: '9007199254740993', role: 'ADMIN' }))
       return
     }
     if (request.url === '/api/platform/providers') {
@@ -119,6 +119,7 @@ test('the real API runner redacts failures in cases, summary, markdown, error ar
     response.end([
       `Authorization: Basic ${secrets[0]}`,
       `Cookie: studio_session=${secrets[2]}`,
+      `GET /api/harness/files?fileToken=${secrets[4]}`,
       JSON.stringify({ headers: { 'x-api-key': secrets[1] }, credential: { value: secrets[3] }, environmentId: '128' }),
     ].join('\n'))
   })

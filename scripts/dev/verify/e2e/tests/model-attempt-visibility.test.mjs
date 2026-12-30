@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { observeAttemptRecovery } from '../cases/model-attempt-visibility.mjs'
+import { waitForModelContentDeltaAfterEventSubscribed } from '../lib/harness.mjs'
 
 const threadId = '9007199254740993'
 
@@ -30,6 +31,7 @@ test('a failed attempt observer aborts and drains the delta subscription before 
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const socket = new FakeEventSocket()
   const started = Promise.withResolvers()
+  const startReply = Promise.withResolvers()
   const failure = Promise.withResolvers()
   const error = new Error('active attempt failure was not observed')
   const observation = observeAttemptRecovery({
@@ -37,8 +39,12 @@ test('a failed attempt observer aborts and drains the delta subscription before 
       assert.equal(path, '/ws/client')
       return socket
     },
-  }, threadId, () => failure.promise, () => started.resolve())
-  const rejected = assert.rejects(observation, (reason) => reason === error)
+  }, threadId, () => failure.promise, () => {
+    started.resolve()
+    return startReply.promise
+  })
+  let finished = false
+  const rejected = assert.rejects(observation, (reason) => reason === error).then(() => { finished = true })
   await started.promise
   assert.equal(socket.closed, false)
 
@@ -47,8 +53,27 @@ test('a failed attempt observer aborts and drains the delta subscription before 
   try {
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(socket.closed, true)
+    assert.equal(finished, false, 'cleanup must not race an already submitted Start')
   } finally {
+    startReply.resolve()
     t.mock.timers.tick(30_000)
     await rejected
   }
+})
+
+test('caller abort before subscription acknowledgement prevents Start and closes the socket', async () => {
+  const socket = new FakeEventSocket()
+  const subscribed = Promise.withResolvers()
+  socket.send = () => subscribed.resolve()
+  const controller = new AbortController()
+  const error = new Error('no longer observing')
+  const pending = waitForModelContentDeltaAfterEventSubscribed(
+    { openWebSocket: () => socket }, threadId, () => assert.fail('must not start before acknowledgement'),
+    { signal: controller.signal, timeoutMs: 1000 },
+  )
+  const rejected = assert.rejects(pending, (reason) => reason === error)
+  await subscribed.promise
+  controller.abort(error)
+  await rejected
+  assert.equal(socket.closed, true)
 })

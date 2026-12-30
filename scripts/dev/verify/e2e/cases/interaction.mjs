@@ -72,7 +72,7 @@ function interactionIdentity(item) {
   }
 }
 
-/** InteractionPageDTO 精确字段集合；freshnessAt 是 required-nullable 的权威回读时刻。 */
+/** InteractionPageDTO 顶层字段；nextCursor 与 freshnessAt 为空时可省略。 */
 const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'freshnessAt']
 
 const RECEIPT_FIELDS = [
@@ -159,7 +159,9 @@ export async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, 
       previousCreatedAt = createdAt
       items.push(interaction)
     }
+    // The server looks ahead one visible item: a full page can still be the last page.
     if (page$.nextCursor == null) return items
+    assert(page$.items.length === pageSize, 'interaction page with nextCursor must be full')
     assert(typeof page$.nextCursor === 'string' && page$.nextCursor.trim(), JSON.stringify(page$))
     cursor = page$.nextCursor
   }

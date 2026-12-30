@@ -139,8 +139,8 @@ test('model text subscription accepts decimal invocation IDs without confusing t
     assert.deepEqual(JSON.parse(frame), { type: 'subscribe', resource })
     queueMicrotask(() => emit({ type: 'subscribed', resource, cursor: '0' }))
   }
-  let closed = false
-  socket.close = () => { closed = true }
+  let closes = 0
+  socket.close = () => { closes++ }
   const ctx = {
     openWebSocket(path) {
       assert.equal(path, '/ws/client')
@@ -149,18 +149,26 @@ test('model text subscription accepts decimal invocation IDs without confusing t
     },
   }
   const createdAt = '2026-01-01T00:00:00Z'
-  const { signal, startResult } = await waitForModelTextDeltaAfterEventSubscribed(ctx, threadId, () => {
+  const startReply = Promise.withResolvers()
+  const observation = waitForModelTextDeltaAfterEventSubscribed(ctx, threadId, () => {
     for (const subjectId of ['00000000-0000-4000-8000-000000000001', 123, invocationId]) {
       emit({ type: 'event', name: 'realtime', resource, data: {
         type: 'MODEL_DELTA', subjectKind: 'MODEL_INVOCATION', threadId, subjectId,
         attempt: 1, createdAt, payload: { kind: 'TEXT_DELTA', text: 'hello' },
       } })
     }
-    return 'started'
+    return startReply.promise
   }, { timeoutMs: 1000 })
-  assert.deepEqual(signal, { threadId, invocationId, attempt: 1, text: 'hello', createdAt })
-  assert.equal(startResult, 'started')
-  assert.equal(closed, true)
+  try {
+    await new Promise(setImmediate)
+    assert.equal(closes, 1, 'the first valid delta closes the socket before the Start reply')
+  } finally {
+    startReply.resolve('started')
+    const { signal, startResult } = await observation
+    assert.deepEqual(signal, { threadId, invocationId, attempt: 1, text: 'hello', createdAt })
+    assert.equal(startResult, 'started')
+  }
+  assert.equal(closes, 1)
 })
 
 test('environment status deadline is required and explicitly null while offline', async () => {

@@ -217,7 +217,7 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
 
 test('only cases creating a session require a READY Environment for the attachment and debug contracts', () => {
   for (const [id, requires] of [
-    ['session.attachment_missing_session', []],
+    ['session.attachment_unknown_file', []],
     ['thread.request_summary_missing_thread', []],
     ['session.attachment_sign_and_stream', ['tools']],
     ['session.attachment_image_model_input', ['host-mock', 'tools']],
@@ -228,6 +228,36 @@ test('only cases creating a session require a READY Environment for the attachme
     assert.equal(entry.level, 'L1')
     assert.deepEqual([...entry.requires], requires)
   }
+})
+
+test('an uploaded blob ID is rejected as a token and unissued file tokens are not found', async () => {
+  const blobId = '9007199254740993'
+  const denied = []
+  let unknownToken
+  await getCase('session.attachment_unknown_file').run({
+    async call(method, route) {
+      if (route === '/api/platform/storage/uploads') {
+        assert.equal(method, 'POST')
+        return { status: 201, json: { id: '128', blobId, type: 'READY' } }
+      }
+      const { pathname, searchParams } = new URL(route, 'http://fixture.invalid')
+      const token = searchParams.get('fileToken')
+      denied.push([method, pathname, token === blobId])
+      if (token === blobId) throw new HttpError(400, '{"code":"validation"}', route)
+      assert.match(token, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+      unknownToken ??= token
+      assert.equal(token, unknownToken)
+      throw new HttpError(404, '{"code":"not_found"}', route)
+    },
+  })
+  assert.deepEqual(denied, [
+    ['POST', '/api/harness/files/download-url', true],
+    ['POST', '/api/harness/files/preview-url', true],
+    ['GET', '/api/harness/files', true],
+    ['POST', '/api/harness/files/download-url', false],
+    ['POST', '/api/harness/files/preview-url', false],
+    ['GET', '/api/harness/files', false],
+  ])
 })
 
 test('model image checks reject missing images, paths and different bytes', async () => {
@@ -297,6 +327,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
   let mockToolCallArgs = null
   let mockFinalChunk = null
   const notFoundChecks = []
+  const anonymousChecks = []
 
   const notFound = (route) => {
     throw new HttpError(404, JSON.stringify({ code: 'not_found' }), route)
@@ -500,10 +531,10 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
     daemonEnv: 'fixture',
     call: dispatch,
     request: (route, { method = 'GET', body, headers } = {}) => dispatch(method, route, body, headers),
-    async callAnonymous(_method, route) {
+    async callAnonymous(method, route) {
       const url = new URL(route, 'http://fixture.invalid')
-      assert.ok(url.pathname.startsWith('/api/harness/files'))
       assert.equal(url.searchParams.get('fileToken'), fileToken)
+      anonymousChecks.push([method, url.pathname])
       throw new HttpError(401, JSON.stringify({ code: 'unauthorized', reason: 'NOT_AUTHENTICATED' }), route)
     },
     createSpace: async () => spaceId,
@@ -521,6 +552,11 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
   assert.equal(approvedBody?.decision, 'ALLOW')
   assert.equal(readdirSync(directory).length, 0, 'temp PNG must be removed in finally')
   assert.deepEqual(notFoundChecks.sort(), ['download-url', 'preview-url', 'stream'])
+  assert.deepEqual(anonymousChecks, [
+    ['POST', '/api/harness/files/download-url'],
+    ['POST', '/api/harness/files/preview-url'],
+    ['GET', '/api/harness/files'],
+  ])
 })
 
 test('distributed lease projection compares capability name/enabled state and requires enabled fs.read', async () => {

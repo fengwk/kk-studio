@@ -123,7 +123,7 @@ test('test intent: the daemon environment root is exported to the Node matrix as
   })
 
   const realCase = readText(path.join(E2E_ROOT, 'cases/real.mjs'))
-  assert.ok(realCase.includes('const envRoot = process.env.DAEMON_ENV_ROOT'))
+  assert.match(realCase, /function realWorkspaceRoot\(\) \{\s*const root = process\.env\.DAEMON_ENV_ROOT\s*assert\(root && path\.isAbsolute\(root\)/)
 })
 
 test('test intent: host stack setup does not synchronize provider credentials', () => {

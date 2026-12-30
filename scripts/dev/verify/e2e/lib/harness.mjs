@@ -772,13 +772,13 @@ export async function waitForModelTextDeltaAfterEventSubscribed(
   ctx,
   threadId,
   startWork,
-  { timeoutMs = 90_000 } = {},
+  { timeoutMs = 90_000, signal } = {},
 ) {
   return waitForModelDeltaAfterEventSubscribed(
     ctx,
     threadId,
     startWork,
-    timeoutMs,
+    { timeoutMs, signal },
     parseModelTextDelta,
     'MODEL_DELTA/TEXT_DELTA',
   )
@@ -792,13 +792,13 @@ export async function waitForModelContentDeltaAfterEventSubscribed(
   ctx,
   threadId,
   startWork,
-  { timeoutMs = 90_000 } = {},
+  { timeoutMs = 90_000, signal } = {},
 ) {
   return waitForModelDeltaAfterEventSubscribed(
     ctx,
     threadId,
     startWork,
-    timeoutMs,
+    { timeoutMs, signal },
     parseModelContentDelta,
     'MODEL_DELTA/TEXT_DELTA or THINKING_DELTA',
   )
@@ -808,7 +808,7 @@ async function waitForModelDeltaAfterEventSubscribed(
   ctx,
   threadId,
   startWork,
-  timeoutMs,
+  { timeoutMs, signal: callerSignal },
   parseDelta,
   description,
 ) {
@@ -821,9 +821,23 @@ async function waitForModelDeltaAfterEventSubscribed(
 
   const deadline = Date.now() + timeoutMs
   const controller = new AbortController()
+  const waitSignal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal
+  waitSignal.throwIfAborted()
   const socket = ctx.openWebSocket('/ws/client')
+  let closed = false
+  const closeSocket = () => {
+    if (closed) return
+    closed = true
+    try {
+      socket.close()
+    } catch {
+      // Connection may already be closed by the remote endpoint.
+    }
+  }
+  let startWait
   try {
-    await waitForSocketOpen(socket, deadline, controller.signal)
+    await waitForSocketOpen(socket, deadline, waitSignal)
+    waitSignal.throwIfAborted()
     socket.send(JSON.stringify({
       type: 'subscribe',
       resource: { kind: 'thread', id: expectedThreadId },
@@ -831,7 +845,7 @@ async function waitForModelDeltaAfterEventSubscribed(
     await waitForApplicationEvent(
       socket,
       deadline,
-      controller.signal,
+      waitSignal,
       (frame) => {
         if (
           frame?.type === 'subscribed'
@@ -848,7 +862,7 @@ async function waitForModelDeltaAfterEventSubscribed(
     const deltaWait = waitForApplicationEvent(
       socket,
       deadline,
-      controller.signal,
+      waitSignal,
       (frame) => {
         if (
           frame?.type === 'event'
@@ -863,30 +877,26 @@ async function waitForModelDeltaAfterEventSubscribed(
         return { matched: false }
       },
       `${description} on thread ${expectedThreadId}`,
-    )
-    let startResult
-    try {
-      startResult = await startWork()
-    } catch (error) {
-      controller.abort()
-      await deltaWait.catch(() => undefined)
-      throw error
-    }
-    const signal = await deltaWait
+    ).finally(closeSocket)
+    // Observe both failures immediately, including a socket error before the Start HTTP reply.
+    startWait = Promise.resolve().then(() => {
+      waitSignal.throwIfAborted()
+      return startWork()
+    })
+    const [signal, startResult] = await Promise.all([deltaWait, startWait])
     return { signal, startResult }
   } finally {
     controller.abort()
-    try {
-      socket.close()
-    } catch {
-      // Connection may already be closed by the remote endpoint.
-    }
+    closeSocket()
+    // Do not let case cleanup race an already submitted Start whose result is not known yet.
+    if (startWait) await Promise.allSettled([startWait])
   }
 }
 
 // ---------- 应用事件 WebSocket 辅助 ----------
 
 function waitForSocketOpen(socket, deadline, signal) {
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       socket.removeEventListener('open', onOpen)
@@ -905,7 +915,7 @@ function waitForSocketOpen(socket, deadline, signal) {
       reject,
       new Error(`application event WebSocket closed before open: ${event.code}`),
     )
-    const onAbort = () => finish(reject, new Error('application event WebSocket open aborted'))
+    const onAbort = () => finish(reject, signal.reason)
     const timer = setTimeout(
       () => finish(reject, new Error('timed out opening application event WebSocket')),
       remainingMillis(deadline),
@@ -918,6 +928,7 @@ function waitForSocketOpen(socket, deadline, signal) {
 }
 
 function waitForApplicationEvent(socket, deadline, signal, matcher, description) {
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       socket.removeEventListener('message', onMessage)
@@ -955,7 +966,7 @@ function waitForApplicationEvent(socket, deadline, signal, matcher, description)
       reject,
       new Error(`application event WebSocket closed before ${description}: ${event.code}`),
     )
-    const onAbort = () => finish(reject, new Error(`application event wait aborted: ${description}`))
+    const onAbort = () => finish(reject, signal.reason)
     const timer = setTimeout(
       () => finish(reject, new Error(`timed out waiting for ${description}`)),
       remainingMillis(deadline),

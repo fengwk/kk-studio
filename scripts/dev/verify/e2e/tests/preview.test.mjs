@@ -160,6 +160,7 @@ function requestSummaryFixture() {
           workspaceMode: 'EXISTING',
           cwd: env.homeDirectory,
           agentId: agent.id,
+          contents: null,
         },
       )
       session = { sessionId: id(3), threadId: id(4) }

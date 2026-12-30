@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { TINY_PNG } from '../lib/fixtures.mjs'
 import {
+  canonicalUuid,
   createChatSpaceSession,
   deleteChatSpaceSession,
   getThreadSnapshot,
@@ -22,14 +23,14 @@ export const cases = []
 const registerCase = createCaseAdder(cases)
 
 registerCase({
-  id: 'session.attachment_missing_session',
+  id: 'session.attachment_unknown_file',
   level: 'L1',
-  title: '私有 Blob 不因上传成功而可从不存在的会话访问',
-  docs: '无 Daemon：上传 PNG 至 READY，使用真实 blobId 和未分配的 sessionId 请求下载签名、预览签名及同源流，均返回 404 not_found。',
+  title: '上传 Blob ID 不是文件访问凭据',
+  docs: '无 Daemon：上传 PNG 至 READY；使用 blobId 作为 fileToken 验证三个读取入口均返回 400，使用未签发的 UUID 验证均返回 404。',
   async run(ctx) {
     const upload = await uploadPng(ctx)
-    const session = `/api/harness/sessions/${cid()}`
-    await expectAttachmentNotFound(ctx, session, upload.blobId)
+    await expectFileError(ctx.call.bind(ctx), upload.blobId, { status: 400, code: 'validation' })
+    await expectFileError(ctx.call.bind(ctx), cid(), { status: 404, code: 'not_found' })
   },
 })
 
@@ -37,8 +38,8 @@ registerCase({
   id: 'session.attachment_sign_and_stream',
   level: 'L1',
   requires: ['tools'],
-  title: '会话附件持有关系、下载签名与同源流',
-  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话；验证下载签名、预览签名和同源流读取，无持有关系或非空间成员访问时三个入口均返回 404。仅使用未配置的 seed Provider。',
+  title: '会话附件文件凭据、下载签名与同源流',
+  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话，从持久用户消息读取 fileToken，验证下载签名、预览签名和同源流；非成员无法读取 Thread，匿名持有令牌也不能读取文件。仅使用未配置的 seed Provider。',
   async run(ctx) {
     const environment = (await listEnvironments(ctx)).find((candidate) => candidate.status === 'READY')
     assert(environment, 'session attachment requires a READY Environment')
@@ -59,7 +60,7 @@ registerCase({
     const placement = { environmentId: environment.id, cwd: environment.homeDirectory, agentId: agent.id }
     const upload = await uploadPng(ctx)
     let held
-    let unrelated
+    let primaryError
     try {
       held = await createChatSpaceSession(ctx, spaceId, {
         ...placement,
@@ -67,17 +68,31 @@ registerCase({
         title: 'Image attachment',
         contents: [{ type: 'TEXT', text: 'Image attachment.' }, { type: 'ATTACHMENT', uploadId: upload.id }],
       })
-      const session = `/api/harness/sessions/${held.sessionId}`
-      await assertSessionPngAccess(ctx, session, upload.blobId, 'uploaded PNG')
-      await expectAttachmentNotFound(await ctx.createUser(), session, upload.blobId)
-      unrelated = await createChatSpaceSession(ctx, spaceId, {
-        ...placement, idempotencyKey: cid(), title: 'No attachment',
+      await waitForQuiescentThread(ctx, held.threadId)
+      const { entries } = await getThreadSnapshot(ctx, held.threadId)
+      const image = entries.map((entry) => entry.payload?.message)
+        .filter((message) => message?.role === 'USER')
+        .flatMap((message) => message.contents)
+        .find((content) => content?.type === 'resource')
+      const fileToken = canonicalUuid(image?.fileToken, 'uploaded PNG fileToken')
+      await assertFilePngAccess(ctx, fileToken, 'uploaded PNG')
+      const other = await ctx.createUser()
+      await expectHttpError(() => other.call('GET', `/api/harness/threads/${held.threadId}`), {
+        status: 404, code: 'not_found',
       })
-      await expectAttachmentNotFound(ctx, `/api/harness/sessions/${unrelated.sessionId}`, upload.blobId)
+      await expectFileError(ctx.callAnonymous, fileToken, { status: 401, code: 'unauthorized', reason: 'NOT_AUTHENTICATED' })
+    } catch (error) {
+      primaryError = error
     } finally {
-      if (unrelated) await deleteChatSpaceSession(ctx, spaceId, unrelated.sessionId)
-      if (held) await deleteChatSpaceSession(ctx, spaceId, held.sessionId)
+      if (held) {
+        try {
+          await deleteChatSpaceSession(ctx, spaceId, held.sessionId)
+        } catch (error) {
+          primaryError ??= error
+        }
+      }
     }
+    if (primaryError) throw primaryError
   },
 })
 
@@ -131,8 +146,8 @@ registerCase({
   id: 'session.tool_read_image_sign_and_stream',
   level: 'L1',
   requires: ['host-mock', 'tools'],
-  title: '模型 read 工具读图后的持有关系、下载签名、预览签名与同源流',
-  docs: '把 TINY_PNG 写入 DAEMON_ENV_ROOT，用本机 OpenAI SSE mock（声明 IMAGE 输入）触发一次 read 读取该图片，按需批准 WAITING_APPROVAL 后从工具结果取得 blobId，验证后续模型请求包含原图字节；验证下载签名逐字节一致、预览签名返回 WebP、同源流返回 PNG，并验证非成员与无持有关系的会话访问三个入口均返回 404 not_found。',
+  title: '模型 read 工具读图后的文件凭据、下载签名、预览签名与同源流',
+  docs: '把 TINY_PNG 写入 DAEMON_ENV_ROOT，用本机 OpenAI SSE mock（声明 IMAGE 输入）触发一次 read，按需批准 WAITING_APPROVAL 后从工具结果取得 fileToken；验证后续模型请求包含原图字节、下载签名逐字节一致、预览签名返回 WebP、同源流返回 PNG，且匿名持有令牌返回 401、未签发令牌返回 404。',
   async run(ctx) {
     const envRoot = process.env.DAEMON_ENV_ROOT
     assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
@@ -147,7 +162,6 @@ registerCase({
     const catalog = {}
     let spaceId = null
     let held = null
-    let unrelated = null
     let threadId = null
     let primaryError = null
 
@@ -194,30 +208,15 @@ registerCase({
         !entries.some((entry) => String(entry?.entryType || '').toUpperCase() === 'ASSISTANT_ERROR'),
         `unexpected ASSISTANT_ERROR during image read: ${JSON.stringify(entries)}`,
       )
-      const { blobId } = requireReadImageResource(entries)
+      const { fileToken } = requireReadImageResource(entries)
       assertModelPng(mock.requests[1], 'call_1')
-      const session = `/api/harness/sessions/${held.sessionId}`
-
-      await assertSessionPngAccess(ctx, session, blobId, 'read PNG')
-      await expectAttachmentNotFound(await ctx.createUser(), session, blobId)
-      unrelated = await createChatSpaceSession(ctx, spaceId, {
-        ...placement,
-        idempotencyKey: cid(),
-        title: 'No attachment',
-        contents: null,
-      })
-      await expectAttachmentNotFound(ctx, `/api/harness/sessions/${unrelated.sessionId}`, blobId)
+      await assertFilePngAccess(ctx, fileToken, 'read PNG')
+      await expectFileError(ctx.callAnonymous, fileToken, { status: 401, code: 'unauthorized', reason: 'NOT_AUTHENTICATED' })
+      await expectFileError(ctx.call.bind(ctx), cid(), { status: 404, code: 'not_found' })
     } catch (error) {
       primaryError = error
     } finally {
       rmSync(fixturePath, { force: true })
-      if (unrelated) {
-        try {
-          await deleteChatSpaceSession(ctx, spaceId, unrelated.sessionId)
-        } catch (error) {
-          primaryError ??= error
-        }
-      }
       const cleanupError = await cleanupMockCatalog(ctx, catalog, {
         spaceId,
         sessionId: held?.sessionId,
@@ -250,9 +249,13 @@ export function assertModelPng(request, toolCallId) {
   ), 'expected TINY_PNG image_url in model request')
 }
 
-async function assertSessionPngAccess(ctx, session, blobId, sourceLabel) {
+function filePath(fileToken, operation = null) {
+  return `/api/harness/files${operation ? `/${operation}` : ''}?fileToken=${encodeURIComponent(fileToken)}`
+}
+
+async function assertFilePngAccess(ctx, fileToken, sourceLabel) {
   for (const operation of ['download-url', 'preview-url']) {
-    const { json: signed } = await ctx.call('POST', `${session}/blobs/${blobId}/${operation}`)
+    const { json: signed } = await ctx.call('POST', filePath(fileToken, operation))
     assert(
       signed.method === 'GET' && /^https?:\/\//.test(signed.url) && signed.headers,
       `invalid ${operation} signing response`,
@@ -274,7 +277,7 @@ async function assertSessionPngAccess(ctx, session, blobId, sourceLabel) {
       )
     }
   }
-  const stream = await ctx.call('GET', `${session}/resources/${blobId}`)
+  const stream = await ctx.call('GET', filePath(fileToken))
   assert(
     stream.status === 200
       && stream.headers.get('content-type') === 'image/png'
@@ -283,17 +286,11 @@ async function assertSessionPngAccess(ctx, session, blobId, sourceLabel) {
   )
 }
 
-async function expectAttachmentNotFound(ctx, session, blobId) {
+async function expectFileError(call, fileToken, problem) {
   for (const operation of ['download-url', 'preview-url']) {
-    await expectHttpError(() => ctx.call('POST', `${session}/blobs/${blobId}/${operation}`), {
-      status: 404,
-      code: 'not_found',
-    })
+    await expectHttpError(() => call('POST', filePath(fileToken, operation)), problem)
   }
-  await expectHttpError(() => ctx.call('GET', `${session}/resources/${blobId}`), {
-    status: 404,
-    code: 'not_found',
-  })
+  await expectHttpError(() => call('GET', filePath(fileToken)), problem)
 }
 
 /** 仅指定文件路径时，首轮返回一次 read 工具调用。 */

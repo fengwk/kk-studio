@@ -15,14 +15,25 @@ test('interaction pagination accepts a full terminal page after an opaque cursor
   const items = await collectInteractions({
     async call(method, path) {
       calls.push([method, path])
-      return { json: calls.length === 1 ? { items: [input], nextCursor: 'opaque+cursor' } : { items: [approval] } }
+      return { json: calls.length === 1 ? { items: [input], nextCursor: '1:9007199254740993' } : { items: [approval] } }
     },
   }, { pageSize: 1, rootThreadId: '12' })
   assert.deepEqual(items, [input, approval])
   assert.deepEqual(calls, [
     ['GET', '/api/harness/interactions?limit=1&rootThreadId=12'],
-    ['GET', '/api/harness/interactions?limit=1&rootThreadId=12&cursor=opaque%2Bcursor'],
+    ['GET', '/api/harness/interactions?limit=1&rootThreadId=12&cursor=1%3A9007199254740993'],
   ])
+})
+
+test('interaction pagination rejects a continuation cursor on a short page', async () => {
+  const calls = []
+  await assert.rejects(collectInteractions({
+    async call(_method, path) {
+      calls.push(path)
+      return { json: { items: [input], nextCursor: '1:9007199254740993' } }
+    },
+  }, { pageSize: 2 }), /page with nextCursor must be full/)
+  assert.deepEqual(calls, ['/api/harness/interactions?limit=2'])
 })
 
 test('interaction INPUT retains its strict fields and canonical positive invocation identity', async () => {
