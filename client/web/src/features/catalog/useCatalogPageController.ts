@@ -1,6 +1,5 @@
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useDeferredValue, useMemo, useState } from 'react'
-import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import {
   filterAgents,
   filterModels,
@@ -8,7 +7,6 @@ import {
 } from '@/features/catalog/catalog-utils'
 import { useAiConsoleResourceController } from '@/features/catalog/useAiConsoleResourceController'
 import type { AiConsoleResourceQueryEnabled } from '@/features/catalog/useAiConsoleResourceQueries'
-import { useI18n } from '@/shared/i18n'
 import type { AgentDTO, ModelDTO, ProviderDTO } from '@/shared/api/generated/contracts'
 
 export type CatalogPageScope = 'agents' | 'models' | 'providers'
@@ -42,7 +40,6 @@ const resourceQueryEnabledByScope: Record<
 }
 
 export function useCatalogPageController(scope: CatalogPageScope) {
-  const { locale } = useI18n()
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search.trim().toLowerCase())
   const resourceQueryEnabled = resourceQueryEnabledByScope[scope]
@@ -62,17 +59,6 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     () => filterProviders(resources.providers, deferredSearch),
     [deferredSearch, resources.providers],
   )
-  const resourceModalOpen = Boolean(resourceController.resourceEditorModal.modal)
-  const rawMutationError = resourceModalOpen
-    ? null
-    : resourceController.resourceMutationError
-  const mutationError = useMemo(
-    () => {
-      void locale
-      return rawMutationError ? new Error(toUserFacingErrorMessage(rawMutationError, 'ai.catalog.validation.saveForm')) : null
-    },
-    [locale, rawMutationError],
-  )
 
   return {
     search,
@@ -84,7 +70,6 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     retry: () => {
       void primaryQuery.refetch()
     },
-    mutationError,
     agentPanelProps: {
       agents,
       agentNames: new Map(resources.agents.map(agent => [agent.id, formatAgentLabel(agent.name, agent.environmentName)])),
