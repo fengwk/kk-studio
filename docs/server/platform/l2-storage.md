@@ -1,6 +1,6 @@
 # L2 对象存储
 
-[对象存储](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage)把正式文件作为不可变对象（Blob）存入 S3。上传记录是临时的，消息所在会话持有自己的 Blob 引用，因此取消上传不会删除会话已持有的文件。宿主机临时目录里的文件不属于这里。
+[对象存储](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage)把正式文件作为不可变对象（Blob）存入 S3。上传记录是临时的，消息所在会话持有自己的 Blob 引用，因此取消上传不会删除会话已持有的文件。宿主机临时文件（Temp）按另一个生命周期保存，只有归档才成为会话持有的正式文件。
 
 ```mermaid
 ---
@@ -17,7 +17,7 @@ flowchart TD
 
 以下路径以 `/api/platform/storage` 为前缀。完成或取消时，记录不存在或不属于当前用户都返回 `404`。
 
-1. `POST /uploads` 提交 `filename`、`mediaType`、`sizeBytes` 和 `sha256`，图片还需声明缩放前和实际上传的宽高。`sizeBytes` 必须非空且不小于 0；声明 `image/*` 时必须大于 0 且不超过 100 MiB（104857600 字节），超出在签票前按参数错误拒绝，非 `image/*` 文件允许 0 字节和超过 100 MiB。返回 `201`：`PENDING` 附短期预签名 PUT，`READY` 附 `blobId`，无需再上传。
+1. `POST /uploads` 提交 `filename`、`mediaType`、`sizeBytes` 和 `sha256`，图片还需声明缩放前和实际上传的宽高。`sizeBytes` 必须非空且不小于 0；声明 `image/*` 时必须大于 0 且不超过 100 MiB（104857600 字节），超出在签票前按参数错误拒绝，非 `image/*` 文件允许 0 字节和超过 100 MiB。返回 `201`：`PENDING` 附短期预签名 PUT，`READY` 附 `blobId`，无需再上传。上传号和 Blob 号用十进制字符串传输；二者都不是正式文件读取凭据。
 2. 对 `PENDING`，客户端直传 S3 后调用 `POST /uploads/{uploadId}/complete`。Server 核对大小与 SHA-256，按探测能力处理媒体（见「媒体探测与非媒体回退」），再将核验通过的内容绑定为正式 Blob。有效的 `READY` 可重复完成，不重复增加引用。
 3. `DELETE /uploads/{uploadId}` 返回 `204`。事务内登记清理请求，若为 `READY` 同时释放上传引用。后台删除不再需要的对象和记录。
 
@@ -27,7 +27,7 @@ flowchart TD
 
 ### 上传操作锁与专用会话
 
-上传操作锁使用 PostgreSQL 会话级 advisory lock（namespace `0x53544C4B`，双 int 键由 UUID 高低位异或折叠，不同 UUID 碰撞只导致额外串行），用于完成/暂存发布与后台清理互斥。调用方必须在任何业务事务或行锁之前取锁。实现约束如下：
+上传操作锁使用 PostgreSQL 会话级 advisory lock（namespace `0x53544C4B`，第二个 int 由数字上传号的高低 32 位异或得到，不同上传号碰撞只导致额外串行），用于完成/暂存发布与后台清理互斥。调用方必须在任何业务事务或行锁之前取锁。实现约束如下：
 
 - **专用物理会话与准入上限**：锁会话使用独立物理连接（自动提交，不开业务事务、不持行锁），绝不借用业务连接池，也不打印连接 URL 或凭据。最多同时打开 16 条锁会话（公平准入），避免持锁会话耗尽业务连接或无限堆积。
 - **10 秒总预算**：阻塞取锁的总预算同时约束准入等待、建连和加锁 SQL。建连禁用驱动自带的后台登录超时线程，网络读写、`statement_timeout` 与 `lock_timeout` 都按剩余预算设置，其中 `lock_timeout` 略小于 `statement_timeout` 以预留返回锁超时错误的余量。
@@ -57,7 +57,8 @@ flowchart TD
 
 ## 正式 Blob 生命周期与去重
 
-- **访问**：消息用 `resource://files/<uuid>` 引用文件，下载与预览在校验会话持有关系后签发短期预签名 GET。正引用 Blob 按 `(sha256, size_bytes)` 去重，共用底层对象不授予访问权。
+- **签发**：消息使用 `resource://files/<fileToken>`。随机 UUID `fileToken` 是可转交的读取凭据，不是数字 Blob 号；`storage_file_grant` 只存令牌摘要与 Blob 号。在正式会话引用和消息写入的同一事务中签发。签发和解析均要求 Blob 仍有会话持有；最后一条会话引用移除时撤销该 Blob 的文件凭据，即使仍有其他种类的引用。凭据本身不延长文件保留期限。
+- **访问**：登录后用 `fileToken` 访问 `GET /api/harness/files`（`download=true` 下载，默认内联），或向 `/api/harness/files/download-url` 或 `/api/harness/files/preview-url` 发 `POST` 取得短期预签名 GET。三者均以查询参数传 `fileToken`。持有有效凭据的登录用户无需加入原空间；未知或失效凭据返回 `404`。Server 流式读取在发送内容前再核对当前登录会话和凭据。不要把令牌当普通 ID 公开，也不能用 Blob 号、上传号或内容哈希代替。正引用 Blob 按 `(sha256, size_bytes)` 去重，共用底层对象不授予访问权。
 - **读取**：Server 在短事务中保留引用，在事务外从 S3 读取，关闭流后在独立短事务中释放引用。整块读取要求正数的字节上限，声明大小或实际内容超限时拒绝。模型附件单次读取的 30 秒总时限覆盖请求和响应体，即使持续收到数据，到期也会中止并释放引用。
 - **锁序**：先锁业务行，再按 ID 升序锁定全部上传行，最后按 ID 升序锁定全部 Blob 行，之后才逐条增减引用。Blob 使用 `for no key update`，不阻塞引用行的外键检查。
 - **回收**：`storage_blob.ref_count` 归零后不可再引用。后台回收源图时在短事务内删除派生关系并释放派生图引用；归零的派生图在后续轮次回收。
@@ -67,6 +68,14 @@ flowchart TD
 ## 后台清理候选与部分索引
 
 后台清理候选查询只读列出本轮候选（不写库、不加行锁），把到期未清理、显式请求清理、清理租约到期三种互斥分支合并排序后截取。候选结果只是快照；调用方必须持有该上传的操作锁并重新认领清理租约后才能处理，绝不据旧快照直接删除。各分支的 `due_at` 定义、过滤条件与部分索引统一见[上传表存储约束](data-model.md#storage_upload)。
+
+## 宿主 Temp 与会话归档
+
+Daemon 将临时文件发布在工作目录下的 `.kk-studio/temp/<deploymentId>/<environmentId>/<managedEntryId>/<filename>`，按环境共享 2 GiB 配额，文件有效期 72 小时。`managedEntryId` 是宿主条目 UUID；Server 登记的 `temp_upload.id` 是数字回执号，不能用宿主 UUID 代替。回执绑定上传者、空间、环境、实际目录，以及已有 Session 与公开根 Thread，或创建请求键摘要；消息接纳时复核绑定，并记录实际消费的 Session 与根 Thread。上传成功不代表已归档，过期或被宿主清理后不能再从原位置下载。
+
+归档入口为 `/api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive`。`GET` 查询 `{archived}`；`POST` 保存，已有归档直接返回 `{archived: true}`。首次归档必须能访问该会话、获准读取来源，并且回执已被该会话消费。已有目录会话核对其目录；托管会话按消费回执的公开根 Thread 查实际目录，不使用空的会话 `cwd`。环境或目录不匹配时返回 `404`；空间不匹配或无权使用源环境返回 `403 TEMP_RECEIPT_READ_FORBIDDEN`，回执未由本会话消费返回 `403 TEMP_ARCHIVE_SCOPE`。回执已过期或不存在时返回 `404`。
+
+Server 在事务外取回宿主原始字节并核验暂存，提交时复核权限、会话位置和回执，按 `(sessionId, receiptId)` 只写一条归档并保留正式 Blob 引用。`GET .../archive/download` 通过会话可见性和归档记录授权，不接收 Blob 号；成功归档后不再依赖 Daemon 在线或回执仍有效。需要长期保留时，在原文件过期前归档；没有归档且原文件已不可读时，应重新上传。
 
 ## 参考文档
 
