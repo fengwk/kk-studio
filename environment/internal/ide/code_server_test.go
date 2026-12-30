@@ -311,6 +311,10 @@ type fakeSupervisor struct {
 }
 
 func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
+	return s.start(ctx, spec, nil)
+}
+
+func (s *fakeSupervisor) start(ctx context.Context, spec native.ProcessSpec, wrap func(http.Handler) http.Handler) (native.ManagedProcess, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.specs = append(s.specs, spec)
@@ -388,6 +392,9 @@ func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (na
 		w.WriteHeader(http.StatusFound)
 	})
 	server := &http.Server{Handler: mux}
+	if wrap != nil {
+		server.Handler = wrap(mux)
+	}
 	process := &fakeProcess{pid: 312 + s.countN, stdout: stdoutR, stderr: stderrR, stdoutW: stdoutW, stderrW: stderrW, server: server, listener: listener, exit: make(chan native.ProcessExit, 1), terminateErr: s.terminateErr, terminateGate: s.terminateGate, terminateEntered: s.terminateEntered, terminateOnce: &s.terminateOnce}
 	s.proc = process
 	go server.Serve(listener)

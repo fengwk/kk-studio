@@ -99,6 +99,67 @@ func TestCodeServerViewManagementAPI(t *testing.T) {
 	}
 }
 
+type managementBody struct {
+	io.Reader
+	closes int
+}
+
+func (b *managementBody) Close() error { b.closes++; return nil }
+
+func (b *managementBody) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: b}, nil
+}
+
+type interruptedRead struct{ cancel context.CancelFunc }
+
+func (r interruptedRead) Read([]byte) (int, error) {
+	if r.cancel != nil {
+		r.cancel()
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestManagementResponseBody(t *testing.T) {
+	for _, name := range []string{"cancel", "truncated", "limit", "oversized"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			body := &managementBody{}
+			switch name {
+			case "cancel":
+				body.Reader = interruptedRead{cancel}
+			case "truncated":
+				body.Reader = interruptedRead{}
+			case "limit":
+				body.Reader = strings.NewReader(strings.Repeat("x", managementBodyLimit))
+			case "oversized":
+				body.Reader = strings.NewReader(strings.Repeat("x", managementBodyLimit+1))
+			}
+			client := managementClient{http: &http.Client{Transport: body}, port: 8080}
+			data, status, err := client.request(ctx, http.MethodGet, "", nil)
+			if body.closes != 1 {
+				t.Errorf("body closes=%d", body.closes)
+			}
+			if name == "limit" {
+				if err != nil || status != http.StatusOK || len(data) != managementBodyLimit {
+					t.Fatalf("at limit: status=%d size=%d err=%v", status, len(data), err)
+				}
+				return
+			}
+			if err == nil || status != 0 || data != nil {
+				t.Fatalf("status=%d size=%d err=%v", status, len(data), err)
+			}
+			if name == "cancel" {
+				if err != ErrCancelled {
+					t.Fatalf("read cancellation=%v", err)
+				}
+			} else if FailureCode(err) != "UNAVAILABLE" || strings.Contains(err.Error(), "too large") != (name == "oversized") {
+				t.Fatalf("read failure=%v", err)
+			}
+		})
+	}
+}
+
 // Verifies malformed, oversized, cancelled, and unavailable management responses fail safely.
 func TestCodeServerManagementFailurePaths(t *testing.T) {
 	const viewID = "11111111-1111-4111-8111-111111111111"

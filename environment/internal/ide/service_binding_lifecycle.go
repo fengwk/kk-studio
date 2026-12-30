@@ -35,6 +35,7 @@ func (s *Service) releaseConnection(command *protocol.IdeCommand) (*protocol.Ide
 		streams []*activeIdeStream
 	}
 	s.mu.Lock()
+	var pending []*viewRecord
 	targets := make([]releaseTarget, 0)
 	for viewID, view := range s.views {
 		if view.accessRevoking {
@@ -44,25 +45,31 @@ func (s *Service) releaseConnection(command *protocol.IdeCommand) (*protocol.Ide
 		matchesCurrent := view.eventNode == eventNode && view.connectionID == connection
 		matchesPending := view.bindingPending && view.pendingEventNode == eventNode && view.pendingConnection == connection
 		if matchesPending {
-			view.bindingReleasePending = true
+			pending = append(pending, view)
 		}
 		if !matchesCurrent || view.bindingReleased {
 			continue
 		}
-		if _, err := s.commitRevisionLocked(); err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
+		targets = append(targets, releaseTarget{viewID: viewID, epoch: view.bindingEpoch, cancel: view.nativeCloseCancel})
+	}
+	if _, err := s.commitRevisionsLocked(len(targets)); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	for _, view := range pending {
+		view.bindingReleasePending = true
+	}
+	for i := range targets {
+		target := &targets[i]
+		view := s.views[target.viewID]
 		view.bindingReleased = true
 		fenceDocumentStreamsLocked(view)
-		target := releaseTarget{viewID: viewID, epoch: view.bindingEpoch, cancel: view.nativeCloseCancel}
 		view.nativeCloseCancel = nil
 		for stream := range view.streams {
 			if stream.epoch == target.epoch {
 				target.streams = append(target.streams, stream)
 			}
 		}
-		targets = append(targets, target)
 	}
 	snapshot := s.snapshotLocked()
 	s.mu.Unlock()

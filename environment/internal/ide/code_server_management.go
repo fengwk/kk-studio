@@ -224,7 +224,13 @@ func (c managementClient) request(ctx context.Context, method, path string, payl
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, managementBodyLimit+1))
-	if err != nil || len(data) > managementBodyLimit {
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, 0, ErrCancelled
+		}
+		return nil, 0, NewError("managed code-server response read failed", "UNAVAILABLE")
+	}
+	if len(data) > managementBodyLimit {
 		return nil, 0, NewError("managed code-server response is too large", "UNAVAILABLE")
 	}
 	return data, res.StatusCode, nil
