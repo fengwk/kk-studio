@@ -784,7 +784,8 @@ comment on index idx_harness_thread_command_control_authorization is '按控制�
 create table harness_control_authorization (
     control_id              bigint          primary key check (control_id > 0),
     session_id              bigint          not null check (session_id > 0),
-    thread_id               bigint          not null check (thread_id > 0),
+    thread_id               bigint          check (thread_id > 0),
+    history_thread_id       bigint          check (history_thread_id > 0),
     actor_id                bigint          not null check (actor_id > 0),
     space_id                bigint          not null check (space_id > 0),
     agent_id                bigint          not null check (agent_id > 0),
@@ -795,6 +796,10 @@ create table harness_control_authorization (
     cwd                     text,
     delegation_path         bigint[]          not null,
     created_at              timestamptz(3)  not null default current_timestamp,
+    updated_at              timestamptz(3)  not null default current_timestamp,
+    constraint ck_harness_control_authorization_anchor check (num_nonnulls(thread_id, history_thread_id) = 1),
+    constraint fk_harness_control_authorization_session foreign key (session_id)
+        references harness_session (id) on delete cascade deferrable initially deferred,
     constraint fk_harness_control_authorization_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete cascade deferrable initially deferred,
     constraint fk_harness_control_authorization_actor foreign key (actor_id)
@@ -830,10 +835,12 @@ create index idx_harness_control_authorization_environment
 create index idx_harness_control_authorization_space
     on harness_control_authorization (space_id);
 
-comment on table harness_control_authorization is 'Platform 在接纳事务内一次写入的不可变执行控制授权快照：按现有控制目标 control_id 关联，锚定可证明的原生 (session_id, thread_id) 与真实账号；只存冻结授权与归属事实，不存运行状态、起止事件或接纳头，随锚定 Thread 删除级联清理';
+comment on table harness_control_authorization is '执行控制归属快照；原分支删除后仅保留共享历史所需的只读记录，不作为后续执行的授权依据';
 comment on column harness_control_authorization.control_id is '无外键：现有控制目标 ID（Java TurnIdentity.controlId），作为控制授权快照主键一次性创建后不可变';
 comment on column harness_control_authorization.session_id is '锚定原 Thread 所属 Session ID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE）';
-comment on column harness_control_authorization.thread_id is '锚定原 Thread ID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用';
+comment on column harness_control_authorization.thread_id is '执行锚点，同根压缩子线程可复用，原分支删除转为历史记录时清空';
+comment on column harness_control_authorization.history_thread_id is '无外键：已删除的原分支 ID，仅在同会话不可变历史中解析原作者';
+comment on column harness_control_authorization.updated_at is '快照创建或转为只读历史的时间';
 comment on column harness_control_authorization.actor_id is '冻结的发起操作人账号 ID（外键引用 user_account），历史归属不随账号状态或 Thread 当前用户改写';
 comment on column harness_control_authorization.space_id is '无外键：冻结的空间 ID；不随 Thread 当前空间配置改写';
 comment on column harness_control_authorization.agent_id is '无外键：冻结的执行 Agent ID；资产可物理删除，不以强外键阻塞资产清理';
