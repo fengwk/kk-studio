@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.environment;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -64,23 +65,30 @@ public final class DaemonBinary {
     builder.command().addAll(List.of("-o", output.toString(), "./cmd/kk-cli"));
     builder.directory(repositoryRoot.resolve("environment").toFile());
     builder.environment().put("CGO_ENABLED", "0");
+    return runBuild(builder, output, COMMAND_TIMEOUT);
+  }
+
+  static Path runBuild(ProcessBuilder builder, Path output, Duration timeout) throws IOException {
     Path log = Files.createTempFile(output.toAbsolutePath().getParent(), "go-build-", ".log");
-    builder.redirectErrorStream(true).redirectOutput(log.toFile());
-    Process process = builder.start();
-    try {
-      if (!process.waitFor(COMMAND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)) {
-        process.destroyForcibly();
-        throw new IllegalStateException("kk-cli build timed out after " + COMMAND_TIMEOUT);
+    try (Closeable deleteLog = () -> Files.deleteIfExists(log)) {
+      Process process = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+      try (Closeable stop =
+          () -> {
+            if (process.isAlive()) {
+              process.destroyForcibly().onExit().orTimeout(5, TimeUnit.SECONDS).join();
+            }
+          }) {
+        if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+          throw new IllegalStateException("kk-cli build timed out after " + timeout);
+        }
+        if (process.exitValue() != 0) {
+          throw new IllegalStateException("kk-cli build failed: " + Files.readString(log));
+        }
+        return output;
       }
-      if (process.exitValue() != 0) {
-        throw new IllegalStateException("kk-cli build failed: " + Files.readString(log));
-      }
-      return output;
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("interrupted while building kk-cli", interrupted);
-    } finally {
-      Files.deleteIfExists(log);
     }
   }
 

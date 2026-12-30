@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -141,6 +140,18 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
     return streamEnded.await(timeout, unit);
   }
 
+  public boolean awaitEventsFin(long timeout, TimeUnit unit)
+      throws InterruptedException, IOException {
+    if (!awaitEventsEnd(timeout, unit)) {
+      return false;
+    }
+    IOException failure = streamFailure.get();
+    if (failure != null) {
+      throw failure;
+    }
+    return true;
+  }
+
   public void sendText(String message) throws IOException {
     byte[] bytes = message.getBytes(StandardCharsets.UTF_8);
     events
@@ -205,29 +216,33 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
 
   private void readEvents() {
     try {
-      DataInputStream input = new DataInputStream(events.input());
-      while (true) {
-        int length;
-        try {
-          length = input.readInt();
-        } catch (EOFException eof) {
-          return;
-        }
-        if (length < 0 || length > MAX_EVENT_BYTES) {
-          throw new IOException(
-              "invalid application event length: " + Integer.toUnsignedString(length));
-        }
-        byte[] payload = input.readNBytes(length);
-        if (payload.length != length) {
-          throw new EOFException("truncated application event");
-        }
-        messages.add(
-            StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString());
-      }
+      readEvents(events.input(), messages);
     } catch (IOException e) {
       streamFailure.set(e);
     } finally {
       streamEnded.countDown();
+    }
+  }
+
+  static void readEvents(InputStream source, BlockingQueue<String> messages) throws IOException {
+    while (true) {
+      byte[] header = source.readNBytes(Integer.BYTES);
+      if (header.length == 0) {
+        return;
+      }
+      if (header.length != Integer.BYTES) {
+        throw new EOFException("truncated application event header");
+      }
+      int length = ByteBuffer.wrap(header).getInt();
+      if (length < 0 || length > MAX_EVENT_BYTES) {
+        throw new IOException(
+            "invalid application event length: " + Integer.toUnsignedString(length));
+      }
+      byte[] payload = source.readNBytes(length);
+      if (payload.length != length) {
+        throw new EOFException("truncated application event");
+      }
+      messages.add(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString());
     }
   }
 
