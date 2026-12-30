@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Locks schedule targets and resolves their agent authorization for editing and execution. */
 @Component
@@ -55,11 +54,11 @@ class ChatSpaceScheduleTargets {
     this.harness = harness;
   }
 
-  AgentRuntime resolveAgent(UUID agentId, Grant grant) {
+  AgentRuntime resolveAgent(Long agentId, Grant grant) {
     return resolveAgent(agentId, grant.agentOwnerId());
   }
 
-  AgentRuntime resolveAgent(UUID agentId, UUID agentOwnerId) {
+  AgentRuntime resolveAgent(Long agentId, Long agentOwnerId) {
     AgentRuntime agent = agentRuntimes.resolve(agentId, null);
     if (!agent.ownerId().equals(agentOwnerId)) {
       throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
@@ -68,10 +67,10 @@ class ChatSpaceScheduleTargets {
   }
 
   Grant lockTarget(
-      UUID actor,
-      UUID spaceId,
-      @Nullable UUID sessionId,
-      UUID agentId,
+      Long actor,
+      Long spaceId,
+      @Nullable Long sessionId,
+      Long agentId,
       ScheduleTarget target,
       boolean exclusiveBranchSpace) {
     return lockTarget(
@@ -79,10 +78,10 @@ class ChatSpaceScheduleTargets {
   }
 
   Grant lockTarget(
-      UUID actor,
-      UUID spaceId,
-      @Nullable UUID sessionId,
-      UUID agentId,
+      Long actor,
+      Long spaceId,
+      @Nullable Long sessionId,
+      Long agentId,
       ScheduleTarget target,
       boolean exclusiveBranchSpace,
       @Nullable String resolvedCwd) {
@@ -93,7 +92,7 @@ class ChatSpaceScheduleTargets {
       sessions.requireGroup(spaceId, target.groupId());
       return grant;
     }
-    UUID threadId = target.threadId();
+    Long threadId = target.threadId();
     List<HarnessPlacementQuery.ThreadRoot> roots = placements.threadRoots(List.of(threadId));
     HarnessPlacementQuery.ThreadRoot root =
         roots.stream()
@@ -120,7 +119,7 @@ class ChatSpaceScheduleTargets {
 
   /** Locks a MANAGED NEW_SESSION template's assets before host preparation produces its cwd. */
   List<SpaceAccess.Qualification> lockManagedTemplate(
-      UUID actor, UUID spaceId, UUID environmentId, @Nullable UUID groupId, UUID agentId) {
+      Long actor, Long spaceId, Long environmentId, @Nullable Long groupId, Long agentId) {
     var grants =
         access.lockUse(
             actor,
@@ -133,7 +132,7 @@ class ChatSpaceScheduleTargets {
     return grants;
   }
 
-  static UUID ownerOf(List<SpaceAccess.Qualification> grants, AssetKind kind, UUID id) {
+  static Long ownerOf(List<SpaceAccess.Qualification> grants, AssetKind kind, Long id) {
     return grants.stream()
         .filter(grant -> grant.asset().kind() == kind && grant.asset().id().equals(id))
         .map(SpaceAccess.Qualification::ownerId)
@@ -141,8 +140,14 @@ class ChatSpaceScheduleTargets {
         .orElseThrow(ChatSpaceScheduleRules::notFound);
   }
 
-  @Nullable UUID requireTarget(UUID actor, UUID spaceId, UUID agentId, ScheduleTarget target) {
-    if (agentId == null || target == null || target.type() == null) {
+  @Nullable Long requireTarget(Long actor, Long spaceId, Long agentId, ScheduleTarget target) {
+    if (agentId == null
+        || agentId <= 0
+        || target == null
+        || target.type() == null
+        || (target.threadId() != null && target.threadId() <= 0)
+        || (target.environmentId() != null && target.environmentId() <= 0)
+        || (target.groupId() != null && target.groupId() <= 0)) {
       throw ChatSpaceScheduleRules.invalid();
     }
     if (target.type() == ScheduleTargetType.NEW_SESSION) {
@@ -183,7 +188,7 @@ class ChatSpaceScheduleTargets {
       }
       return null;
     }
-    UUID session = source == null ? null : source.sessionId();
+    Long session = source == null ? null : source.sessionId();
     var grant = lockTarget(actor, spaceId, session, agentId, target, false);
     var agent = resolveAgent(agentId, grant);
     TurnPreparation.requireBoundEnvironment(agent, grant.placement());
@@ -200,7 +205,7 @@ class ChatSpaceScheduleTargets {
     return state;
   }
 
-  private static void requireContinueRoot(ThreadState state, UUID threadId) {
+  private static void requireContinueRoot(ThreadState state, Long threadId) {
     if (!state.id().equals(threadId)
         || !state.rootThreadId().equals(threadId)
         || state.parentThreadId() != null

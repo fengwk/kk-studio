@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTarget;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
@@ -35,6 +36,7 @@ public class ChatSpaceSchedules {
   private final ChatSpaceScheduleTargets targets;
   private final DurableWorkStore work;
   private final NotificationBus notifications;
+  private final IdGenerator ids;
 
   public ChatSpaceSchedules(
       ChatSpaceScheduleRepository repository,
@@ -43,7 +45,9 @@ public class ChatSpaceSchedules {
       ChatSpaceScheduleTargets targets,
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      IdGenerator ids) {
+    this.ids = ids;
     this.repository = repository;
     this.spaces = spaces;
     this.relations = relations;
@@ -54,18 +58,25 @@ public class ChatSpaceSchedules {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<ChatSpaceScheduleDTO> list(UUID actor, UUID spaceId) {
+  public List<ChatSpaceScheduleDTO> list(Long actor, Long spaceId) {
     spaces.requireMember(actor, spaceId);
     return repository.list(spaceId).stream().map(ScheduleMappings::toDto).toList();
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public ChatSpaceScheduleDTO info(Long actor, Long spaceId, Long id) {
+    spaces.requireMember(actor, spaceId);
+    return ScheduleMappings.toDto(
+        repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound));
+  }
+
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public ChatSpaceScheduleDTO create(
-      UUID actor, UUID spaceId, UUID requestKey, ChatSpaceScheduleDraftDTO draft) {
+      Long actor, Long spaceId, UUID requestKey, ChatSpaceScheduleDraftDTO draft) {
+    spaces.requireMember(actor, spaceId);
     validateDraft(draft);
     var previous = repository.creation(actor, spaceId, requestKey);
     if (previous.isPresent() && previous.get().deleted()) {
-      spaces.requireMember(actor, spaceId);
       throw deletedSchedule();
     }
     ScheduleTrigger trigger = ScheduleMappings.acceptTrigger(draft.trigger());
@@ -75,8 +86,8 @@ public class ChatSpaceSchedules {
         previous.isPresent()
             ? null
             : ChatSpaceScheduleRules.next(trigger, draft.timeZone(), repository.now());
-    UUID sessionId = targets.requireTarget(actor, spaceId, draft.agentId(), target);
-    UUID id = UUID.randomUUID();
+    Long sessionId = targets.requireTarget(actor, spaceId, draft.agentId(), target);
+    Long id = ids.nextId();
     // Hash the accepted draft so an omitted default and an explicit default are the same request.
     ChatSpaceScheduleDraftDTO accepted =
         new ChatSpaceScheduleDraftDTO(
@@ -126,7 +137,7 @@ public class ChatSpaceSchedules {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public ChatSpaceScheduleDTO patch(
-      UUID actor, UUID spaceId, UUID id, ChatSpaceSchedulePatchDTO patch) {
+      Long actor, Long spaceId, Long id, ChatSpaceSchedulePatchDTO patch) {
     if (Boolean.FALSE.equals(patch.enabled())
         && patch.title() == null
         && patch.message() == null
@@ -168,7 +179,7 @@ public class ChatSpaceSchedules {
     ChatSpaceScheduleRules.requireOwner(actor, snapshot);
     long expectedVersion = ChatSpaceInput.version(patch.expectedVersion());
     ChatSpaceScheduleRules.requireVersion(snapshot, expectedVersion);
-    UUID agentId = patch.agentId() == null ? snapshot.agentId() : patch.agentId();
+    Long agentId = patch.agentId() == null ? snapshot.agentId() : patch.agentId();
     ScheduleTarget target =
         patch.target() == null ? snapshot.target() : ScheduleMappings.target(patch.target());
 
@@ -180,7 +191,7 @@ public class ChatSpaceSchedules {
     Instant nextTime = ChatSpaceScheduleRules.next(trigger, zone, repository.now());
 
     // Like dispatch, lock membership, assets/shares and any placement before the schedule row.
-    UUID targetSessionId = targets.requireTarget(actor, spaceId, agentId, target);
+    Long targetSessionId = targets.requireTarget(actor, spaceId, agentId, target);
     ScheduleDefinition locked =
         repository.find(spaceId, id, true).orElseThrow(ChatSpaceScheduleRules::notFound);
     ChatSpaceScheduleRules.requireOwner(actor, locked);
@@ -222,7 +233,7 @@ public class ChatSpaceSchedules {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void delete(UUID actor, UUID spaceId, UUID id, long expectedVersion) {
+  public void delete(Long actor, Long spaceId, Long id, long expectedVersion) {
     spaces.lockMember(actor, spaceId);
     ScheduleDefinition locked =
         repository.find(spaceId, id, true).orElseThrow(ChatSpaceScheduleRules::notFound);
@@ -234,7 +245,7 @@ public class ChatSpaceSchedules {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ChatSpaceScheduleRunPageDTO runs(UUID actor, UUID spaceId, UUID id, String before) {
+  public ChatSpaceScheduleRunPageDTO runs(Long actor, Long spaceId, Long id, String before) {
     spaces.requireMember(actor, spaceId);
     repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
     return ScheduleMappings.toDto(repository.runs(id, before));
@@ -274,7 +285,7 @@ public class ChatSpaceSchedules {
     }
   }
 
-  private void requireManager(UUID actor, ScheduleDefinition schedule) {
+  private void requireManager(Long actor, ScheduleDefinition schedule) {
     if (relations
             .membership(schedule.chatSpaceId(), actor)
             .orElseThrow(ChatSpaceScheduleRules::notFound)
