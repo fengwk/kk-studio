@@ -278,6 +278,11 @@ registerCase({
   async run(ctx) {
     assertDistributedContext(ctx)
 
+    function assertEmptyAssets(card) {
+      assert(isDeepStrictEqual(card.skillPackageIds, []), 'unexpected skill package selection')
+      assert(isDeepStrictEqual(card.mcpServerIds, []), 'unexpected MCP selection')
+      assert(isDeepStrictEqual(card.variables, {}), 'unexpected environment variables')
+    }
     const envName = `dist-shared-${randomUUID().slice(0, 8)}`
     let createdId = null
     let latestVersion = null
@@ -295,6 +300,7 @@ registerCase({
       assertDistributedId(created?.id, 'created Environment ID')
       assert(created.name === envName, `expected name ${envName}, got ${created.name}`)
       assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'node A created environment')
+      assertEmptyAssets(created)
       assertCardConfig(created.daemonConfig, createBody.daemonConfig, 'node A created daemonConfig')
       assertDecimalVersion(created.version, 'created.version')
       createdId = created.id
@@ -307,6 +313,7 @@ registerCase({
       assert(fromB.name === envName, 'node B get: name mismatch')
       assert(fromB.version === latestVersion, 'node B get: version mismatch')
       assertExactFields(fromB, OFFLINE_ENVIRONMENT_FIELDS, 'node B environment')
+      assertEmptyAssets(fromB)
       assertCardConfig(fromB.daemonConfig, createBody.daemonConfig, 'node B initial daemonConfig')
 
       // 3. Bind-code issuance is owner-scoped and deliberately does not advance the config CAS version.
@@ -341,16 +348,21 @@ registerCase({
       // 4b. node B 用最新 version PUT 完整 note+relayOnly+daemonConfig，node A 必须看到共享的新配置
       const updatedNote = 'distributed edited note'
       const updatedConfig = daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' })
+      const update = {
+        note: updatedNote, relayOnly: false, daemonConfig: updatedConfig,
+        skillPackageIds: fromB.skillPackageIds, mcpServerIds: fromB.mcpServerIds,
+      }
       const updateOnBRes = await ctx.callNode(
         'b',
         'PUT',
         `/api/platform/environments/${encodeURIComponent(createdId)}`,
-        { expectedVersion: latestVersion, note: updatedNote, relayOnly: false, daemonConfig: updatedConfig },
+        { ...update, expectedVersion: latestVersion },
       )
       const updatedOnB = updateOnBRes.json
       assert(updatedOnB.name === envName, 'node B update: name must stay immutable')
       assert(updatedOnB.note === updatedNote, 'node B update: note mismatch')
       assert(updatedOnB.relayOnly === false, 'node B update: relayOnly mismatch')
+      assertEmptyAssets(updatedOnB)
       assertCardConfig(updatedOnB.daemonConfig, updatedConfig, 'node B update daemonConfig')
       assert(updatedOnB.version !== latestVersion, 'node B update: version must advance')
       assertDecimalVersion(updatedOnB.version, 'updatedOnB.version')
@@ -366,6 +378,7 @@ registerCase({
       assert(afterUpdateOnA.version === latestVersion, 'node A after update: version mismatch')
       assert(afterUpdateOnA.note === updatedNote, 'node A after update: note mismatch')
       assert(afterUpdateOnA.relayOnly === false, 'node A after update: relayOnly mismatch')
+      assertEmptyAssets(afterUpdateOnA)
       assertCardConfig(afterUpdateOnA.daemonConfig, updatedConfig, 'node A after update daemonConfig')
 
       // 4c. PUT 不接受 name：同一 PUT path 携带真实更新 body + 非法 name 必须 400 validation 且不写入
@@ -376,10 +389,8 @@ registerCase({
             'PUT',
             `/api/platform/environments/${encodeURIComponent(createdId)}`,
             {
+              ...update,
               expectedVersion: latestVersion,
-              note: updatedNote,
-              relayOnly: false,
-              daemonConfig: updatedConfig,
               name: `${envName}-renamed`,
             },
           ),
@@ -390,6 +401,7 @@ registerCase({
       assert(fromA.name === envName, 'node A verify: name must stay immutable')
       assert(fromA.version === latestVersion, 'node A verify: version mismatch')
       assert(fromA.note === updatedNote, 'node A verify: note must stay unchanged after rejected rename')
+      assertEmptyAssets(fromA)
       assertCardConfig(fromA.daemonConfig, updatedConfig, 'node A after rejected rename daemonConfig')
 
       // 5. 跨节点直接删除（在 node B 发起）。

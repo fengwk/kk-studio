@@ -327,7 +327,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
 
   const snapshot = () => ({
     id: environmentId, name: environmentName, note, relayOnly, daemonConfig: structuredClone(daemonConfig),
-    status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
+    status: 'OFFLINE', statusExpiresAt: null, mcpServerIds: [], skillPackageIds: [], variables: {}, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   })
 
@@ -364,6 +364,8 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
       const url = new URL(requestPath, 'http://node.test')
       const pathname = url.pathname
       if (method === 'POST' && pathname === '/api/platform/environments') {
+        assert.deepEqual(body.mcpServerIds, [])
+        assert.deepEqual(body.skillPackageIds, [])
         validateDaemonConfig(body.daemonConfig, pathname)
         environmentName = body.name
         note = body.note
@@ -394,7 +396,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
           throw problemError(400, 'validation', 'expectedVersion is required', pathname)
         }
         const unknown = Object.keys(body).filter(
-          (key) => !['expectedVersion', 'note', 'relayOnly', 'daemonConfig'].includes(key),
+          (key) => !['expectedVersion', 'note', 'relayOnly', 'daemonConfig', 'mcpServerIds', 'skillPackageIds'].includes(key),
         )
         if (unknown.length > 0) {
           throw problemError(400, 'validation', `unknown field '${unknown[0]}'`, pathname)
@@ -435,9 +437,13 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
 
   assert.equal(validPut.path, environmentPath)
   assert.equal(validPut.path.includes('?'), false)
-  assert.deepEqual(Object.keys(validPut.body).sort(), ['daemonConfig', 'expectedVersion', 'note', 'relayOnly'])
+  assert.deepEqual(Object.keys(validPut.body).sort(), ['daemonConfig', 'expectedVersion', 'mcpServerIds', 'note', 'relayOnly', 'skillPackageIds'])
   assert.equal(validPut.body.note, 'distributed edited note')
   assert.equal(validPut.body.relayOnly, false)
+  for (const { body } of puts) {
+    assert.deepEqual(body.mcpServerIds, [])
+    assert.deepEqual(body.skillPackageIds, [])
+  }
   assert.deepEqual(validPut.body.daemonConfig, daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' }))
   assert.deepEqual(
     Object.keys(validPut.body.daemonConfig).sort(),

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { assertDecimalVersion, assertExactFields, cid, expectHttpError } from '../lib/http.mjs'
 import {
   environmentCreateBody,
+  deleteMcpServerFixture,
   providerCreateBody,
   deleteAgentFixture,
   deleteEnvironmentFixture,
@@ -296,7 +297,7 @@ registerCase({
   id: 'config_sync.environment_identity_and_token',
   level: 'L1',
   title: 'Config Sync Environment 可移植配置与身份隔离',
-  docs: 'POST /api/me/config-sync/{export,check-import,import}：Environment YAML 只携带 name、note 和 daemonConfig，不含数字 ID 或 MCP 凭据；普通 MCP 配置可移植，导入到另一用户分配新 ID 并提示配置凭据；LSP 不属于 Environment 卡片配置',
+  docs: 'POST /api/me/config-sync/{export,check-import,import}：Environment YAML 只携带 name、note、mcpServerNames、skillPackageNames 和 daemonConfig，不含数字 ID 或 MCP 凭据；普通 MCP 配置可移植，导入到另一用户分配新 ID 并提示配置凭据；LSP 不属于 Environment 卡片配置',
   async run(ctx) {
     const source = await ctx.createUser()
     const target = await ctx.createUser()
@@ -306,19 +307,24 @@ registerCase({
     const secretName = 'E2E_SYNC_MCP_VALUE'
     const secret = `e2e-mcp-fixture-${cid()}`
     const server = { type: 'stdio', command: 'mcp-test', enabled: false }
-    const { json: created } = await source.call(
-      'POST',
-      '/api/platform/environments',
-      environmentCreateBody(envName, {
-        daemonConfig: { mcpServers: { fixture: server } },
-        mcpSecretPatch: { fixture: { env: { [secretName]: { operation: 'SET', value: secret } } } },
-      }),
-    )
-    sourceId = created.id
-
+    const serverRef = ref('mcpServers', 'fixture')
+    const items = [serverRef, ref('environments', envName)]
+    const { json: asset } = await source.call('POST', '/api/platform/mcp-servers', {
+      name: serverRef.name, config: server,
+      secretPatch: { env: { [secretName]: { operation: 'SET', value: secret } } },
+    })
+    let targetAsset
     try {
+      assertEntityId(asset.id, 'source MCP.id')
+      const { json: created } = await source.call('POST', '/api/platform/environments',
+        environmentCreateBody(envName, { daemonConfig: {}, mcpServerIds: [asset.id] }))
+      sourceId = created.id
       assertEntityId(sourceId, 'source Environment.id')
-      const { secretConfigured, ...portableServer } = created.daemonConfig.mcpServers.fixture
+      assert.deepEqual(created.mcpServerIds, [asset.id])
+      assert.deepEqual(created.daemonConfig, {
+        builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], localAgent: { maxConcurrentSessions: 4 },
+      })
+      const { secretConfigured, config: portableServer } = asset
       assert.equal(secretConfigured?.[`env.${secretName}`], true)
       assert(!Object.hasOwn(portableServer, 'env') && !Object.hasOwn(portableServer, 'headers'),
         'Environment readback must not expose MCP secret maps')
@@ -332,21 +338,23 @@ registerCase({
       assert(typeof yaml === 'string' && yaml.includes(`format: ${USER_FORMAT}`), 'export must use the personal format marker')
       assert(yaml.includes(envName), 'export must contain the selected card')
       const cards = yaml.slice(yaml.indexOf('\nenvironments:\n'))
-      assert.deepEqual([...cards.matchAll(/^(?:- | {2})([A-Za-z]+):/gm)].map(match => match[1]), ['name', 'note', 'daemonConfig'],
+      assert.deepEqual([...cards.matchAll(/^(?:- | {2})([A-Za-z]+):/gm)].map(match => match[1]), ['name', 'note', 'mcpServerNames', 'skillPackageNames', 'daemonConfig'],
         'an exported card must carry only its portable fields')
-      assert(!yaml.includes(sourceId), 'Environment id must not be exported')
+      assert(!yaml.includes(sourceId) && !yaml.includes(asset.id), 'Environment and MCP IDs must not be exported')
       assert(!yaml.includes(secret) && !yaml.includes(secretName)
         && !/^\s*(?:env|headers|secretConfigured):/m.test(yaml), 'MCP credentials must not be exported')
-      assert(yaml.includes('mcp-test') && !/^\s*lsp:/m.test(yaml), 'only portable MCP configuration belongs in the card')
+      assert(yaml.includes('mcp-test') && !/^\s*lsp:/m.test(yaml), 'only portable MCP configuration belongs in the export')
 
       const { json: check } = await target.call('POST', `${USER_SYNC}/check-import`, { yaml })
       assertImportCheck(check)
-      assert.deepEqual(check.created, [ref('environments', envName)])
+      assert.deepEqual(check.created, items)
       assert.deepEqual(check.conflicts, [])
-      assert.deepEqual(check.credentialsRequired, [ref('environments', envName)])
+      assert.deepEqual(check.credentialsRequired, [serverRef])
       const { json: result } = await target.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: false })
-      assert.deepEqual(result.imported, [ref('environments', envName)])
-      assert.deepEqual(result.credentialsRequired, [ref('environments', envName)])
+      assert.deepEqual(result.imported, items)
+      assert.deepEqual(result.credentialsRequired, [serverRef])
+      const { json: servers } = await target.call('GET', '/api/platform/mcp-servers')
+      targetAsset = servers.find(item => item.name === serverRef.name)
       const { json: targetEnvironments } = await target.call('GET', '/api/platform/environments')
       const imported = targetEnvironments.find((environment) => environment.name === envName)
       assert(imported, 'target user must own the imported environment')
@@ -354,13 +362,18 @@ registerCase({
       assertEntityId(targetId, 'imported Environment.id')
       assert.notEqual(targetId, sourceId, 'import must create identity in the target user namespace')
       assert.equal(imported.note, created.note)
-      assert.deepEqual(imported.daemonConfig, {
-        ...created.daemonConfig,
-        mcpServers: { fixture: { ...portableServer, secretConfigured: {} } },
-      })
+      assertEntityId(targetAsset?.id, 'imported MCP.id')
+      assert.notEqual(targetAsset.id, asset.id)
+      assert.deepEqual(targetAsset.config, portableServer)
+      assert.deepEqual(targetAsset.secretConfigured, {})
+      assert.deepEqual(imported.mcpServerIds, [targetAsset.id])
+      assert.deepEqual(imported.skillPackageIds, [])
+      assert.deepEqual(imported.daemonConfig, created.daemonConfig)
     } finally {
       await deleteEnvironment(target, targetId)
       await deleteEnvironment(source, sourceId)
+      if (targetAsset) await deleteMcpServerFixture(target, targetAsset)
+      await deleteMcpServerFixture(source, asset)
     }
   },
 })
@@ -369,7 +382,7 @@ registerCase({
   id: 'config_sync.config_hard_invalid_precheck',
   level: 'L1',
   title: 'Config Sync 个人格式拒绝不支持的类别',
-  docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/environments/plugins；未知顶层类别、Environment 未知字段、非法 daemonConfig、卡片 LSP 配置及 MCP 明文凭据均硬拒绝，不产生配置写入',
+  docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/mcpServers/skillPackages/environments/plugins；未知顶层类别、Environment 未知字段、非法 daemonConfig、卡片 LSP 配置及 MCP 明文凭据均硬拒绝，不产生配置写入',
   async run(ctx) {
     const owner = await ctx.createUser()
     const suffix = cid().slice(0, 8)
@@ -380,8 +393,11 @@ registerCase({
       { daemonConfig: { proxyUrl: 'https://127.0.0.1:7890' } },
       { daemonConfig: { unsupported: true } },
       { daemonConfig: { lsp: { servers: {} } } },
-      { daemonConfig: { mcpServers: { fixture: { type: 'stdio', command: 'mcp-test', env: { TOKEN: 'fixture' } } } } },
-      { daemonConfig: { mcpServers: { fixture: { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'fixture' } } } } },
+      { daemonConfig: { mcpServers: {} } },
+    ]
+    const invalidServers = [
+      { type: 'stdio', command: 'mcp-test', env: { TOKEN: 'fixture' } },
+      { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'fixture' } },
     ]
     const before = (await owner.call('GET', '/api/platform/environments')).json
     assert(Array.isArray(before), 'environment list must be readable')
@@ -395,6 +411,10 @@ registerCase({
         () => owner.call('POST', path, request(unsupportedCategories)),
         { status: 400, code: 'validation' },
       )
+      for (const config of invalidServers) {
+        const yaml = JSON.stringify({ format: USER_FORMAT, mcpServers: [{ name: `invalid-${suffix}`, config }] })
+        await expectHttpError(() => owner.call('POST', path, request(yaml)), { status: 400, code: 'validation' })
+      }
       for (let index = 0; index < invalidEntries.length; index += 1) {
         const yaml = JSON.stringify({
           format: USER_FORMAT,
@@ -407,6 +427,8 @@ registerCase({
       }
     }
 
+    const servers = (await owner.call('GET', '/api/platform/mcp-servers')).json
+    assert(!servers.some(server => server.name === `invalid-${suffix}`), 'invalid MCP secrets must not create any server')
     const after = (await owner.call('GET', '/api/platform/environments')).json
     assert(!after.some((environment) => names.includes(environment.name)),
       'invalid Environment shapes must not create any card')
