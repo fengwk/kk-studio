@@ -87,7 +87,6 @@ public final class SpawnTestSupport {
             source.parent(),
             promptText(source.payload()),
             ticket.agent(),
-            ticket.maxTurns(),
             null,
             "Agent execution",
             null);
@@ -100,7 +99,6 @@ public final class SpawnTestSupport {
             request,
             parentHead,
             settings.agentId(),
-            ticket.maxTurns(),
             ticket.maxDepth(),
             ticket.maxConcurrentChildren(),
             ticket.maxConcurrentThreads(),

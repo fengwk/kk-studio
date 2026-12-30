@@ -196,8 +196,6 @@ class TaskStopRacePostgresIntegrationTest {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      10,
-                      0L,
                       null,
                       null,
                       null,

@@ -709,8 +709,6 @@ abstract class ModelProcessorTestSupport {
                       threadId,
                       1,
                       null,
-                      0,
-                      null,
                       null,
                       null,
                       NOW,

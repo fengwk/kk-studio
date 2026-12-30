@@ -12,9 +12,9 @@ export interface JobReceipt {
   report: string | null
   error: string | null
 }
-export interface TaskBudget {
-  used: number
-  budget: number
+export interface JobWaitReminder {
+  elapsedMinutes: number
+  jobs: { id: string; kind: JobKind; elapsedMinutes: number; title: string | null }[]
 }
 export interface JobStarted {
   kind: 'job.started'
@@ -36,11 +36,18 @@ export function parseJobReceipt(value: unknown): JobReceipt | null {
     childThreadId: (value.childThreadId ?? null) as string | null, report: (value.report ?? null) as string | null, error: (value.error ?? null) as string | null }
 }
 
-export function parseTaskBudget(value: unknown): TaskBudget | null {
-  if (!isRecord(value)
-    || !Number.isInteger(value.used) || (value.used as number) < 0
-    || !Number.isInteger(value.budget) || (value.budget as number) <= 0) return null
-  return { used: value.used as number, budget: value.budget as number }
+const elapsed = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+export function parseJobWaitReminder(value: unknown): JobWaitReminder | null {
+  if (!isRecord(value) || !elapsed(value.elapsedMinutes) || !Array.isArray(value.jobs) || !value.jobs.length) return null
+  const jobs: JobWaitReminder['jobs'] = []
+  for (const item of value.jobs) {
+    if (!isRecord(item) || !nonBlank(item.id) || !elapsed(item.elapsedMinutes)
+      || !JOB_KIND_VALUES.includes(item.kind as JobKind) || !nullableString(item.title)) return null
+    jobs.push({ id: item.id, kind: item.kind as JobKind, elapsedMinutes: item.elapsedMinutes, title: item.title ?? null })
+  }
+  return { elapsedMinutes: value.elapsedMinutes, jobs }
 }
 
 export function parseJobStarted(value: unknown): JobStarted | null {

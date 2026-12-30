@@ -118,7 +118,7 @@ public record SystemSettings(
       int subagentMaxDepth,
       int subagentMaxConcurrency,
       int subagentMaxTotalConcurrency,
-      int subagentMaxTurns,
+      int jobWaitReminderMinutes,
       List<Integer> modelHttpRetryStatusCodes) {
 
     public AiRuntime {
@@ -140,7 +140,8 @@ public record SystemSettings(
           subagentMaxConcurrency, 1, "aiRuntime.subagentMaxConcurrency");
       SystemSettingsValidation.requireAtLeast(
           subagentMaxTotalConcurrency, 0, "aiRuntime.subagentMaxTotalConcurrency");
-      SystemSettingsValidation.requireAtLeast(subagentMaxTurns, 1, "aiRuntime.subagentMaxTurns");
+      SystemSettingsValidation.requireAtLeast(
+          jobWaitReminderMinutes, 0, "aiRuntime.jobWaitReminderMinutes");
       // 白名单的唯一权威校验/规范化在 ModelHttpErrorPolicy，此处直接复用。
       modelHttpRetryStatusCodes =
           new ModelHttpErrorPolicy(

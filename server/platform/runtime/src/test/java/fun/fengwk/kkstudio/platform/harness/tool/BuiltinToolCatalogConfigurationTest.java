@@ -68,7 +68,6 @@ class BuiltinToolCatalogConfigurationTest {
     assertEquals(4, config.maxDepth());
     assertEquals(7, config.maxConcurrency());
     assertEquals(13, config.maxTotalConcurrency());
-    assertEquals(89, config.maxTurns());
   }
 
   @Test
@@ -108,7 +107,7 @@ class BuiltinToolCatalogConfigurationTest {
   void subagentRunnerBeanWiresTurnAdmission() {
     ObjectProvider<HarnessRuntime> runtimeProvider = mock(ObjectProvider.class);
     SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
-    SubagentConfigProvider configProvider = () -> new SubagentConfig(3, 4, 0, 10);
+    SubagentConfigProvider configProvider = () -> new SubagentConfig(3, 4, 0);
 
     SubagentRunner runner =
         new BuiltinToolCatalogConfiguration()

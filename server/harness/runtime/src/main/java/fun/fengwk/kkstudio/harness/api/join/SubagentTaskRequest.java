@@ -23,7 +23,6 @@ import java.util.UUID;
  * @param parentThreadId parent Thread UUID that initiated the delegation
  * @param prompt complete task prompt (authoritative parent instruction)
  * @param subagentType target subagent name
- * @param maxTurns soft turn budget, or null to use the policy default
  * @param resumeThreadId existing child Thread UUID to continue, or null for a new delegation
  */
 public record SubagentTaskRequest(
@@ -31,7 +30,6 @@ public record SubagentTaskRequest(
     UUID parentThreadId,
     String prompt,
     String subagentType,
-    Integer maxTurns,
     UUID resumeThreadId,
     String title,
     String toolCallId) {
@@ -50,9 +48,6 @@ public record SubagentTaskRequest(
     if ((resumeThreadId == null && subagentType == null)
         || (subagentType != null && subagentType.isBlank())) {
       throw new IllegalArgumentException("subagentType must not be blank");
-    }
-    if (maxTurns != null && maxTurns <= 0) {
-      throw new IllegalArgumentException("maxTurns must be positive when provided");
     }
   }
 
@@ -76,23 +71,11 @@ public record SubagentTaskRequest(
             ? requiredText(node, "subagent_type")
             : optionalText(node, "subagent_type");
     String prompt = requiredText(node, "prompt");
-    Integer maxTurns = null;
-    JsonNode maxTurnsNode = node.get("max_turns");
-    if (maxTurnsNode != null && !maxTurnsNode.isNull()) {
-      if (!maxTurnsNode.isIntegralNumber() || !maxTurnsNode.canConvertToInt()) {
-        throw new IllegalArgumentException("max_turns must be a positive integer");
-      }
-      maxTurns = maxTurnsNode.intValue();
-      if (maxTurns < 1) {
-        throw new IllegalArgumentException("max_turns must be a positive integer");
-      }
-    }
     return new SubagentTaskRequest(
         invocationId,
         parentThreadId,
         prompt,
         subagentType,
-        maxTurns,
         threadId,
         threadId == null ? requiredText(node, "title") : optionalText(node, "title"),
         call.id());

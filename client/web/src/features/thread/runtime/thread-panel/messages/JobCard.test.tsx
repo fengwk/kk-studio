@@ -100,7 +100,7 @@ describe('JobCard', () => {
     expect(screen.getByText('Coder')).toBeVisible()
     expect(screen.getByText('Inspect')).toBeVisible()
     expect(screen.getByRole('button', { name: '停止' })).toBeVisible()
-    const receipt: DialogueMessage = { id: 'receipt', subjectEntryId: 'receipt', createdAt: 300, role: 'entry', kind: 'notification', title: '任务结果', text: '', notification: { kind: 'JOB_RESULT', sourceThreadId: null, budget: null, job: { jobId: 'job', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Reviewer', childThreadId: null, report: 'Done', error: null } } }
+    const receipt: DialogueMessage = { id: 'receipt', subjectEntryId: 'receipt', createdAt: 300, role: 'entry', kind: 'notification', title: '任务结果', text: '', notification: { kind: 'JOB_RESULT', sourceThreadId: null, waitReminder: null, job: { jobId: 'job', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Reviewer', childThreadId: null, report: 'Done', error: null } } }
     const completed = resolveJobViews([call, started, receipt], [])
     const terminal = completed.byToolCall.get('entry:0')!
     rerender(<JobViewsContext.Provider value={{ ...completed, ...runtime }}><JobCard job={terminal} call={call} identity="entry:0" /></JobViewsContext.Provider>)

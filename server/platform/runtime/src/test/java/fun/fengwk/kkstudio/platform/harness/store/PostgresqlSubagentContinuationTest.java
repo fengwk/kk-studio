@@ -160,7 +160,6 @@ class PostgresqlSubagentContinuationTest {
             delegation.parentThreadId(),
             "second task",
             null,
-            null,
             childId,
             null,
             "append-call");
@@ -188,7 +187,6 @@ class PostgresqlSubagentContinuationTest {
             UUID.randomUUID(),
             delegation.parentThreadId(),
             "second task",
-            null,
             null,
             childId,
             null,
@@ -220,7 +218,6 @@ class PostgresqlSubagentContinuationTest {
             delegation.parentThreadId(),
             "changed task",
             null,
-            null,
             childId,
             null,
             "append-call");
@@ -237,7 +234,6 @@ class PostgresqlSubagentContinuationTest {
             UUID.randomUUID(),
             delegation.parentThreadId(),
             "racing append",
-            null,
             null,
             childId,
             null,
@@ -317,14 +313,7 @@ class PostgresqlSubagentContinuationTest {
     List<ThreadCommand> beforeCommands = commands(childId);
     SubagentTaskRequest takeover =
         new SubagentTaskRequest(
-            stolenJoin,
-            forkId,
-            "take over old child",
-            "test-agent",
-            null,
-            childId,
-            "takeover",
-            null);
+            stolenJoin, forkId, "take over old child", "test-agent", childId, "takeover", null);
     SubagentTaskRejectedException rejected =
         assertThrows(
             SubagentTaskRejectedException.class,
@@ -334,7 +323,6 @@ class PostgresqlSubagentContinuationTest {
                         takeover,
                         snapshot(forkId).thread().headEntryId(),
                         branchSettings(delegation.identity()).agentId(),
-                        null,
                         3,
                         3,
                         3,

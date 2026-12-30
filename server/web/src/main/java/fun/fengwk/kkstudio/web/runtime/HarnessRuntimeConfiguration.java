@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.processor.JobWaitReminders;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -48,6 +49,7 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalLaunchPreparation;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
+import fun.fengwk.kkstudio.platform.harness.store.JobWaitReminderConfiguration;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpointHook;
@@ -93,6 +95,7 @@ import java.util.function.Supplier;
 @Configuration(proxyBeanMethods = false)
 @Import({
   HarnessProcessorConfiguration.class,
+  JobWaitReminderConfiguration.class,
   HarnessRealtimeConfiguration.class,
   HarnessEnvironmentConfiguration.class
 })
@@ -303,6 +306,7 @@ public class HarnessRuntimeConfiguration {
       ThreadProcessor threadProcessor,
       ToolProcessor toolProcessor,
       ShellJobProcessor shellJobProcessor,
+      JobWaitReminders jobWaitReminders,
       DriverRegistry driverRegistry,
       NotificationBus notifications,
       WorkspaceCheckpointProcessor checkpointProcessor,
@@ -311,6 +315,7 @@ public class HarnessRuntimeConfiguration {
     handlers.put(WorkTargetType.THREAD, checkpointThreadFence.wrap(threadProcessor::process));
     handlers.put(WorkTargetType.TOOL, toolProcessor::process);
     handlers.put(WorkTargetType.JOB, shellJobProcessor::process);
+    handlers.put(WorkTargetType.JOB_WAIT, jobWaitReminders::process);
     handlers.put(WorkspaceCheckpoints.WORK_TYPE, checkpointProcessor::process);
     handlers.putAll(driverRegistry.workHandlers());
     var dispatcher =

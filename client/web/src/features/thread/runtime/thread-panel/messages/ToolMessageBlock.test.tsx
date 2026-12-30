@@ -1417,7 +1417,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
 
   it('shows streaming task arguments once and retains collapse across completed arguments', async () => {
     const user = userEvent.setup()
-    const partial = String.raw`{"max_turns":15,"prompt":"Objective\n...未闭合片段`
+    const partial = String.raw`{"prompt":"Objective\n...未闭合片段`
     const call = message({
       phase: 'call', toolName: 'task', rendererKey: 'task',
       status: 'streaming', subjectEntryId: null, arguments: partial,
@@ -1425,7 +1425,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const { container, rerender } = render(<ToolMessageBlock message={call} renderer={TaskToolRenderer} />)
     const header = container.querySelector('.thread-tool-summary')!
     // 未闭合参数默认收起；已解析的短参数仍留在标题。
-    expect(header).toHaveTextContent('派发 [max_turns=15]')
+    expect(header).toHaveTextContent('派发')
     expect(header.textContent).not.toContain('Objective')
     expect(container.querySelector('.thread-tool-output')).toBeNull()
 
@@ -1441,10 +1441,10 @@ describe('ToolMessageBlock per-tool bodies', () => {
     await user.click(collapseButton()!)
     const complete = {
       ...call, status: 'done' as const, subjectEntryId: 'assistant-1',
-      arguments: JSON.stringify({ max_turns: 15, prompt: 'Objective\ncompleted prompt', subagent_type: 'Searcher' }),
+      arguments: JSON.stringify({ prompt: 'Objective\ncompleted prompt', subagent_type: 'Searcher' }),
     }
     rerender(<ToolMessageBlock message={complete} renderer={TaskToolRenderer} />)
-    expect(header).toHaveTextContent('派发 Searcher [max_turns=15]')
+    expect(header).toHaveTextContent('派发 Searcher')
     expect(header.textContent).not.toContain('Objective')
     expect(expandButton()).toHaveAttribute('aria-expanded', 'false')
     expect(container.querySelector('.thread-tool-output')).toBeNull()

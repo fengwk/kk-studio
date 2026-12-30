@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
+import java.util.List;
 import java.util.UUID;
 
 /** 非 Local 取消回执唤醒矩阵：取消来源 × 结果状态 × 直接接收方 Thread 用途。 */
@@ -63,10 +64,11 @@ class NotificationPayloadWakesModelTest {
   private static NotificationPayload budget() {
     return new NotificationPayload(
         UUID.randomUUID(),
-        NotificationKind.TASK_BUDGET,
+        NotificationKind.JOB_WAIT_REMINDER,
         UUID.randomUUID(),
         null,
-        new TaskBudget(1, 5));
+        new JobWaitReminder(
+            1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job"))));
   }
 
   private static NotificationPayload payload(JobReceipt job) {

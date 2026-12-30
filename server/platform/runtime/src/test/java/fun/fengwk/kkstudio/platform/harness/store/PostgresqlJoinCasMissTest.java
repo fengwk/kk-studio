@@ -73,7 +73,7 @@ class PostgresqlJoinCasMissTest {
     Race race =
         connection -> {
           try (PreparedStatement statement = connection.prepareStatement(CAS_UPDATE_SQL)) {
-            statement.setObject(1, seeded.rootEntryId());
+            statement.setObject(1, seeded.childHeadId());
             statement.setObject(2, seeded.invocationId());
             // 竞争改写确实命中同一行：证明随后的 0 行更新来自并发 CAS 未命中，而不是行缺失。
             assertEquals(1, statement.executeUpdate());
@@ -83,7 +83,7 @@ class PostgresqlJoinCasMissTest {
     HarnessStore racingStore = PostgresqlHarnessStoreFixture.create(racingDataSource(race));
 
     RuntimeException failure =
-        assertThrows(RuntimeException.class, () -> remindOnce(racingStore, seeded));
+        assertThrows(RuntimeException.class, () -> matchOnce(racingStore, seeded));
 
     String message = failure.getMessage().toLowerCase(Locale.ROOT);
     assertFalse(message.contains("does not exist"), "CAS 未命中不得报成记录不存在：" + message);
@@ -109,26 +109,26 @@ class PostgresqlJoinCasMissTest {
     HarnessStore racingStore = PostgresqlHarnessStoreFixture.create(racingDataSource(race));
 
     RuntimeException failure =
-        assertThrows(RuntimeException.class, () -> remindOnce(racingStore, seeded));
+        assertThrows(RuntimeException.class, () -> matchOnce(racingStore, seeded));
 
     assertTrue(
         failure.getMessage().contains("does not exist"),
         "被并发删除的 join 仍是不存在语义：" + failure.getMessage());
   }
 
-  /** 走生产 CAS：先锁子 Thread，再在读到的前像上推进 reminder；未匹配 Join 只校验身份与回执前置。 */
-  private static void remindOnce(HarnessStore store, SeededJoin seeded) {
+  /** 走生产 CAS：先锁子 Thread，再冻结读到的前像并交付。 */
+  private static void matchOnce(HarnessStore store, SeededJoin seeded) {
     store.transaction(
         tx -> {
           tx.threads().lock(seeded.childThreadId());
           ThreadJoin join = tx.joins().find(seeded.invocationId()).orElseThrow();
-          tx.joins().update(join.remind(1L, T2));
+          tx.joins().update(join.match(seeded.childHeadId(), null, T2).delivered(1L, T2));
           return null;
         });
   }
 
   /** 已提交的 Join 种子：父执行根下一份未匹配的 NOTIFY_PARENT Join。 */
-  private record SeededJoin(UUID rootEntryId, UUID childThreadId, UUID invocationId) {}
+  private record SeededJoin(UUID childHeadId, UUID childThreadId, UUID invocationId) {}
 
   private SeededJoin seedUnmatchedJoin() {
     Baseline baseline = seedThreadBaseline(seedStore);
@@ -152,7 +152,10 @@ class PostgresqlJoinCasMissTest {
             3,
             3),
         AcceptancePreflight.IDENTITY);
-    return new SeededJoin(baseline.rootEntryId(), childThreadId, invocationId);
+    return new SeededJoin(
+        runtime.findThreadState(childThreadId).orElseThrow().headEntryId(),
+        childThreadId,
+        invocationId);
   }
 
   /** 竞争改动：在独立连接上以自动提交方式提交一次对同一 Join 行的改写或删除。 */

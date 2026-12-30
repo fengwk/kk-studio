@@ -231,8 +231,6 @@ class PostgresqlExecutionExitStopReceiptTest {
                       parentThreadId,
                       targetThreadId,
                       1L,
-                      10,
-                      0L,
                       null,
                       null,
                       null,

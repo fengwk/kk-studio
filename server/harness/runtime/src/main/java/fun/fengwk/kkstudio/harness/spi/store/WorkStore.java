@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,6 +42,16 @@ public interface WorkStore {
 
   /** 请求一次带环境亲和性的 TOOL 或 AGENT wake。 */
   void request(WorkTarget target, EnvironmentId requiredEnvironmentId);
+
+  /** First scheduled wake, or an earlier deadline for an existing wake; owning Thread locked. */
+  void requestAt(WorkTarget target, Instant dueAt);
+
+  record JobWait(UUID turnStartEntryId, UUID controlId, Instant startedAt) {}
+
+  Optional<JobWait> findJobWait(UUID threadId);
+
+  /** Store the reservation snapshot while holding the owning Thread lock. */
+  void putJobWait(UUID threadId, JobWait wait);
 
   /** 领取下一个满足环境亲和性的 due Work。 */
   Optional<ClaimedWork> claimNext(

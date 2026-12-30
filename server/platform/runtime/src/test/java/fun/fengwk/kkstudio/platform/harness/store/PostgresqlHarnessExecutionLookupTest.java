@@ -413,14 +413,7 @@ class PostgresqlHarnessExecutionLookupTest {
             0);
     var request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
-            baseline.threadId(),
-            "child task",
-            "explorer",
-            null,
-            null,
-            "Child",
-            null);
+            UUID.randomUUID(), baseline.threadId(), "child task", "explorer", null, "Child", null);
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
     AtomicReference<TurnIdentity> childIdentity = new AtomicReference<>();
     runtime.startSubagentTask(
@@ -428,7 +421,6 @@ class PostgresqlHarnessExecutionLookupTest {
             request,
             baseline.rootEntryId(),
             childAgent,
-            null,
             10,
             10,
             10,
@@ -531,12 +523,10 @@ class PostgresqlHarnessExecutionLookupTest {
                     "child",
                     "explorer",
                     null,
-                    null,
                     "Child",
                     null),
                 ownerRoot.rootEntryId(),
                 UUID.randomUUID(),
-                null,
                 10,
                 10,
                 10,

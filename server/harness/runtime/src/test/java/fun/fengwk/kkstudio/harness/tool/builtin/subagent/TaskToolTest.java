@@ -12,7 +12,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
@@ -53,11 +52,9 @@ class TaskToolTest {
     assertEquals(Duration.ZERO, descriptor.defaultTimeout());
     assertEquals(Set.of("prompt"), schema.required());
     assertEquals(
-        Set.of("subagent_type", "prompt", "max_turns", "thread_id", "title"),
-        schema.properties().keySet());
+        Set.of("subagent_type", "prompt", "thread_id", "title"), schema.properties().keySet());
     assertInstanceOf(StringSchema.class, schema.properties().get("subagent_type"));
     assertInstanceOf(StringSchema.class, schema.properties().get("prompt"));
-    assertInstanceOf(IntegerSchema.class, schema.properties().get("max_turns"));
     assertInstanceOf(StringSchema.class, schema.properties().get("thread_id"));
   }
 
@@ -82,16 +79,6 @@ class TaskToolTest {
         tool,
         "{\"title\":\"Review task\",\"subagent_type\":\" coder \",\"prompt\":\"work\"}",
         "subagent_type must not contain surrounding whitespace");
-    assertRejected(
-        tool,
-        "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"max_turns\":0}",
-        "max_turns must be a positive integer");
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            createRequest(
-                tool,
-                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"max_turns\":1.5}"));
     assertRejected(
         tool,
         "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"thread_id\":\"invalid\"}",

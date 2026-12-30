@@ -67,7 +67,7 @@ public final class TaskTool implements Tool {
     return DESCRIPTOR;
   }
 
-  /** 历史动作：委派给了哪个子代理；thread_id / max_turns / prompt 由结果表达，不属于动作语义。 */
+  /** 历史动作：委派给了哪个子代理；thread_id / prompt 由结果表达，不属于动作语义。 */
   @Override
   public Optional<ToolHistoryRenderer> historyRenderer() {
     return Optional.of(BuiltinHistoryRenderers.task());

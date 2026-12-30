@@ -127,17 +127,18 @@ class NotificationTextTest {
   }
 
   @Test
-  void rendersTaskBudgetReminderFromStructuredFields() {
+  void rendersJobWaitReminderFromStructuredFields() {
     for (int i = 1; i <= 2; i++) {
       var reminder =
           new NotificationPayload(
               new UUID(0, i),
-              NotificationKind.TASK_BUDGET,
+              NotificationKind.JOB_WAIT_REMINDER,
               CHILD_THREAD_ID,
               null,
-              new TaskBudget(3, 5));
+              new JobWaitReminder(
+                  3, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell <test>"))));
       assertEquals(
-          "You have used 3 steps against a soft budget of 5. Finish promptly and return a phase report stating what is complete, what remains, and any blockers. This reminder does not forcibly stop your task.",
+          "Your current wait for these jobs began 3 minutes ago.\nIf that's expected, you can keep waiting without taking any action.\n<jobs>\n<job id=\"job\" kind=\"SHELL\" elapsed=\"5m\">Shell &lt;test&gt;</job>\n</jobs>",
           NotificationText.render(reminder));
     }
   }

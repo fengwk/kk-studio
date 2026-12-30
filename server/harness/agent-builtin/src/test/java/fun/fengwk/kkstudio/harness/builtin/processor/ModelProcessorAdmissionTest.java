@@ -481,8 +481,6 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                       parentId,
                       child.id(),
                       1L,
-                      10,
-                      0L,
                       null,
                       null,
                       null,

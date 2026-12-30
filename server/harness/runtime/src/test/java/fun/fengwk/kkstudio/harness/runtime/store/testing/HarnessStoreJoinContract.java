@@ -142,8 +142,6 @@ public abstract class HarnessStoreJoinContract {
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        10,
-        0L,
         null,
         null,
         null,
@@ -170,8 +168,6 @@ public abstract class HarnessStoreJoinContract {
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        10,
-        0L,
         terminalEntryId,
         finalAnswerEntryId,
         deliveryCommandSequence,
@@ -294,19 +290,6 @@ public abstract class HarnessStoreJoinContract {
                   tx.threads().lock(childId);
                   tx.joins().insert(delivered);
                 }));
-
-    // 已推进提醒轮次的 Join
-    ThreadJoin reminded =
-        initialJoin(TestIds.id(106), baseline.threadId(), childId, 1L).remind(1L, T1);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            inTransaction(
-                store,
-                tx -> {
-                  tx.threads().lock(childId);
-                  tx.joins().insert(reminded);
-                }));
   }
 
   @Test
@@ -418,9 +401,8 @@ public abstract class HarnessStoreJoinContract {
           tx.joins().insert(join);
         });
 
-    ThreadJoin reminded = join.remind(1L, T1);
     assertThrows(
-        IllegalStateException.class, () -> inTransaction(store, tx -> tx.joins().update(reminded)));
+        IllegalStateException.class, () -> inTransaction(store, tx -> tx.joins().update(join)));
   }
 
   @Test
@@ -643,52 +625,6 @@ public abstract class HarnessStoreJoinContract {
   }
 
   @Test
-  void updateJoinRejectsReminderAdvanceAfterMatch() {
-    // 测试意图：验证 matched 后 reminderTurn 不得再推进。
-    UUID childId =
-        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(119);
-    ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
-
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(childId);
-          tx.joins().insert(join);
-        });
-
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
-    ThreadJoin reminded = join.remind(1L, T1);
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(childId);
-          tx.joins().update(reminded);
-        });
-
-    ThreadJoin delivered = reminded.match(baseline.rootEntryId(), null, T2).delivered(1L, T2);
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(childId);
-          tx.joins().update(delivered);
-        });
-
-    ThreadJoin advancedReminder =
-        reminded.remind(2L, T3).match(baseline.rootEntryId(), null, T3).delivered(1L, T3);
-    assertJoinRejected(
-        "join durable identity or receipt cannot change",
-        () ->
-            inTransaction(
-                store,
-                tx -> {
-                  tx.threads().lock(childId);
-                  tx.joins().update(advancedReminder);
-                }));
-  }
-
-  @Test
   void joinRequiresFinalAnswerEntryToImplyTerminalEntry() {
     // 测试意图：验证 ThreadJoin 构造时 finalAnswerEntryId 必须依附 terminalEntryId。
     assertThrows(
@@ -786,45 +722,6 @@ public abstract class HarnessStoreJoinContract {
           tx.joins().update(delivered);
         });
     assertEquals(delivered, store.transaction(tx -> tx.joins().find(invocationId).orElseThrow()));
-  }
-
-  @Test
-  void updateJoinRemindAdvancesTurnOnUnmatchedJoin() {
-    // 测试意图：验证未 matched 的 join 成功推进 reminderTurn。
-    UUID childId =
-        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(116);
-    ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
-
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(childId);
-          tx.joins().insert(join);
-        });
-
-    ThreadJoin reminded1 = join.remind(1L, T1);
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(childId);
-          tx.joins().update(reminded1);
-        });
-    assertEquals(
-        1L,
-        (long) store.transaction(tx -> tx.joins().find(invocationId).orElseThrow().reminderTurn()));
-
-    ThreadJoin reminded2 = reminded1.remind(3L, T2);
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(childId);
-          tx.joins().update(reminded2);
-        });
-    assertEquals(
-        3L,
-        (long) store.transaction(tx -> tx.joins().find(invocationId).orElseThrow().reminderTurn()));
   }
 
   @Test

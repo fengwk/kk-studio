@@ -52,7 +52,7 @@ final class PostgresqlJoinStore implements JoinStore {
     if (tx.threads().find(join.parentThreadId()).isEmpty()) {
       throw new IllegalArgumentException("join parent thread does not exist");
     }
-    if (join.matched() || join.deliveryCommandSequence() != null || join.reminderTurn() != 0) {
+    if (join.matched() || join.deliveryCommandSequence() != null) {
       throw new IllegalArgumentException("new join must be unmatched");
     }
     tx.requireLocked(LockKey.thread(join.childThreadId()));
@@ -60,17 +60,15 @@ final class PostgresqlJoinStore implements JoinStore {
         """
         insert into harness_thread_join (
             invocation_id, parent_thread_id, child_thread_id,
-            source_command_sequence, max_turns, reminder_turn,
+            source_command_sequence,
             terminal_entry_id, final_answer_entry_id, delivery_command_sequence,
             created_at, updated_at, delivery, title, tool_call_id
-        ) values (?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
+        ) values (?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
         """,
         join.invocationId(),
         join.parentThreadId(),
         join.childThreadId(),
         join.sourceCommandSequence(),
-        join.maxTurns(),
-        join.reminderTurn(),
         PostgresqlHarnessRows.timestamp(join.createdAt()),
         PostgresqlHarnessRows.timestamp(join.updatedAt()),
         join.delivery().name(),
@@ -352,7 +350,7 @@ final class PostgresqlJoinStore implements JoinStore {
             """
         update harness_thread_join
         set terminal_entry_id = ?, final_answer_entry_id = ?,
-            delivery_command_sequence = ?, reminder_turn = ?,
+            delivery_command_sequence = ?,
             updated_at = ?
         where invocation_id = ? and terminal_entry_id is not distinct from ?
           and delivery_command_sequence is not distinct from ?
@@ -360,7 +358,6 @@ final class PostgresqlJoinStore implements JoinStore {
             join.terminalEntryId(),
             join.finalAnswerEntryId(),
             join.deliveryCommandSequence(),
-            join.reminderTurn(),
             PostgresqlHarnessRows.timestamp(join.updatedAt()),
             join.invocationId(),
             old.terminalEntryId(),

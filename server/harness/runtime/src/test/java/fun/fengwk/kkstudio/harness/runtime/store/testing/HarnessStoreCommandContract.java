@@ -28,9 +28,9 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -1162,7 +1162,7 @@ public abstract class HarnessStoreCommandContract {
     // 负向：kind 不一致的 NOTIFICATION Entry 被拒绝。
     insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 2);
     UUID mismatchedEntryId =
-        insertNotificationEntry(notificationId, NotificationKind.TASK_BUDGET, sourceThreadId);
+        insertNotificationEntry(notificationId, NotificationKind.JOB_WAIT_REMINDER, sourceThreadId);
     assertCommandRejected(
         "NOTIFICATION applied entry must match the command payload",
         () ->
@@ -1507,10 +1507,11 @@ public abstract class HarnessStoreCommandContract {
               jobSample(JobStatus.UNKNOWN, JobCancelReason.MODEL),
               new NotificationPayload(
                   UUID.randomUUID(),
-                  NotificationKind.TASK_BUDGET,
+                  NotificationKind.JOB_WAIT_REMINDER,
                   baseline.threadId(),
                   null,
-                  new TaskBudget(2, 5)));
+                  new JobWaitReminder(
+                      2, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job")))));
 
       store.transaction(
           tx -> {

@@ -31,7 +31,7 @@ public class SystemSettingsAiRuntimeDTO {
 
   private Integer subagentMaxTotalConcurrency;
 
-  private Integer subagentMaxTurns;
+  private Integer jobWaitReminderMinutes;
 
   private List<Integer> modelHttpRetryStatusCodes;
 }

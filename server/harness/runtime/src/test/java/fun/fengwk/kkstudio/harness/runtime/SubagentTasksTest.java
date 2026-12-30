@@ -48,13 +48,13 @@ class SubagentTasksTest {
 
   private static SubagentTaskRequest newRequest(UUID invocation, UUID parentId, String prompt) {
     return new SubagentTaskRequest(
-        invocation, parentId, prompt, "agent", null, null, "delegated task", "call-1");
+        invocation, parentId, prompt, "agent", null, "delegated task", "call-1");
   }
 
   private static SubagentTaskRequest resumeRequest(
       UUID invocation, UUID parentId, String prompt, Integer maxTurns, UUID childId) {
     return new SubagentTaskRequest(
-        invocation, parentId, prompt, null, maxTurns, childId, null, "call-resume");
+        invocation, parentId, prompt, null, childId, null, "call-resume");
   }
 
   private SubagentTaskStart start(
@@ -63,7 +63,6 @@ class SubagentTasksTest {
         request,
         parentHead,
         HarnessRuntimeTestSupport.settings().agentId(),
-        request.maxTurns(),
         maxDepth,
         maxChildren,
         maxThreads,
@@ -104,7 +103,6 @@ class SubagentTasksTest {
             request,
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
-            null,
             5,
             5,
             5,
@@ -152,17 +150,9 @@ class SubagentTasksTest {
     SubagentTaskStart create =
         new SubagentTaskStart(
             new SubagentTaskRequest(
-                TestIds.id(301),
-                parent.threadId(),
-                "next",
-                null,
-                null,
-                childId,
-                "continued title",
-                null),
+                TestIds.id(301), parent.threadId(), "next", null, childId, "continued title", null),
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
-            7,
             5,
             5,
             5,
@@ -176,7 +166,7 @@ class SubagentTasksTest {
   }
 
   @Test
-  void rejectsForeignParentAndMaxTurnsOnAppendWithoutWriting() {
+  void rejectsForeignParentOnAppendWithoutWriting() {
     SubagentTaskReceipt initial =
         runtime.startSubagentTask(start(newRequest(TestIds.id(400), parent.threadId(), "initial")));
     SubagentTaskRequest wrongParent =
@@ -184,16 +174,9 @@ class SubagentTasksTest {
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(wrongParent));
 
-    SubagentTaskRequest explicitMaxTurns =
-        resumeRequest(TestIds.id(402), parent.threadId(), "more", 4, initial.threadId());
-    SubagentTaskRejectedException error =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> runtime.startSubagentTask(start(explicitMaxTurns)));
-    assertEquals("max_turns does not apply when appending to a running task", error.getMessage());
     assertEquals(
         2L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
-    assertTrue(findJoin(store, TestIds.id(402)).isEmpty());
+    assertTrue(findJoin(store, TestIds.id(401)).isEmpty());
   }
 
   @Test
@@ -204,7 +187,7 @@ class SubagentTasksTest {
     assertThrows(SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(wrongHead));
     UUID derived1 =
         new SubagentTaskRequest(
-                inv1, parent.threadId(), "task", "agent", null, null, "delegated task", null)
+                inv1, parent.threadId(), "task", "agent", null, "delegated task", null)
             .childThreadId();
     assertTrue(runtime.findThreadState(derived1).isEmpty());
     assertTrue(findJoin(store, inv1).isEmpty());
@@ -275,7 +258,6 @@ class SubagentTasksTest {
             request,
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
-            null,
             5,
             5,
             5,

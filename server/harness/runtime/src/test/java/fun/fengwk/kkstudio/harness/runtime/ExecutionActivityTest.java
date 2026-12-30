@@ -617,8 +617,6 @@ class ExecutionActivityTest {
                         baseline.threadId(),
                         id,
                         1,
-                        10,
-                        0,
                         null,
                         null,
                         null,

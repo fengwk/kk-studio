@@ -100,8 +100,6 @@ class SubagentJobsTest {
         UUID.randomUUID(),
         1,
         null,
-        0,
-        null,
         null,
         null,
         Instant.EPOCH,

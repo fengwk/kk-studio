@@ -196,8 +196,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   private UUID unplacedSpaceId;
 
-  private static final int MAX_TURNS = 5;
-
   private static final int MAX_DEPTH = 3;
 
   private static final int MAX_CONCURRENT_CHILDREN = 2;
@@ -551,13 +549,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentThreadId,
                 "delegated work",
                 "agent",
-                MAX_TURNS,
                 null,
                 "Agent execution",
                 null),
             headEntryId(parentThreadId),
             child.agentId(),
-            MAX_TURNS,
             MAX_DEPTH,
             MAX_CONCURRENT_CHILDREN,
             MAX_CONCURRENT_THREADS,
@@ -753,20 +749,12 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     SubagentTaskRequest sameInvocationNewRequest =
         new SubagentTaskRequest(
-            invocationId,
-            parentThreadId,
-            "child work",
-            "agent",
-            MAX_TURNS,
-            null,
-            "Agent execution",
-            null);
+            invocationId, parentThreadId, "child work", "agent", null, "Agent execution", null);
     SubagentTaskStart replayByJoinOnly =
         new SubagentTaskStart(
             sameInvocationNewRequest,
             expectedParentHead,
             request.agentId(),
-            MAX_TURNS,
             MAX_DEPTH,
             MAX_CONCURRENT_CHILDREN,
             MAX_CONCURRENT_THREADS,
@@ -1706,7 +1694,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId,
                 "added direction",
                 null,
-                null,
                 job.childThreadId(),
                 null,
                 "async-task-call");
@@ -1722,30 +1709,16 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     parentId,
                     "bad role",
                     "another-role",
-                    null,
                     job.childThreadId(),
                     null,
                     "bad"));
         assertTrue(replayedBadRole.appended());
         assertEquals(jobId, replayedBadRole.jobId());
-        SubagentTaskRequest badBudget =
-            new SubagentTaskRequest(
-                UUID.randomUUID(),
-                parentId,
-                "bad budget",
-                null,
-                1,
-                job.childThreadId(),
-                null,
-                "bad");
-        assertThrows(
-            SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(badBudget));
         SubagentTaskRequest notMine =
             new SubagentTaskRequest(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 "not mine",
-                null,
                 null,
                 job.childThreadId(),
                 null,
@@ -2360,19 +2333,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       int maxDepth) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocationId,
-            parentThreadId,
-            prompt,
-            "agent",
-            MAX_TURNS,
-            null,
-            "Agent execution",
-            null);
+            invocationId, parentThreadId, prompt, "agent", null, "Agent execution", null);
     return new SubagentTaskStart(
         request,
         expectedParentHeadEntryId,
         frozenAgent.agentId(),
-        MAX_TURNS,
         maxDepth,
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,
@@ -2387,12 +2352,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       UUID expectedParentHeadEntryId) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocationId, parentThreadId, prompt, "agent", null, threadId, "Agent execution", null);
+            invocationId, parentThreadId, prompt, "agent", threadId, "Agent execution", null);
     return new SubagentTaskStart(
         request,
         expectedParentHeadEntryId,
         frozenAgent.agentId(),
-        MAX_TURNS,
         MAX_DEPTH,
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,

@@ -94,7 +94,7 @@ describe('NOTIFICATION timeline projection', () => {
       notification: {
         kind: 'JOB_RESULT',
         sourceThreadId: 'child-thread-1',
-        budget: null,
+        waitReminder: null,
         job: {
           jobId: 'job-1',
           kind: 'SUBAGENT',
@@ -111,19 +111,19 @@ describe('NOTIFICATION timeline projection', () => {
     expect(timeline.messages.some((message) => message.role === 'user')).toBe(true)
   })
 
-  it('distinguishes the JOB_RESULT and TASK_BUDGET notification kinds', () => {
+  it('distinguishes the JOB_RESULT and JOB_WAIT_REMINDER notification kinds', () => {
     const timeline = buildThreadTimeline(
       [
         notificationEntry('JOB_RESULT', { job: jobReceipt }, 'entry-a'),
-        notificationEntry('TASK_BUDGET', { used: 2, budget: 5 }, 'entry-b'),
+        notificationEntry('JOB_WAIT_REMINDER', { waitReminder: { elapsedMinutes: 2, jobs: [{ id: 'job', kind: 'SHELL', elapsedMinutes: 5, title: null }] } }, 'entry-b'),
       ],
       [],
       [],
     )
 
     const notifications = notificationMessages(timeline.messages)
-    expect(notifications.map((message) => message.title)).toEqual(['任务结果', '任务预算提醒'])
-    expect(notifications[1]?.notification.budget).toEqual({ used: 2, budget: 5 })
+    expect(notifications.map((message) => message.title)).toEqual(['任务结果', '任务等待提醒'])
+    expect(notifications[1]?.notification.waitReminder).toEqual({ elapsedMinutes: 2, jobs: [{ id: 'job', kind: 'SHELL', elapsedMinutes: 5, title: null }] })
   })
 
   it('keeps two receipts from the same source thread as separate entries', () => {
@@ -154,7 +154,7 @@ describe('NOTIFICATION timeline projection', () => {
         kind: 'notification',
         title: '系统通知',
         text: '该通知没有附带文本内容。',
-        notification: { kind: 'SOMETHING_ELSE', sourceThreadId: 'child-thread-1', job: null, budget: null },
+        notification: { kind: 'SOMETHING_ELSE', sourceThreadId: 'child-thread-1', job: null, waitReminder: null },
       },
     ])
   })
@@ -163,18 +163,18 @@ describe('NOTIFICATION timeline projection', () => {
     const timeline = buildThreadTimeline(
       [
         notificationEntry('JOB_RESULT', { job: null }, 'entry-bad-job'),
-        notificationEntry('TASK_BUDGET', { used: -1, budget: 0 }, 'entry-bad-budget'),
+        notificationEntry('JOB_WAIT_REMINDER', { waitReminder: { elapsedMinutes: -1, jobs: [] } }, 'entry-bad-budget'),
       ],
       [],
       [],
     )
 
     const notifications = notificationMessages(timeline.messages)
-    expect(notifications.map((message) => message.title)).toEqual(['任务结果', '任务预算提醒'])
+    expect(notifications.map((message) => message.title)).toEqual(['任务结果', '任务等待提醒'])
     expect(notifications.map((message) => message.text)).toEqual(['该通知没有附带文本内容。', '该通知没有附带文本内容。'])
     expect(notifications.map((message) => message.notification)).toEqual([
-      { kind: 'JOB_RESULT', sourceThreadId: 'child-thread-1', job: null, budget: null },
-      { kind: 'TASK_BUDGET', sourceThreadId: 'child-thread-1', job: null, budget: null },
+      { kind: 'JOB_RESULT', sourceThreadId: 'child-thread-1', job: null, waitReminder: null },
+      { kind: 'JOB_WAIT_REMINDER', sourceThreadId: 'child-thread-1', job: null, waitReminder: null },
     ])
   })
 

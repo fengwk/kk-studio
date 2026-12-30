@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.spi.store.WorkStore;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
@@ -46,6 +47,7 @@ public final class InMemoryState {
   final Map<UUID, ThreadJoin> joins = new HashMap<>();
   final Map<StopReceiptKey, StoredStopReceipt> stopReceipts = new HashMap<>();
   final Map<StopRootKey, List<StopReceiptKey>> stopReceiptsByRoot = new HashMap<>();
+  final Map<UUID, WorkStore.JobWait> jobWaits = new HashMap<>();
   final Map<WorkTarget, Work> works = new HashMap<>();
   final Map<UUID, ExecutionExitFact> executions = new HashMap<>();
   final Map<UUID, ShellJob> shellJobs = new HashMap<>();
@@ -69,6 +71,7 @@ public final class InMemoryState {
     copy.stopReceipts.putAll(source.stopReceipts);
     copy.stopReceiptsByRoot.putAll(source.stopReceiptsByRoot);
     copy.works.putAll(source.works);
+    copy.jobWaits.putAll(source.jobWaits);
     copy.executions.putAll(source.executions);
     copy.shellJobs.putAll(source.shellJobs);
     copy.nextId = source.nextId;

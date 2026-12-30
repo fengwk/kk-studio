@@ -377,7 +377,7 @@ const toolCardHarness = {
   },
   task() {
     const argumentsValue = JSON.stringify({
-      subagent_type: 'Explorer', max_turns: 4,
+      subagent_type: 'Explorer',
       thread_id: '00000000-0000-4000-8000-000000000004',
       prompt: 'Keep this user text: Thread ID user-owned-marker',
     })

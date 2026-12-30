@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { parseJobReceipt, parseJobStarted, parseTaskBudget, type JobReceipt } from './job-facts'
+import { parseJobReceipt, parseJobStarted, parseJobWaitReminder, type JobReceipt } from './job-facts'
 import { projectNotificationEntry } from './entry-event-projection'
 import { JobReceiptCard } from '../thread-panel/messages/JobReceiptCard'
 import { ThreadNavigationContext } from '../panes/thread-navigation-context'
@@ -13,7 +13,7 @@ describe('job facts', () => {
     const entry = { entryId: 'entry', entryType: 'NOTIFICATION' as const, sessionId: 'session', parentEntryId: null, payload: {}, createdAt: 1, usageCost: null }
     const projected = projectNotificationEntry(entry, { kind: 'JOB_RESULT', job: receipt })
     expect(projected.notification.job).toEqual(receipt)
-    expect(projected.notification.budget).toBeNull()
+    expect(projected.notification.waitReminder).toBeNull()
     expect(projected.title).toBe('任务结果')
     expect(projected.text).toBe('该通知没有附带文本内容。')
   })
@@ -33,29 +33,32 @@ describe('job facts', () => {
     expect(parseJobStarted({ ...started, agent: 'Coder', threadId: 'child', deadlineAt: 100 })).toEqual({ ...started, threadId: 'child', deadlineAt: 100 })
     for (const value of [null, {}, { ...started, kind: 'other' }, { ...started, jobId: '' }, { ...started, title: '' }, { ...started, jobKind: 'BAD' }, { ...started, threadId: 1 }, { ...started, deadlineAt: '1' }, { ...started, deadlineAt: Infinity }]) expect(parseJobStarted(value)).toBeNull()
   })
-  it('parses task budget and rejects invalid step counts', () => {
-    expect(parseTaskBudget({ used: 2, budget: 5 })).toEqual({ used: 2, budget: 5 })
-    expect(parseTaskBudget({ used: 0, budget: 1 })).toEqual({ used: 0, budget: 1 })
-    for (const value of [null, [], { used: -1, budget: 5 }, { used: 2, budget: 0 }, { used: 2.5, budget: 5 }, { used: '2', budget: 5 }, { used: 2 }]) expect(parseTaskBudget(value)).toBeNull()
+  it('parses a wait reminder and rejects malformed elapsed values and empty job snapshots', () => {
+    const jobs = [{ id: 'job', kind: 'SHELL', elapsedMinutes: 5, title: 'Tests' }]
+    expect(parseJobWaitReminder({ elapsedMinutes: 2, jobs })).toEqual({ elapsedMinutes: 2, jobs })
+    for (const value of [null, { elapsedMinutes: 2, jobs: [] }, { elapsedMinutes: -1, jobs },
+      { elapsedMinutes: '2', jobs }, { elapsedMinutes: 2, jobs: [{ ...jobs[0], elapsedMinutes: 2.5 }] }]) {
+      expect(parseJobWaitReminder(value)).toBeNull()
+    }
   })
 })
 describe('structured job receipts', () => {
-  it('renders TASK_BUDGET from structured steps in zh-CN and en-US', () => {
-    const notification = { kind: 'TASK_BUDGET', sourceThreadId: null, job: null, budget: { used: 2, budget: 5 } }
-    const message = { id: 'entry', subjectEntryId: 'entry', createdAt: 1, role: 'entry' as const, kind: 'notification' as const, notification, title: '任务预算提醒', text: '该通知没有附带文本内容。' }
+  it('renders JOB_WAIT_REMINDER from the wait snapshot in zh-CN and en-US', () => {
+    const notification = { kind: 'JOB_WAIT_REMINDER', sourceThreadId: null, job: null, waitReminder: { elapsedMinutes: 2, jobs: [{ id: 'job', kind: 'SHELL' as const, elapsedMinutes: 5, title: 'Tests' }] } }
+    const message = { id: 'entry', subjectEntryId: 'entry', createdAt: 1, role: 'entry' as const, kind: 'notification' as const, notification, title: '任务等待提醒', text: '该通知没有附带文本内容。' }
     const view = render(<NotificationEntryBlock notification={notification} message={message} />)
     fireEvent.click(view.container.querySelector('button')!)
-    expect(view.container.textContent).toContain('已用 2 / 5 步')
+    expect(view.container.textContent).toContain('已等待任务 2 分钟')
     view.unmount()
     setLocale('en-US')
     const english = render(<NotificationEntryBlock notification={notification} message={message} />)
     fireEvent.click(english.container.querySelector('button')!)
-    expect(english.container.textContent).toContain('Used 2 of 5 steps')
-    expect(english.container.textContent).not.toContain('已用')
+    expect(english.container.textContent).toContain('Waiting for jobs for 2 min')
+    expect(english.container.textContent).toContain('Tests · 5 min')
   })
   it('renders unknown and malformed notifications with the empty-text fallback', () => {
-    for (const kind of ['UNKNOWN', 'JOB_RESULT', 'TASK_BUDGET']) {
-      const notification = { kind, sourceThreadId: null, job: null, budget: null }
+    for (const kind of ['UNKNOWN', 'JOB_RESULT', 'JOB_WAIT_REMINDER']) {
+      const notification = { kind, sourceThreadId: null, job: null, waitReminder: null }
       const { container, unmount } = render(<NotificationEntryBlock notification={notification} message={{ id: 'entry', subjectEntryId: 'entry', createdAt: 1, role: 'entry', kind: 'notification', notification, title: '通知', text: '该通知没有附带文本内容。' }} />)
       fireEvent.click(container.querySelector('button')!)
       expect(container.textContent).toContain('该通知没有附带文本内容。')
@@ -64,7 +67,7 @@ describe('structured job receipts', () => {
     }
   })
   it('selects the receipt card only for valid JOB_RESULT data', () => {
-    const notification = { kind: 'JOB_RESULT', sourceThreadId: null, job: receipt, budget: null }
+    const notification = { kind: 'JOB_RESULT', sourceThreadId: null, job: receipt, waitReminder: null }
     const { container } = render(<NotificationEntryBlock notification={notification} message={{ id: 'entry', subjectEntryId: 'entry', createdAt: 1, role: 'entry', kind: 'notification', notification, title: '任务结果', text: '该通知没有附带文本内容。' }} />)
     expect(container.querySelector('.thread-job-receipt')).not.toBeNull()
   })
@@ -96,7 +99,7 @@ describe('structured job receipts', () => {
     expect(screen.getByText('User stopped')).toBeVisible()
   })
   it('renders malformed job notifications with the empty-text fallback', () => {
-    const { container } = render(<NotificationEntryBlock notification={{ kind: 'JOB_RESULT', sourceThreadId: null, job: null, budget: null }} message={{ id: 'notification', subjectEntryId: 'entry', createdAt: 1, role: 'entry', kind: 'notification', notification: { kind: 'JOB_RESULT', sourceThreadId: null, job: null, budget: null }, title: '通知', text: '该通知没有附带文本内容。' }} />)
+    const { container } = render(<NotificationEntryBlock notification={{ kind: 'JOB_RESULT', sourceThreadId: null, job: null, waitReminder: null }} message={{ id: 'notification', subjectEntryId: 'entry', createdAt: 1, role: 'entry', kind: 'notification', notification: { kind: 'JOB_RESULT', sourceThreadId: null, job: null, waitReminder: null }, title: '通知', text: '该通知没有附带文本内容。' }} />)
     fireEvent.click(container.querySelector('button')!)
     expect(screen.getByText('该通知没有附带文本内容。')).toBeVisible()
   })

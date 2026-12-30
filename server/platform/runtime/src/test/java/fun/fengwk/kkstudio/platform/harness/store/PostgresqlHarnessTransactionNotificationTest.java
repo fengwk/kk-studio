@@ -265,8 +265,6 @@ class PostgresqlHarnessTransactionNotificationTest {
                       child.threadId(),
                       1L,
                       null,
-                      0L,
-                      null,
                       null,
                       null,
                       T2,
@@ -470,8 +468,6 @@ class PostgresqlHarnessTransactionNotificationTest {
             child.threadId(),
             1,
             null,
-            0,
-            null,
             null,
             null,
             T1,
@@ -491,14 +487,13 @@ class PostgresqlHarnessTransactionNotificationTest {
           });
       listener.expectExactly(treeNotification(parent.threadId()));
 
-      ThreadJoin reminded = join.remind(1, T2);
       inTransaction(
           store,
           tx -> {
             tx.threads().lockTree(parent.threadId());
             tx.threads().lock(parent.threadId()).orElseThrow();
             tx.threads().lock(child.threadId()).orElseThrow();
-            tx.joins().update(reminded);
+            tx.joins().update(join);
           });
       listener.assertSilent();
 
@@ -508,7 +503,7 @@ class PostgresqlHarnessTransactionNotificationTest {
             tx.threads().lockTree(parent.threadId());
             tx.threads().lock(parent.threadId()).orElseThrow();
             tx.threads().lock(child.threadId()).orElseThrow();
-            tx.joins().update(reminded.match(child.turnStartId(), null, T3));
+            tx.joins().update(join.match(child.turnStartId(), null, T3));
           });
       listener.expectExactly(treeNotification(parent.threadId()));
     }

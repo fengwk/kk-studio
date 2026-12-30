@@ -1098,8 +1098,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           id,
                           1,
                           null,
-                          0,
-                          null,
                           null,
                           null,
                           now,

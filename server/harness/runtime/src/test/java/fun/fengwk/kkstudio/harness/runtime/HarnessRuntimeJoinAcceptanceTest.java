@@ -57,7 +57,7 @@ class HarnessRuntimeJoinAcceptanceTest {
 
   private static SubagentTaskRequest newTask(UUID invocation, UUID parent, String prompt) {
     return new SubagentTaskRequest(
-        invocation, parent, prompt, "assistant", 3, null, "Agent execution", null);
+        invocation, parent, prompt, "assistant", null, "Agent execution", null);
   }
 
   private static SubagentTaskStart subagentStart(
@@ -72,7 +72,6 @@ class HarnessRuntimeJoinAcceptanceTest {
         request,
         parentHead,
         settings.agentId(),
-        request.maxTurns(),
         maxDepth,
         maxChildren,
         maxThreads,
@@ -205,7 +204,7 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     SubagentTaskRequest appendRequest =
         new SubagentTaskRequest(
-            TestIds.id(65), parent.id(), "child progress", null, null, child.id(), null, null);
+            TestIds.id(65), parent.id(), "child progress", null, child.id(), null, null);
     SubagentTaskReceipt appended = runtime.appendSubagentTask(appendRequest).orElseThrow();
     assertTrue(appended.appended());
     assertEquals(
@@ -413,7 +412,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         startNewChild(runtime, subagentStart(newTask(TestIds.id(902), parent.id(), "one")));
     SubagentTaskRequest resume =
         new SubagentTaskRequest(
-            TestIds.id(905), parent.id(), "more work", null, null, child.id(), null, null);
+            TestIds.id(905), parent.id(), "more work", null, child.id(), null, null);
 
     SubagentTaskReceipt appended = runtime.startSubagentTask(subagentStart(resume));
     assertTrue(appended.appended());
@@ -432,8 +431,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         startNewChild(runtime, subagentStart(newTask(TestIds.id(4954), parent.id(), "task")));
     UUID invocation = TestIds.id(4955);
     SubagentTaskRequest append =
-        new SubagentTaskRequest(
-            invocation, parent.id(), "more", null, null, child.id(), null, null);
+        new SubagentTaskRequest(invocation, parent.id(), "more", null, child.id(), null, null);
 
     SubagentTaskReceipt first = runtime.startSubagentTask(subagentStart(append));
     assertTrue(first.appended());
@@ -444,8 +442,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertTrue(findJoin(store, invocation).isEmpty());
 
     SubagentTaskRequest foreignParent =
-        new SubagentTaskRequest(
-            TestIds.id(4957), other.id(), "more", null, null, child.id(), null, null);
+        new SubagentTaskRequest(TestIds.id(4957), other.id(), "more", null, child.id(), null, null);
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(foreignParent));
   }
@@ -456,7 +453,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     UUID missingThread = TestIds.id(4900);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            TestIds.id(4901), parent.id(), "resume", null, null, missingThread, null, null);
+            TestIds.id(4901), parent.id(), "resume", null, missingThread, null, null);
     assertThrows(
         SubagentTaskRejectedException.class,
         () -> runtime.startSubagentTask(subagentStart(request)));

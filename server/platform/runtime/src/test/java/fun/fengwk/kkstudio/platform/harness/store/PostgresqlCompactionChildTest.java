@@ -1436,7 +1436,6 @@ class PostgresqlCompactionChildTest {
               "outer task",
               "agent",
               null,
-              null,
               "Compact conversation",
               null);
       UUID ownerThreadId = ownerRequest.childThreadId();
@@ -1447,7 +1446,6 @@ class PostgresqlCompactionChildTest {
               ownerRequest,
               outerHead,
               branchSettings().agentId(),
-              null,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
@@ -1506,7 +1504,6 @@ class PostgresqlCompactionChildTest {
               ownerAtRequest.parentThreadId(),
               "resume",
               null,
-              null,
               ownerThreadId,
               "Resume owner",
               null);
@@ -1517,7 +1514,6 @@ class PostgresqlCompactionChildTest {
               resumeRequest,
               outerHeadForResume,
               branchSettings().agentId(),
-              null,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,

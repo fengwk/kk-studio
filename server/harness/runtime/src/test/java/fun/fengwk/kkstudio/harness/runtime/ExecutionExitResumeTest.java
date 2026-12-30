@@ -106,7 +106,7 @@ class ExecutionExitResumeTest {
   private static SubagentTaskRequest resume(
       UUID childId, UUID parentId, UUID invocationId, String prompt) {
     return new SubagentTaskRequest(
-        invocationId, parentId, prompt, null, null, childId, "Child resume", null);
+        invocationId, parentId, prompt, null, childId, "Child resume", null);
   }
 
   private static SubagentTaskStart start(SubagentTaskRequest request, HarnessRuntime runtime) {
@@ -115,7 +115,6 @@ class ExecutionExitResumeTest {
         request,
         parentHead,
         HarnessRuntimeTestSupport.settings().agentId(),
-        null,
         5,
         5,
         5,

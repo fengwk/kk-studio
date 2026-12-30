@@ -138,13 +138,23 @@ public final class ThreadProcessor {
   private final OwnerTurnSettlement ownerTurnSettlement;
   private final ThreadAdmissionGuard admissionGuard = new ThreadAdmissionGuard();
   private final ThreadContextProbe threadContextProbe;
+  private final JobWaitReminders jobWaitReminders;
 
   public ThreadProcessor(
       HarnessStore store, DriverRegistry driverRegistry, ThreadProcessorConfig config) {
+    this(store, driverRegistry, config, null);
+  }
+
+  public ThreadProcessor(
+      HarnessStore store,
+      DriverRegistry driverRegistry,
+      ThreadProcessorConfig config,
+      JobWaitReminders jobWaitReminders) {
+    this.jobWaitReminders = jobWaitReminders;
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
     this.config = Objects.requireNonNull(config, "config");
-    this.turnCommitter = new TurnCommitter(driverRegistry);
+    this.turnCommitter = new TurnCommitter(driverRegistry, jobWaitReminders);
     this.threadContextProbe = new ThreadContextProbe(driverRegistry);
     this.compactionGate = new CompactionGate(config.compactionProvider(), driverRegistry);
     this.ownerTurnSettlement = new OwnerTurnSettlement(driverRegistry);
@@ -317,7 +327,7 @@ public final class ThreadProcessor {
       case ThreadContext.ToolActive pending -> ToolDispatch.dispatchQueuedTools(
           tx, claim, thread, pending.assistant());
       case ThreadContext.ContinuationDue ignored -> {
-        // 已关闭 turn 是安全边界：有序消费完整输入快照，让预算提醒、用户 steering 与 child completion
+        // 已关闭 turn 是安全边界：有序消费完整输入快照，让用户 steering 与 child completion
         // 不必等自动续作彻底停止。
         if (ThreadInputDemand.hasInputDemand(tx, thread)) {
           planStep(tx, claim, thread, path, TurnStartReason.INPUT, now);
@@ -397,9 +407,6 @@ public final class ThreadProcessor {
         return;
       }
       requestThread = continueModel || hasQueuedMessage;
-      if (continueModel) {
-        ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advancedThread, endPath, now);
-      }
       if (terminal) {
         ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
             tx, advancedThread, head, finalAnswerEntryId, now, false, driverRegistry);
@@ -419,6 +426,9 @@ public final class ThreadProcessor {
       tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     }
     tx.work().complete(claim);
+    if (terminal && jobWaitReminders != null) {
+      jobWaitReminders.reserve(tx, advancedThread);
+    }
   }
 
   /**
@@ -455,10 +465,7 @@ public final class ThreadProcessor {
             "tool siblings changed under lock for assistant entry " + assistant.id());
       }
     }
-    ThreadState advanced =
-        ToolBatchHistory.complete(tx, driver, thread, path, driverState, siblings, now);
-    EntryPath updatedPath = tx.entries().loadPath(advanced.headEntryId());
-    ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advanced, updatedPath, now);
+    ToolBatchHistory.complete(tx, driver, thread, path, driverState, siblings, now);
     if (tx.work().lockClaimed(claim).isEmpty()) {
       throw new ClaimLostSignal();
     }

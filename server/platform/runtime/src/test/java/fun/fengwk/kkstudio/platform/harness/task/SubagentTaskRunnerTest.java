@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -114,20 +113,13 @@ class SubagentTaskRunnerTest {
   }
 
   private static SubagentConfig config() {
-    return new SubagentConfig(3, 4, 0, 10);
+    return new SubagentConfig(3, 4, 0);
   }
 
   private SubagentTaskRequest taskRequest(
       Integer maxTurns, UUID resumeThreadId, String type, String title) {
     return new SubagentTaskRequest(
-        invocationId,
-        parentThreadId,
-        "do the work",
-        type,
-        maxTurns,
-        resumeThreadId,
-        title,
-        "call-1");
+        invocationId, parentThreadId, "do the work", type, resumeThreadId, title, "call-1");
   }
 
   private void stubTarget(List<String> allowed, UUID environment) {
@@ -345,7 +337,6 @@ class SubagentTaskRunnerTest {
     assertEquals(request, start.request());
     assertEquals(parentHeadEntryId, start.parentHeadEntryId());
     assertEquals(TARGET_AGENT_ID, start.agentId());
-    assertEquals(6, start.maxTurns());
     assertEquals(3, start.maxDepth());
     assertEquals(4, start.maxConcurrentChildren());
     assertEquals(Integer.MAX_VALUE, start.maxConcurrentThreads());
@@ -360,23 +351,15 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void localSubagentBudgetRulesArePreserved() {
+  void localSubagentUsesTheSameTaskContract() {
     when(admission.currentAgent(TARGET_AGENT_ID, OWNER_ID)).thenReturn(childRuntime("local"));
     stubSelection(childRuntime("local"));
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), null));
 
-    SubagentTaskRejectedException localExplicit =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(5, null, AGENT, "Review")));
-    assertTrue(localExplicit.getMessage().contains("max_turns does not apply to Local subagents"));
-    verify(runtime, never()).startSubagentTask(any());
-
     runner(config()).accept(taskRequest(null, null, AGENT, "Review"));
     ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
     verify(runtime).startSubagentTask(captor.capture());
-    assertNull(captor.getValue().maxTurns());
   }
 
   @Test

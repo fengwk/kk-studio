@@ -48,8 +48,6 @@ class ThreadJoinMetadataTest {
         new UUID(0, 2),
         1,
         null,
-        0,
-        null,
         null,
         null,
         Instant.EPOCH,

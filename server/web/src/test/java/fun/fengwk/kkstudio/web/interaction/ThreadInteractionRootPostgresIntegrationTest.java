@@ -177,7 +177,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
           UUID.fromString("00000000-0000-0000-0000-000000000001"), StudioRole.ADMIN);
-  private static final int MAX_TURNS = 5;
   private static final int MAX_DEPTH = 3;
   private static final int MAX_CONCURRENT_CHILDREN = 2;
   private static final int MAX_CONCURRENT_THREADS = 8;
@@ -1424,21 +1423,13 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private UUID acceptChild(UUID parentThreadId, String prompt) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
-            parentThreadId,
-            prompt,
-            "agent",
-            MAX_TURNS,
-            null,
-            "Agent execution",
-            null);
+            UUID.randomUUID(), parentThreadId, prompt, "agent", null, "Agent execution", null);
     return runtime
         .startSubagentTask(
             new SubagentTaskStart(
                 request,
                 headEntryId(parentThreadId),
                 SETTINGS.agentId(),
-                MAX_TURNS,
                 MAX_DEPTH,
                 MAX_CONCURRENT_CHILDREN,
                 MAX_CONCURRENT_THREADS,

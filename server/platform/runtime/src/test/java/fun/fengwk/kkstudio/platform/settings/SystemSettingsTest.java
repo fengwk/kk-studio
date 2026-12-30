@@ -50,7 +50,7 @@ class SystemSettingsTest {
     assertEquals(2, defaults.aiRuntime().subagentMaxDepth());
     assertEquals(10, defaults.aiRuntime().subagentMaxConcurrency());
     assertEquals(0, defaults.aiRuntime().subagentMaxTotalConcurrency());
-    assertEquals(50, defaults.aiRuntime().subagentMaxTurns());
+    assertEquals(15, defaults.aiRuntime().jobWaitReminderMinutes());
 
     assertEquals(60_000L, defaults.environment().heartbeatTimeoutMillis());
     assertEquals(null, defaults.backendNetwork().proxyUrl());
@@ -144,12 +144,12 @@ class SystemSettingsTest {
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
                 base.subagentMaxTotalConcurrency(),
-                base.subagentMaxTurns(),
+                base.jobWaitReminderMinutes(),
                 base.modelHttpRetryStatusCodes()));
   }
 
   @Test
-  void rejectsInvalidSubagentBudgets() {
+  void rejectsInvalidSubagentLimitsAndNegativeWaitInterval() {
     SystemSettings.AiRuntime base = SystemSettingsTestFixture.DEFAULT.aiRuntime();
     assertThrows(
         IllegalArgumentException.class,
@@ -163,7 +163,7 @@ class SystemSettingsTest {
                 0,
                 base.subagentMaxConcurrency(),
                 base.subagentMaxTotalConcurrency(),
-                base.subagentMaxTurns(),
+                base.jobWaitReminderMinutes(),
                 base.modelHttpRetryStatusCodes()));
     assertThrows(
         IllegalArgumentException.class,
@@ -177,7 +177,7 @@ class SystemSettingsTest {
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
                 -1,
-                base.subagentMaxTurns(),
+                base.jobWaitReminderMinutes(),
                 base.modelHttpRetryStatusCodes()));
     assertThrows(
         IllegalArgumentException.class,
@@ -191,7 +191,7 @@ class SystemSettingsTest {
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
                 base.subagentMaxTotalConcurrency(),
-                0,
+                -1,
                 base.modelHttpRetryStatusCodes()));
   }
 
@@ -217,7 +217,7 @@ class SystemSettingsTest {
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
                 base.subagentMaxTotalConcurrency(),
-                base.subagentMaxTurns(),
+                base.jobWaitReminderMinutes(),
                 List.of())
             .modelHttpRetryStatusCodes());
     for (List<Integer> invalid :
@@ -234,7 +234,7 @@ class SystemSettingsTest {
                   base.subagentMaxDepth(),
                   base.subagentMaxConcurrency(),
                   base.subagentMaxTotalConcurrency(),
-                  base.subagentMaxTurns(),
+                  base.jobWaitReminderMinutes(),
                   invalid));
     }
   }

@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
+import fun.fengwk.kkstudio.harness.runtime.processor.JobWaitReminders;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -172,8 +173,11 @@ public class HarnessProcessorConfiguration {
 
   @Bean
   public ThreadProcessor threadProcessor(
-      HarnessStore store, DriverRegistry driverRegistry, ThreadProcessorConfig config) {
-    return new ThreadProcessor(store, driverRegistry, config);
+      HarnessStore store,
+      DriverRegistry driverRegistry,
+      ThreadProcessorConfig config,
+      JobWaitReminders jobWaitReminders) {
+    return new ThreadProcessor(store, driverRegistry, config, jobWaitReminders);
   }
 
   /** Model 执行线程与定时刷新任务：每个任务一个虚拟线程（执行线程在 Provider 调用期间阻塞）。 */

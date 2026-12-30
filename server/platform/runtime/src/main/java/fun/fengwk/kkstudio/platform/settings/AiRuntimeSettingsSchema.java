@@ -124,12 +124,12 @@ final class AiRuntimeSettingsSchema {
             0,
             null),
         SystemSettingsSchemaDsl.field(
-            "aiRuntime.subagentMaxTurns",
-            "settings.field.aiRuntime.subagentMaxTurns",
-            null,
+            "aiRuntime.jobWaitReminderMinutes",
+            "settings.field.aiRuntime.jobWaitReminderMinutes",
+            "settings.field.aiRuntime.jobWaitReminderMinutes.hint",
             FieldType.INTEGER,
             false,
-            1,
+            0,
             null));
   }
 }

@@ -604,14 +604,13 @@ class PostgresqlCommandSubmitterTest {
     var current = runtime.findThreadState(parent).orElseThrow();
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(), parent, "child", "agent", null, null, "Agent execution", null);
+            UUID.randomUUID(), parent, "child", "agent", null, "Agent execution", null);
     UUID child = request.childThreadId();
     runtime.startSubagentTask(
         new SubagentTaskStart(
             request,
             current.headEntryId(),
             branchSettings().agentId(),
-            null,
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,

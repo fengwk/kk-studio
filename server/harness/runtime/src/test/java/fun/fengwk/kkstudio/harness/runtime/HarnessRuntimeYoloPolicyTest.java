@@ -94,7 +94,7 @@ class HarnessRuntimeYoloPolicyTest {
     UUID invocation = TestIds.id(3001);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocation, root.threadId(), "child work", "assistant", 3, null, "child", null);
+            invocation, root.threadId(), "child work", "assistant", null, "child", null);
 
     SubagentTaskReceipt first = runtime.startSubagentTask(start(request, root.rootEntryId()));
     ThreadState created = thread(first.threadId());
@@ -113,7 +113,7 @@ class HarnessRuntimeYoloPolicyTest {
       UUID parentThreadId, UUID parentHead, UUID invocation, String prompt) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocation, parentThreadId, prompt, "assistant", 3, null, "child", null);
+            invocation, parentThreadId, prompt, "assistant", null, "child", null);
     SubagentTaskReceipt receipt = runtime.startSubagentTask(start(request, parentHead));
     return thread(receipt.threadId());
   }
@@ -123,7 +123,6 @@ class HarnessRuntimeYoloPolicyTest {
         request,
         parentHead,
         HarnessRuntimeTestSupport.settings().agentId(),
-        3,
         5,
         5,
         5,

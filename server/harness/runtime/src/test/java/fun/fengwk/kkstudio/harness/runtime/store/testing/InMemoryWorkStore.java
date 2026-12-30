@@ -101,8 +101,16 @@ final class InMemoryWorkStore implements WorkStore {
 
   @Override
   public void request(WorkTarget target, EnvironmentId requiredEnvironmentId) {
+    requestAt(target, requiredEnvironmentId, tx.now());
+  }
+
+  @Override
+  public void requestAt(WorkTarget target, Instant dueAt) {
+    requestAt(target, null, dueAt);
+  }
+
+  private void requestAt(WorkTarget target, EnvironmentId requiredEnvironmentId, Instant now) {
     tx.checkOpen();
-    Instant now = tx.now();
     Objects.requireNonNull(target, "target");
     if (requiredEnvironmentId != null && !target.type().environmentAffinity()) {
       throw new IllegalArgumentException(
@@ -126,9 +134,21 @@ final class InMemoryWorkStore implements WorkStore {
     tx.locks().recordWorkLock(target);
   }
 
+  @Override
+  public Optional<JobWait> findJobWait(UUID threadId) {
+    return Optional.ofNullable(state.jobWaits.get(threadId));
+  }
+
+  @Override
+  public void putJobWait(UUID threadId, JobWait wait) {
+    tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
+    state.jobWaits.put(threadId, wait);
+  }
+
   private void requireWorkOwnerLocked(WorkTarget target) {
     UUID threadId;
-    if (WorkTargetType.THREAD.equals(target.type())) {
+    if (WorkTargetType.THREAD.equals(target.type())
+        || WorkTargetType.JOB_WAIT.equals(target.type())) {
       if (!state.threads.containsKey(target.id())) {
         throw new IllegalArgumentException("work target does not exist: " + target);
       }
@@ -153,7 +173,8 @@ final class InMemoryWorkStore implements WorkStore {
 
   private void requireTargetExists(WorkTarget target) {
     boolean exists;
-    if (WorkTargetType.THREAD.equals(target.type())) {
+    if (WorkTargetType.THREAD.equals(target.type())
+        || WorkTargetType.JOB_WAIT.equals(target.type())) {
       exists = state.threads.containsKey(target.id());
     } else if (WorkTargetType.TOOL.equals(target.type())) {
       exists = state.toolInvocations.containsKey(target.id());

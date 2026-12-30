@@ -135,10 +135,6 @@ final class SubagentTasks {
     if (live.isEmpty()) {
       return Optional.empty();
     }
-    if (request.maxTurns() != null) {
-      throw new SubagentTaskRejectedException(
-          "max_turns does not apply when appending to a running task");
-    }
     ThreadState parent = locked.get(request.parentThreadId());
     if (parent == null || parent.executionControl().isStopped()) {
       throw new SubagentTaskRejectedException(
@@ -259,8 +255,6 @@ final class SubagentTasks {
             parentId,
             thread.id(),
             command.sequence(),
-            start.maxTurns(),
-            0,
             null,
             null,
             null,

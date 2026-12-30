@@ -19,9 +19,9 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -68,7 +68,14 @@ class StopReceiptsTest {
             4L,
             new NotificationCommandPayload(
                 new NotificationPayload(
-                    id(13L), NotificationKind.TASK_BUDGET, id(14L), null, new TaskBudget(3, 10))));
+                    id(13L),
+                    NotificationKind.JOB_WAIT_REMINDER,
+                    id(14L),
+                    null,
+                    new JobWaitReminder(
+                        3,
+                        List.of(
+                            new JobWaitReminder.Item("job", JobKind.SHELL, 10, "Shell job"))))));
 
     List<CancelledThreadInput> inputs =
         StopReceipts.cancelledInputs(List.of(user, custom, notification, budgetNotification));

@@ -84,8 +84,6 @@ final class PostgresqlHarnessRows {
               nullableUuid(resultSet, "parent_thread_id"),
               uuid(resultSet, "child_thread_id"),
               resultSet.getLong("source_command_sequence"),
-              (Integer) resultSet.getObject("max_turns"),
-              resultSet.getLong("reminder_turn"),
               nullableUuid(resultSet, "terminal_entry_id"),
               nullableUuid(resultSet, "final_answer_entry_id"),
               (Long) resultSet.getObject("delivery_command_sequence"),

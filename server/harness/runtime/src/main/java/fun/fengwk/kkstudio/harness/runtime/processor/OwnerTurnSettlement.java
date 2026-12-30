@@ -166,14 +166,10 @@ final class OwnerTurnSettlement {
     boolean stopped = advanced.executionControl().isStopped();
     List<ThreadCommand> queued = tx.commands().loadQueued(advanced.id());
     boolean hasQueuedDemand = ThreadInputDemand.hasQueuedDemand(queued, advanced.kind());
-    EntryPath endPath = tx.entries().loadPath(compactionEndId);
     boolean compactionCancelled = outcome == TurnEndOutcome.STOPPED;
     boolean mechanicalWake = !stopped && outcome == TurnEndOutcome.COMPLETED && continueModel;
     boolean requestThread =
         !compactionCancelled && ((hasQueuedDemand && !stopped) || mechanicalWake);
-    if (mechanicalWake) {
-      ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advanced, endPath, now);
-    }
     if (outcome == TurnEndOutcome.FAILED && !requestThread) {
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
           tx, advanced, compactionEndId, null, now, false, driverRegistry);

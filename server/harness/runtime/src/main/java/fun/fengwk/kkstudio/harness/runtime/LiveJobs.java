@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 public final class LiveJobs {
   private LiveJobs() {}
 
-  static List<JobView> read(
+  public static List<JobView> read(
       HarnessStore.Transaction tx,
       ThreadState thread,
       ExecutionActivity activity,

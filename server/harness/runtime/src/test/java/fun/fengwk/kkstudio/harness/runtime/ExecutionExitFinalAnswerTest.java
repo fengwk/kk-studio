@@ -373,8 +373,6 @@ class ExecutionExitFinalAnswerTest {
                   root.threadId(),
                   ids.threadId(),
                   1L,
-                  10,
-                  0L,
                   null,
                   null,
                   null,

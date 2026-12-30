@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
@@ -41,7 +42,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
@@ -415,9 +416,19 @@ public final class HistoryEntryPayloadJsonCodec {
     if (value.job() != null) {
       node.set("job", JobReceiptJsonCodec.encode(value.job()));
     } else {
-      TaskBudget budget = value.budget();
-      node.put("used", budget.used());
-      node.put("budget", budget.budget());
+      JobWaitReminder reminder = value.waitReminder();
+      ObjectNode wait = node.putObject("waitReminder");
+      wait.put("elapsedMinutes", reminder.elapsedMinutes());
+      var jobs = wait.putArray("jobs");
+      for (JobWaitReminder.Item item : reminder.jobs()) {
+        var job = jobs.addObject();
+        job.put("id", item.id());
+        job.put("kind", item.kind().name());
+        job.put("elapsedMinutes", item.elapsedMinutes());
+        if (item.title() != null) {
+          job.put("title", item.title());
+        }
+      }
     }
     return node;
   }
@@ -746,7 +757,7 @@ public final class HistoryEntryPayloadJsonCodec {
     } else {
       JsonCodecSupport.requireFields(
           node,
-          orderedSet("notificationId", "kind", "sourceThreadId", "used", "budget"),
+          orderedSet("notificationId", "kind", "sourceThreadId", "waitReminder"),
           "NOTIFICATION");
     }
     return new NotificationPayload(
@@ -754,11 +765,33 @@ public final class HistoryEntryPayloadJsonCodec {
         kind,
         HistoryValueCodecs.requiredPositiveId(node, "sourceThreadId", "NOTIFICATION"),
         kind == NotificationKind.JOB_RESULT ? JobReceiptJsonCodec.decode(node.get("job")) : null,
-        kind == NotificationKind.TASK_BUDGET
-            ? new TaskBudget(
-                JsonCodecSupport.requiredNonNegativeInt(node, "used", "NOTIFICATION"),
-                JsonCodecSupport.requiredPositiveInt(node, "budget", "NOTIFICATION"))
+        kind == NotificationKind.JOB_WAIT_REMINDER
+            ? decodeWaitReminder(node.get("waitReminder"))
             : null);
+  }
+
+  private static JobWaitReminder decodeWaitReminder(JsonNode value) {
+    String context = "NOTIFICATION.waitReminder";
+    ObjectNode node = object(value, context);
+    JsonCodecSupport.requireFields(node, orderedSet("elapsedMinutes", "jobs"), context);
+    var items = node.get("jobs");
+    if (!items.isArray()) {
+      throw new IllegalArgumentException(context + ".jobs must be an array");
+    }
+    List<JobWaitReminder.Item> jobs = new ArrayList<>();
+    for (JsonNode item : items) {
+      ObjectNode job = object(item, context + ".jobs");
+      JsonCodecSupport.requireFields(
+          job, orderedSet("id", "kind", "elapsedMinutes"), orderedSet("title"), context);
+      jobs.add(
+          new JobWaitReminder.Item(
+              JsonCodecSupport.text(job, "id"),
+              readEnum(JobKind.class, JsonCodecSupport.text(job, "kind"), context + ".jobs.kind"),
+              JsonCodecSupport.requiredNonNegativeLong(job, "elapsedMinutes", context),
+              JsonCodecSupport.nullableText(job, "title", context)));
+    }
+    return new JobWaitReminder(
+        JsonCodecSupport.requiredNonNegativeLong(node, "elapsedMinutes", context), jobs);
   }
 
   private static SettingsPayload decodeSettings(JsonNode value) {

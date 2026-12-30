@@ -180,7 +180,7 @@ describe('system settings schema renderer', () => {
       'aiRuntime.subagentMaxDepth',
       'aiRuntime.subagentMaxConcurrency',
       'aiRuntime.subagentMaxTotalConcurrency',
-      'aiRuntime.subagentMaxTurns',
+      'aiRuntime.jobWaitReminderMinutes',
     ])
     // 顺序与 server schema 一致。
     expect(paths![0]).toBe('aiRuntime.retryMaxRetries')

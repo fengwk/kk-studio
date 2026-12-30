@@ -84,7 +84,7 @@ class TurnCommitterTest {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          new TurnCommitter(new DriverRegistry(driver))
+          new TurnCommitter(new DriverRegistry(driver), null)
               .commit(
                   tx,
                   claim,
@@ -151,7 +151,7 @@ class TurnCommitterTest {
                 store.transaction(
                     tx -> {
                       ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-                      new TurnCommitter(new DriverRegistry(driver))
+                      new TurnCommitter(new DriverRegistry(driver), null)
                           .commit(tx, claim, thread, plan, accepted(requestedType));
                       return null;
                     }));

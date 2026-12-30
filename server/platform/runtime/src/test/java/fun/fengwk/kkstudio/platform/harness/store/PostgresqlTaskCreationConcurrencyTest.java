@@ -72,7 +72,6 @@ class PostgresqlTaskCreationConcurrencyTest {
             "subagent prompt",
             "agent",
             null,
-            null,
             "Task title",
             "call-1");
     UUID expectedChild = request.childThreadId();
@@ -135,17 +134,10 @@ class PostgresqlTaskCreationConcurrencyTest {
     UUID childId = seedIdleSubagent(parent);
     SubagentTaskRequest firstRequest =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
-            parent.threadId(),
-            "first task",
-            null,
-            null,
-            childId,
-            "First title",
-            "c1");
+            UUID.randomUUID(), parent.threadId(), "first task", null, childId, "First title", "c1");
     SubagentTaskRequest secondRequest =
         new SubagentTaskRequest(
-            UUID.randomUUID(), parent.threadId(), "follow-up", null, null, childId, null, "c2");
+            UUID.randomUUID(), parent.threadId(), "follow-up", null, childId, null, "c2");
 
     CountDownLatch firstInputEntered = new CountDownLatch(1);
     CountDownLatch releaseFirstInput = new CountDownLatch(1);
@@ -216,14 +208,7 @@ class PostgresqlTaskCreationConcurrencyTest {
     var parent = seedThreadBaseline(store);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
-            parent.threadId(),
-            "late task",
-            "agent",
-            null,
-            null,
-            "Late task",
-            "c1");
+            UUID.randomUUID(), parent.threadId(), "late task", "agent", null, "Late task", "c1");
     UUID childId = request.childThreadId();
     int sessionsBefore = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
 
@@ -274,7 +259,7 @@ class PostgresqlTaskCreationConcurrencyTest {
       SubagentTaskRequest request,
       UUID parentHead,
       BiFunction<ThreadState, Long, UserMessageCommandPayload> input) {
-    return new SubagentTaskStart(request, parentHead, AGENT_ID, request.maxTurns(), 5, 5, 5, input);
+    return new SubagentTaskStart(request, parentHead, AGENT_ID, 5, 5, 5, input);
   }
 
   private UUID seedIdleSubagent(StoreTestSupport.Baseline parent) {

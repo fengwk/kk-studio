@@ -9,8 +9,10 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.*;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 
 import java.util.*;
+import java.util.List;
 
 class JobReceiptJsonCodecTest {
   @Test
@@ -49,10 +51,23 @@ class JobReceiptJsonCodecTest {
           IllegalArgumentException.class,
           () ->
               new NotificationPayload(
-                  UUID.randomUUID(), kind, UUID.randomUUID(), job, new TaskBudget(1, 2)));
+                  UUID.randomUUID(),
+                  kind,
+                  UUID.randomUUID(),
+                  job,
+                  new JobWaitReminder(
+                      1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 2, "Shell job")))));
     }
-    assertThrows(IllegalArgumentException.class, () -> new TaskBudget(-1, 1));
-    assertThrows(IllegalArgumentException.class, () -> new TaskBudget(0, 0));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new JobWaitReminder(
+                -1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 1, "Shell job"))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new JobWaitReminder(
+                0, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 0, "Shell job"))));
     var node = (ObjectNode) JobReceiptJsonCodec.encode(job);
     node.put("extra", true);
     assertThrows(IllegalArgumentException.class, () -> JobReceiptJsonCodec.decode(node));

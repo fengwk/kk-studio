@@ -113,12 +113,6 @@ public class SubagentTaskRunner implements SubagentRunner {
 
     var prepared = turnPreparation.prepare(selected.selection());
     boolean local = "local".equals(selected.selection().agent().driverId());
-    if (local && request.maxTurns() != null) {
-      throw reject(
-          "max_turns does not apply to Local subagents: the platform cannot inject reminders during a native run; omit max_turns.");
-    }
-    Integer maxTurns =
-        local ? null : request.maxTurns() != null ? request.maxTurns() : config.maxTurns();
 
     return admission.commit(
         rootThreadId,
@@ -130,7 +124,6 @@ public class SubagentTaskRunner implements SubagentRunner {
                     request,
                     parentHeadEntryId,
                     snapshot.agentId(),
-                    maxTurns,
                     config.maxDepth(),
                     config.maxConcurrency(),
                     maxConcurrentGlobal,

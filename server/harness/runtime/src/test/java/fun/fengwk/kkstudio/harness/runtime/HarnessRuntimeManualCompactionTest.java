@@ -1626,8 +1626,6 @@ class HarnessRuntimeManualCompactionTest {
                   threadId,
                   1L,
                   null,
-                  0L,
-                  null,
                   null,
                   null,
                   NOW,

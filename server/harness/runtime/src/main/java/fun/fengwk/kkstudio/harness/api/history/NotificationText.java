@@ -41,10 +41,27 @@ public final class NotificationText {
     if (notification.job() != null) {
       return render(notification.job());
     }
-    TaskBudget budget = notification.budget();
-    return PromptRenderer.render(
-            ROOT + "task-budget.md", Map.of("used", budget.used(), "budget", budget.budget()))
-        .stripTrailing();
+    JobWaitReminder reminder = notification.waitReminder();
+    StringBuilder text =
+        new StringBuilder()
+            .append("Your current wait for these jobs began ")
+            .append(reminder.elapsedMinutes())
+            .append(
+                " minutes ago.\nIf that's expected, you can keep waiting without taking any action.\n<jobs>\n");
+    for (JobWaitReminder.Item job : reminder.jobs()) {
+      text.append("<job id=\"")
+          .append(escapeAttribute(job.id()))
+          .append("\" kind=\"")
+          .append(job.kind())
+          .append("\" elapsed=\"")
+          .append(job.elapsedMinutes())
+          .append("m\">");
+      if (job.title() != null && !job.title().isBlank()) {
+        text.append(escapeText(job.title()));
+      }
+      text.append("</job>\n");
+    }
+    return text.append("</jobs>").toString();
   }
 
   /** 从结构化回执渲染子任务和 shell 共用的完成消息。 */

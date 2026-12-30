@@ -17,16 +17,17 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -36,6 +37,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 /** 经 {@link HarnessRuntime#stopTurn} 验证未关闭回合的 Stop 收尾形状与重载结果。 */
@@ -141,10 +143,14 @@ class HarnessRuntimeStopOpenTurnTest {
                           baseline.rootEntryId(),
                           new NotificationPayload(
                               tx.nextId(),
-                              NotificationKind.TASK_BUDGET,
+                              NotificationKind.JOB_WAIT_REMINDER,
                               baseline.threadId(),
                               null,
-                              new TaskBudget(1, 10)),
+                              new JobWaitReminder(
+                                  1,
+                                  List.of(
+                                      new JobWaitReminder.Item(
+                                          "job", JobKind.SHELL, 10, "Shell job")))),
                           HarnessRuntimeTestSupport.T5));
               TurnIdentity identity =
                   TurnControlCommands.identity(
