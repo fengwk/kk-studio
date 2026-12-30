@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)][string] $Archive)
 $ErrorActionPreference = 'Stop'
+if (Test-Path Env:KK_STUDIO_BIND_CODE) { throw 'Run the archive smoke without binding credentials' }
 if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { throw "archive not found: $Archive" }
+$archivePath = (Resolve-Path -LiteralPath $Archive).ProviderPath
 $name = [IO.Path]::GetFileName($Archive)
 if ($name -notmatch '^kk-cli-v([0-9A-Za-z._+-]+)-windows-amd64\.tar\.gz$') { throw "unexpected archive name: $name" }
 $expectedVersion = $Matches[1]
@@ -9,9 +11,19 @@ $tarPath = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path -LiteralPath $tarPath -PathType Leaf)) {
     $tarPath = (Get-Command tar.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 }
-$temp = Join-Path ([IO.Path]::GetTempPath()) ("kk-cli-smoke-" + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $temp | Out-Null
+$installer = Join-Path $PSScriptRoot 'install.ps1'
+$sandboxProbe = Join-Path $PSScriptRoot 'tests\install-windows-acl.ps1'
+$pwsh = (Get-Command pwsh.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $sandboxProbe -Installer $installer -RecoveryHostOnly
+if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell recovery host smoke failed under PowerShell 7' }
+
+# Use the short runner temp path when available: 5.1 must walk the deep runtime tree.
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$sandbox = Join-Path $tempRoot ('kk-' + [IO.Path]::GetRandomFileName())
+New-Item -ItemType Directory -Path $sandbox | Out-Null
 try {
+    $temp = Join-Path $sandbox 'x'
+    New-Item -ItemType Directory -Path $temp | Out-Null
     & $tarPath -xzf $Archive -C $temp
     if ($LASTEXITCODE -ne 0) { throw 'cannot extract daemon archive' }
     $binary = Join-Path $temp 'kk-cli.exe'
@@ -44,8 +56,11 @@ try {
     }
     $version = & $binary --version
     if ($LASTEXITCODE -ne 0 -or $version -cne "kk-cli $expectedVersion") { throw 'kk-cli --version failed' }
-    Write-Output "archive smoke ok: $name ($version)"
+    # Do not keep the unpacked runtime around while the installer stages the same archive.
+    Remove-Item -LiteralPath $temp -Recurse -Force
+    & $sandboxProbe -Installer $installer -Sandbox $sandbox -Archive $archivePath -ExpectedVersion $expectedVersion
 }
 finally {
-    Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $sandbox -Recurse -Force
 }
+Write-Output "archive smoke ok: $name ($version)"
