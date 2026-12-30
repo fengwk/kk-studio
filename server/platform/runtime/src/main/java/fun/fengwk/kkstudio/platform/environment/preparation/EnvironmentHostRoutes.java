@@ -9,9 +9,8 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 
 import java.util.Optional;
@@ -20,19 +19,23 @@ import java.util.UUID;
 /** One authoritative READY row supplies the transport owner and evidence identity. */
 @Component
 public final class EnvironmentHostRoutes {
+  private static final String READY_HOST =
+      """
+      from environment_connection
+      where environment_id = :environmentId and status = 'READY'
+        and lease_until > statement_timestamp() and %s
+      """
+          .formatted(EnvironmentRouteOwnerSql.eligible("environment_connection"));
+
   private final JdbcClient jdbc;
   private final ClusterNodeRegistry nodes;
-  private final EnvironmentRegistry environments;
   private final UUID localNode;
+  private final DaemonReadyMetadataCodec metadataCodec = new DaemonReadyMetadataCodec();
 
   EnvironmentHostRoutes(
-      JdbcClient jdbc,
-      ClusterNodeRegistry nodes,
-      EnvironmentRegistry environments,
-      @Qualifier("nodeInstanceId") UUID localNode) {
+      JdbcClient jdbc, ClusterNodeRegistry nodes, @Qualifier("nodeInstanceId") UUID localNode) {
     this.jdbc = jdbc;
     this.nodes = nodes;
-    this.environments = environments;
     this.localNode = localNode;
   }
 
@@ -68,9 +71,13 @@ public final class EnvironmentHostRoutes {
 
   public DaemonOperatingSystem operatingSystem(HostStamp stamp) {
     try {
-      return environments
-          .find(stamp.environmentId())
-          .map(EnvironmentConnection::readyMetadata)
+      return jdbc.sql(
+              "select ready_metadata " + READY_HOST + " and daemon_instance_id = :daemonInstanceId")
+          .param("environmentId", stamp.environmentId().value())
+          .param("daemonInstanceId", stamp.daemonInstanceId())
+          .query(String.class)
+          .optional()
+          .map(metadataCodec::decode)
           .map(metadata -> metadata.hostInfo().operatingSystem())
           .orElseThrow(() -> EnvironmentHostQueries.stale("Environment is no longer READY"));
     } catch (DataAccessException error) {
@@ -87,13 +94,7 @@ public final class EnvironmentHostRoutes {
 
   private Optional<ReadyHost> find(EnvironmentId environment) {
     try {
-      return jdbc.sql(
-              """
-          select cluster_node_id, daemon_instance_id from environment_connection
-          where environment_id = :environmentId and status = 'READY' and lease_until > statement_timestamp()
-            and %s
-          """
-                  .formatted(EnvironmentRouteOwnerSql.eligible("environment_connection")))
+      return jdbc.sql("select cluster_node_id, daemon_instance_id " + READY_HOST)
           .param("environmentId", environment.value())
           .query(
               (rs, row) ->

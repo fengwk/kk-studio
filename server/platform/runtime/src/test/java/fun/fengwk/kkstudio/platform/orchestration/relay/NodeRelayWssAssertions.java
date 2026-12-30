@@ -1,15 +1,22 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 
 import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.ObjectProvider;
@@ -20,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
@@ -28,8 +36,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayOpen;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -46,6 +56,7 @@ import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouterTest.MuxPair;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -243,7 +254,7 @@ public final class NodeRelayWssAssertions {
       throws Exception {
     var nodes = mock(EnvironmentOwnerRoutes.class);
     var grants = mock(RelayGrants.class);
-    var connections = new RelayConnections();
+    var connections = spy(new RelayConnections());
     var registry = mock(DaemonGrantRegistry.class);
     var ownerServer = mock(EnvironmentDaemonServer.class);
     when(ownerServer.grantRegistry()).thenReturn(registry);
@@ -297,26 +308,75 @@ public final class NodeRelayWssAssertions {
         assertThrows(MuxException.class, () -> client.openAdmission(ownerRoute, unauthorized));
     assertEquals(MuxException.UNAUTHORIZED, unauthorizedFailure.code());
 
+    var originRoutes = mock(EnvironmentOwnerRoutes.class);
+    when(originRoutes.route(environment)).thenReturn(Optional.of(ownerRoute));
+    var originTarget = mock(RelayTarget.class);
+    var router = new RelayRouter(grants, connections, originRoutes, client, originTarget, null);
+    exchangeThroughRouter(router, connections, daemon, false);
+    exchangeThroughRouter(router, connections, daemon, true);
+    verify(connections, times(2)).openRelay(any());
+    verify(originRoutes, times(2)).route(environment);
+    verifyNoInteractions(originTarget);
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> assertTrue(((Map<?, ?>) getField(destination, "activeRelays")).isEmpty()));
+  }
+
+  private static void exchangeThroughRouter(
+      RelayRouter router, RelayConnections connections, Daemon daemon, boolean cancel)
+      throws Exception {
     try (var tasks = Executors.newVirtualThreadPerTaskExecutor();
-        var pair = MuxPair.open()) {
-      connections.register(daemon, pair.client(), () -> true, ignored -> false);
-      var targetStream =
-          tasks.submit(
-              () -> {
-                var stream = pair.peer().accept();
-                stream.acknowledge(new byte[0]);
-                return stream;
-              });
-      var hop = client.openAdmission(ownerRoute, admission);
-      assertNotNull(hop);
-      try (hop;
-          var target = targetStream.get(5, TimeUnit.SECONDS)) {
+        var sourcePair = MuxPair.open();
+        var targetPair = MuxPair.open()) {
+      Runnable unregister =
+          connections.register(daemon, targetPair.client(), () -> true, ignored -> false);
+      try {
+        var targetStream =
+            tasks.submit(
+                () -> {
+                  var stream = targetPair.peer().accept();
+                  stream.acknowledge(new byte[0]);
+                  return stream;
+                });
+        MuxStream source =
+            sourcePair
+                .peer()
+                .open(
+                    "relay",
+                    1,
+                    RelayOpen.newBuilder()
+                        .setEnvironmentId(daemon.environmentId())
+                        .setDaemonInstanceId(daemon.instanceId().toString())
+                        .build()
+                        .toByteArray());
+        MuxStream incoming = sourcePair.client().accept();
+        var serving =
+            tasks.submit(
+                () ->
+                    router.serve(new BrowserSource(USER, UUID.randomUUID()), incoming, () -> true));
+        assertArrayEquals(new byte[0], source.awaitAcknowledgment());
+        var target = targetStream.get(5, TimeUnit.SECONDS);
         assertArrayEquals(new byte[0], target.parameters());
-        byte[] bytes = {0, 1, -1};
-        hop.output().write(bytes);
-        assertArrayEquals(bytes, target.input().readNBytes(bytes.length));
-        target.output().write(bytes);
-        assertArrayEquals(bytes, hop.input().readNBytes(bytes.length));
+
+        byte[] request = {0, 1, -1};
+        source.output().write(request);
+        if (cancel) {
+          assertArrayEquals(request, target.input().readNBytes(request.length));
+          target.close();
+          assertEquals(
+              MuxException.CANCEL, assertThrows(MuxException.class, source.input()::read).code());
+        } else {
+          source.output().close();
+          assertArrayEquals(request, target.input().readAllBytes());
+          byte[] tail = {-1, 2, 0};
+          target.output().write(tail);
+          target.output().close();
+          assertArrayEquals(tail, source.input().readAllBytes());
+        }
+        serving.get(5, TimeUnit.SECONDS);
+      } finally {
+        unregister.run();
       }
     }
   }

@@ -132,6 +132,10 @@ public final class RelayNodeClient {
       return stream.mux().output();
     }
 
+    void complete() {
+      stream.complete();
+    }
+
     @Override
     public void close() throws IOException {
       stream.close();

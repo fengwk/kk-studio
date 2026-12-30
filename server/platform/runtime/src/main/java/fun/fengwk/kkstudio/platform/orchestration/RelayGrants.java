@@ -744,6 +744,12 @@ public final class RelayGrants implements AutoCloseable {
       }
       return true;
     } catch (IOException unavailable) {
+      // Missing node registration alone is transient. Only abandon the old RPC once the
+      // original Daemon lease has expired or moved; never redirect it to the new owner.
+      if (!nodes.hasLiveLease(
+          EnvironmentId.of(route.environmentId()), route.ownerNodeId(), route.daemonInstanceId())) {
+        return true;
+      }
       log.warn(
           "execution grant revocation owner unavailable executionId={} environmentId={}",
           executionId,
