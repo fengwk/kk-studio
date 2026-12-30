@@ -4,7 +4,7 @@
 
 ## 执行入口与范围
 
-从仓库根目录执行。用独立工作目录、空数据库、测试账号与临时宿主目录，不接入实际部署。准备 Git、curl、JDK 21、Maven、Node 24、Go 1.27.4、Docker Compose v2、OpenSSL 和前端 Playwright 的 Chromium。先用 `npm --prefix client/web ci` 安装锁定依赖，再用 `npm --prefix client/web exec -- playwright install chromium` 安装浏览器。双节点栈要求本机 Docker Unix socket；设置 `export JAVA_HOME="$JAVA_HOME_21"` 供 `keytool` 创建临时信任库。容器用例使用受控模型响应；不指定真实模型、真实分支或付费参数。
+从仓库根目录执行。用独立工作目录、空数据库、测试账号与临时宿主目录，不接入实际部署。准备 Git、curl、JDK 21、Maven、Node 24、Go 1.27.4、Docker Compose v2、OpenSSL 和前端 Playwright 的 Chromium。先用 `npm --prefix client/web ci` 安装锁定依赖，再用 `npm --prefix client/web exec -- playwright install chromium` 安装浏览器。单实例另需 `lsof` 检查端口。双节点栈要求本机 Docker Unix socket；设置 `export JAVA_HOME="$JAVA_HOME_21"` 供 `keytool` 创建临时信任库。容器用例使用受控模型响应；不指定真实模型、真实分支或付费参数。
 
 | 入口 | 实际边界 | 不证明什么 |
 | --- | --- | --- |
