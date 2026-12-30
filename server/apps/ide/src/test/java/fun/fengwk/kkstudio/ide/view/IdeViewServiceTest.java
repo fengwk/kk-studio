@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,6 +14,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -1106,6 +1108,44 @@ class IdeViewServiceTest {
     assertEquals("VIEW_GONE", error.reason());
     verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
     assertTrue(tickets.consume(entryToken(opened)).isEmpty());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void grantRevocationFailureStillInvalidatesTicketAndAttemptsDaemonFence(boolean daemonSucceeds) {
+    transport.replies.add(openSnapshot(5L, 7L));
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    var identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
+    var view = snapshot().find(VIEW).orElseThrow();
+    DomainException grantFailure =
+        DomainException.unavailable("IDE_GRANT_UNAVAILABLE", "grant revoke failed");
+    doThrow(grantFailure).when(ideDataGrants).revokeView(identity, VIEW, 7L);
+    if (daemonSucceeds) {
+      transport.replies.add(snapshot(6L));
+    } else {
+      transport.failNext.set(IdeAction.REVOKE_VIEW_ACCESS);
+    }
+
+    DomainException error =
+        assertThrows(DomainException.class, () -> service.revokeAccess(identity, view));
+
+    assertSame(grantFailure, error);
+    assertTrue(tickets.consume(entryToken(opened)).isEmpty());
+    verify(ideDataGrants).revokeView(identity, VIEW, 7L);
+    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.REVOKE_VIEW_ACCESS), actions());
+    IdeCommand revoke = transport.commands.getLast();
+    assertEquals(VIEW.toString(), revoke.getViewId());
+    assertEquals(BROWSER_SESSION.toString(), revoke.getBrowserSessionId());
+    assertEquals(7L, revoke.getBindingEpoch());
+    assertEquals(DAEMON_INSTANCE, revoke.getExpectedDaemonInstanceId());
+    if (daemonSucceeds) {
+      assertTrue(snapshot().find(VIEW).isEmpty());
+      assertEquals(0, error.getSuppressed().length);
+    } else {
+      assertEquals(1, error.getSuppressed().length);
+      var daemonError = assertInstanceOf(DomainException.class, error.getSuppressed()[0]);
+      assertEquals("IDE_OUTCOME_UNKNOWN", daemonError.reason());
+    }
   }
 
   @Test

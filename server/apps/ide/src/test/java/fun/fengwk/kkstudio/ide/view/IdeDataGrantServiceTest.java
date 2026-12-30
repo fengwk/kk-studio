@@ -254,6 +254,27 @@ class IdeDataGrantServiceTest {
   }
 
   @Test
+  void failedRevocationStillStopsTheExactHolderFromRenewingItsGrant() {
+    Fixture fixture = new Fixture(List.of());
+    var owner = new DaemonGrantRegistry.Owner(USER, LOGIN_SESSION, holderId(VIEW));
+    when(fixture.registry.entries(ENV, INSTANCE))
+        .thenReturn(
+            List.of(
+                new DaemonGrantRegistry.Entry(ENV, INSTANCE, owner, grant(FIRST_SUBJECT_KEY, 7L))));
+    when(fixture.registry.revoke(eq(ENV), eq(INSTANCE), any()))
+        .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("no grant ACK")));
+
+    DomainException error =
+        assertThrows(
+            DomainException.class, () -> fixture.service.revokeView(fixture.identity, VIEW, 7L));
+
+    assertEquals("IDE_GRANT_UNAVAILABLE", error.reason());
+    InOrder order = inOrder(fixture.registry);
+    order.verify(fixture.registry).setHolderPresent(owner, false);
+    order.verify(fixture.registry).revoke(eq(ENV), eq(INSTANCE), any());
+  }
+
+  @Test
   void holderAbsentForOldEpochDoesNotChangeTheCurrentGrantOwner() {
     Fixture fixture = new Fixture(List.of());
     DaemonGrantRegistry.Owner owner =
