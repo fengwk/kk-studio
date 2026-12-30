@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.testing.PostgresSpaces;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -301,8 +303,6 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest
     Long secondUser = nextTestId();
     Long firstSpace = nextTestId();
     Long secondSpace = nextTestId();
-    Long firstGroup = nextTestId();
-    Long secondGroup = nextTestId();
     Long firstEnvironment = nextTestId();
     Long secondEnvironment = nextTestId();
     Long secondSession = nextTestId();
@@ -325,34 +325,18 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest
         secondEnvironment,
         secondUser,
         "b".repeat(64));
-    jdbc.update(
-        "insert into space (id, title) values (?, 'First'), (?, 'Second')",
-        firstSpace,
-        secondSpace);
-    jdbc.update(
-        "insert into space_member (space_id, user_id, role)"
-            + " values (?, ?, 'OWNER'), (?, ?, 'OWNER')",
-        firstSpace,
-        firstUser,
-        secondSpace,
-        secondUser);
-    jdbc.update(
-        "insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root'), (?, ?, 'ROOT', 'Root')",
-        firstGroup,
-        firstSpace,
-        secondGroup,
-        secondSpace);
+    var client = JdbcClient.create(jdbc);
+    PostgresSpaces.insert(client, firstSpace, "First", firstUser);
+    PostgresSpaces.insert(client, secondSpace, "Second", secondUser);
     jdbc.update(
         "insert into space_session"
-            + " (workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)"
-            + " values ('EXISTING', ?, ?, 0, ?, ?, ?, '/workspace'), ('EXISTING', ?, ?, 0, ?, ?, ?, '/workspace')",
+            + " (workspace_mode, space_id, position, session_id, created_by_user_id, environment_id, cwd)"
+            + " values ('EXISTING', ?, 0, ?, ?, ?, '/workspace'), ('EXISTING', ?, 0, ?, ?, ?, '/workspace')",
         firstSpace,
-        firstGroup,
         SESSION_ID,
         firstUser,
         firstEnvironment,
         secondSpace,
-        secondGroup,
         secondSession,
         secondUser,
         secondEnvironment);
@@ -363,9 +347,9 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest
 
   private Long spaceOwner(Long sessionId) {
     return jdbc.queryForObject(
-        "select m.user_id from space_session i"
-            + " join space_member m on m.space_id = i.space_id"
-            + " where i.session_id = ? and m.role = 'OWNER'",
+        "select s.owner_user_id from space_session i"
+            + " join space s on s.id = i.space_id"
+            + " where i.session_id = ?",
         Long.class,
         sessionId);
   }

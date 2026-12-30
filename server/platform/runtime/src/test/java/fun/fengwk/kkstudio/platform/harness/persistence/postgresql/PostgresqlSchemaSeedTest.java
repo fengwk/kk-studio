@@ -506,10 +506,10 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
           st,
           """
           select json_agg(r order by r.source, r.id)::text from (
-            select 'user_account' as source, id, authorization_epoch as version, created_at, updated_at from user_account
-            union all select 'provider', id, version, created_at, updated_at from provider
-            union all select 'model', id, version, created_at, updated_at from model
-            union all select 'agent', id, version, created_at, updated_at from agent
+            select 'user_account' as source, id, disabled_at::text as version, created_at, updated_at from user_account
+            union all select 'provider', id, version::text, created_at, updated_at from provider
+            union all select 'model', id, version::text, created_at, updated_at from model
+            union all select 'agent', id, version::text, created_at, updated_at from agent
           ) r
           """);
     }
