@@ -11,11 +11,11 @@
 title: 写入归属
 ---
 flowchart TD
-  A[应用表（65）] --> C[Studio（14）]
-  A --> P[Platform Runtime（50）]
+  A[应用表（66）] --> C[Studio（14）]
+  A --> P[Platform Runtime（51）]
   A --> W[Work（1）]
   P --> H[执行与驱动（19）]
-  P --> B[业务与上传（29）]
+  P --> B[业务与上传（30）]
   P --> I[基础设施（2）]
 ```
 
@@ -31,7 +31,7 @@ flowchart TD
 | **Platform 的 Harness 适配（14）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`harness_job_wait` |
 | **Driver 私有（5）** | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
-| **账号认证（2）** | `user_account`、`user_login_session` |
+| **账号认证（3）** | `user_account`、`user_login_session`、`user_cli_confirmation` |
 | **系统设置与传输身份（2）** | `system_setting`、`system_identity` |
 | **个人目录（8）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_package`、`agent_share` |
 | **受管环境（6）** | `environment`、`environment_connection`、`environment_share`、`mcp_server`、`environment_mcp_server`、`environment_skill_package` |
@@ -104,6 +104,7 @@ flowchart TD
 
 ### 授权关系与保留期限
 
+- `user_cli_confirmation` 将请求号和一次性验证码分开。用户只能以本人身份查看未确认请求并逐字确认，确认后仅存验证码摘要。有效期自请求起 5 分钟，重复请求替换旧请求号及验证码。同一事务内按执行、目标、名称、版本、接收者和范围核对并消费，业务回滚则消费也回滚。
 - `space.owner_user_id` 必须引用同一空间内的成员。账号创建时一并建立普通空间，之后允许既不拥有也不加入任何空间。
 - `schedule_creation` 以 `(owner_user_id, request_key)` 去重。任务删除后仍保留原 ID 和请求摘要。线程目标用 `(session_id, thread_id)` 复合外键绑定实际会话。
 - `agent_share` 和 `environment_share` 只记录用户直授。空间成员变化不增减直授。环境按位置关联同主技能包和 MCP 服务；同主校验由服务执行。

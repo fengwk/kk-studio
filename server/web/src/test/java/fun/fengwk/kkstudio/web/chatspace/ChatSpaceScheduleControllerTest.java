@@ -74,6 +74,7 @@ class ChatSpaceScheduleControllerTest {
           AGENT_ID,
           new ChatSpaceScheduleTargetDTO(
               ScheduleTargetType.NEW_SESSION,
+              SPACE_ID,
               null,
               null,
               ENVIRONMENT_ID,
@@ -85,14 +86,14 @@ class ChatSpaceScheduleControllerTest {
 
   @BeforeEach
   void setUp() {
-    when(schedules.list(ACTOR_ID, SPACE_ID)).thenReturn(List.of(schedule));
-    when(schedules.create(ACTOR_ID, SPACE_ID, KEY, draft())).thenReturn(schedule);
-    when(schedules.patch(ACTOR_ID, SPACE_ID, SCHEDULE_ID, patchRequest())).thenReturn(schedule);
-    when(schedules.runs(ACTOR_ID, SPACE_ID, SCHEDULE_ID, "cursor-1"))
+    when(schedules.list(ACTOR_ID)).thenReturn(List.of(schedule));
+    when(schedules.create(ACTOR_ID, KEY, draft())).thenReturn(schedule);
+    when(schedules.patch(ACTOR_ID, SCHEDULE_ID, patchRequest())).thenReturn(schedule);
+    when(schedules.runs(ACTOR_ID, SCHEDULE_ID, "cursor-1"))
         .thenReturn(new ChatSpaceScheduleRunPageDTO(List.of(run()), "cursor-2"));
-    when(schedules.runs(ACTOR_ID, SPACE_ID, SCHEDULE_ID, null))
+    when(schedules.runs(ACTOR_ID, SCHEDULE_ID, null))
         .thenReturn(new ChatSpaceScheduleRunPageDTO(List.of(run()), null));
-    when(dispatcher.run(ACTOR_ID, SPACE_ID, SCHEDULE_ID, KEY)).thenReturn(run());
+    when(dispatcher.run(ACTOR_ID, SCHEDULE_ID, KEY)).thenReturn(run());
 
     // Use the web module's real principal resolver, strict request mapper and ProblemAdvice.
     var configuration = new HttpBoundaryConfiguration(StrictHttpJsonMapperTestSupport.get());
@@ -118,7 +119,7 @@ class ChatSpaceScheduleControllerTest {
         .andExpect(jsonPath("$[0].version").value(7))
         .andExpect(jsonPath("$[0].target.workspaceMode").value("EXISTING"));
 
-    verify(schedules).list(ACTOR_ID, SPACE_ID);
+    verify(schedules).list(ACTOR_ID);
   }
 
   /** Covers mutation routes, including UUID idempotency keys and the canonical version token. */
@@ -149,10 +150,10 @@ class ChatSpaceScheduleControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.result").value("SUBMITTED"));
 
-    verify(schedules).create(ACTOR_ID, SPACE_ID, KEY, draft());
-    verify(schedules).patch(ACTOR_ID, SPACE_ID, SCHEDULE_ID, patchRequest());
-    verify(schedules).delete(ACTOR_ID, SPACE_ID, SCHEDULE_ID, 7L);
-    verify(dispatcher).run(ACTOR_ID, SPACE_ID, SCHEDULE_ID, KEY);
+    verify(schedules).create(ACTOR_ID, KEY, draft());
+    verify(schedules).patch(ACTOR_ID, SCHEDULE_ID, patchRequest());
+    verify(schedules).delete(ACTOR_ID, SCHEDULE_ID, 7L);
+    verify(dispatcher).run(ACTOR_ID, SCHEDULE_ID, KEY);
   }
 
   /** Confirms the runs endpoint forwards a cursor when present and null when omitted. */
@@ -167,8 +168,8 @@ class ChatSpaceScheduleControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.olderCursor").doesNotExist());
 
-    verify(schedules).runs(ACTOR_ID, SPACE_ID, SCHEDULE_ID, "cursor-1");
-    verify(schedules).runs(ACTOR_ID, SPACE_ID, SCHEDULE_ID, null);
+    verify(schedules).runs(ACTOR_ID, SCHEDULE_ID, "cursor-1");
+    verify(schedules).runs(ACTOR_ID, SCHEDULE_ID, null);
   }
 
   /** Invalid controller inputs and missing required values use the production ProblemAdvice. */
@@ -200,7 +201,7 @@ class ChatSpaceScheduleControllerTest {
   /** Business conflicts preserve their reason or version metadata across the HTTP boundary. */
   @Test
   void scheduleConflictsReturnProblemJsonWithConflictDetails() throws Exception {
-    when(schedules.create(ACTOR_ID, SPACE_ID, KEY, draft()))
+    when(schedules.create(ACTOR_ID, KEY, draft()))
         .thenThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "Key was already used"));
     mvc.perform(
             post(path(""))
@@ -214,7 +215,7 @@ class ChatSpaceScheduleControllerTest {
 
     doThrow(DomainException.versionConflict("schedule", 7L, 9L))
         .when(schedules)
-        .delete(ACTOR_ID, SPACE_ID, SCHEDULE_ID, 7L);
+        .delete(ACTOR_ID, SCHEDULE_ID, 7L);
     mvc.perform(delete(path("/" + SCHEDULE_ID)).param("expectedVersion", "7"))
         .andExpect(status().isConflict())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -237,7 +238,7 @@ class ChatSpaceScheduleControllerTest {
   }
 
   private static String path(String suffix) {
-    return "/api/chat-spaces/" + SPACE_ID + "/schedules" + suffix;
+    return "/api/schedules" + suffix;
   }
 
   private static ChatSpaceScheduleDraftDTO draft() {
@@ -259,6 +260,7 @@ class ChatSpaceScheduleControllerTest {
         AGENT_ID,
         new ChatSpaceScheduleTargetDTO(
             ScheduleTargetType.NEW_SESSION,
+            SPACE_ID,
             null,
             null,
             ENVIRONMENT_ID,
@@ -277,13 +279,14 @@ class ChatSpaceScheduleControllerTest {
           "agentId": "%s",
           "target": {
             "type": "NEW_SESSION",
+            "spaceId": "%s",
             "workspaceMode": "EXISTING",
             "environmentId": "%s",
             "cwd": "/schedule-work"
           }
         }
         """
-        .formatted(AGENT_ID, ENVIRONMENT_ID);
+        .formatted(AGENT_ID, SPACE_ID, ENVIRONMENT_ID);
   }
 
   private static ChatSpaceSchedulePatchDTO patchRequest() {

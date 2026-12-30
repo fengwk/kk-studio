@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-按写入职责查找 Platform 管理的 50 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
+按写入职责查找 Platform 管理的 51 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
@@ -19,10 +19,11 @@ block-beta
   Clus["L1 · 集群节点租约（1 表）：cluster_node"]:::ok
   Ids["L1 · 发号槽位（1 表）：snowflake_id_worker"]:::ok
 
-  block:acct["L2 · 账号认证（2 表）"]
+  block:acct["L2 · 账号认证（3 表）"]
     columns 2
     U["user_account"]:::info
     LS["user_login_session"]:::info
+    CL["user_cli_confirmation"]:::info
   end
 
   SS["L2 · 设置与传输身份：system_setting、system_identity"]:::info
@@ -111,11 +112,11 @@ block-beta
 | **L3 Driver 私有**（5） | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；回执随目标分支或消费分支级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（50 表）
+## 逐表字段结构（51 表）
 
 PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。排查环境可用性时先查[卡片](#environment)，再查[连接](#environment_connection)；排查附件时从[上传预约](#storage_upload)的实际 `blob_id` 追到[正式对象](#storage_blob)，不要直接使用预分配的 `candidate_blob_id`。
 
-### L2 账号认证（2 表）
+### L2 账号认证（3 表）
 
 登录名必须唯一且匹配 `^[a-z0-9][a-z0-9._-]{0,31}$`。会话有效期 30 天由应用在登录时计算并写入 `expires_at`，数据库没有为该列设置默认值。
 
@@ -141,6 +142,26 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所属账号 ID |
 | `expires_at` | `timestamptz(3)` | `NOT NULL` | 会话过期时刻（默认 30 天） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登录时间 |
+
+#### `user_cli_confirmation`
+
+登录用户为当前 CLI 执行确认的一次性操作，预览请求号不能用作确认码。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `request_id` | `uuid` | 主键 | 无外键：随机生成的预览请求号，不是业务对象 ID |
+| `user_id` | `bigint` | 非空，FK `user_account` | 唯一能确认该请求的账号 |
+| `execution_id` | `bigint` | 非空 | 无外键：发起操作的短期执行标识，由执行入口复核当前资格 |
+| `operation` | `text` | 非空 | 待确认的 CLI 操作 |
+| `target_id` | `bigint` | 非空 | 无外键：不同操作对应不同资源，由业务服务在锁内核验 |
+| `name` | `text` | 非空 | 必须原样输入的目标名称，分支使用完整会话名和分支名 |
+| `version` | `bigint` | 可空 | 带版本资源在预览时的版本 |
+| `recipient_id` | `bigint` | 可空，FK `user_account` | 转让或共享的接收账号 |
+| `last_branch` | `boolean` | 可空 | 删除分支是否同时删除会话，其他操作为空 |
+| `token_hash` | `char(64)` | 可空 | 确认后生成的一次性码摘要，未确认时为空 |
+| `expires_at` | `timestamptz(3)` | 非空 | 请求过期时间，确认不延长有效期 |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 首次请求时间 |
+| `updated_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 最近请求或确认时间 |
 
 ### L2 设置与传输身份（2 表）
 

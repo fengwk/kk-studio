@@ -861,8 +861,8 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     assertThrows(
         DomainException.class,
         () ->
-            runtime.deleteSessions(
-                List.of(session),
+            runtime.deleteBranch(
+                session, parentId,
                 ids -> {
                   throw new AssertionError("must not delete relations");
                 },
