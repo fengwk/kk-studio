@@ -4,6 +4,7 @@ package native
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -16,8 +17,8 @@ func TestWindowsSupervisor_RejectsStartAfterClose(t *testing.T) {
 	if err := supervisor.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := supervisor.Start(context.Background(), ProcessSpec{Executable: "missing.exe"}); err == nil {
-		t.Fatal("Start succeeded after Close")
+	if _, err := supervisor.Start(context.Background(), ProcessSpec{Executable: "missing.exe"}); !errors.Is(err, errSupervisorClosed) {
+		t.Fatalf("Start after Close error = %v, want %v", err, errSupervisorClosed)
 	}
 }
 
@@ -30,7 +31,7 @@ func TestWindowsSupervisor_PreCancelledStartDoesNotLaunch(t *testing.T) {
 	defer supervisor.Close(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := supervisor.Start(ctx, ProcessSpec{Executable: "missing.exe"}); err == nil {
-		t.Fatal("Start succeeded with a pre-cancelled context")
+	if _, err := supervisor.Start(ctx, ProcessSpec{Executable: "missing.exe"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-cancelled Start error = %v, want %v", err, context.Canceled)
 	}
 }

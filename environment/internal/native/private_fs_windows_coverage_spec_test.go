@@ -5,6 +5,7 @@ package native
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -133,6 +134,35 @@ func TestWindowsPrivateDirectory_RejectsReparseAndNonDirectoryPaths(t *testing.T
 	}
 	if err := ensurePrivateDirectory(link); err == nil {
 		t.Fatal("symbolic link accepted as private directory")
+	}
+
+	target := filepath.Join(base, "junction-target")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	before, err := windowsPrivatePathOwner(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	junction := filepath.Join(base, "junction")
+	if err := os.Mkdir(junction, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(junction); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).Run(); err != nil {
+		t.Skipf("cannot create Windows junction: %v", err)
+	}
+	if err := ensurePrivateDirectory(junction); err == nil {
+		t.Fatal("directory junction accepted as private directory")
+	}
+	after, err := windowsPrivatePathOwner(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.Equals(after) {
+		t.Fatalf("junction target owner changed from %s to %s", before, after)
 	}
 }
 

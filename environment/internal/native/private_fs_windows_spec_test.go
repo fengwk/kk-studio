@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -95,9 +96,16 @@ func TestWindowsPrivateFS_RejectsRealForeignOwner(t *testing.T) {
 	}
 	privileges := windows.Tokenprivileges{PrivilegeCount: 1}
 	privileges.Privileges[0] = windows.LUIDAndAttributes{Luid: restorePrivilege, Attributes: windows.SE_PRIVILEGE_ENABLED}
-	if err := windows.AdjustTokenPrivileges(token, false, &privileges, 0, nil, nil); err != nil {
+	var previous windows.Tokenprivileges
+	var previousLength uint32
+	if err := windows.AdjustTokenPrivileges(token, false, &privileges, uint32(unsafe.Sizeof(previous)), &previous, &previousLength); err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if previousLength != 0 {
+			_ = windows.AdjustTokenPrivileges(token, false, &previous, 0, nil, nil)
+		}
+	}()
 	foreignOwner, err := windows.StringToSid("S-1-5-18")
 	if err != nil {
 		t.Fatal(err)
