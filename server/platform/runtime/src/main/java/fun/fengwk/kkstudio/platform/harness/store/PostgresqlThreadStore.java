@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -284,6 +285,34 @@ final class PostgresqlThreadStore implements ThreadStore {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     tx.lockTree(rootThreadId);
+  }
+
+  @Override
+  public void prepareBranchDeletion(ThreadState root) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.thread(root.id()));
+    tx.requireLocked(LockKey.session(root.sessionId()));
+    if (WorkspaceCheckpoints.isPendingThread(tx, root.id())) {
+      throw DomainException.conflict(
+          "WORKSPACE_CHECKPOINT_PENDING", "Workspace checkpoint is still pending");
+    }
+    // 已完成的检查点以 Entry 为准；Thread 外键级联前转给仍使用该历史的一个公开根。
+    tx.updateJdbc(
+        """
+        with recursive paths(owner_id, entry_id) as (
+          select id, head_entry_id from harness_thread
+          where session_id = ? and kind = 'USER' and id <> ?
+          union all
+          select p.owner_id, e.parent_entry_id from paths p join harness_entry e on e.id = p.entry_id
+          where e.parent_entry_id is not null
+        )
+        update workspace_checkpoint c set thread_id = kept.owner_id
+        from (select entry_id, min(owner_id) as owner_id from paths group by entry_id) kept
+        where c.thread_id = ? and c.turn_end_entry_id = kept.entry_id
+        """,
+        root.sessionId(),
+        root.id(),
+        root.id());
   }
 
   // ---------- 应用侧深删除原语 ----------

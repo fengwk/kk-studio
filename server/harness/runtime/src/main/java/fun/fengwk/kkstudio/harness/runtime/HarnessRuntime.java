@@ -571,6 +571,35 @@ public final class HarnessRuntime implements JobOperations {
 
   public record DeletionScope(List<Long> sessions, List<DeletionThread> threads) {}
 
+  /** 锁内确认的目标及实际删除范围；保留的 Session 不进入引用释放列表。 */
+  public record BranchDeletionScope(
+      Long sessionId,
+      Long threadId,
+      String sessionName,
+      String branchName,
+      List<Long> deletedSessionIds,
+      List<Long> deletedThreadIds) {
+    public boolean lastBranch() {
+      return deletedSessionIds.contains(sessionId);
+    }
+  }
+
+  /** 调用方先锁产品放置；回调在执行树、Session 和目标 Thread 锁内执行。 */
+  public void deleteBranch(
+      Long sessionId,
+      Long threadId,
+      Consumer<BranchDeletionScope> beforeDelete,
+      Consumer<List<Long>> releaseRefs) {
+    Objects.requireNonNull(beforeDelete, "beforeDelete");
+    Objects.requireNonNull(releaseRefs, "releaseRefs");
+    store.transaction(
+        tx -> {
+          SessionDeletion.deleteBranch(
+              tx, sessionId, threadId, beforeDelete, releaseRefs, driverRegistry);
+          return null;
+        });
+  }
+
   /** The product holds its placement locks. The callback runs under execution tree locks. */
   public <T> T withSettledSessionDeletionScope(Long sessionId, Function<DeletionScope, T> inspect) {
     return store.transaction(

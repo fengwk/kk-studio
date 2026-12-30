@@ -48,6 +48,9 @@ public interface ThreadStore {
   /** 在 Join 准入锁之后、任何 Session/Thread/Work 锁之前获取执行树锁。 */
   void lockTree(Long rootThreadId);
 
+  /** 在目标公开根及 Session 锁内，拒绝未完成的检查点并保留共享历史的检查点。 */
+  void prepareBranchDeletion(ThreadState root);
+
   /**
    * 批量删除 Thread 及其全部 Command / Driver 私有行 / ToolInvocation / Work / Join / Stop 回执；要求所有 Thread 已按
    * 数字 ID 升序锁定。Driver 私有行由 {@link DriverThreadDeletion} 生命周期清理，调用方必须传入组合根的 Driver 生命周期；不持有 Driver

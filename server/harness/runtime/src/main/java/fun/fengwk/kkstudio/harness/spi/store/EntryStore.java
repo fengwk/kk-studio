@@ -16,7 +16,8 @@ import java.util.Optional;
 /**
  * Entry 聚合的事务内视图。
  *
- * <p>Entry 是 append-only 不可变历史：写入前由存储实现校验完整路径；读取保持 root-to-head 或存储追加顺序（创建顺序）。删除仅供 Session 级深删除使用。
+ * <p>Entry 是 append-only 不可变历史：写入前由存储实现校验完整路径；读取保持 root-to-head 或存储追加顺序（创建顺序）。删除仅供分支与 Session
+ * 深删除使用。
  */
 public interface EntryStore {
 
@@ -88,6 +89,9 @@ public interface EntryStore {
 
   /** 按原 ToolInvocation id 反查已物化的 ToolResult MESSAGE Entry。 */
   Optional<Entry> findToolResultByInvocationId(Long sessionId, Long invocationId);
+
+  /** 在 Session 独占锁内删除不可达 Entry；共享历史仅解除已删除 Thread 的控制身份引用。 */
+  void pruneBranchHistory(Long sessionId, List<Long> deletedThreadIds);
 
   /** 删除 Session 全部 Entry 并返回行数；调用方须先清理外部引用。 */
   int delete(Long sessionId);

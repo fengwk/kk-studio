@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.BranchDeletionScope;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionScope;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -38,6 +39,26 @@ class SessionDeletionOrchestratorTest {
     blobManager = mock(StorageBlobManager.class);
 
     service = new SessionDeletionOrchestrator(runtime, refManager, blobManager);
+  }
+
+  @Test
+  void branchOnlyReleasesReferencesOfRemovedSessions() {
+    Long session = nextId();
+    Long thread = nextId();
+    Long child = nextId();
+    Long blob = nextId();
+    when(refManager.listBlobIds(child)).thenReturn(List.of(blob));
+    Consumer<BranchDeletionScope> confirm = ignored -> {};
+    service.deleteBranch(session, thread, confirm);
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Consumer<List<Long>>> refs = ArgumentCaptor.forClass(Consumer.class);
+    verify(runtime).deleteBranch(eq(session), eq(thread), eq(confirm), refs.capture());
+    refs.getValue().accept(List.of(child));
+    InOrder order = inOrder(blobManager, refManager);
+    order.verify(refManager).listBlobIds(child);
+    order.verify(blobManager).lockBlobs(Set.of(blob));
+    order.verify(refManager).releaseRef(child, blob);
+    order.verifyNoMoreInteractions();
   }
 
   /** 一次深删可释放多个 Session 的引用：必须先一次锁定全部 Blob，再逐 Session 释放。 */

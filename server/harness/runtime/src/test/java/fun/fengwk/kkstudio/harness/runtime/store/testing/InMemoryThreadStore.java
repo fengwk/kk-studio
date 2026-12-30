@@ -207,6 +207,12 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
+  public void prepareBranchDeletion(ThreadState root) {
+    tx.checkOpen();
+    tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(root.id()));
+  }
+
+  @Override
   public int delete(List<Long> threadIds, DriverThreadDeletion driverDeletion) {
     tx.checkOpen();
     Objects.requireNonNull(threadIds, "threadIds");
