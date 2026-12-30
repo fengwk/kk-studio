@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -50,7 +51,7 @@ class SessionExportPostgresTest {
   static class Transactions {}
 
   @Test
-  void exportsBothUserHeadsInOneSnapshotAndPublishesOutsideIt(@TempDir Path directory)
+  void exportsEachUserHeadInItsOwnSnapshotAndPublishesOutsideIt(@TempDir Path directory)
       throws IOException {
     var store = resetStore();
     var env = EnvironmentId.of(nextId());
@@ -68,7 +69,7 @@ class SessionExportPostgresTest {
               tx.threads()
                   .insert(
                       threadState(
-                          id, session, seed.start(), "branch", false, 1, 0, tx.now(), tx.now()));
+                          id, session, seed.input(), "branch", false, 1, 0, tx.now(), tx.now()));
               return id;
             });
     var jdbc = jdbc();
@@ -81,14 +82,14 @@ class SessionExportPostgresTest {
               return inv.callRealMethod();
             })
         .when(runtime)
-        .listThreadsBySession(session);
+        .getThreadHistory(anyLong());
     var execution =
         new Execution(
             seed.controlId(),
             seed.actor(),
-            nextId(),
-            nextId(),
-            nextId(),
+            session,
+            session,
+            seed.threadId(),
             nextId(),
             env.value(),
             directory.toString(),
@@ -99,17 +100,19 @@ class SessionExportPostgresTest {
     when(access.visiblePlacement(execution.actor(), session))
         .thenReturn(otherSpace)
         .thenReturn(visible);
-    var path = directory.resolve("session-" + session + "-history.md");
+    var path = directory.resolve("thread-" + branch + "-history.md");
+    var rootPath = directory.resolve("thread-" + seed.threadId() + "-history.md");
     ExecutionTempPublisher publisher =
         (target, name, stream, size, sha256, media) -> {
           assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
           assertThat(target).isEqualTo(execution.tempTarget());
-          assertThat(name).isEqualTo(path.getFileName().toString());
+          var output = directory.resolve(name);
+          assertThat(output).isIn(path, rootPath);
           try {
             var bytes = stream.readNBytes(Math.toIntExact(size));
             assertThat(stream.read()).isEqualTo(-1);
-            Files.write(path, bytes, StandardOpenOption.CREATE_NEW);
-            return new Publication(UUID.randomUUID(), name, path.toString());
+            Files.write(output, bytes, StandardOpenOption.CREATE_NEW);
+            return new Publication(UUID.randomUUID(), name, output.toString());
           } catch (IOException failure) {
             throw new UncheckedIOException(failure);
           }
@@ -145,7 +148,7 @@ class SessionExportPostgresTest {
                       .setExecutionId(1)
                       .setControlId(seed.controlId())
                       .setCwd(execution.cwd()))
-              .addArgs(session.toString())
+              .addArgs(branch.toString())
               .build();
       assertThat(operations.handle(env, call).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
@@ -154,7 +157,15 @@ class SessionExportPostgresTest {
       assertThat(json.readTree(result.getResultJson()).path("path").asString())
           .isEqualTo(path.toString());
       assertThat(Files.readString(path))
-          .contains("## main (`" + seed.threadId() + "`)", "## branch (`" + branch + "`)")
+          .contains("## branch (`" + branch + "`)")
+          .doesNotContain("## main (`")
+          .containsOnlyOnce("hello");
+      var root = operations.handle(env, call.toBuilder().clearArgs().build());
+      assertThat(json.readTree(root.getResultJson()).path("path").asString())
+          .isEqualTo(rootPath.toString());
+      assertThat(Files.readString(rootPath))
+          .contains("## main (`" + seed.threadId() + "`)")
+          .doesNotContain("## branch (`")
           .containsOnlyOnce("hello");
     }
   }

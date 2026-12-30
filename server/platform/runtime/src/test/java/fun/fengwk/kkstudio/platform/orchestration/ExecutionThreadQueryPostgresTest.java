@@ -24,8 +24,10 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
@@ -99,10 +101,18 @@ class ExecutionThreadQueryPostgresTest {
       context.registerBean(StudioUserLock.class, () -> mock(StudioUserLock.class));
       context.registerBean(AgentAccessQuery.class, () -> mock(AgentAccessQuery.class));
       context.registerBean(EnvironmentAccessQuery.class, () -> mock(EnvironmentAccessQuery.class));
+      context.registerBean(AgentShareService.class, () -> mock(AgentShareService.class));
+      context.registerBean(
+          EnvironmentShareService.class, () -> mock(EnvironmentShareService.class));
       context.refresh();
       var status = context.getBean(ExecutionThreadStatusOperation.class);
       var history = context.getBean(ExecutionThreadHistoryOperation.class);
-      var empty = json.readTree(status.execute(admitted(execution, List.of())).getResultJson());
+      var branch = json.readTree(status.execute(admitted(execution, List.of())).getResultJson());
+      assertThat(branch.path("threadId").asString()).isEqualTo(root.id().toString());
+      assertThat(branch.has("activeControlId")).isFalse();
+      var details =
+          context.getBean("executionThreadExecution", ExecutionOperations.Operation.class);
+      var empty = json.readTree(details.execute(admitted(execution, List.of())).getResultJson());
       assertThat(empty.path("activeControlId").asString()).isEqualTo(seed.controlId().toString());
       assertThat(empty.path("agent").path("id").asString())
           .isEqualTo(turn.agent().agentId().toString());
@@ -120,7 +130,7 @@ class ExecutionThreadQueryPostgresTest {
           seed.start(),
           env.value());
       var waiting =
-          json.readTree(status.execute(admitted(execution, List.of())).getResultJson())
+          json.readTree(details.execute(admitted(execution, List.of())).getResultJson())
               .path("waiting");
       assertThat(waiting.path("subagents").asLong()).isZero();
       assertThat(waiting.path("backgroundShells").asLong()).isEqualTo(1);
@@ -128,6 +138,8 @@ class ExecutionThreadQueryPostgresTest {
 
       jdbc.update("update user_account set disabled_at = now() where id = ?", seed.actor());
       assertThat(status.execute(admitted(execution, List.of())).getErrorCode())
+          .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+      assertThat(details.execute(admitted(execution, List.of())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       assertThat(history.execute(admitted(execution, List.of())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
