@@ -1,6 +1,6 @@
 # Platform Plugin API
 
-[Platform Plugin API](../../server/platform/plugin-api/pom.xml) 规定插件要声明哪些配置和能力，以及插件能向 Server 请求什么。例如，插件可以申请读取当前会话持有的图片，但拿不到存储表或其他用户的凭据。接口模块只依赖 Common 和 Jackson 3，不依赖 Harness 或 Platform Runtime。
+[Platform Plugin API](../../server/platform/plugin-api/pom.xml) 是 Server 的 Java Plugin SDK，规定插件声明的配置、能力与宿主端口。例如，插件可以申请读取当前会话持有的图片，但拿不到存储表或其他用户的凭据。接口模块只依赖 Common 和 Jackson 3，不依赖 Harness 或 Platform Runtime。
 
 ```mermaid
 ---
@@ -9,7 +9,7 @@ title: 插件接口
 flowchart TD
   Jar["构建期插件 JAR"] --> Reg["启动期静态注册表"]
   Reg --> Inst["按用户配置生成的插件实例"]
-  Inst -->|"提供"| Tools["工具列表与可选连接检查"]
+  Inst -->|"提供"| Tools["Direct Tool、个人 MCP 与连接检查"]
   Inst -->|"通过 PluginContext 调用"| Ports["凭据与会话资源"]
 ```
 
@@ -21,9 +21,12 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 | --- | --- | --- |
 | **插件定义与静态注册** | 声明插件身份与能力，启动期冻结 | `pluginId` 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`，最多 64 字符。展示名、版本非空白且无首尾空白，分别最多 128、64 字符。启动时按 `pluginId` 升序注册，ID 重复则启动失败，不支持热插拔 |
 | **配置 Schema 与代次** | 严格隔离普通配置与敏感凭据 | 复用 Common 的 `InputSchema`，JSON 上限 **64 KiB** UTF-8，拒绝未知字段与重复键；保存配置、完成授权、断开并删除已有凭据都会推进个人配置 `version`。保存时写入或保留凭据都会切换 `generation`；后台刷新仅递增凭据自身版本，不改变代次和配置版本 |
-| **认证模式（三选一）** | 覆盖无鉴权、静态密钥与外部授权 | 封闭三态：`None`（无凭据）、`StaticKey`（绑定 Schema 秘密字段）与 `DeepLink`（配合授权回调与可选的后台租约刷新器） |
-| **独立插件工具（`PluginTool`）** | 让插件提供 Agent 可调用的同步工具 | 不进入 Harness 内置工具目录，由平台按 `pluginId` 列出与执行；定义包含非空白名称、非空白说明和 `InputSchema`；入参含 `(operationId, argumentsJson, sessionId)`，返回 `(contents, error)`。预期的调用失败以 `error=true` 结果返回，正文原样交给模型，因此不得包含凭据；工具调用抛出运行时异常或被中断时，结果标记为未知；Server 记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链 |
-| **实例能力** | 按实例列出工具和连接检查 | `PluginInstance.tools()` 返回 `List<PluginTool>`，默认 `List.of()`；`connectionCheck()` 返回 `Optional<PluginConnectionCheck>`，默认空 |
+| **认证模式（三选一）** | 覆盖无鉴权、静态密钥与交互授权 | `None` 不需要凭据；`StaticKey(secretField, contextFields)` 要求密钥字段已在 `secrets` 声明，适用范围字段须为已声明的普通顶层字段；`Interactive(regions, provider)` 由 `AuthProvider` 处理回调，可提供后台刷新器 |
+| **实例能力** | 从配置生成冻结的贡献 | `PluginInstance.capabilities()` 默认返回空列表。顶层 `PluginTool` 是 Direct Tool，供内置 Agent 选用，不属于内置工具集；一个实例最多贡献一个 `PluginMcpServer`，它提供说明和工具列表，服务名固定为 `user:<pluginId>`，其中的工具不作为 Direct Tool 注册。一个插件内两种工具合计不能重名。只读连接检查由顶层 `PluginConnectionCheck` 提供 |
+
+`PluginTool` 同步执行。定义含非空白名称、非空白说明、`InputSchema` 和可选 `fileParameters`（字段必须接收资源 URI 字符串或字符串数组）。`execute` 接受 `(operationId, argumentsJson, sessionId)`，其中 `sessionId` 为宿主提供的正整数 `Long`，无会话时为 `null`。返回 `(contents, error)`；预期失败用 `error=true`，正文会交给模型，不得包含凭据。执行中断或抛出运行时异常不能证明远端未执行，不自动重试。个人 MCP 调用异常日志只记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链。
+
+`PluginInstance.tools()` 只投影 Direct Tool，`connectionCheck()` 投影第一个检查能力，没有时返回 `Optional.empty()`。`close()` 只释放实例自身创建的资源，不关闭宿主注入的资源。
 
 ## 配置解析与出站请求
 
@@ -44,11 +47,11 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 | 字段 | 内容 |
 | --- | --- |
 | `pluginId`、`name`、`pluginVersion` | 插件标识、展示名和版本 |
-| `authKind` | 可空；`type=DEEP_LINK` 带 `regionCandidates` 字符串数组（1–8 个不重复的区域，匹配 `[A-Za-z0-9_-]{1,64}`，区分大小写），`type=STATIC_KEY` 带 `secretField` |
+| `authKind` | 无认证时省略；`type=INTERACTIVE` 带 `automaticCallback` 与 `regionCandidates`（0–8 个不重复的区域，匹配 `[A-Za-z0-9_-]{1,64}`，区分大小写），`type=STATIC_KEY` 带 `secretField` |
 | `status` | 无认证时为空；否则为 `NOT_CONNECTED`、`CONNECTED`、`REFRESH_FAILED`、`REFRESH_UNCERTAIN` 或 `REAUTH_REQUIRED` |
 | `region`、`expiresAt`、`nextRefreshAt`、`lastRefreshedAt`、`lastRefreshError` | 授权区域、到期时间、下次刷新时间、上次刷新时间与脱敏错误，均可空 |
 | `configuration` | `PluginConfigurationDTO`：`version` 为配置版本，`valuesJson` 为普通配置 JSON 字符串，`valuesSchema` 和 `defaults` 为字段定义与默认值对象，`secrets` 按字段只返回 `{description, configured}`，`credentialContextFields` 列出决定凭据适用范围的普通字段 |
-| `pluginToolNames` | 工具名列表 |
+| `pluginToolNames` | 本节点已应用实例贡献的 Direct Tool 名称，不含个人 MCP 工具，也不表示实际调用授权 |
 | `connectionCheckSupported` | 实例是否提供只读连接检查 |
 | `appliedVersion`、`applicationError` | 已应用版本与应用错误，均可空 |
 
@@ -63,15 +66,18 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 ```
 
 - `valuesJson` 是普通配置对象的 JSON **字符串**，未提供的字段按 Schema 补默认值，不与上次配置合并。版本缺失、使用数字版本、未知字段、配置或出站目标校验失败均返回 400。版本过期或校验期间凭据发生变化返回 409，须重新读取。
-- 可选 `secretPatch` 只接受已声明的秘密字段。省略按 `KEEP` 处理；`SET` 必须带非空白字符串 `value`（最多 4096 字节 UTF-8），`KEEP` 和 `CLEAR` 不带值。深链授权只允许 `KEEP`。
+- 可选 `secretPatch` 只接受已声明的秘密字段。省略按 `KEEP` 处理；`SET` 必须带非空白字符串 `value`（最多 4096 字节 UTF-8），`KEEP` 和 `CLEAR` 不带值。交互授权只允许 `KEEP`。静态密钥无登录回调、有效期或自动刷新。
 - 已有凭据且适用范围变化时，未传 `confirmCredentialReset: true` 返回 409，`reason` 为 `PLUGIN_CREDENTIAL_RESET_CONFIRMATION`。确认后先丢弃原凭据，再应用补丁；`KEEP` 不会把旧值带到新地址。清空全部秘密字段会删除凭据。
 - 成功返回更新后的 `PluginDTO`。200 表示本节点已应用，202 表示已保存但尚未应用，应重新查询而非重复提交。
 
 ### 授权和断开
 
-1. 仅深链插件支持 `POST /auth/prepare`。必填 `region`，须精确匹配候选区域。返回 `authAttemptId` 和 `loginUrl`。同一用户和插件仅最新一次有效，期限 10 分钟。
-2. `POST /auth/complete` 必填原 `authAttemptId` 和非空白 `callbackUrl`。过期、已认领、被替换、配置版本变化或回调校验失败返回 400。认领后不能重放，失败须重新准备。成功返回 200 和 `PluginDTO`。
-3. `DELETE /auth` 清除本人的授权尝试和凭据，保留普通配置，返回 204。没有配置行时返回 404；已有配置但没有凭据时不推进版本。
+1. 仅交互授权插件支持 `POST /auth/prepare`。有候选区域时 `region` 必须精确匹配一项；没有候选时省略。返回 `authAttemptId` 和 HTTPS `loginUrl`。同一用户和插件仅保留最新尝试，期限 10 分钟。
+2. 手动回调通过 `POST /auth/complete` 提交原 `authAttemptId` 和非空白 `callbackUrl`（最多 16384 字符）。尝试仍有效但回调校验失败，或句柄格式无效时返回 400。自动回调可直接使用下述浏览器入口。
+3. `POST /auth/status` 接收 `authAttemptId`，与 `/auth/complete` 一样返回 200 和 `{status}`。`PENDING` 等待回调，`PROCESSING` 已认领，`SUCCEEDED` 已保存凭据，`FAILED` 是确定失败，`UNCERTAIN` 是无法确认结果，`INACTIVE` 表示查不到当前有效尝试（例如过期、被替换或配置版本已变）。同一尝试不会再次执行换取凭据。完成后重新读取 `PluginDTO`；失败、结果未知或尝试失效时重新发起登录，而非重放回调。
+4. `DELETE /auth` 清除本人的授权尝试和凭据，保留普通配置，返回 204。没有配置行时返回 404；已有配置但没有凭据时不推进版本。
+
+**OAuth 授权码接入。** `AuthProvider.callbackUri()` 默认为空（手动回调）。自动回调须声明固定 HTTPS URL，路径为 `/plugin-auth/{pluginId}/callback`，不得带用户信息、查询或片段。SDK 的 `OAuthAuthorizationCodeProvider` 支持固定 HTTPS 授权端点、令牌端点和回调 URI，使用 PKCE S256；公开客户端不带 client secret，机密客户端使用 `client_secret_basic`。宿主生成独立的 `state` 和服务端 verifier；只有验证回调目标和 `state` 并成功认领后才交换授权码。浏览器 `GET` 回调不依赖会话 Cookie，查询长度最多 16384 字符且必须恰有一个 `state` 才会尝试处理；返回 `303 /plugin-auth/return`，不披露尝试是否存在或是否成功。登录结果通过已登录的管理接口查询；回调原文、授权码、verifier 和令牌不得写入日志或由管理接口回显。
 
 ## 只读连接检查（`PluginConnectionCheck`）
 
@@ -91,7 +97,7 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 `PluginContext(PluginCredentialAccess, PluginResourceGateway)` 提供凭据与资源访问，插件不直接访问数据库和对象存储。`support` 包还提供禁止自动重定向的 HTTP 接口、带总截止时间的响应流和脱敏工具。
 
 - **凭据访问端口**：按当前用户和插件读取隔离存储的凭据快照或作废已用快照（凭据与普通配置分表隔离、不提供应用层加密保证，接口绝不回显），秘密材料默认隐藏 `toString` 输出。刷新与调用异常明确区分「认证被拒」「未发出续期」与「凭据不可用原因」。
-- **资源输入**：`resource://files/<blobId>` 必须是本次调用已验证的输入，或由调用会话持有。宿主核实后签发不含用户信息的短期 HTTPS 地址。仅知道文件 ID 不足以获得访问权。
+- **资源输入**：须有调用会话。`resource://files/<fileToken>` 中的规范小写 UUID 是文件访问凭据，不是内部 Blob ID，须仍有效；`blob-upload:<uploadId>` 只接受本次调用已校验的上传。宿主核实后签发不含用户信息的短期 HTTPS 地址。不要在日志中记录文件凭据或签名地址。
 - **媒体输出**：远端地址必须是带主机、不含用户信息和片段的绝对 HTTPS 地址。按出站策略下载，不跟随重定向。声明长度或实际大小超限、无法确定媒体类型、类型与声明类别不符均拒绝。暂存上传达到 `READY` 后才返回资源引用。
 - **资源限额**：`kk-studio.plugins.resource` 下的 `max-bytes` 默认 256 MiB，须大于 0 且不超过 1 GiB。`connect-timeout`、`request-timeout`、`upload-timeout` 默认分别为 5 秒、30 秒、5 分钟。
 
