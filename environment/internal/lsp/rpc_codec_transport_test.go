@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
@@ -23,7 +22,7 @@ func TestLSPTransport_OversizedResponseTerminatesAndRebuilds(t *testing.T) {
 	}
 	supervisor := &fakeSupervisor{oversizedMethod: "textDocument/definition", oversizedStarts: 1}
 	facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
-	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+	if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {

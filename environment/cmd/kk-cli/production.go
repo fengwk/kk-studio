@@ -93,6 +93,11 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupNetworks()
+	localLSP, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: initial.DataDir}, processes, lsp.PoolOptions{})
+	if err != nil {
+		return productionFailure("local language-server catalog is unavailable", err)
+	}
+	defer func() { recordCleanupFailure(&runErr, "local language-server shutdown failed", localLSP.Close()) }()
 	mcpServers := hostmcp.New(ctx, networks, processes)
 	defer mcpServers.Close()
 	instanceID := uuid.New()
@@ -152,7 +157,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	resourceControl.runtime = core
-	r.attachExecutionTools(core, networks, mcpServers, lspFacade, temporaryResources, initial.EnvironmentID)
+	r.attachExecutionTools(core, networks, mcpServers, lspFacade, localLSP, temporaryResources, initial.EnvironmentID)
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
 	}
@@ -203,7 +208,7 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager) (*lsp.Facade, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
 	loginEnvironmentSampled := err == nil
-	var servers []config.LSPServerConfig
+	var servers []lsp.ServerConfig
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if errors.Is(err, errLoginEnvironmentCleanup) {

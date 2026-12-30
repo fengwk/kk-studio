@@ -44,7 +44,7 @@ func (a *capabilityConfigurationApplier) apply(ctx context.Context, capability s
 
 type lspConfigurationState struct {
 	mu      sync.Mutex
-	servers []config.LSPServerConfig
+	servers []lsp.ServerConfig
 }
 
 type lspStatePrepared struct {
@@ -64,8 +64,8 @@ func (p *lspStatePrepared) Retire() error {
 	return p.prepared.Retire()
 }
 
-func cloneLSPServers(input []config.LSPServerConfig) []config.LSPServerConfig {
-	result := make([]config.LSPServerConfig, len(input))
+func cloneLSPServers(input []lsp.ServerConfig) []lsp.ServerConfig {
+	result := make([]lsp.ServerConfig, len(input))
 	for i, server := range input {
 		var env map[string]string
 		if server.Env != nil {
@@ -74,7 +74,7 @@ func cloneLSPServers(input []config.LSPServerConfig) []config.LSPServerConfig {
 				env[key] = value
 			}
 		}
-		result[i] = config.LSPServerConfig{
+		result[i] = lsp.ServerConfig{
 			ID:                server.ID,
 			Command:           append([]string(nil), server.Command...),
 			Extensions:        append([]string(nil), server.Extensions...),

@@ -43,7 +43,7 @@ func TestProductionDelegateOperationsRegisteredAndForwardedOnce(t *testing.T) {
 		calls++
 		return json.Marshal(map[string]any{"operation": request.Operation})
 	}
-	handler := executionTools(forward, nil, nil, nil, nil, nil)
+	handler := executionTools(forward, nil, nil, nil, nil, nil, nil)
 	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	validArgs := map[executionipc.Operation][]string{
 		executionipc.WorkspaceInspect: {"1"},

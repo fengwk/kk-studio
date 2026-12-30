@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
@@ -103,7 +102,7 @@ type PreparedGeneration struct {
 	generation *generation
 }
 
-func (f *Facade) Prepare(servers []config.LSPServerConfig, environment []string) (*PreparedGeneration, error) {
+func (f *Facade) Prepare(servers []ServerConfig, environment []string) (*PreparedGeneration, error) {
 	d, err := NewDiscovery(servers, ResolverOptionsForEnvironment(environment))
 	if err != nil {
 		return nil, err
