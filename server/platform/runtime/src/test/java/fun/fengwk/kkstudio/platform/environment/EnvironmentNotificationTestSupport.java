@@ -45,12 +45,18 @@ public abstract class EnvironmentNotificationTestSupport extends PostgresSpringT
     private final Connection connection;
     private final PGConnection notifications;
 
-    private EnvironmentChannelListener(Connection connection) throws SQLException {
+    EnvironmentChannelListener(Connection connection) throws SQLException {
       this.connection = connection;
-      connection.setAutoCommit(true);
-      this.notifications = connection.unwrap(PGConnection.class);
-      try (Statement statement = connection.createStatement()) {
-        statement.execute("listen " + ENVIRONMENT_CHANNEL);
+      try {
+        connection.setAutoCommit(true);
+        this.notifications = connection.unwrap(PGConnection.class);
+        try (Statement statement = connection.createStatement()) {
+          statement.execute("listen " + ENVIRONMENT_CHANNEL);
+        }
+      } catch (SQLException | RuntimeException | Error failure) {
+        try (connection) {
+          throw failure;
+        }
       }
     }
 

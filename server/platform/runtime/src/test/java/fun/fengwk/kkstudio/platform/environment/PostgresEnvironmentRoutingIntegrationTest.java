@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -72,6 +74,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** 验证基于 PostgreSQL 的多节点 Environment 路由租约、原子认领、状态围栏。 */
@@ -117,6 +120,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         }
       };
 
+  private Connection physical;
+  private SingleConnectionDataSource ds;
   private JdbcTemplate jdbcTemplate;
   private UUID node1;
   private UUID node2;
@@ -133,9 +138,12 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
       applyBaseline(conn);
     }
 
-    SingleConnectionDataSource ds =
-        new SingleConnectionDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
+    initializeRouting();
+  }
+
+  private void initializeRouting() throws SQLException {
+    physical = newConnection();
+    ds = new SingleConnectionDataSource(physical, true);
     this.jdbcTemplate = new JdbcTemplate(ds);
     JdbcClient jdbcClient = JdbcClient.create(ds);
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
@@ -240,8 +248,30 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   @AfterEach
-  void tearDown() {
-    configExecutor.shutdownNow();
+  void tearDown() throws InterruptedException, SQLException {
+    try {
+      if (configExecutor != null) {
+        configExecutor.shutdownNow();
+        assertTrue(configExecutor.awaitTermination(5, TimeUnit.SECONDS));
+      }
+    } finally {
+      if (ds != null) {
+        ds.destroy();
+        assertTrue(physical.isClosed());
+      } else if (physical != null) {
+        physical.close();
+      }
+    }
+  }
+
+  @Test
+  void duplicateOwnerDuringSetupReleasesConnection() throws Exception {
+    var second = new PostgresEnvironmentRoutingIntegrationTest();
+    try {
+      assertThrows(DuplicateKeyException.class, second::initializeRouting);
+    } finally {
+      second.tearDown();
+    }
   }
 
   @Test
