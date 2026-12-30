@@ -45,6 +45,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Thread 快照读取端点：完整快照、增量快照、费用投影与环境等待叠加。 */
 class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSupport {
@@ -154,7 +155,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
                 HarnessRuntimeTestFixtures.waitingApprovalTool()
                     .decideApproval(
                         ToolApprovalDecision.ALLOWED,
-                        id(300),
+                        new UUID(0, 300),
                         id(301),
                         null,
                         Instant.parse("2026-10-08T10:00:00Z"),
