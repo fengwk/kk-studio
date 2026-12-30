@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,6 +33,11 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	if os.Getenv("DAEMON_REGISTRATION_TEST_MODE") == "" {
 		t.Skip("started by the Java daemon endpoint interop test")
 	}
+	environmentID, parseErr := id.Parse(os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
+	if parseErr != nil {
+		t.Fatal(parseErr)
+	}
+	deploymentID := os.Getenv("DAEMON_REGISTRATION_DEPLOYMENT_ID")
 
 	mode := os.Getenv("DAEMON_REGISTRATION_TEST_MODE")
 	if mode == "preauth-open" {
@@ -67,13 +73,13 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		}()
 	}
 	if mode == "temp" {
-		manager, err = temp.Open(t.TempDir(), os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
+		manager, err = temp.Open(t.TempDir(), deploymentID)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	connection, err := Dial(ctx, DialConfig{
-		Applied:         config.DaemonConfig{EnvironmentID: os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID")},
+		Applied:         config.DaemonConfig{EnvironmentID: environmentID, DeploymentID: deploymentID},
 		Origin:          os.Getenv("DAEMON_REGISTRATION_STUDIO_URL"),
 		InstanceID:      os.Getenv("DAEMON_REGISTRATION_INSTANCE_ID"),
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
@@ -274,7 +280,7 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 				// Studio reviews IDE access on READY. This host has an initial, empty view snapshot.
 				if err := connection.SendBusiness(ctx, &protocol.Envelope{
 					MessageType:   protocol.MessageType_IDE_RESULT,
-					EnvironmentId: proto.String(connection.environmentID),
+					EnvironmentId: proto.Int64(connection.environmentID),
 					InvocationId:  envelope.InvocationId,
 					Payload: &protocol.Envelope_IdeResult{IdeResult: &protocol.IdeResult{
 						Ok: proto.Bool(true), Revision: proto.Int64(0),

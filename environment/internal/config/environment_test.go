@@ -12,7 +12,7 @@ import (
 func TestBuildEnvironmentConfigAppliesFoundationFieldsOnly(t *testing.T) {
 	bash := "/bin/bash"
 	proxy := "HTTP://proxy.example:8080"
-	base := DaemonConfig{EnvironmentID: "env", DataDir: "/data", DistributionDir: "/opt/daemon"}
+	base := DaemonConfig{EnvironmentID: 1, DataDir: "/data", DistributionDir: "/opt/daemon"}
 	got, err := BuildEnvironmentConfig(base, 17, &protocol.DaemonConfiguration{BashExecutable: &bash, ProxyUrl: &proxy})
 	if err != nil {
 		t.Fatal(err)

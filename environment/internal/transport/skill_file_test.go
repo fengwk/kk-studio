@@ -134,7 +134,7 @@ func skillArchive(t *testing.T, name string) (*protocol.SkillPackage, []byte) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(buffer.Bytes())
-	return &protocol.SkillPackage{Id: uuid.New(), Sha256: hex.EncodeToString(digest[:]), Size: int64(buffer.Len()), Name: name}, buffer.Bytes()
+	return &protocol.SkillPackage{Id: nextNumericTestID(), Sha256: hex.EncodeToString(digest[:]), Size: int64(buffer.Len()), Name: name}, buffer.Bytes()
 }
 
 func TestSkillSyncInstallsRetainsAndRemoves(t *testing.T) {
@@ -147,7 +147,7 @@ func TestSkillSyncInstallsRetainsAndRemoves(t *testing.T) {
 		t.Fatalf("empty Environment reported %v", before)
 	}
 	result := f.finish(stream, &protocol.SkillSyncPlan{Install: []*protocol.SkillPackage{first, second}}, firstArchive, secondArchive)
-	if len(result.GetInstalled()) != 2 || result.GetFailedId() != "" || result.GetErrorCode() != "" {
+	if len(result.GetInstalled()) != 2 || result.GetFailedId() != 0 || result.GetErrorCode() != "" {
 		t.Fatalf("install result = %v", result)
 	}
 
@@ -155,7 +155,7 @@ func TestSkillSyncInstallsRetainsAndRemoves(t *testing.T) {
 	if !proto.Equal(before, result) {
 		t.Fatalf("inventory = %v, want %v", before, result)
 	}
-	result = f.finish(stream, &protocol.SkillSyncPlan{RetainIds: []string{first.GetId()}})
+	result = f.finish(stream, &protocol.SkillSyncPlan{RetainIds: []int64{first.GetId()}})
 	if len(result.GetInstalled()) != 1 || !proto.Equal(result.GetInstalled()[0], first) {
 		t.Fatalf("retain result = %v, want only %v", result, first)
 	}
@@ -291,7 +291,7 @@ func TestSkillSyncInterruptedStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(f.skills, first.GetId())); err == nil {
+		if _, err := os.Stat(filepath.Join(f.skills, decimalReference(first.GetId()))); err == nil {
 			break
 		}
 		select {
@@ -320,12 +320,12 @@ func TestSkillSyncRejectsInvalidPlans(t *testing.T) {
 		return []*protocol.SkillPackage{pkg}
 	}
 	for name, plan := range map[string]*protocol.SkillSyncPlan{
-		"retain path":    {RetainIds: []string{"../daemon.token"}},
-		"install path":   {Install: change(func(p *protocol.SkillPackage) { p.Id = "../escape" })},
-		"digest":         {Install: change(func(p *protocol.SkillPackage) { p.Sha256 = strings.ToUpper(p.Sha256) + "0" })},
-		"archive limit":  {Install: change(func(p *protocol.SkillPackage) { p.Size = skillstore.MaxArchiveBytes + 1 })},
-		"no size":        {Install: change(func(p *protocol.SkillPackage) { p.Size = 0 })},
-		"repeated skill": {Install: []*protocol.SkillPackage{valid, valid}},
+		"invalid retain":  {RetainIds: []int64{-1}},
+		"invalid install": {Install: change(func(p *protocol.SkillPackage) { p.Id = -1 })},
+		"digest":          {Install: change(func(p *protocol.SkillPackage) { p.Sha256 = strings.ToUpper(p.Sha256) + "0" })},
+		"archive limit":   {Install: change(func(p *protocol.SkillPackage) { p.Size = skillstore.MaxArchiveBytes + 1 })},
+		"no size":         {Install: change(func(p *protocol.SkillPackage) { p.Size = 0 })},
+		"repeated skill":  {Install: []*protocol.SkillPackage{valid, valid}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSkillSyncFixture(t, skillGrant())

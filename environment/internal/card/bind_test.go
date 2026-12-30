@@ -15,9 +15,10 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
-const testEnvironmentID = "123e4567-e89b-12d3-a456-426614174000"
-const testEnvironmentID2 = "123e4567-e89b-12d3-a456-426614174001"
-const testEnvironmentID3 = "123e4567-e89b-12d3-a456-426614174002"
+const testEnvironmentID = "9007199254740993"
+const testEnvironmentID2 = "9007199254740994"
+const testEnvironmentID3 = "9007199254740995"
+const testDeploymentID = "123e4567-e89b-12d3-a456-426614174000"
 const testBindToken = "daemon-token-for-tests"
 const testPublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
@@ -32,7 +33,7 @@ func newTestStore(t *testing.T) Store {
 
 func bindResponse(id, name, token string) []byte {
 	data, _ := json.Marshal(map[string]string{
-		"environmentId": id, "environmentName": name,
+		"environmentId": id, "deploymentId": testDeploymentID, "environmentName": name,
 		"daemonToken": token, "studioPublicKey": testPublicKey,
 	})
 	return data
@@ -233,6 +234,41 @@ func TestBindUnderInstallLockReusesOuterLockAndStillRejectsRunningCard(t *testin
 	}
 }
 
+func TestBindKeepsSameEnvironmentNumberInSeparateDeployments(t *testing.T) {
+	const otherDeploymentID = "123e4567-e89b-12d3-a456-426614174099"
+	store := newTestStore(t)
+	var binding atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		response := bindResponse(testEnvironmentID, "Worker", testBindToken)
+		if binding.Add(1) == 2 {
+			response = []byte(strings.Replace(string(response), testDeploymentID, otherDeploymentID, 1))
+		}
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+	for range 2 {
+		if err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) { return "one-time-code", nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := store.Check(testEnvironmentID); !errors.Is(err, ErrAmbiguous) {
+		t.Fatalf("same-number selector: %v, want ErrAmbiguous", err)
+	}
+	first, err := store.Open(testDeploymentID + "." + testEnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := store.Open(otherDeploymentID + "." + testEnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if first.DataDir == second.DataDir || second.Metadata.DeploymentID != otherDeploymentID {
+		t.Fatal("same-number cards shared a persistent scope")
+	}
+}
+
 func assertCardAbsent(t *testing.T, store Store, id string) {
 	t.Helper()
 	root, err := store.root(false)
@@ -242,7 +278,7 @@ func assertCardAbsent(t *testing.T, store Store, id string) {
 		}
 		t.Fatalf("card storage: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, id)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(root, testDeploymentID+"."+id)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("card destination exists or could not be checked: %v", err)
 	}
 }

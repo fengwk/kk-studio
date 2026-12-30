@@ -54,7 +54,7 @@ func (c *ControlConnection) PeerSession(ctx context.Context, target PeerTarget) 
 	if err != nil {
 		return nil, nil, err
 	}
-	if !uuid.Canonical(target.EnvironmentID) || !uuid.Canonical(target.DaemonInstanceID) {
+	if target.EnvironmentID <= 0 || !uuid.Canonical(target.DaemonInstanceID) {
 		return nil, nil, errors.New("invalid peer target")
 	}
 	if err := ctx.Err(); err != nil {

@@ -164,7 +164,7 @@ func initialRuntimeConfig(t *testing.T) config.DaemonConfig {
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	base, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), "env", "https://card-origin.example", "test-key")
+	base, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), testEnvironmentID, testDeploymentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}

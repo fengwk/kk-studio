@@ -17,20 +17,20 @@ import (
 
 type uploadExchangeStub struct {
 	request func(context.Context, string, *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error)
-	commit  func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error)
+	commit  func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error)
 }
 
 func (s uploadExchangeStub) RequestTicket(ctx context.Context, invocation string, request *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
 	return s.request(ctx, invocation, request)
 }
-func (s uploadExchangeStub) Commit(ctx context.Context, invocation, transfer, upload string) (*protocol.ResourceUploadTicket, error) {
+func (s uploadExchangeStub) Commit(ctx context.Context, invocation, transfer string, upload int64) (*protocol.ResourceUploadTicket, error) {
 	return s.commit(ctx, invocation, transfer, upload)
 }
 func uploadContent() runtimeapi.ResultContent {
 	return runtimeapi.ResultContent{Bytes: []byte("bytes"), MediaType: "application/octet-stream"}
 }
-func uploadTicket(transfer string, state protocol.TicketState, upload string) *protocol.ResourceUploadTicket {
-	return &protocol.ResourceUploadTicket{TransferId: proto.String(transfer), State: state, UploadId: proto.String(upload)}
+func uploadTicket(transfer string, state protocol.TicketState, upload int64) *protocol.ResourceUploadTicket {
+	return &protocol.ResourceUploadTicket{TransferId: proto.String(transfer), State: state, UploadId: proto.Int64(upload)}
 }
 
 type uploadRoundTripper func(*http.Request) (*http.Response, error)
@@ -49,7 +49,7 @@ func TestUpload_NetworkCleanupFailureIsUnconfirmed(t *testing.T) {
 			ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String("http://storage.example/upload"), ExpiresAtEpochMs: futureUploadExpiry()}
 			return ticket, nil
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			t.Fatal("commit after cleanup failure")
 			return nil, nil
 		},
@@ -76,7 +76,7 @@ func TestUpload_ShutdownAbortIsNotCleanupFailure(t *testing.T) {
 			ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String("http://storage.example/upload"), ExpiresAtEpochMs: futureUploadExpiry()}
 			return ticket, nil
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			t.Fatal("commit after cancelled PUT")
 			return nil, nil
 		},
@@ -113,7 +113,7 @@ func TestUpload_ValidationAndTicketFailures(t *testing.T) {
 	const invocation = "123e4567-e89b-12d3-a456-426614174000"
 	valid := uploadExchangeStub{request: func(context.Context, string, *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
 		return nil, errors.New("unexpected request")
-	}, commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+	}, commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 		return nil, errors.New("unexpected commit")
 	}}
 	for _, tc := range []struct {
@@ -137,7 +137,7 @@ func TestUpload_ValidationAndTicketFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		request   func(string) (*protocol.ResourceUploadTicket, error)
-		commit    func(string, string) (*protocol.ResourceUploadTicket, error)
+		commit    func(string, int64) (*protocol.ResourceUploadTicket, error)
 		wantReady bool
 	}{
 		{"request error", func(string) (*protocol.ResourceUploadTicket, error) { return nil, errors.New("private") }, nil, false},
@@ -146,7 +146,7 @@ func TestUpload_ValidationAndTicketFailures(t *testing.T) {
 			return uploadTicket("123e4567-e89b-12d3-a456-426614174099", protocol.TicketState_TICKET_READY, testUploadID), nil
 		}, nil, false},
 		{"invalid ready upload id", func(id string) (*protocol.ResourceUploadTicket, error) {
-			return uploadTicket(id, protocol.TicketState_TICKET_READY, "bad"), nil
+			return uploadTicket(id, protocol.TicketState_TICKET_READY, -1), nil
 		}, nil, false},
 		{"invalid pending method", func(id string) (*protocol.ResourceUploadTicket, error) {
 			v := uploadTicket(id, protocol.TicketState_TICKET_PENDING, testUploadID)
@@ -163,11 +163,11 @@ func TestUpload_ValidationAndTicketFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			control := uploadExchangeStub{request: func(_ context.Context, _ string, r *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
 				return tc.request(r.GetTransferId())
-			}, commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+			}, commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 				if tc.commit == nil {
 					return nil, errors.New("unexpected commit")
 				}
-				return tc.commit("", "")
+				return tc.commit("", 0)
 			}}
 			uploader := &ResourceUploader{Control: control, Network: NewNetworkRuntime(nil)}
 			ctx := context.Background()
@@ -197,22 +197,22 @@ func TestUpload_CommitAndPutFailureBoundaries(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		commit func(string, string) (*protocol.ResourceUploadTicket, error)
+		commit func(string, int64) (*protocol.ResourceUploadTicket, error)
 	}{
-		{"commit error", func(string, string) (*protocol.ResourceUploadTicket, error) { return nil, errors.New("private") }},
-		{"nil commit", func(string, string) (*protocol.ResourceUploadTicket, error) { return nil, nil }},
-		{"mismatched transfer", func(_ string, upload string) (*protocol.ResourceUploadTicket, error) {
+		{"commit error", func(string, int64) (*protocol.ResourceUploadTicket, error) { return nil, errors.New("private") }},
+		{"nil commit", func(string, int64) (*protocol.ResourceUploadTicket, error) { return nil, nil }},
+		{"mismatched transfer", func(_ string, upload int64) (*protocol.ResourceUploadTicket, error) {
 			return uploadTicket("123e4567-e89b-12d3-a456-426614174099", protocol.TicketState_TICKET_READY, upload), nil
 		}},
-		{"failed commit", func(id, upload string) (*protocol.ResourceUploadTicket, error) {
-			return uploadTicket(id, protocol.TicketState_TICKET_FAILED, ""), nil
+		{"failed commit", func(id string, upload int64) (*protocol.ResourceUploadTicket, error) {
+			return uploadTicket(id, protocol.TicketState_TICKET_FAILED, 0), nil
 		}},
-		{"mismatched upload", func(id, _ string) (*protocol.ResourceUploadTicket, error) {
-			return uploadTicket(id, protocol.TicketState_TICKET_READY, "123e4567-e89b-12d3-a456-426614174099"), nil
+		{"mismatched upload", func(id string, _ int64) (*protocol.ResourceUploadTicket, error) {
+			return uploadTicket(id, protocol.TicketState_TICKET_READY, testUploadID+1), nil
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			control := uploadExchangeStub{request: request, commit: func(_ context.Context, _ string, transfer, upload string) (*protocol.ResourceUploadTicket, error) {
+			control := uploadExchangeStub{request: request, commit: func(_ context.Context, _ string, transfer string, upload int64) (*protocol.ResourceUploadTicket, error) {
 				return tc.commit(transfer, upload)
 			}}
 			uploader := &ResourceUploader{Control: control, Network: uploadTestNetwork(func(*http.Request) (*http.Response, error) {

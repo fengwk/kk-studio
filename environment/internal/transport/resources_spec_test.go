@@ -27,9 +27,9 @@ func TestUpload_FailedCommitIsTerminal(t *testing.T) {
 			ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String("http://storage.example/upload"), ExpiresAtEpochMs: futureUploadExpiry()}
 			return ticket, nil
 		},
-		commit: func(_ context.Context, _, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(_ context.Context, _, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 			commitCount++
-			return uploadTicket(transferID, protocol.TicketState_TICKET_FAILED, ""), nil
+			return uploadTicket(transferID, protocol.TicketState_TICKET_FAILED, 0), nil
 		},
 	}
 	putCount := 0
@@ -65,7 +65,7 @@ func TestUpload_FailedTicketRedactsPresignedData(t *testing.T) {
 				},
 			}, nil
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			t.Fatal("failed request ticket was committed")
 			return nil, nil
 		},
@@ -85,7 +85,7 @@ func TestUpload_AbortedTicketWait(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			t.Fatal("cancelled upload was committed")
 			return nil, nil
 		},
@@ -118,7 +118,7 @@ func TestUpload_AlreadyCancelledDoesNotRequestTicket(t *testing.T) {
 			called = true
 			return nil, errors.New("unexpected request")
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			t.Fatal("cancelled upload was committed")
 			return nil, nil
 		},
@@ -150,7 +150,7 @@ func TestUpload_TicketTimeoutRetriesTransfer(t *testing.T) {
 				}
 				return uploadTicket(request.GetTransferId(), protocol.TicketState_TICKET_READY, testUploadID), nil
 			},
-			commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+			commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 				t.Fatal("READY request ticket needed no commit")
 				return nil, nil
 			},
@@ -162,7 +162,7 @@ func TestUpload_TicketTimeoutRetriesTransfer(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got.UploadID != testUploadID {
-			t.Fatalf("upload ID = %q, want %q", got.UploadID, testUploadID)
+			t.Fatalf("upload ID = %d, want %d", got.UploadID, testUploadID)
 		}
 		if requestCount != 2 || len(transferIDs) != 2 || transferIDs[0] == "" || transferIDs[0] != transferIDs[1] {
 			t.Fatalf("request count=%d transfer IDs=%v", requestCount, transferIDs)
@@ -183,7 +183,7 @@ func TestUpload_PendingCommitRetriesWithoutPut(t *testing.T) {
 			ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String("http://storage.example/upload"), ExpiresAtEpochMs: futureUploadExpiry()}
 			return ticket, nil
 		},
-		commit: func(_ context.Context, _, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(_ context.Context, _, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 			commitCount++
 			state := protocol.TicketState_TICKET_PENDING
 			if commitCount == 2 {
