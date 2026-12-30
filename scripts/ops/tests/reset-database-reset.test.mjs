@@ -186,6 +186,27 @@ describe('reset-database.sh reset', { skip: !dockerAvailable() && 'Docker daemon
     const dumps = dumpsIn(workDir)
     assert.equal(dumps.length, 1, 'The full backup was not retained')
     assert.equal(spawnSync('pg_restore', ['--no-password', '--list', dumps[0]], { env: ctx.clientEnv }).status, 0)
+
+    const restored = `probe_restored_${uniqueSuffix()}`
+    ctx.createEmptyDb(restored)
+    const restore = spawnSync('pg_restore', ['--no-password', '--exit-on-error', '-d', restored, dumps[0]], {
+      env: ctx.clientEnv,
+      encoding: 'utf8',
+      timeout: 60_000,
+    })
+    assert.equal(restore.status, 0, `Restore failed: ${sanitizeError(restore.stderr)}`)
+    assert.equal(agentCount(restored), 2)
+    assert.equal(
+      ctx.psql(restored, `SELECT count(*) FROM agent a
+        JOIN agent_subagent s ON s.agent_id = a.id
+        JOIN agent child ON child.id = s.subagent_id
+        JOIN environment_skill_package ep ON ep.environment_id = child.environment_id
+        JOIN skill_package p ON p.id = ep.skill_package_id
+        WHERE a.cli_permissions = ARRAY['READ', 'COLLABORATE'] AND child.cli_permissions = ARRAY['READ']
+          AND ep.position = 0 AND p.commit_id = repeat('8', 40) AND p.blob_id = 7`),
+      '1',
+      'Backup must preserve agent permissions and the local subagent’s installed skill package',
+    )
     assert.equal(Number(ctx.psql('postgres', "SELECT count(*) FROM pg_database WHERE datname LIKE '%kk_partial%'")), 0, 'A partial database name was left behind')
   })
 

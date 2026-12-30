@@ -1,9 +1,9 @@
 -- Deterministic current-V1 catalog fixture for the database reset lifecycle tests.
 --
--- Populate a minimal account-owned provider, model, skill and agent graph so reset tests can prove the
+-- Populate a minimal account-owned provider, model, agent and environment skill package graph so reset tests can prove the
 -- frozen snapshot / full backup retains current catalog data before schema initialization recreates
 -- an empty database.
-insert into studio_user (id, username, password_hash, role) values
+insert into user_account (id, username, password_hash, role) values
     (1, 'probe-user', 'probe-password-hash', 'ADMIN');
 
 insert into provider (id, owner_user_id, name, description, kind, base_url, credential,
@@ -29,15 +29,15 @@ insert into environment(id,owner_user_id,name,config) values
     (6,1,'probe-environment','{}');
 
 insert into agent (id, owner_user_id, name, description, driver, default_model_id, system_prompt,
-    environment_id, variant, tools, use_project_skills, runtime, created_at, updated_at, version) values
+    environment_id, variant, tools, cli_permissions, runtime, created_at, updated_at, version) values
     (4, 1,
      'bound-agent', 'probe agent description', 'builtin', 3,
      'probe system prompt', null, 'probe-variant',
-     array['read', 'shell'], false, null,
+     array['read', 'shell'], array['READ', 'COLLABORATE'], null,
      '2024-01-07 00:00:00.005+00', '2024-01-08 00:00:00.006+00', 4),
     (5, 1,
      'unbound-agent', null, 'local', null, null, 6,
-     null, '{}', true, 'pi',
+     null, '{}', default, 'pi',
      '2024-01-09 00:00:00.007+00', '2024-01-10 00:00:00.008+00', 5);
 
 insert into agent_subagent (agent_id, subagent_id, owner_user_id) values
@@ -47,15 +47,10 @@ insert into agent_subagent (agent_id, subagent_id, owner_user_id) values
 insert into storage_blob (id, sha256, size_bytes, media_type, ref_count) values
     (7, repeat('7', 64), 1, 'application/zip', 1);
 
-insert into skill_repository (id, owner_user_id, repository, branch, commit_id) values
-    (8, 1,
-     'https://probe.invalid/skills', 'main', repeat('8', 40));
+insert into skill_package (id, owner_user_id, name, description, repository, branch, commit_id,
+    include_patterns, blob_id) values
+    (8, 1, 'probe-package', 'probe package description',
+     'https://probe.invalid/skills', 'main', repeat('8', 40), array['probe-*'], 7);
 
-insert into skill (id, owner_user_id, repository_id, path, name, description, blob_id) values
-    (9, 1,
-     8, 'skills/probe', 'probe-skill',
-     'probe skill description', 7);
-
-insert into agent_skill (agent_id, skill_id, owner_user_id, position) values
-    (4, 9,
-     1, 0);
+insert into environment_skill_package (environment_id, skill_package_id, position) values
+    (6, 8, 0);
