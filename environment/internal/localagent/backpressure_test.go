@@ -128,6 +128,11 @@ func TestSustainedFrames(t *testing.T) {
 }
 
 func TestConcurrentJournalSubscriptionAndControl(t *testing.T) {
+	// The fixture deadline closes the bridge. Count blocked waits, not time spent syncing each frame to disk.
+	synctest.Test(t, exerciseConcurrentJournal)
+}
+
+func exerciseConcurrentJournal(t *testing.T) {
 	runtime := newDependencyRuntime(t, nil)
 	tr := runtime.run(t.TempDir(), nil, "", true)
 	var wg sync.WaitGroup
@@ -145,16 +150,22 @@ func TestConcurrentJournalSubscriptionAndControl(t *testing.T) {
 			}
 		}
 	}()
+	defer wg.Wait()
 	for i := uint64(2); i < 102; i++ {
 		runtime.service.observe(tr.start.GetRunId(), tr.stream.record, Event{Type: "text", StreamEpoch: tr.epoch, Seq: i, Raw: json.RawMessage(`{"type":"text","text":"content"}`)})
 		if _, err := tr.stream.Next(runtime.ctx, i-1); err != nil {
-			t.Fatal(err)
+			if err == ErrJournalGap {
+				t.Fatalf("journal gap at frame %d", i)
+			}
+			if runtime.ctx.Err() != nil {
+				t.Fatalf("fixture expired at frame %d: %v", i, err)
+			}
+			t.Fatalf("stream ended at frame %d: %v", i, err)
 		}
 		if err := tr.stream.Ack(&p.AgentTurnAck{RunId: tr.start.GetRunId(), StreamEpoch: tr.epoch, CommittedCursor: i}, i); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wg.Wait()
 }
 
 func TestSubagentContentYieldsToConversationEvents(t *testing.T) {
