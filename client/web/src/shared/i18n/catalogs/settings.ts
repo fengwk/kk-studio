@@ -906,6 +906,10 @@ export const settingsCatalog = {
     'en-US': 'Tool',
     'zh-CN': '工具',
   },
+  'settings.permission.allTools': {
+    'en-US': 'All tools (*)',
+    'zh-CN': '所有工具 (*)',
+  },
   'settings.permission.removeTool': {
     'en-US': 'Remove tool {{tool}}',
     'zh-CN': '移除工具 {{tool}}',
