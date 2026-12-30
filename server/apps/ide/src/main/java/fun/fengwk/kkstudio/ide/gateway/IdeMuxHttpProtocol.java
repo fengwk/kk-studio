@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -11,12 +10,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /** Typed, bounded metadata carried in Mux OPEN parameters and the response stream prefix. */
@@ -26,17 +22,6 @@ final class IdeMuxHttpProtocol {
   private static final int MAX_HEADER_VALUES = 16;
   private static final int MAX_TEXT_BYTES = 4096;
   private static final int VERSION = 2;
-  private static final Set<String> DENIED_REQUEST_HEADERS =
-      Set.of(
-          "host",
-          "content-length",
-          "expect",
-          "origin",
-          "referer",
-          "authorization",
-          "proxy-authorization",
-          "forwarded",
-          "proxy-connection");
 
   record Request(
       EnvironmentId environmentId,
@@ -161,47 +146,7 @@ final class IdeMuxHttpProtocol {
             && !IdeDataHeaderPolicy.isValidHeaderValue(request.origin()))) {
       throw new IOException("Invalid IDE HTTP request metadata");
     }
-    validateRequestHeaders(request.headers());
-  }
-
-  private static void validateRequestHeaders(Map<String, List<String>> headers) throws IOException {
-    if (headers == null) {
-      throw new IOException("Missing IDE HTTP request headers");
-    }
-    Set<String> seen = new HashSet<>();
-    for (String name : headers.keySet()) {
-      String lower = name.toLowerCase(Locale.ROOT);
-      if (!seen.add(lower)) {
-        throw new IOException("Duplicate IDE HTTP request header");
-      }
-      if ("cookie".equals(lower)) {
-        List<String> values = headers.get(name);
-        String prefix = IdeGatewayConstants.SESSION_COOKIE_NAME + "=";
-        if (values == null
-            || values.size() != 1
-            || values.getFirst() == null
-            || !values.getFirst().startsWith(prefix)
-            || values.getFirst().indexOf(';') >= 0) {
-          throw new IOException("Invalid IDE session cookie metadata");
-        }
-      } else if (IdeDataHeaderPolicy.isHopByHop(lower)
-          || DENIED_REQUEST_HEADERS.contains(lower)
-          || lower.startsWith("x-kk-cluster-")
-          || lower.startsWith("x-kk-origin-")
-          || lower.startsWith("x-forwarded-")
-          || lower.startsWith("sec-websocket-")) {
-        throw new IOException("Unsafe IDE HTTP request metadata header");
-      }
-      List<String> values = headers.get(name);
-      if (values == null || values.isEmpty()) {
-        throw new IOException("Missing IDE HTTP request header value");
-      }
-      for (String value : values) {
-        if (!IdeDataHeaderPolicy.isValidHeaderValue(value)) {
-          throw new IOException("Invalid IDE HTTP request header value");
-        }
-      }
-    }
+    IdeDataHeaderPolicy.validateMuxRequestHeaders(request.headers());
   }
 
   private static void writeHeaders(DataOutputStream out, Map<String, List<String>> headers)

@@ -157,7 +157,7 @@ public final class IdeBrowserSessionRegistry {
     String value = null;
     for (var cookie : cookies) {
       if (IdeGatewayConstants.SESSION_COOKIE_NAME.equals(cookie.getName())) {
-        if (value != null) {
+        if (value != null || !IdeDataHeaderPolicy.isValidSessionCookieValue(cookie.getValue())) {
           return null;
         }
         value = cookie.getValue();

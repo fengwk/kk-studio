@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -113,7 +112,13 @@ public final class IdeBrowserSessionHandler {
     }
     if (!chatSpaceAccess.canUseEnv(
         binding.userId(), environmentId.value(), binding.chatSpaceId())) {
-      sendAccessRevoked(request, response, environmentId, viewId, sessionToken(request), binding);
+      sendAccessRevoked(
+          request,
+          response,
+          environmentId,
+          viewId,
+          IdeBrowserSessionRegistry.sessionCookie(request),
+          binding);
       return;
     }
     String cookieValue;
@@ -170,8 +175,8 @@ public final class IdeBrowserSessionHandler {
     if (!allowSessionMethod(request, response)) {
       return;
     }
-    IdeBrowserSessionBinding binding =
-        sessions.provenSession(environmentId, viewId, BrowserProof.of(request));
+    BrowserProof proof = BrowserProof.of(request);
+    IdeBrowserSessionBinding binding = sessions.provenSession(environmentId, viewId, proof);
     if (binding == null) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
       return;
@@ -180,7 +185,7 @@ public final class IdeBrowserSessionHandler {
       response.setStatus(HttpServletResponse.SC_FORBIDDEN);
       return;
     }
-    String token = sessionToken(request);
+    String token = proof.cookie();
     ActiveSession active = sessions.inspect(token, environmentId, viewId.toString()).orElse(null);
     if (active == null || !active.binding().equals(binding)) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -299,20 +304,6 @@ public final class IdeBrowserSessionHandler {
         .filter(view -> view.bindingEpoch() == binding.bindingEpoch())
         .filter(view -> view.workspacePath().equals(binding.workspacePath()))
         .filter(view -> Objects.equals(view.chatSpaceId(), binding.chatSpaceId()));
-  }
-
-  private static String sessionToken(HttpServletRequest request) {
-    Cookie[] cookies = request.getCookies();
-    if (cookies == null) {
-      return null;
-    }
-    for (Cookie cookie : cookies) {
-      // 与 owner 转发使用同一个 Cookie 值。
-      if (IdeGatewayConstants.SESSION_COOKIE_NAME.equals(cookie.getName())) {
-        return cookie.getValue();
-      }
-    }
-    return null;
   }
 
   private static boolean allowSessionOrigin(
