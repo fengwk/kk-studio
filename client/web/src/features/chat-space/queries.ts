@@ -36,9 +36,9 @@ export function workspaceCapabilityQuery(spaceId: string, environmentId: string)
 export function threadWorkspaceQuery(spaceId: string, threadId: string) {
   return queryOptions({
     queryKey: chatSpaceKeys.threadWorkspace(spaceId, threadId),
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace', {
+    queryFn: dropDataOnRejection(signal => request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace', {
       path: { spaceId, threadId },
-    }, { signal }),
+    }, { signal })),
     enabled: Boolean(threadId),
     retry: false,
   })
