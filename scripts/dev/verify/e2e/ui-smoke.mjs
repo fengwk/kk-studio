@@ -303,10 +303,6 @@ class MockCompletionsServer {
   }
 }
 
-async function getSpaceTree(apiCtx, spaceId) {
-  return getSpaceTree(apiCtx, spaceId)
-}
-
 /** Run cleanup steps after a UI case: report every failure without replacing a body failure. */
 export async function runWithCleanup(body, cleanupSteps, resultsOnly = false) {
   let bodyError = null
