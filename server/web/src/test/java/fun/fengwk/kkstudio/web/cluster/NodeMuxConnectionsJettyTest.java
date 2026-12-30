@@ -214,9 +214,9 @@ class NodeMuxConnectionsJettyTest {
   @Test
   @Timeout(35)
   void typedIdeOwnerOpenTraversesRealNodeRpc() throws Exception {
-    EnvironmentId environment = EnvironmentId.parse("33333333-3333-4333-8333-333333333333");
+    EnvironmentId environment = EnvironmentId.parse("9007199254740993");
     UUID daemonId = UUID.fromString("44444444-4444-4444-8444-444444444444");
-    UUID userId = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    Long userId = 9007199254741210L;
     UUID browserSessionId = UUID.fromString("66666666-6666-4666-8666-666666666666");
     UUID eventNodeId = UUID.fromString("77777777-7777-4777-8777-777777777777");
     UUID connectionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
@@ -623,11 +623,11 @@ class NodeMuxConnectionsJettyTest {
   @Test
   @Timeout(20)
   void daemonGrantProceduresReachTheRemoteOwnerOverTypedNodeRpc() throws Exception {
-    UUID environmentId = UUID.fromString("33333333-3333-4333-8333-333333333333");
-    UUID userId = UUID.fromString("44444444-4444-4444-8444-444444444444");
-    UUID sessionId = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    Long environmentId = 9007199254740993L;
+    Long userId = 9007199254741211L;
+    Long sessionId = 9007199254741210L;
     UUID holderId = UUID.fromString("66666666-6666-4666-8666-666666666666");
-    UUID operationId = UUID.fromString("77777777-7777-4777-8777-777777777777");
+    Long operationId = 9007199254741212L;
     String daemonInstanceId = "88888888-8888-4888-8888-888888888888";
     byte[] subjectKey = new byte[32];
     byte[] params = new byte[] {1, 2, 3, 4};
@@ -1315,13 +1315,13 @@ class NodeMuxConnectionsJettyTest {
           EnvironmentId environmentId,
           UUID viewId,
           UUID claimId,
-          UUID userId) {
+          Long userId) {
         return true;
       }
 
       @Override
       public Optional<Proofs> activeBoundProofs(
-          UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
+          UUID eventNodeId, UUID connectionId, UUID browserSessionId, Long userId) {
         return Optional.empty();
       }
     };

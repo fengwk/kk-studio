@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -48,8 +49,7 @@ import java.util.UUID;
  */
 class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final String PASSWORD = "two-user-password";
   private static final UUID VIEW_A = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID VIEW_B = UUID.fromString("33333333-3333-4333-8333-333333333333");
@@ -74,7 +74,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
     IdeViewSnapshotStore snapshots = new IdeViewSnapshotStore(environmentId -> Optional.of(DAEMON));
     createEnvironment(ENV.value(), first.userId());
-    UUID spaceId = spaces.create(first.userId(), "IDE sharing").id();
+    Long spaceId = spaces.create(first.userId(), "IDE sharing").id();
     snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A, null), view(VIEW_B, spaceId)));
     spaces.putMember(first.userId(), spaceId, second.userId(), Role.MEMBER);
     shares.share(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
@@ -119,20 +119,21 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
   void sourceGateUsesPersistedChatSpaceMembership() {
     StudioPrincipal first = authenticate("ide-source-owner-a");
     StudioPrincipal second = authenticate("ide-source-owner-b");
-    UUID sessionId = UUID.randomUUID();
+    Long sessionId = nextId();
     String title = "IDE ownership source";
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
     var space = spaces.create(first.userId(), title);
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into chat_space_session (workspace_mode, space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',?, ?, 0, ?, '/work', ?)
+        insert into chat_space_session (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
         """,
+        space.id(),
         space.id(),
         sessionId,
         environmentId,
@@ -145,7 +146,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     assertFalse(chatSpaceAccess.canUseEnv(second.userId(), environmentId, space.id()));
   }
 
-  private void createEnvironment(UUID id, UUID owner) {
+  private void createEnvironment(Long id, Long owner) {
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'test', '{}'::jsonb)",
         id,
@@ -158,7 +159,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     return accounts.authenticate(token).orElseThrow();
   }
 
-  private static IdeViewSnapshotStore.View view(UUID viewId, UUID spaceId) {
+  private static IdeViewSnapshotStore.View view(UUID viewId, Long spaceId) {
     return new IdeViewSnapshotStore.View(
         viewId,
         UUID.randomUUID(),
@@ -181,7 +182,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       String studioSessionToken,
       UUID viewId,
       String workspacePath,
-      UUID spaceId)
+      Long spaceId)
       throws IOException {
     String ticket =
         tickets.issue(

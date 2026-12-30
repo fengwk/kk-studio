@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -80,8 +81,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   private Cookie alice;
   private Cookie bob;
   private Cookie studioAdmin;
-  private UUID aliceId;
-  private UUID bobId;
+  private Long aliceId;
+  private Long bobId;
 
   @BeforeEach
   void setUp() {
@@ -100,7 +101,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void defaultSpaceMembershipDirectoryVersionsAndStudioAdminBoundary() throws Exception {
+  void defaultSpaceMembershipDirectoryAndStudioAdminBoundary() throws Exception {
     JsonNode defaultSpace =
         json(mvc.perform(get(BASE).cookie(alice)).andExpect(status().isOk()).andReturn());
     assertEquals(1, defaultSpace.size());
@@ -163,10 +164,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals("chat-alice", aliceUsername);
 
     mvc.perform(
-            write(
-                post(BASE + "/" + spaceId + "/groups"),
-                alice,
-                "{\"name\":\"Private group\",\"expectedTreeVersion\":\"0\"}"))
+            write(post(BASE + "/" + spaceId + "/groups"), alice, "{\"name\":\"Private group\"}"))
         .andExpect(status().isOk());
     String tree = BASE + "/" + spaceId + "/tree";
     mvc.perform(get(tree).cookie(administrator)).andExpect(status().isNotFound());
@@ -193,7 +191,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void deletionRequiresConfirmationOfTheDisplayedAgentIdsAndReturnsNoContent() throws Exception {
-    UUID skill = selectedSkill(aliceId, "review");
+    Long skill = selectedSkill(aliceId, "review");
     String path = "/api/platform/skill-repositories";
     JsonNode repository =
         json(mvc.perform(get(path).cookie(alice)).andExpect(status().isOk()).andReturn()).get(0);
@@ -227,7 +225,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1L,
         jdbc.queryForObject(
-            "select version from agent where id=?", Long.class, UUID.fromString(agentId)));
+            "select version from agent where id=?", Long.class, Long.valueOf(agentId)));
     mvc.perform(get(path).cookie(alice))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(0));
@@ -238,7 +236,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     var spaces = context.getBean(ChatSpaceService.class);
     var uploads = context.getBean(TempRelayAuthorization.class);
     var space = spaces.create(aliceId, "Files");
-    UUID env = environment(aliceId, "archive-files");
+    Long env = environment(aliceId, "archive-files");
     var daemon =
         new RelayTypes.Daemon(
             env, UUID.randomUUID(), UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
@@ -285,7 +283,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         aliceId, space.id(), daemon, "/workspace", null, null, binding, UUID.randomUUID());
   }
 
-  private Publication publication(UUID env) {
+  private Publication publication(Long env) {
     UUID entry = UUID.randomUUID();
     return new Publication(
         UUID.randomUUID(),
@@ -304,9 +302,9 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     var spaces = context.getBean(ChatSpaceService.class);
     var shares = context.getBean(ChatSpaceShares.class);
     var space = spaces.create(aliceId, "Skill sharing").id();
-    UUID env = environment(aliceId, "skill-env");
-    UUID own = selectedSkill(aliceId, "review");
-    UUID shared = selectedSkill(bobId, "review");
+    Long env = environment(aliceId, "skill-env");
+    Long own = selectedSkill(aliceId, "review");
+    Long shared = selectedSkill(bobId, "review");
     SkillTestData.insertSkill(JdbcClient.create(jdbc), aliceId, "unused");
     assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
     spaces.putMember(aliceId, space, bobId, Role.MEMBER);
@@ -336,8 +334,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(List.of(), plans.allowed(env));
   }
 
-  private UUID selectedSkill(UUID owner, String name) {
-    UUID skill = SkillTestData.insertSkill(JdbcClient.create(jdbc), owner, name);
+  private Long selectedSkill(Long owner, String name) {
+    Long skill = SkillTestData.insertSkill(JdbcClient.create(jdbc), owner, name);
     jdbc.update(
         "insert into agent_skill(owner_user_id,agent_id,skill_id,position) values(?,?,?,0)",
         owner,
@@ -349,9 +347,9 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Test
   void environmentSharingAcceptsOnlyAnOwnedAsset() throws Exception {
     String aliceSpace = createSpace(alice, "Alice's space");
-    UUID aliceEnvironment = environment(aliceId, "alice-env");
-    UUID privateEnvironment = environment(aliceId, "alice-private-env");
-    UUID bobEnvironment = environment(bobId, "bob-env");
+    Long aliceEnvironment = environment(aliceId, "alice-env");
+    Long privateEnvironment = environment(aliceId, "alice-private-env");
+    Long bobEnvironment = environment(bobId, "bob-env");
     mvc.perform(
             write(
                 put(BASE + "/" + aliceSpace + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
@@ -389,8 +387,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Test
   void ownerAndSharedSpaceUseTheSameFreshnessProjection() throws Exception {
     String aliceSpace = createSpace(alice, "Environment status space");
-    UUID readyEnvironment = environment(aliceId, "fresh-env");
-    UUID expiredEnvironment = environment(aliceId, "expired-env");
+    Long readyEnvironment = environment(aliceId, "fresh-env");
+    Long expiredEnvironment = environment(aliceId, "expired-env");
     Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
     Instant freshHeartbeat = now.minusSeconds(1);
     Instant validLease = now.plusSeconds(60);
@@ -454,7 +452,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         "~/.agents/AGENTS.md",
         created.path("daemonConfig").path("builtinAgentsMdPaths").path(0).asText());
-    UUID environmentId = UUID.fromString(created.get("id").asText());
+    Long environmentId = Long.valueOf(created.get("id").asText());
     mvc.perform(
             write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
         .andExpect(status().isOk());
@@ -587,7 +585,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(
             write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
         .andExpect(status().isOk());
-    UUID disabledOwnerId = accounts.create("chat-disabled", "password-123", StudioRole.USER).id();
+    Long disabledOwnerId = accounts.create("chat-disabled", "password-123", StudioRole.USER).id();
     Cookie disabledOwner = cookie(accounts.login("chat-disabled", "password-123").token());
     mvc.perform(
             write(
@@ -595,7 +593,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                 alice,
                 "{\"role\":\"MEMBER\"}"))
         .andExpect(status().isOk());
-    UUID disabledOwnerAgent = UUID.randomUUID();
+    Long disabledOwnerAgent = nextId();
     directoryAgent(disabledOwnerAgent, disabledOwnerId, "disabled-owner-agent", "disabled");
     mvc.perform(
             write(put(BASE + "/" + spaceId + "/agents/" + disabledOwnerAgent), disabledOwner, ""))
@@ -603,11 +601,11 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     jdbc.update(
         "update studio_user set disabled_at = current_timestamp where id = ?", disabledOwnerId);
 
-    UUID aliceAgent = UUID.fromString("80000000-0000-0000-0000-000000000001");
-    UUID bobAgent = UUID.fromString("00000000-0000-0000-0000-000000000002");
-    UUID bobOwnedAgent = UUID.fromString("00000000-0000-0000-0000-000000000003");
-    UUID archivedAgent = UUID.randomUUID();
-    UUID privateAgent = UUID.randomUUID();
+    Long aliceAgent = 9007199254740993L;
+    Long bobAgent = 9007199254740992L;
+    Long bobOwnedAgent = 3L;
+    Long archivedAgent = nextId();
+    Long privateAgent = nextId();
     directoryAgent(aliceAgent, aliceId, "same-name", "shared description");
     directoryAgent(bobAgent, bobId, "same-name", "bob description");
     directoryAgent(bobOwnedAgent, bobId, "z-private", "private bob description");
@@ -630,6 +628,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                 .andExpect(status().isOk())
                 .andReturn());
     assertEquals(3, directory.size());
+    assertTrue(directory.get(0).get("id").isString());
+    assertTrue(directory.get(1).get("id").isString());
     assertDirectoryAgent(directory.get(0), bobAgent, bobId, true, "same-name", "bob description");
     assertDirectoryAgent(
         directory.get(1), aliceAgent, aliceId, true, "same-name", "shared description");
@@ -644,7 +644,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void offlineEnvironmentCanBeDeletedDirectlyWithExpectedVersion() throws Exception {
-    UUID environmentId = environment(aliceId, "lifecycle-env");
+    Long environmentId = environment(aliceId, "lifecycle-env");
     String deletePath = "/api/platform/environments/" + environmentId;
 
     mvc.perform(
@@ -670,15 +670,15 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   void environmentDeletePausesScheduleDeletesWorkSoftDeletesRowAndPreservesRunHistory()
       throws Exception {
     String spaceId = createSpace(alice, "Archive space");
-    UUID environmentId = environment(aliceId, "archive-env");
-    UUID agentId = agent(aliceId, "archive-agent");
-    UUID scheduleId = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
+    Long environmentId = environment(aliceId, "archive-env");
+    Long agentId = agent(aliceId, "archive-agent");
+    Long scheduleId = nextId();
+    Long runId = nextId();
     jdbc.update(
         "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,workspace_mode,cwd) "
             + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,'NEW_SESSION',?,?,'EXISTING','/')",
         scheduleId,
-        UUID.fromString(spaceId),
+        Long.valueOf(spaceId),
         "Archive schedule",
         aliceId,
         agentId,
@@ -743,7 +743,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         jdbc.queryForObject(
             "select count(*) from chat_space_environment where space_id=? and environment_id=?",
             Integer.class,
-            UUID.fromString(spaceId),
+            Long.valueOf(spaceId),
             environmentId));
     assertTrue(
         jdbc.queryForObject(
@@ -772,15 +772,15 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(
             write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
         .andExpect(status().isOk());
-    UUID environmentId = environment(aliceId, "disable-env");
-    UUID agentId = agent(aliceId, "disable-agent");
-    UUID scheduleId = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
+    Long environmentId = environment(aliceId, "disable-env");
+    Long agentId = agent(aliceId, "disable-agent");
+    Long scheduleId = nextId();
+    Long runId = nextId();
     jdbc.update(
         "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,workspace_mode,cwd) "
             + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,'NEW_SESSION',?,?,'EXISTING','/')",
         scheduleId,
-        UUID.fromString(spaceId),
+        Long.valueOf(spaceId),
         "Disable schedule",
         aliceId,
         agentId,
@@ -864,7 +864,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   void forkEndpointRejectsNonCanonicalIdempotencyKeyHeader() throws Exception {
     String spaceId = createSpace(alice, "Fork header space");
     String uppercaseKey = UUID.randomUUID().toString().toUpperCase();
-    String id = UUID.randomUUID().toString();
+    String id = nextId().toString();
     String body =
         """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s","title":"Fork","environmentId":"%s","workspaceMode":"EXISTING","cwd":"/tmp"}
@@ -885,8 +885,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         .asText();
   }
 
-  private UUID environment(UUID owner, String name) {
-    UUID id = UUID.randomUUID();
+  private Long environment(Long owner, String name) {
+    Long id = nextId();
     jdbc.update(
         """
         insert into environment(id,owner_user_id,name,config)
@@ -898,7 +898,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     return id;
   }
 
-  private void environmentConnection(UUID environmentId, Instant lastSeenAt, Instant leaseUntil) {
+  private void environmentConnection(Long environmentId, Instant lastSeenAt, Instant leaseUntil) {
     String metadata =
         new DaemonReadyMetadataCodec()
             .encode(
@@ -928,7 +928,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         Timestamp.from(leaseUntil));
   }
 
-  private static JsonNode environmentById(JsonNode environments, UUID environmentId) {
+  private static JsonNode environmentById(JsonNode environments, Long environmentId) {
     for (JsonNode environment : environments) {
       if (environmentId.toString().equals(environment.path("id").asText())) {
         return environment;
@@ -939,8 +939,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
   private static void assertDirectoryAgent(
       JsonNode projection,
-      UUID id,
-      UUID ownerId,
+      Long id,
+      Long ownerId,
       boolean sharedInSpace,
       String name,
       String description) {
@@ -958,7 +958,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertFalse(projection.has("config"));
   }
 
-  private void directoryAgent(UUID id, UUID owner, String name, String description) {
+  private void directoryAgent(Long id, Long owner, String name, String description) {
     jdbc.update(
         "insert into environment(id,owner_user_id,name,config) values(?,?,?,'{}'::jsonb)",
         id,
@@ -973,8 +973,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         id);
   }
 
-  private UUID agent(UUID owner, String name) {
-    UUID id = UUID.randomUUID();
+  private Long agent(Long owner, String name) {
+    Long id = nextId();
     jdbc.update(
         "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values (?,?,?,'local',?,'claude')",
         id,

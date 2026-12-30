@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.environment;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -46,9 +47,8 @@ import java.util.UUID;
 /** Environment runtime/update-daemon 公开契约：只经 READY owner 读取或执行，缺少路由即 unavailable。 */
 class EnvironmentRuntimeControllerTest {
 
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private static final Long ENV_ID = 9007199254741214L;
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(nextId(), StudioRole.USER);
   private EnvironmentAccessQuery access;
   private EnvironmentUpdateService environmentUpdateService;
   private EnvironmentOwnerRoutes clusterNodeRegistry;
@@ -162,7 +162,7 @@ class EnvironmentRuntimeControllerTest {
   /** Even a Studio administrator cannot read or update another user's Environment. */
   @Test
   void deniesCrossOwnerDiagnosticsAndUpdate() throws Exception {
-    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN);
+    StudioPrincipal admin = new StudioPrincipal(nextId(), StudioRole.ADMIN);
     mockMvc
         .perform(
             get("/api/platform/environments/" + ENV_ID + "/runtime")

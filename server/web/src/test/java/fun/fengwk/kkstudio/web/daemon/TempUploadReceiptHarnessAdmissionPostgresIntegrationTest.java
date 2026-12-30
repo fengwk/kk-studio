@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.daemon;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -57,6 +58,7 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import java.io.ByteArrayInputStream;
@@ -81,11 +83,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
       UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   private static final String CWD = "/work/chat";
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
-          BuiltinExecution.of(
-              UUID.nameUUIDFromBytes("acceptance-stub".getBytes(StandardCharsets.UTF_8)),
-              "default"));
+      new BranchSettings(2L, BuiltinExecution.of(11L, "default"));
 
   @Autowired private HarnessCommandAcceptanceOrchestrator acceptance;
   @Autowired private HarnessTurnAuthorization authorization;
@@ -102,15 +100,15 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   @Test
   void openingTurnCreationConsumesCreationBoundTempReceipt() {
     var scope = scope();
-    UUID actor = scope.actor();
-    UUID space = scope.space();
-    UUID environment = scope.environment();
-    UUID session = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
-    UUID receiptId = register(creationReceiptBinding(actor, space, CREATE_KEY, environment));
-    UUID agentId =
+    Long actor = scope.actor();
+    Long space = scope.space();
+    Long environment = scope.environment();
+    Long session = nextId();
+    Long thread = nextId();
+    Long receiptId = register(creationReceiptBinding(actor, space, CREATE_KEY, environment));
+    Long agentId =
         jdbc.queryForObject(
-            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+            "select id from agent where owner_user_id = ? and name = ?", Long.class, actor, AGENT);
     var agent = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var message =
         new AgentMessage(
@@ -184,12 +182,14 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         assertInstanceOf(UserMessageCommandPayload.class, queued.getFirst().payload())
             .message()
             .contents();
+    UUID managedEntry =
+        receiptRepository.find(receiptId).orElseThrow().registration().managedEntryId();
     assertEquals(
         List.of(
             new TempFileMessageContent(
                 receiptId,
                 "notes.txt",
-                ".kk-studio/temp/" + environment + "/" + receiptId + "/notes.txt"),
+                ".kk-studio/temp/" + environment + "/" + managedEntry + "/notes.txt"),
             new TextMessageContent("Read the attached note")),
         durableContents);
 
@@ -209,7 +209,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertEquals(queued, store.transaction(tx -> tx.commands().listQueued(thread)));
   }
 
-  private OffsetDateTime receiptConsumedAt(UUID receiptId) {
+  private OffsetDateTime receiptConsumedAt(Long receiptId) {
     return jdbc.queryForObject(
         "select consumed_at from temp_upload where id = ?", OffsetDateTime.class, receiptId);
   }
@@ -218,24 +218,25 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   void startAndConcurrentAppendsConsumeOnlyAuthorizedReceiptsAndReplay() throws Exception {
     var scope = scope();
     var root = seedThreadBaseline(store);
-    UUID actor = scope.actor();
+    Long actor = scope.actor();
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
         scope.space(),
         actor);
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values ('EXISTING',?,0,?,?,?,?)
+        insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)
         """,
+        scope.space(),
         scope.space(),
         root.sessionId(),
         actor,
         scope.environment(),
         CWD);
-    UUID agentId =
+    Long agentId =
         jdbc.queryForObject(
-            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+            "select id from agent where owner_user_id = ? and name = ?", Long.class, actor, AGENT);
     var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var writes = new TransactionTemplate(transactionManager);
     var binding =
@@ -247,7 +248,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             null,
             scope.environment(),
             CWD);
-    UUID invalid =
+    Long invalid =
         register(
             new Binding(
                 actor,
@@ -271,7 +272,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                         invalid))
             .reason());
     assertFalse(receiptRepository.find(invalid).orElseThrow().consumed());
-    UUID openingReceipt = register(binding);
+    Long openingReceipt = register(binding);
     UUID openingKey = UUID.randomUUID();
     TurnReceipt opened =
         start(writes, root.threadId(), root.rootEntryId(), snapshot, openingKey, openingReceipt);
@@ -280,7 +281,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         opened,
         start(writes, root.threadId(), root.rootEntryId(), snapshot, openingKey, openingReceipt));
 
-    UUID appendReceipt = register(binding);
+    Long appendReceipt = register(binding);
     var target = runtime.findActiveTurn(root.threadId()).orElseThrow();
     var first =
         new TurnCommand.Append(
@@ -315,13 +316,13 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   void sameCwdBranchesRejectSwappedReceiptsAndBranchCreationUsesPrebindingKey() {
     var scope = scope();
     var root = seedThreadBaseline(store);
-    UUID actor = scope.actor();
+    Long actor = scope.actor();
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
         scope.space(),
         actor);
     insertPlacement(scope, root.sessionId());
-    UUID branchThread = UUID.randomUUID();
+    Long branchThread = nextId();
     jdbc.update(
         "insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version) values (?,?,null,?,?,?,?,'USER','RUNNABLE',1,0)",
         branchThread,
@@ -330,9 +331,9 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         "b".repeat(64),
         "same-cwd-branch",
         branchThread);
-    UUID agentId =
+    Long agentId =
         jdbc.queryForObject(
-            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+            "select id from agent where owner_user_id = ? and name = ?", Long.class, actor, AGENT);
     var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var writes = new TransactionTemplate(transactionManager);
 
@@ -345,7 +346,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             null,
             scope.environment(),
             CWD);
-    UUID receiptA = register(branchABinding);
+    Long receiptA = register(branchABinding);
     assertEquals(
         "TEMP_RECEIPT_BINDING_MISMATCH",
         assertThrows(
@@ -368,21 +369,22 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         receiptRepository.find(receiptA).orElseThrow().registration().binding().targetThreadId());
 
     UUID branchKey = UUID.randomUUID();
-    UUID branchReceipt =
+    Long branchReceipt =
         register(creationReceiptBinding(actor, scope.space(), branchKey, scope.environment()));
     var branchSource = seedThreadBaseline(store);
-    UUID managedSession = branchSource.sessionId();
+    Long managedSession = branchSource.sessionId();
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id)
-        values ('MANAGED',?,1,?,?,?)
+        insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id)
+        values ('MANAGED',(select id from chat_space_group where kind='ROOT' and space_id=?),?,1,?,?,?)
         """,
+        scope.space(),
         scope.space(),
         managedSession,
         actor,
         scope.environment());
     insertManagedWorkspace(managedSession, branchSource.threadId(), CWD);
-    UUID branchTurnEnd = UUID.randomUUID();
+    Long branchTurnEnd = nextId();
     seedClosedTurn(
         scope,
         branchSource.sessionId(),
@@ -390,7 +392,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         branchSource.rootEntryId(),
         branchTurnEnd,
         snapshot);
-    UUID createdThread = UUID.randomUUID();
+    Long createdThread = nextId();
     var message = message(branchReceipt);
     var opening =
         new OpeningTurn(
@@ -432,7 +434,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertArchiveAndReplay(scope, root.sessionId(), receiptA);
   }
 
-  private void assertArchiveDirectoryDenied(Scope scope, UUID session, UUID receipt) {
+  private void assertArchiveDirectoryDenied(Scope scope, Long session, Long receipt) {
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
@@ -442,7 +444,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertNull(archives.find(scope.actor(), scope.space(), session, receipt));
   }
 
-  private void assertArchiveAndReplay(Scope scope, UUID session, UUID receipt) {
+  private void assertArchiveAndReplay(Scope scope, Long session, Long receipt) {
     var source = receiptRepository.find(receipt).orElseThrow().registration().reference();
     when(stager.stage(scope.actor(), scope.space(), receipt, source))
         .thenAnswer(
@@ -453,7 +455,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                     source.sizeBytes(),
                     source.sha256(),
                     new ByteArrayInputStream(TEMP_BYTES)));
-    UUID blob = archives.archive(scope.actor(), scope.space(), session, receipt);
+    Long blob = archives.archive(scope.actor(), scope.space(), session, receipt);
     assertNotNull(blob);
     jdbc.update("delete from temp_upload where id=?", receipt);
     assertEquals(blob, archives.find(scope.actor(), scope.space(), session, receipt));
@@ -461,7 +463,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     verify(stager).stage(scope.actor(), scope.space(), receipt, source);
   }
 
-  private void insertManagedWorkspace(UUID session, UUID thread, String cwd) {
+  private void insertManagedWorkspace(Long session, Long thread, String cwd) {
     jdbc.update(
         "insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit) values (?,?,?,?)",
         session,
@@ -472,17 +474,17 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void seedClosedTurn(
       Scope scope,
-      UUID sessionId,
-      UUID threadId,
-      UUID rootEntryId,
-      UUID turnEndId,
+      Long sessionId,
+      Long threadId,
+      Long rootEntryId,
+      Long turnEndId,
       TurnIdentity.AgentRef agent) {
     store.transaction(
         tx -> {
           var now = tx.now();
-          UUID start = UUID.randomUUID();
-          UUID user = UUID.randomUUID();
-          UUID answer = UUID.randomUUID();
+          Long start = nextId();
+          Long user = nextId();
+          Long answer = nextId();
           var identity =
               new TurnIdentity(
                   start,
@@ -525,11 +527,11 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private TurnReceipt start(
       TransactionTemplate writes,
-      UUID thread,
-      UUID head,
+      Long thread,
+      Long head,
       TurnIdentity.AgentRef snapshot,
       UUID key,
-      UUID receipt) {
+      Long receipt) {
     return writes.execute(
         status -> {
           var grant = authorization.lockStart(snapshot.ownerId(), thread, snapshot.agentId());
@@ -574,13 +576,14 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         });
   }
 
-  private static AgentMessage message(UUID receipt) {
+  private static AgentMessage message(Long receipt) {
     return new AgentMessage(AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt)));
   }
 
-  private void insertPlacement(Scope scope, UUID session) {
+  private void insertPlacement(Scope scope, Long session) {
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,(select coalesce(max(position)+1,0) from chat_space_session where space_id=?),?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,(select coalesce(max(position)+1,0) from chat_space_session where space_id=?),?,?,?,?)",
+        scope.space(),
         scope.space(),
         scope.space(),
         session,
@@ -590,7 +593,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   }
 
   private static Binding creationReceiptBinding(
-      UUID actor, UUID space, UUID createKey, UUID environment) {
+      Long actor, Long space, UUID createKey, Long environment) {
     return new Binding(
         actor,
         space,
@@ -601,7 +604,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         CWD);
   }
 
-  private UUID register(Binding binding) {
+  private Long register(Binding binding) {
     return receipts.register(
         new Registration(
             binding,
@@ -613,17 +616,18 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             Instant.now().plus(Duration.ofHours(1))));
   }
 
-  private record Scope(UUID actor, UUID space, UUID environment) {}
+  private record Scope(Long actor, Long space, Long environment) {}
 
   private Scope scope() {
-    UUID actor =
+    Long actor =
         jdbc.queryForObject(
             "select id from studio_user where username = ?",
-            UUID.class,
+            Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long space = nextId();
+    Long environment = nextId();
     jdbc.update("insert into chat_space(id, title) values (?, 'Temp send')", space);
+    WebTestIds.groups(jdbc, space);
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         environment,

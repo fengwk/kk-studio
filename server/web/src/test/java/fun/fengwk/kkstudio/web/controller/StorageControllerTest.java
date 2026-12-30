@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,7 +40,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.UUID;
 
 /**
  * {@code StorageController} 端到端测试（真实 PostgreSQL + 内存 S3 假件）。
@@ -109,8 +109,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     assertEquals(
         "checksummedCreateOnly", record.kind(), "reserve must sign a checksummed create-only PUT");
     assertEquals(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(readJsonString(body, "$.id"))),
-        record.key());
+        StorageObjectKeys.uploadOriginal(Long.valueOf(readJsonString(body, "$.id"))), record.key());
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
   }
 
@@ -120,7 +119,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     String uploadId = reserveUpload("hello.txt", "text/plain", content.length, sha256Hex(content));
 
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)), content, "text/plain");
+        StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId)), content, "text/plain");
 
     MvcResult completed =
         mockMvc
@@ -148,7 +147,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
         jdbc.queryForObject("select ref_count from storage_blob", Long.class),
         "last upload reference must be released in the delete transaction");
     assertTrue(
-        s3Storage.hasObject(StorageObjectKeys.blobOriginal(UUID.fromString(blobId))),
+        s3Storage.hasObject(StorageObjectKeys.blobOriginal(Long.valueOf(blobId))),
         "HTTP delete must not perform physical S3 cleanup on the request thread");
 
     assertEquals(1, storageUploadService.expireOnce());
@@ -156,7 +155,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_upload", Integer.class));
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.blobOriginal(UUID.fromString(blobId))),
+        s3Storage.hasObject(StorageObjectKeys.blobOriginal(Long.valueOf(blobId))),
         "maintenance must delete the original object after finalizing the upload row");
 
     mockMvc
@@ -172,7 +171,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     String firstUploadId =
         reserveUpload("a.bin", "application/octet-stream", content.length, sha256Hex(content));
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(firstUploadId)),
+        StorageObjectKeys.uploadOriginal(Long.valueOf(firstUploadId)),
         content,
         "application/octet-stream");
     mockMvc
@@ -243,7 +242,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     byte[] declared = new byte[] {1, 2, 3};
     String uploadId = reserveUpload("bad.bin", "application/octet-stream", 3, sha256Hex(declared));
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)),
+        StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId)),
         new byte[] {9, 9, 9},
         "application/octet-stream");
 
@@ -259,7 +258,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ? and blob_id is null",
             Integer.class,
-            UUID.fromString(uploadId)),
+            Long.valueOf(uploadId)),
         "mismatch must keep the upload PENDING for retry");
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
   }
@@ -269,7 +268,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     byte[] content = "abc".getBytes(StandardCharsets.UTF_8);
     String uploadId = reserveUpload("size.bin", "application/octet-stream", 5, sha256Hex(content));
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)),
+        StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId)),
         content,
         "application/octet-stream");
 
@@ -302,15 +301,15 @@ public class StorageControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.code").value("validation"));
 
     mockMvc
-        .perform(post("/api/platform/storage/uploads/" + UUID.randomUUID() + "/complete"))
+        .perform(post("/api/platform/storage/uploads/" + nextId() + "/complete"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("not_found"));
 
     mockMvc
-        .perform(post("/api/platform/storage/blobs/" + UUID.randomUUID() + "/download-url"))
+        .perform(post("/api/platform/storage/blobs/" + nextId() + "/download-url"))
         .andExpect(status().isNotFound());
     mockMvc
-        .perform(post("/api/platform/storage/blobs/" + UUID.randomUUID() + "/preview-url"))
+        .perform(post("/api/platform/storage/blobs/" + nextId() + "/preview-url"))
         .andExpect(status().isNotFound());
   }
 
@@ -320,7 +319,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     String uploadId =
         reserveUpload("abort.bin", "application/octet-stream", 1, sha256Hex(new byte[] {1}));
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)),
+        StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId)),
         new byte[] {1},
         "application/octet-stream");
 
@@ -329,7 +328,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
         .andExpect(status().isNoContent());
 
     assertTrue(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId))),
         "HTTP delete must not remove the temp object on the request thread");
     assertEquals(
         1,
@@ -340,7 +339,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
 
     assertEquals(1, storageUploadService.expireOnce());
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId))),
         "maintenance must remove the temp object before finalizing the row");
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_upload", Integer.class));
   }

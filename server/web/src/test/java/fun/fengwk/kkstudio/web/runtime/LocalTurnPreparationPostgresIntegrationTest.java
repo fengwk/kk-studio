@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.when;
 
@@ -24,12 +25,12 @@ import java.util.UUID;
 class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestSupport {
   @Test
   void activeLocalAgentDeletePreservesQueuedHttpOpeningUntilArchive() throws Exception {
-    UUID actor = fixtureActor();
-    UUID environment = UUID.randomUUID();
+    Long actor = fixtureActor();
+    Long environment = nextId();
     UUID daemonId = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID agent = createLocalAgent(actor, environment);
+    Long space = nextId();
+    Long agent = createLocalAgent(actor, environment);
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
@@ -37,7 +38,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
 
     String username = "local-archive-member";
     String password = "test-password";
-    UUID member = accounts.create(username, password, StudioRole.USER).id();
+    Long member = accounts.create(username, password, StudioRole.USER).id();
     spaces.putMember(actor, space, member, Role.MEMBER);
     String cookie = StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
     var openRequest =
@@ -63,14 +64,14 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     assertEquals(200, createdResponse.statusCode(), createdResponse.body());
     ChatSpaceSessionCreatedDTO created =
         json.readValue(createdResponse.body(), ChatSpaceSessionCreatedDTO.class);
-    UUID threadId = created.threadId();
+    Long threadId = created.threadId();
     assertEquals(
         actor,
         jdbc.queryForObject(
             "select a.agent_owner_id from harness_thread_command c"
                 + " join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)"
                 + " where c.thread_id = ? and c.kind = 'USER_MESSAGE'",
-            UUID.class,
+            Long.class,
             threadId));
     assertEquals(
         1,

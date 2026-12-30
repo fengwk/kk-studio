@@ -9,18 +9,16 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Function;
 
 /** 生产 HTTP 策略解析：Provider 覆盖优先于系统名单，省略继承、空数组禁用。 */
@@ -30,8 +28,8 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
 
   @Test
   void providerOverrideTakesPriorityOverSystemList() {
-    policies.put(ref("p-override"), new ModelHttpErrorPolicy(List.of(500)));
-    ModelHttpErrorPolicy policy = policyFor("p-override");
+    policies.put("9007199254740992", new ModelHttpErrorPolicy(List.of(500)));
+    ModelHttpErrorPolicy policy = policyFunction().apply("9007199254740992");
 
     assertTrue(policy.allowsRetry(500));
     assertFalse(policy.allowsRetry(429));
@@ -39,8 +37,8 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
 
   @Test
   void missingOverrideInheritsSystemList() {
-    policies.put(ref("p-inherit"), null);
-    ModelHttpErrorPolicy policy = policyFor("p-inherit");
+    policies.put("9007199254740993", null);
+    ModelHttpErrorPolicy policy = policyFunction().apply("9007199254740993");
 
     assertTrue(policy.allowsRetry(429));
     assertFalse(policy.allowsRetry(500));
@@ -48,8 +46,8 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
 
   @Test
   void emptyOverrideDisablesHttpRetry() {
-    policies.put(ref("p-disable"), new ModelHttpErrorPolicy(List.of()));
-    ModelHttpErrorPolicy policy = policyFor("p-disable");
+    policies.put("9007199254740994", new ModelHttpErrorPolicy(List.of()));
+    ModelHttpErrorPolicy policy = policyFunction().apply("9007199254740994");
 
     assertFalse(policy.allowsRetry(429));
     assertFalse(policy.allowsRetry(500));
@@ -57,7 +55,7 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
 
   @Test
   void unknownProviderFallsBackToSystemList() {
-    assertTrue(policyFor("missing").allowsRetry(429));
+    assertTrue(policyFunction().apply("9007199254740995").allowsRetry(429));
   }
 
   /** live 路径绝不允许 null/blank 冻结身份；未知资产引用才按“继承系统名单”处理。 */
@@ -66,6 +64,7 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
     assertThrows(IllegalArgumentException.class, () -> policyFunction().apply(null));
     assertThrows(IllegalArgumentException.class, () -> policyFunction().apply("  "));
     assertThrows(IllegalArgumentException.class, () -> policyFunction().apply("owner:asset"));
+    assertThrows(IllegalArgumentException.class, () -> policyFunction().apply("01"));
   }
 
   /** 只读 Provider 仓库替身：只返回 HTTP 策略覆盖，不读取 Provider 凭据。 */
@@ -75,15 +74,10 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
         .thenAnswer(
             invocation -> {
               String ref = invocation.getArgument(0);
-              Uuids.parseCanonical(ref, "providerRef");
+              DecimalLongs.parsePositive(ref, "providerRef");
               return Optional.ofNullable(policies.get(ref));
             });
     return repository;
-  }
-
-  private ModelHttpErrorPolicy policyFor(String providerName) {
-    return policyFunction()
-        .apply(providerName == null || providerName.isBlank() ? providerName : ref(providerName));
   }
 
   private Function<String, ModelHttpErrorPolicy> policyFunction() {
@@ -112,9 +106,5 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
         SystemSettingsTestFixture.DEFAULT.storageMedia(),
         SystemSettingsTestFixture.DEFAULT.mux(),
         SystemSettingsTestFixture.DEFAULT.advanced());
-  }
-
-  private static String ref(String name) {
-    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
   }
 }

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
 import java.io.IOException;
@@ -37,7 +39,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /** Shared setup for PostgreSQL, a real Daemon and the Local Agent bridge. */
@@ -50,9 +51,9 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
   @Autowired ObjectMapper json;
   final HttpClient http = HttpClient.newHttpClient();
 
-  record Root(UUID thread, UUID head, UUID space, UUID session) {}
+  record Root(Long thread, Long head, Long space, Long session) {}
 
-  record LocalFixture(UUID environment, UUID actor, String token, String agent) {}
+  record LocalFixture(Long environment, Long actor, String token, String agent) {}
 
   @FunctionalInterface
   interface Check<T> {
@@ -65,11 +66,11 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
   }
 
   LocalFixture registerLocalFixture(String name) throws Exception {
-    UUID environment = UUID.randomUUID();
-    UUID actor =
+    Long environment = nextId();
+    Long actor =
         jdbc.queryForObject(
             "select id from studio_user where username = ?",
-            UUID.class,
+            Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
     jdbc.update(
@@ -94,14 +95,14 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
     return new LocalFixture(environment, actor, token, agent);
   }
 
-  Root place(UUID actor, UUID environment, Path cwd) {
-    UUID space = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
-    UUID head = UUID.randomUUID();
+  Root place(Long actor, Long environment, Path cwd) {
+    Long space = nextId();
+    Long session = nextId();
+    Long thread = nextId();
+    Long head = nextId();
     var settings =
         new BranchSettings(
-            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
+            2L,
             new ExecutionSelection(
                 "local", "{\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\"}"));
     store.transaction(
@@ -131,13 +132,15 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
           return null;
         });
     jdbc.update("insert into chat_space(id,title) values (?, 'Local fixture')", space);
+    WebTestIds.groups(jdbc, space);
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values ('EXISTING',?,0,?,?,?,?)
+        insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)
         """,
+        space,
         space,
         session,
         actor,
@@ -149,7 +152,7 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
   ProcessBuilder daemonBuilder(
       Path files,
       Path distribution,
-      UUID environment,
+      Long environment,
       String token,
       Path log,
       String homeName,
@@ -228,7 +231,7 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
   }
 
   // A READY lease precedes negotiation. Start only after the required capabilities are applied.
-  void awaitReady(Process daemon, UUID environment, Path log, String... capabilities)
+  void awaitReady(Process daemon, Long environment, Path log, String... capabilities)
       throws Exception {
     String required = json.writeValueAsString(capabilities);
     await(

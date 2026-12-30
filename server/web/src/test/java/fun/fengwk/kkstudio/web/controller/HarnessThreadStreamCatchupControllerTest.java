@@ -31,15 +31,12 @@ import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
-import java.util.UUID;
-
 /** 冻结的流式追帧 HTTP 契约：成功固定 202；请求形状严格 400；Thread 不存在 404；不匹配/过期 attempt 仍是 202 no-op。 */
 class HarnessThreadStreamCatchupControllerTest {
 
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 5L), StudioRole.USER);
-  private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID INVOCATION = new UUID(0L, 2L);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(5L, StudioRole.USER);
+  private static final Long THREAD = 1L;
+  private static final Long INVOCATION = 2L;
   private static final String THREAD_TEXT = THREAD.toString();
   private static final String INVOCATION_TEXT = INVOCATION.toString();
 

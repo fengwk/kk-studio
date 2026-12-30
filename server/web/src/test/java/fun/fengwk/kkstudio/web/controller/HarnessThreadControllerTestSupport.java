@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Thread API 端点族测试的公共装配：真实应用服务 + mocked Runtime/投影/交互，MockMvc 只挂统一错误 advice。
@@ -92,8 +91,8 @@ abstract class HarnessThreadControllerTestSupport {
                 driver -> Set.of("modelId", "variant", "model", "effort")));
     activeTurn = mock(TurnIdentity.class);
     when(activeTurn.controlId()).thenReturn(id(500));
-    when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));
-    when(runtime.requireThreadTurnIdentity(any(UUID.class), eq(id(500)))).thenReturn(activeTurn);
+    when(runtime.findActiveTurn(any(Long.class))).thenReturn(Optional.of(activeTurn));
+    when(runtime.requireThreadTurnIdentity(any(Long.class), eq(id(500)))).thenReturn(activeTurn);
     transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any()))
         .thenAnswer(call -> new SimpleTransactionStatus());
@@ -128,7 +127,7 @@ abstract class HarnessThreadControllerTestSupport {
             .build();
   }
 
-  protected static UUID id(long value) {
+  protected static Long id(long value) {
     return HarnessRuntimeTestFixtures.id(value);
   }
 

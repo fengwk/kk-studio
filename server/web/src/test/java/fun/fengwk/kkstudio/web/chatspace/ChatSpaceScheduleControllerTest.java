@@ -50,12 +50,11 @@ import java.util.List;
 import java.util.UUID;
 
 class ChatSpaceScheduleControllerTest {
-  private static final UUID ACTOR_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
-  private static final UUID SPACE_ID = UUID.fromString("20000000-0000-0000-0000-000000000002");
-  private static final UUID SCHEDULE_ID = UUID.fromString("30000000-0000-0000-0000-000000000003");
-  private static final UUID AGENT_ID = UUID.fromString("40000000-0000-0000-0000-000000000004");
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("70000000-0000-0000-0000-000000000007");
+  private static final Long ACTOR_ID = 9007199254741204L;
+  private static final Long SPACE_ID = 9007199254741205L;
+  private static final Long SCHEDULE_ID = 9007199254741206L;
+  private static final Long AGENT_ID = 9007199254741207L;
+  private static final Long ENVIRONMENT_ID = 9007199254741208L;
   private static final UUID KEY = UUID.fromString("50000000-0000-0000-0000-000000000005");
   private static final Instant DUE = Instant.parse("2030-01-01T09:00:00Z");
 
@@ -305,12 +304,6 @@ class ChatSpaceScheduleControllerTest {
 
   private static ChatSpaceScheduleRunDTO run() {
     return new ChatSpaceScheduleRunDTO(
-        UUID.fromString("60000000-0000-0000-0000-000000000006"),
-        DUE,
-        DUE,
-        ACTOR_ID,
-        ScheduleRunOutcome.SUBMITTED,
-        null,
-        null);
+        9007199254741209L, DUE, DUE, ACTOR_ID, ScheduleRunOutcome.SUBMITTED, null, null);
   }
 }

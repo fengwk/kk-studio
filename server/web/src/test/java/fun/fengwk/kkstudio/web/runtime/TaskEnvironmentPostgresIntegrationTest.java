@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,12 +69,9 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void sessionPlacementFiltersFrozenLocalSubagentsBeforeModelPlanning() {
-    UUID owner =
-        jdbc.queryForObject(
-            "select owner_user_id from agent where id=md5('kkstudio:agent:default-assistant')::uuid",
-            UUID.class);
-    UUID a = environment(owner, "A");
-    UUID b = environment(owner, "B");
+    Long owner = jdbc.queryForObject("select owner_user_id from agent where id=2", Long.class);
+    Long a = environment(owner, "A");
+    Long b = environment(owner, "B");
     var localA = agents.createAgent(owner, local("local-a", a));
     var localB = agents.createAgent(owner, local("local-b", b));
     var cloud = agents.createAgent(owner, builtin(owner, "cloud", List.of()));
@@ -87,7 +85,7 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     var space = chatSpaces.create(owner, "environment filter");
-    UUID thread =
+    Long thread =
         sessionCreation
             .create(
                 owner,
@@ -107,8 +105,7 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
+                        .claimNext(WorkTargetType.THREAD, nextId(), Duration.ofSeconds(30), null))
             .orElseThrow();
     assertEquals(thread, claim.target().id());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
@@ -126,8 +123,8 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
     assertFalse(subagents.contains(localB.getName()));
   }
 
-  private UUID environment(UUID owner, String name) {
-    UUID id = UUID.randomUUID();
+  private Long environment(Long owner, String name) {
+    Long id = nextId();
     jdbc.update(
         "insert into environment(id,owner_user_id,name,registration_token_hash,config) values (?,?,?,?,'{}'::jsonb)",
         id,
@@ -137,7 +134,7 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
     return id;
   }
 
-  private AgentCreateDTO local(String name, UUID environment) {
+  private AgentCreateDTO local(String name, Long environment) {
     var dto = new AgentCreateDTO();
     dto.setName(name);
     dto.setDriver("local");
@@ -146,14 +143,14 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
     return dto;
   }
 
-  private AgentCreateDTO builtin(UUID owner, String name, List<UUID> children) {
+  private AgentCreateDTO builtin(Long owner, String name, List<Long> children) {
     var dto = new AgentCreateDTO();
     dto.setName(name);
     dto.setDriver("builtin");
     dto.setDefaultModelId(
         jdbc.queryForObject(
             "select id from model where name='acceptance-stub' and owner_user_id=?",
-            UUID.class,
+            Long.class,
             owner));
     dto.setVariant("default");
     dto.setSubagentIds(children);

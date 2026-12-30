@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -113,8 +114,9 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @BeforeEach
   void freezeFixtureAgent() {
-    UUID agentId =
-        jdbc.queryForObject("select md5('kkstudio:agent:default-assistant')::uuid", UUID.class);
+    Long agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id=1 and name='default-assistant'", Long.class);
     frozenAgent =
         new TransactionTemplate(transactionManager)
             .execute(status -> agentSnapshots.resolve(agentId, null));
@@ -124,7 +126,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   @ValueSource(strings = {"SINGLE", "PAIR", "RUNNING", "COMPLETED", "NESTED", "RESUME", "TOOL"})
   void cancelsOnlyTheSelectedJobAndReplaysWithoutChangingHistory(String mode) throws Exception {
     boolean nested = mode.equals("NESTED") || mode.equals("TOOL");
-    UUID owner = frozenAgent.ownerId();
+    Long owner = frozenAgent.ownerId();
     if (nested) {
       var current = systemSettings.get();
       SystemSettingsUpdateDTO update = new SystemSettingsUpdateDTO();
@@ -192,13 +194,13 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
               return HostAgentContext.EMPTY;
             });
     var space = chatSpaces.create(owner, "async production task");
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
         environmentId,
         owner,
         "async-environment");
-    UUID parentId =
+    Long parentId =
         sessionCreation
             .create(
                 owner,
@@ -227,10 +229,10 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
                   : runtime.getThreadSnapshot(parentId).runtimeStatus()
                       == ThreadRuntimeStatus.WAITING,
           "parent reaches boundary");
-      UUID jobId =
+      Long jobId =
           jdbc.queryForObject(
               "select invocation_id from harness_thread_join where parent_thread_id = ? order by tool_call_id limit 1",
-              UUID.class,
+              Long.class,
               parentId);
       var job = requireJoin(store, jobId);
       if (mode.equals("NESTED")) {
@@ -243,12 +245,10 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       var identity = TurnControlCommands.identity(runtime, parentId);
       assertThrows(
           DomainException.class,
-          () ->
-              runtime.cancelJob(
-                  parentId, jobId.toString(), UUID.randomUUID(), identity.controlId()));
+          () -> runtime.cancelJob(parentId, jobId.toString(), nextId(), identity.controlId()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID()));
+          () -> runtime.cancelJob(parentId, jobId.toString(), owner, nextId()));
       assertThrows(
           DomainException.class,
           () ->
@@ -279,14 +279,13 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       }
       assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentId).executionControl());
       long version = threadState(job.childThreadId()).version();
-      UUID head = headEntryId(job.childThreadId());
-      runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID());
+      Long head = headEntryId(job.childThreadId());
+      runtime.cancelJob(parentId, jobId.toString(), owner, nextId());
       assertEquals(version, threadState(job.childThreadId()).version());
       assertEquals(head, headEntryId(job.childThreadId()));
       assertThrows(
           DomainException.class,
-          () ->
-              runtime.cancelJob(parentId, jobId.toString(), UUID.randomUUID(), UUID.randomUUID()));
+          () -> runtime.cancelJob(parentId, jobId.toString(), nextId(), nextId()));
       if (mode.equals("RUNNING")) {
         assertEquals(ThreadCommandState.QUEUED, resultCommands(parentId).getFirst().state());
         echoGateway.release("reply:" + rootPrompt);
@@ -317,13 +316,13 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
           },
           "the receipt is recorded before replay is compared");
       var parentBefore = threadState(parentId);
-      runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID());
+      runtime.cancelJob(parentId, jobId.toString(), owner, nextId());
       assertEquals(parentBefore, threadState(parentId));
       if (mode.equals("NESTED")) {
-        UUID leafId =
+        Long leafId =
             jdbc.queryForObject(
                 "select child_thread_id from harness_thread_join where parent_thread_id = ?",
-                UUID.class,
+                Long.class,
                 job.childThreadId());
         assertTrue(threadState(leafId).executionControl().isStopped());
       }
@@ -374,7 +373,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private void cancelHttp(UUID parent, String job, String body, int status) throws Exception {
+  private void cancelHttp(Long parent, String job, String body, int status) throws Exception {
     var uri =
         URI.create(
             "http://localhost:"
@@ -395,21 +394,21 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(status, response.statusCode(), response.body());
   }
 
-  private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
+  private AgentCreateDTO builtinAgent(String name, List<Long> subagentIds) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name + "-" + UUID.randomUUID());
     dto.setDriver("builtin");
     dto.setDefaultModelId(
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
-            UUID.class,
+            Long.class,
             frozenAgent.ownerId()));
     dto.setVariant("default");
     dto.setSubagentIds(subagentIds);
     return dto;
   }
 
-  private AgentRuntime resolveAgent(UUID agentId) {
+  private AgentRuntime resolveAgent(Long agentId) {
     return new TransactionTemplate(transactionManager)
         .execute(status -> agentSnapshots.resolve(agentId, null));
   }
@@ -467,19 +466,19 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
     };
   }
 
-  private ThreadState threadState(UUID threadId) {
+  private ThreadState threadState(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
   }
 
-  private UUID headEntryId(UUID threadId) {
+  private Long headEntryId(Long threadId) {
     return threadState(threadId).headEntryId();
   }
 
-  private List<ThreadCommand> commandsOf(UUID threadId) {
+  private List<ThreadCommand> commandsOf(Long threadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
 
-  private List<ThreadCommand> resultCommands(UUID parentThreadId) {
+  private List<ThreadCommand> resultCommands(Long parentThreadId) {
     return commandsOf(parentThreadId).stream().filter(this::isJobResultNotification).toList();
   }
 

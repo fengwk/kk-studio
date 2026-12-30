@@ -22,8 +22,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
-import java.util.UUID;
-
 /**
  * 公开 Tool approval 入口在真实 Spring MVC 与生产 Jackson 配置下的身份边界。
  *
@@ -34,10 +32,10 @@ import java.util.UUID;
 @AutoConfigureMockMvc
 class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
 
-  private static final String THREAD = "00000000-0000-0000-0000-0000000000a1";
-  private static final String INVOCATION = "00000000-0000-0000-0000-0000000000a2";
+  private static final String THREAD = "9007199254741152";
+  private static final String INVOCATION = "9007199254741153";
   private static final String DECISION_ID = "00000000-0000-0000-0000-0000000000d1";
-  private static final String TURN = "00000000-0000-0000-0000-000000000002";
+  private static final String TURN = "9007199254740993";
 
   @Autowired private MockMvc mockMvc;
   @MockitoSpyBean private HarnessVisibility visibility;
@@ -62,7 +60,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
   /** 意图：携带 {@code actor} 的审批请求在真实反序列化阶段即被 400 拒绝，并给出未知字段细节。 */
   @Test
   void forgedActorFieldIsRejectedAtTheHttpBoundary() throws Exception {
-    doNothing().when(visibility).requireThread(any(), eq(UUID.fromString(THREAD)));
+    doNothing().when(visibility).requireThread(any(), eq(Long.valueOf(THREAD)));
     mockMvc
         .perform(
             put(approvalPath())
@@ -81,7 +79,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.type").value("about:blank"))
         .andExpect(jsonPath("$.detail").value("actor is not allowed"));
-    verify(visibility).requireThread(any(), eq(UUID.fromString(THREAD)));
+    verify(visibility).requireThread(any(), eq(Long.valueOf(THREAD)));
   }
 
   /** 合法形状也必须通过归属准入；不存在的 Thread 返回统一的 404，不回显目标 ID。 */

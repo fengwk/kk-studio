@@ -76,7 +76,6 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
@@ -89,7 +88,7 @@ class OpenCliPluginPostgresIntegrationTest {
 
   private static final String PLUGIN_ID = "opencli";
   private static final String OPENCLI_PACKAGE_PREFIX = "fun.fengwk.kkstudio.plugin.";
-  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long OWNER_USER_ID = 1L;
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(OWNER_USER_ID, StudioRole.USER);
   private static final String OPENCLI_AUTO_CONFIGURATION_NAME =

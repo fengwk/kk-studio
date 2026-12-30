@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -140,15 +141,16 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   private UUID nodeInstanceId;
 
   private AgentRuntime frozenAgent;
-  private UUID parentId;
+  private Long parentId;
   private AgentDTO worker;
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
   private final List<ExecutorService> testExecutors = new ArrayList<>();
 
   @BeforeEach
   void freezeFixtureAgent() {
-    UUID agentId =
-        jdbc.queryForObject("select md5('kkstudio:agent:default-assistant')::uuid", UUID.class);
+    Long agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id=1 and name='default-assistant'", Long.class);
     frozenAgent = resolveAgent(agentId);
   }
 
@@ -156,7 +158,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void completionResumesTheSameExecutionAfterAnImmediateDispatch() {
     start("BG_SHELL|build --all", true);
     awaitWaiting();
-    UUID jobId = onlyJob();
+    Long jobId = onlyJob();
     TurnIdentity identity = TurnControlCommands.identity(runtime, parentId);
     assertEquals(1, transport.launches());
     var jobView = runtime.getThreadSnapshot(parentId).jobs().getFirst();
@@ -206,7 +208,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void unsuccessfulEndingsAlsoResumeWithTheirStatus(String mode) {
     start("BG_SHELL|verify", true);
     awaitWaiting();
-    UUID jobId = onlyJob();
+    Long jobId = onlyJob();
     int calls = echoGateway.calls();
     switch (mode) {
       case "EXIT" -> transport.exit(jobId, 7, "x".repeat(20_000) + "\n[last line]");
@@ -295,7 +297,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void backgroundShellNulOutputIsReplacedBeforeJobResultWriteAndReadBack() {
     start("BG_SHELL|build", true);
     awaitWaiting();
-    UUID jobId = onlyJob();
+    Long jobId = onlyJob();
     transport.exit(jobId, 0, "a\u0000b");
     awaitIdleWith(1, 20);
     assertEquals("a\uFFFDb", receipts().getFirst().report());
@@ -342,7 +344,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     echoGateway.hold("reply:" + prompt);
     try {
       start(prompt, true);
-      UUID id = onlyJob();
+      Long id = onlyJob();
       awaitTrue(() -> echoGateway.started("reply:" + prompt), "parent model is generating");
       int calls = echoGateway.calls();
       runtime.stopRoot(parentId);
@@ -363,7 +365,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         "child is delegated");
     store.readSnapshot(
         tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
-    UUID id = onlyJob();
+    Long id = onlyJob();
     awaitTrue(
         () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
         "parent waits for child");
@@ -397,7 +399,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void stopAndNaturalCompletionHaveOneReceiptInEitherOrder(boolean completesFirst) {
     start("BG_SHELL|race", true);
     awaitWaiting();
-    UUID id = onlyJob();
+    Long id = onlyJob();
     if (completesFirst) {
       transport.exit(id, 0, "done");
       awaitIdleWith(1);
@@ -417,7 +419,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void stopsWaitingShellAndRevokesItsIdentityBeforeExit(boolean revoked) {
     start("BG_SHELL|build", true);
     awaitWaiting();
-    UUID jobId = onlyJob();
+    Long jobId = onlyJob();
     int calls = echoGateway.calls();
     if (revoked) {
       runtime.stopRevokedTurns(List.of(parentId), identity -> true, (identity, fact) -> true);
@@ -442,19 +444,18 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void cancelsOneShellWithoutStoppingItsSiblingAndReplaysAfterDeletion() throws Exception {
     start("BG_SHELL|one|two", true);
     awaitWaiting();
-    UUID first = job("one");
-    UUID second = job("two");
+    Long first = job("one");
+    Long second = job("two");
     var identity = TurnControlCommands.identity(runtime, parentId);
     int calls = echoGateway.calls();
     assertThrows(
         DomainException.class,
-        () ->
-            runtime.cancelJob(parentId, first.toString(), UUID.randomUUID(), identity.controlId()));
+        () -> runtime.cancelJob(parentId, first.toString(), nextId(), identity.controlId()));
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID()));
+        () -> runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId()));
     runtime.cancelJob(parentId, first.toString(), identity.actorId(), identity.controlId());
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId());
     assertTrue(transport.cancelled(first));
     assertFalse(transport.cancelled(second));
     assertEquals(ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(parentId).runtimeStatus());
@@ -462,13 +463,13 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> receipts().size() == 1, "cancelled receipt is materialized without model input");
     assertEquals(calls, echoGateway.calls());
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId());
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(parentId, first.toString(), UUID.randomUUID(), UUID.randomUUID()));
+        () -> runtime.cancelJob(parentId, first.toString(), nextId(), nextId()));
     transport.exit(second, 0, "done");
     awaitIdleWith(2);
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId());
     assertEquals(1, receipts().stream().filter(r -> r.jobId().equals(first.toString())).count());
     var response =
         HttpClient.newHttpClient()
@@ -495,7 +496,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   void automaticCompactionRetainsTheLiveShellInventory() {
     start("BG_SHELL|long-running", true);
     awaitWaiting();
-    UUID id = onlyJob();
+    Long id = onlyJob();
     var identity = TurnControlCommands.identity(runtime, parentId);
     CompactionTestSettings.setKeepRecent(systemSettings);
     for (int index = 0; index < 2; index++) {
@@ -546,7 +547,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     start("BG_SHELL|busy", true);
     awaitWaiting();
     onlyJob();
-    UUID session = runtime.getThreadSnapshot(parentId).thread().sessionId();
+    Long session = runtime.getThreadSnapshot(parentId).thread().sessionId();
     assertThrows(
         DomainException.class,
         () ->
@@ -561,7 +562,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void start(String prompt, boolean yolo) {
-    UUID owner = frozenAgent.ownerId();
+    Long owner = frozenAgent.ownerId();
     var workerConfig = builtinAgent("bg-worker", List.of());
     workerConfig.setTools(List.of("shell"));
     worker = agents.createAgent(owner, workerConfig);
@@ -576,7 +577,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     var space = chatSpaces.create(owner, "background shell");
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
         environmentId,
@@ -658,12 +659,12 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         seconds);
   }
 
-  private UUID onlyJob() {
+  private Long onlyJob() {
     awaitTrue(() -> transport.launches() == 1, "command starts");
     return transport.jobs().getFirst();
   }
 
-  private UUID job(String command) {
+  private Long job(String command) {
     return transport.jobs().stream()
         .filter(id -> transport.arguments(id).path("command").asString().equals(command))
         .findFirst()
@@ -674,7 +675,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     return jdbc.queryForObject("select count(*) from harness_shell_job", Integer.class);
   }
 
-  private Optional<TurnIdentity> activeIdentity(UUID jobId) {
+  private Optional<TurnIdentity> activeIdentity(Long jobId) {
     return runtime.findActiveExecution(jobId).map(ActiveExecution::turn);
   }
 
@@ -709,7 +710,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   static final class FakeTransport implements EnvironmentCapabilityTransport {
     private record Call(JsonNode arguments, EnvironmentCapabilityExecutionListener listener) {}
 
-    private final Map<UUID, Handle> handles = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<Long, Handle> handles = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> foregroundOutputs =
         Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> foregroundFailures =
@@ -723,41 +724,41 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
       foregroundFailures.put(callId, message);
     }
 
-    boolean cancelled(UUID id) {
+    boolean cancelled(Long id) {
       return handles.get(id).isCancelled();
     }
 
-    private final Map<UUID, Call> calls = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<Long, Call> calls = Collections.synchronizedMap(new LinkedHashMap<>());
 
     int launches() {
       return calls.size();
     }
 
-    List<UUID> jobs() {
+    List<Long> jobs() {
       synchronized (calls) {
         return List.copyOf(calls.keySet());
       }
     }
 
-    JsonNode arguments(UUID job) {
+    JsonNode arguments(Long job) {
       return calls.get(job).arguments();
     }
 
-    void exit(UUID job, int code, String output) {
+    void exit(Long job, int code, String output) {
       complete(job, output, code != 0, "{\"outcome\":\"EXITED\",\"exitCode\":" + code + "}");
     }
 
-    void timeout(UUID job, String output) {
+    void timeout(Long job, String output) {
       complete(job, output, true, "{\"outcome\":\"TIMED_OUT\"}");
     }
 
-    void lost(UUID job) {
+    void lost(Long job) {
       var listener = calls.get(job).listener();
       listener.onError(new EnvironmentCapabilitySendUncertainException("result is unavailable"));
       listener.onExitConfirmed();
     }
 
-    private void complete(UUID job, String output, boolean error, String process) {
+    private void complete(Long job, String output, boolean error, String process) {
       var listener = calls.get(job).listener();
       listener.onComplete(
           new EnvironmentCapabilityResult(
@@ -791,7 +792,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         listener.onExitConfirmed();
         return new Handle();
       }
-      UUID job = UUID.fromString(callId);
+      Long job = Long.valueOf(callId);
       var previous =
           calls.putIfAbsent(
               job, new Call(HarnessJson.STRICT.readTree(request.call().argumentsJson()), listener));
@@ -804,7 +805,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     @Override
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
-        UUID invocationId,
+        Long invocationId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       throw new AssertionError("no job changes nodes in this test");
@@ -833,21 +834,21 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
+  private AgentCreateDTO builtinAgent(String name, List<Long> subagentIds) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name + "-" + UUID.randomUUID());
     dto.setDriver("builtin");
     dto.setDefaultModelId(
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
-            UUID.class,
+            Long.class,
             frozenAgent.ownerId()));
     dto.setVariant("default");
     dto.setSubagentIds(subagentIds);
     return dto;
   }
 
-  private AgentRuntime resolveAgent(UUID agentId) {
+  private AgentRuntime resolveAgent(Long agentId) {
     return new TransactionTemplate(transactionManager)
         .execute(status -> agentSnapshots.resolve(agentId, null));
   }

@@ -29,12 +29,11 @@ import java.util.UUID;
 /** 人工问卷提交的 HTTP 边界：多形态请求的具体子类型在严格 mapper 与必填校验下拒绝。 */
 class InteractionControllerProblemWireTest {
 
-  private static final UUID THREAD = new UUID(0L, 101);
-  private static final UUID INVOCATION = new UUID(0L, 100);
-  private static final UUID TURN = new UUID(0L, 102);
+  private static final Long THREAD = 101L;
+  private static final Long INVOCATION = 100L;
+  private static final Long TURN = 102L;
   private static final UUID SUBMISSION = new UUID(0L, 103);
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 1), StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(1L, StudioRole.USER);
 
   private final InteractionQueryService queryService = mock(InteractionQueryService.class);
   private final InteractionService interactionService = mock(InteractionService.class);
