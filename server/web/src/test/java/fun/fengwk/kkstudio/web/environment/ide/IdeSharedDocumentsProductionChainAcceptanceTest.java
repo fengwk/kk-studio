@@ -18,11 +18,8 @@ import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
@@ -48,8 +45,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
 
   @Autowired private IdeGatewayOrigins origins;
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceService spaces;
-  @Autowired private ChatSpaceShares shares;
+  @Autowired private EnvironmentShareService shares;
   @Autowired private SpaceAccess spaceAccess;
   @Autowired private JdbcTemplate jdbc;
 
@@ -79,13 +75,10 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
     String password = UUID.randomUUID().toString();
     var member = accounts.create(username, password, StudioRole.USER);
     assertNotEquals(ownerId, member.id());
-    Long spaceId = spaces.create(ownerId, "Shared Workbench acceptance").id();
-    spaces.putMember(ownerId, spaceId, member.id(), Role.MEMBER);
     Long environment = Long.valueOf(environmentId);
-    assertFalse(spaceAccess.canUseEnv(member.id(), environment, spaceId));
-    shares.share(ownerId, spaceId, AssetKind.ENVIRONMENT, environment);
-    assertTrue(spaceAccess.canUseEnv(member.id(), environment, spaceId));
-    assertFalse(spaceAccess.canUseEnv(member.id(), environment, null));
+    assertFalse(spaceAccess.canUseEnvironment(member.id(), environment));
+    shares.share(ownerId, environment, member.id());
+    assertTrue(spaceAccess.canUseEnvironment(member.id(), environment));
     // B authenticates the member and holds their open intent. Both PUTs and the browser's
     // IDE data bridges still use A, which must claim the member's intent from B over TLS.
     String memberOrigin = "http://localhost:" + peer.getWebServer().getPort();
@@ -112,7 +105,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
               environmentId,
               workspace,
               playwright,
-              new ScopedMember(memberHttp, memberCookie, spaceId));
+              new ScopedMember(memberHttp, memberCookie));
       assertEquals(first.daemonInstanceId(), second.daemonInstanceId());
       assertFalse(first.workspacePath().isBlank(), "first managed workspace is required");
       assertFalse(second.workspacePath().isBlank(), "second managed workspace is required");
@@ -124,10 +117,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
       browserDriver.send(first.configuration());
       browserDriver.send(second.configuration());
       browserDriver.await("shared-editors-ready");
-      assertEquals(
-          spaceId,
-          currentSnapshot(environmentId).find(second.viewId()).orElseThrow().chatSpaceId(),
-          "the member's live view must be bound to the shared space");
+      assertTrue(currentSnapshot(environmentId).find(second.viewId()).isPresent());
       // Opening and editing must use the Daemon's document store, not native VS Code backup.
       byte[] cleanState = Files.readAllBytes(state);
       browserDriver.proceed();
@@ -269,7 +259,6 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
     var body =
         (ObjectNode)
             mapper.readTree(openViewBody(view, browserSession, identity, claim, "create", null));
-    body.put("chatSpaceId", member.spaceId().toString());
     var request =
         HttpRequest.newBuilder(
                 URI.create(baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + view))
@@ -285,7 +274,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
     return opened;
   }
 
-  private record ScopedMember(HttpClient http, String cookie, Long spaceId) {}
+  private record ScopedMember(HttpClient http, String cookie) {}
 
   private record Workbench(
       UUID viewId,

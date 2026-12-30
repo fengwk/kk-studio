@@ -47,8 +47,7 @@ class IdeLeaseReleaseEvidenceTest {
             "/workspace/lease.code-workspace",
             state,
             false,
-            false,
-            1L);
+            false);
     return new Snapshot(revision, List.of(view));
   }
 

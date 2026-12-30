@@ -68,7 +68,10 @@ class ChatSpaceResourceProjectionTest {
                 .cliPermissions(List.of("READ", "SHARE"))
                 .build());
     when(agentShares.effectiveCliPermissions(1L, 4L)).thenReturn(List.of("SHARE"), List.of("READ"));
-    var result = resources.agents(1L, 8L);
+    var result = resources.agents(1L);
+    verifyNoInteractions(spaces);
+    assertEquals(result, resources.agents(1L, 8L));
+    verify(spaces).requireMember(1L, 8L);
     assertEquals(2, result.size());
     assertEquals(false, result.getFirst().cliAvailable());
     var borrowed = result.getLast();

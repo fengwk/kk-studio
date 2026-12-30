@@ -63,12 +63,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -178,9 +175,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
   @Autowired private JdbcTemplate jdbc;
 
-  @Autowired private ChatSpaceService chatSpaces;
-
-  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentShareService shares;
 
   @Autowired private SpaceAccess chatSpaceAccess;
 
@@ -230,21 +225,13 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     EnvironmentId environment = EnvironmentId.parse(environmentId);
     UUID eventNodeId = eventNodeInstanceId();
     Long adminId = WebAccountTestFixture.adminUserId(jdbc);
-    var spaceOwner =
-        accounts.create(
-            "ide-lost-receipt-owner-" + UUID.randomUUID().toString().substring(0, 8),
-            "ide-lost-receipt-test-password",
-            StudioRole.USER);
-    var space = chatSpaces.create(spaceOwner.id(), "IDE lost receipt " + UUID.randomUUID());
-    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment.value());
-    assertTrue(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+    var recipient = shareWithRecipient(adminId, environment.value());
     UUID sessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
     UUID originalClaim = UUID.randomUUID();
     UUID resumedClaim = UUID.randomUUID();
 
-    try (MuxWebSocketTestClient events = connectEvents(eventNodeOrigin())) {
+    try (MuxWebSocketTestClient events = connectEvents(eventNodeOrigin(), recipient.cookie())) {
       JsonNode connected = JSON.readTree(events.nextText());
       EventIdentity originalIdentity = eventIdentity(connected);
       assertEquals(eventNodeId, originalIdentity.eventNodeId());
@@ -266,7 +253,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               "create",
               null,
               null,
-              space.id());
+              recipient.cookie());
       long originalEpoch = Long.parseLong(created.path("bindingEpoch").asText());
       String daemonInstanceId = created.path("daemonInstanceId").asText();
 
@@ -330,7 +317,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               "resume",
               daemonInstanceId,
               originalEpoch,
-              space.id());
+              recipient.cookie());
       assertTrue(
           fault.resumeCommitted.await(DELIVERY_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS),
           "the real Daemon must commit RESUME before its IDE_RESULT is suppressed");
@@ -341,7 +328,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
       if (recoverFirst) {
         UUID recoveryClaim = UUID.randomUUID();
-        try (MuxWebSocketTestClient recoveryEvents = connectEvents(eventNodeOrigin())) {
+        try (MuxWebSocketTestClient recoveryEvents =
+            connectEvents(eventNodeOrigin(), recipient.cookie())) {
           EventIdentity recoveryIdentity = eventIdentity(JSON.readTree(recoveryEvents.nextText()));
           JsonNode recoveryIntent =
               registerUse(
@@ -375,8 +363,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                   originalIdentity,
                   daemonInstanceId,
                   0,
-                  space.id(),
-                  adminCookieHeader());
+                  recipient.cookie());
           assertEquals(200, recovered.statusCode(), recovered.body());
           JsonNode recoveredBody = JSON.readTree(recovered.body());
           assertTrue(recoveredBody.path("requiresResume").asBoolean());
@@ -398,7 +385,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               "resume",
               daemonInstanceId,
               originalEpoch,
-              space.id());
+              recipient.cookie());
       assertEquals(200, replay.statusCode(), replay.body());
       long resumedEpoch =
           Long.parseLong(JSON.readTree(replay.body()).path("bindingEpoch").asText());
@@ -409,8 +396,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
           "ide-lost-receipt-wrong-" + UUID.randomUUID().toString().substring(0, 8);
       String wrongPassword = "ide-lost-receipt-wrong-password";
       var wrongUser = accounts.create(wrongUsername, wrongPassword, StudioRole.USER);
-      chatSpaces.putMember(spaceOwner.id(), space.id(), wrongUser.id(), Role.MEMBER);
-      assertTrue(chatSpaceAccess.canUseEnv(wrongUser.id(), environment.value(), space.id()));
+      shares.share(adminId, environment.value(), wrongUser.id());
+      assertTrue(chatSpaceAccess.canUseEnvironment(wrongUser.id(), environment.value()));
       String wrongCookie =
           StudioBrowserSession.COOKIE + "=" + accounts.login(wrongUsername, wrongPassword).token();
       UUID wrongClaim = UUID.randomUUID();
@@ -450,7 +437,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                 originalIdentity,
                 daemonInstanceId,
                 resumedEpoch,
-                space.id(),
                 wrongCookie);
         assertEquals(404, wrongRecovery.statusCode(), wrongRecovery.body());
       }
@@ -462,7 +448,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                   originalIdentity.eventNodeId(),
                   originalIdentity.connectionId(),
                   sessionId,
-                  adminId)
+                  recipient.id())
               .isPresent());
       await(
           () -> {
@@ -470,8 +456,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             return grant != null && grant.getBindingEpoch() == resumedEpoch;
           });
 
-      chatSpaces.removeMember(spaceOwner.id(), space.id(), adminId);
-      assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+      shares.unshare(adminId, environment.value(), recipient.id());
+      assertFalse(chatSpaceAccess.canUseEnvironment(recipient.id(), environment.value()));
       awaitRevokedBinding(environmentId, viewId);
     }
   }
@@ -661,21 +647,13 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     String environmentId = startEnvironmentAndDaemon();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
     Long adminId = WebAccountTestFixture.adminUserId(jdbc);
-    var spaceOwner =
-        accounts.create(
-            "ide-lease-owner-" + UUID.randomUUID().toString().substring(0, 8),
-            "ide-lease-integration-test-password",
-            StudioRole.USER);
-    var space = chatSpaces.create(spaceOwner.id(), "IDE lease " + UUID.randomUUID());
-    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment.value());
-    assertTrue(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+    var recipient = shareWithRecipient(adminId, environment.value());
 
     UUID browserSessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
     UUID claimId = UUID.randomUUID();
 
-    try (MuxWebSocketTestClient events = connectEvents()) {
+    try (MuxWebSocketTestClient events = connectEvents(recipient.cookie())) {
       JsonNode connected = JSON.readTree(events.nextText());
       UUID eventNodeId = UUID.fromString(connected.path("eventNodeId").asText());
       UUID connectionId = UUID.fromString(connected.path("connectionId").asText());
@@ -697,13 +675,13 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               "create",
               null,
               null,
-              space.id());
+              recipient.cookie());
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       assertTrue(opened.path("daemonPublicKey").isTextual());
       registerBoundUse(events, environmentId, browserSessionId, viewId, claimId, bindingEpoch);
       assertTrue(
           browserUse
-              .activeBoundProofs(eventNodeId, connectionId, browserSessionId, adminId)
+              .activeBoundProofs(eventNodeId, connectionId, browserSessionId, recipient.id())
               .isPresent());
       await(
           () -> {
@@ -712,41 +690,34 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
           });
       IdeViewSnapshotStore.View openView = currentView(environment, viewId);
       assertEquals(IdeViewState.OPEN, openView.state());
-      assertEquals(space.id(), openView.chatSpaceId());
       assertFalse(openView.bindingReleased());
 
-      // Keep the real authorization row update independent of the chat-space notification path.
+      // Exercise periodic reauthorization independently of share notifications.
       assertEquals(
           1,
           jdbc.update(
-              "delete from space_member where space_id = ? and user_id = ?", space.id(), adminId));
-      assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+              "delete from environment_share where environment_id = ? and user_id = ?",
+              environment.value(),
+              recipient.id()));
+      assertFalse(chatSpaceAccess.canUseEnvironment(recipient.id(), environment.value()));
       ideLeaseCoordinator.onEnvironmentReady(environment);
       await(() -> findIdeDataGrant(environment, viewId) == null);
       awaitRevokedBinding(environmentId, viewId);
     }
   }
 
-  /** A committed member removal must close the member's still-connected scoped IDE view. */
+  /** Removing a direct grant closes the still-connected borrower view. */
   @Test
-  void committedMemberRemovalRevokesTheOpenView() throws Exception {
+  void committedUnshareRevokesTheOpenView() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     Long environment = Long.valueOf(environmentId);
     Long adminId = WebAccountTestFixture.adminUserId(jdbc);
-    var spaceOwner =
-        accounts.create(
-            "ide-acl-owner-" + UUID.randomUUID().toString().substring(0, 8),
-            "ide-acl-integration-test-password",
-            StudioRole.USER);
-    var space = chatSpaces.create(spaceOwner.id(), "IDE ACL " + UUID.randomUUID());
-    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment);
-    assertTrue(chatSpaceAccess.canUseEnv(adminId, environment, space.id()));
+    var recipient = shareWithRecipient(adminId, environment);
 
     UUID browserSessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
     UUID claimId = UUID.randomUUID();
-    try (MuxWebSocketTestClient events = connectEvents()) {
+    try (MuxWebSocketTestClient events = connectEvents(recipient.cookie())) {
       JsonNode connected = JSON.readTree(events.nextText());
       UUID eventNodeId = UUID.fromString(connected.path("eventNodeId").asText());
       UUID connectionId = UUID.fromString(connected.path("connectionId").asText());
@@ -769,7 +740,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               intent.path("intentRevision").asText(),
               "create",
               daemon.workspaceDirectory().toString(),
-              space.id(),
               null,
               null);
       HttpResponse<String> response =
@@ -783,7 +753,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                               + viewId))
                   .header("Content-Type", "application/json")
                   .header("Origin", baseUrl())
-                  .header("Cookie", adminCookieHeader())
+                  .header("Cookie", recipient.cookie())
                   .PUT(HttpRequest.BodyPublishers.ofString(openBody))
                   .build());
       assertEquals(200, response.statusCode(), response.body());
@@ -792,11 +762,11 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       registerBoundUse(events, environmentId, browserSessionId, viewId, claimId, bindingEpoch);
       assertTrue(
           browserUse
-              .activeBoundProofs(eventNodeId, connectionId, browserSessionId, adminId)
+              .activeBoundProofs(eventNodeId, connectionId, browserSessionId, recipient.id())
               .isPresent());
 
-      chatSpaces.removeMember(spaceOwner.id(), space.id(), adminId);
-      assertFalse(chatSpaceAccess.canUseEnv(adminId, environment, space.id()));
+      shares.unshare(adminId, environment, recipient.id());
+      assertFalse(chatSpaceAccess.canUseEnvironment(recipient.id(), environment));
       awaitRevokedBinding(environmentId, viewId);
     }
   }
@@ -853,7 +823,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
         String revision,
         String action,
         String directory,
-        Long chatSpaceId,
         String daemonInstanceId,
         Long expectedEpoch) {
       var body =
@@ -867,9 +836,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               .put("action", action);
       if ("create".equals(action)) {
         body.put("directory", directory);
-        if (chatSpaceId != null) {
-          body.put("chatSpaceId", chatSpaceId.toString());
-        }
       } else {
         body.put("expectedDaemonInstanceId", daemonInstanceId)
             .put("expectedBindingEpoch", expectedEpoch.toString());
@@ -1159,7 +1125,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
         action,
         daemonInstanceId,
         expectedEpoch,
-        null);
+        adminCookieHeader());
   }
 
   private JsonNode openView(
@@ -1172,7 +1138,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       String action,
       String daemonInstanceId,
       Long expectedEpoch,
-      Long chatSpaceId)
+      String cookie)
       throws Exception {
     String body =
         Requests.open(
@@ -1182,7 +1148,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             intent.path("intentRevision").asText(),
             action,
             "create".equals(action) ? daemon.workspaceDirectory().toString() : null,
-            chatSpaceId,
             daemonInstanceId,
             expectedEpoch);
     HttpResponse<String> response =
@@ -1192,7 +1157,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                         baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId))
                 .header("Content-Type", "application/json")
                 .header("Origin", baseUrl())
-                .header("Cookie", adminCookieHeader())
+                .header("Cookie", cookie)
                 .PUT(HttpRequest.BodyPublishers.ofString(body))
                 .build());
     assertEquals(200, response.statusCode(), response.body());
@@ -1219,7 +1184,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       String action,
       String daemonInstanceId,
       long expectedEpoch,
-      Long chatSpaceId)
+      String cookie)
       throws Exception {
     String body =
         "{\"browserSessionId\":\""
@@ -1238,8 +1203,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             + daemonInstanceId
             + "\",\"expectedBindingEpoch\":\""
             + expectedEpoch
-            + "\",\"chatSpaceId\":\""
-            + chatSpaceId
             + "\"}";
     return send(
         HttpRequest.newBuilder(
@@ -1247,7 +1210,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                     baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId))
             .header("Content-Type", "application/json")
             .header("Origin", baseUrl())
-            .header("Cookie", adminCookieHeader())
+            .header("Cookie", cookie)
             .PUT(HttpRequest.BodyPublishers.ofString(body))
             .build());
   }
@@ -1270,7 +1233,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       EventIdentity originalIdentity,
       String daemonInstanceId,
       long expectedEpoch,
-      Long chatSpaceId,
       String cookie)
       throws Exception {
     String fence =
@@ -1297,9 +1259,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             + originalIdentity.connectionId()
             + "\""
             + fence
-            + ",\"chatSpaceId\":\""
-            + chatSpaceId
-            + "\"}";
+            + "}";
     return send(
         HttpRequest.newBuilder(
                 URI.create(
@@ -1411,11 +1371,24 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
         "the production owner subscriber did not release the binding within " + DELIVERY_TIMEOUT);
   }
 
-  private MuxWebSocketTestClient connectEvents() throws Exception {
+  private record Recipient(Long id, String cookie) {}
+
+  private Recipient shareWithRecipient(Long owner, Long environment) {
+    String username = "ide-recipient-" + UUID.randomUUID().toString().substring(0, 8);
+    String password = "ide-recipient-test-password";
+    Long id = accounts.create(username, password, StudioRole.USER).id();
+    assertFalse(chatSpaceAccess.canUseEnvironment(id, environment));
+    shares.share(owner, environment, id);
+    assertTrue(chatSpaceAccess.canUseEnvironment(id, environment));
+    return new Recipient(
+        id, StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token());
+  }
+
+  private MuxWebSocketTestClient connectEvents(String cookie) throws Exception {
     return MuxWebSocketTestClient.connect(
         HttpClient.newHttpClient(),
         URI.create("ws://127.0.0.1:" + port + "/ws/client"),
-        adminCookieHeader(),
+        cookie,
         baseUrl());
   }
 

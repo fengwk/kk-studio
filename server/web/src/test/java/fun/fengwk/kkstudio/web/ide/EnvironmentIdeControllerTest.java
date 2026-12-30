@@ -27,6 +27,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionOperations;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -41,6 +42,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
@@ -63,6 +66,7 @@ import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -76,7 +80,6 @@ import java.util.stream.Stream;
 class EnvironmentIdeControllerTest {
 
   private static final Long ENV_ID = 9007199254741210L;
-  private static final Long CHAT_SPACE_ID = 9007199254741216L;
   private static final String VIEW_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String DOCUMENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   private static final String EVENT_NODE_ID = "11111111-1111-4111-8111-111111111111";
@@ -153,7 +156,7 @@ class EnvironmentIdeControllerTest {
             put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
                 .locale(Locale.US)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(openViewBody("/workspace", CHAT_SPACE_ID.toString())))
+                .content(openViewBody("/workspace")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.viewId").value(VIEW_ID))
         .andExpect(jsonPath("$.environmentId").value(ENV_ID.toString()))
@@ -180,7 +183,6 @@ class EnvironmentIdeControllerTest {
     assertEquals(CLAIM_ID, create.claimId());
     assertEquals("1", create.intentRevision());
     assertEquals("/workspace", create.directory());
-    assertEquals(CHAT_SPACE_ID.toString(), create.chatSpaceId());
   }
 
   /** 零根视图在 HTTP 契约上缺省 directory，但仍带权威 workspacePath。 */
@@ -425,7 +427,7 @@ class EnvironmentIdeControllerTest {
 
   private static SpaceAccess allowedChatSpaceAccess() {
     SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(PRINCIPAL.userId(), ENV_ID, null)).thenReturn(true);
+    when(access.canUseEnvironment(PRINCIPAL.userId(), ENV_ID)).thenReturn(true);
     return access;
   }
 
@@ -504,6 +506,7 @@ class EnvironmentIdeControllerTest {
             new IdeViewSnapshotStore(environmentId -> Optional.empty()),
             Duration.ofSeconds(5),
             allowedChatSpaceAccess(),
+            TransactionOperations.withoutTransaction(),
             mock(IdeDataGrantService.class));
     IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
     return MockMvcBuilders.standaloneSetup(
@@ -515,6 +518,21 @@ class EnvironmentIdeControllerTest {
                 .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_TOKEN)))
         .setControllerAdvice(new ProblemAdvice(new MessageService()))
         .build();
+  }
+
+  @Test
+  void routesRecoveryToTheCurrentUserWithoutASpaceOrView() throws Exception {
+    var query = new IdeRecoveryRequestDTO("", "", "", 0, 0, false);
+    when(ideOwnerRouter.recovery(EnvironmentId.of(ENV_ID), query, PRINCIPAL))
+        .thenReturn(new IdeRecoveryResponseDTO(List.of(), "", "", "", false));
+    mockMvc
+        .perform(
+            post("/api/ide/environments/" + ENV_ID + "/recovery")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(OBJECT_MAPPER.writeValueAsString(query)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.entries").isArray());
+    verify(ideOwnerRouter).recovery(EnvironmentId.of(ENV_ID), query, PRINCIPAL);
   }
 
   /** Recovery may fence by daemon instance without an epoch; absence differs from explicit null. */
@@ -639,13 +657,9 @@ class EnvironmentIdeControllerTest {
   }
 
   private static String openViewBody(String directory) throws Exception {
-    return openViewBody(directory, null);
-  }
-
-  private static String openViewBody(String directory, String chatSpaceId) throws Exception {
     return OBJECT_MAPPER.writeValueAsString(
         new EnvironmentIdeOpenViewDTO.Create(
-            DOCUMENT_ID, EVENT_NODE_ID, CONNECTION_ID, CLAIM_ID, "1", directory, chatSpaceId));
+            DOCUMENT_ID, EVENT_NODE_ID, CONNECTION_ID, CLAIM_ID, "1", directory));
   }
 
   /** 记录发出的 IDE 命令的传输替身：真实服务链路只需证明坏目录未产生任何命令。 */

@@ -55,12 +55,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -136,8 +133,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   @LocalServerPort private int port;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceShares shares;
+  @Autowired private EnvironmentShareService shares;
   @Autowired private SpaceAccess access;
   @Autowired private EnvironmentOwnerRoutes nodes;
   @Autowired private JdbcClusterNodeRegistry localNodes;
@@ -154,9 +150,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private ConfigurableApplicationContext nodeB;
   private final BlockingQueue<Observation> nodeBCommands = new LinkedBlockingQueue<>();
 
-  /** The positive scope remains granted while the new owner revokes only the denied scope. */
+  /** The new owner revokes the borrower without disturbing the environment owner. */
   @Test
-  void newOwnerRenewsOnlyProvenScopesAndRevokesDeniedScope() throws Exception {
+  void newOwnerRevokesOnlyTheUserWhoseGrantWasRemoved() throws Exception {
     localNodes.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofMinutes(30));
     Long adminId = WebAccountTestFixture.adminUserId(jdbc);
     String username = "r4-ide-handoff-user-" + UUID.randomUUID().toString().substring(0, 8);
@@ -170,8 +166,8 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     String environmentId = createEnvironmentAndDaemonCard();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
 
-    Space deniedSpace = foreignSharedSpace(adminId, actorId, environmentId, "denied");
-    Space allowedSpace = foreignSharedSpace(adminId, actorId, environmentId, "allowed");
+    assertFalse(access.canUseEnvironment(actorId, environment.value()));
+    shares.share(adminId, environment.value(), actorId);
     UUID deniedSession = UUID.randomUUID();
     UUID allowedSession = UUID.randomUUID();
     UUID deniedView = UUID.randomUUID();
@@ -180,7 +176,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     UUID allowedClaim = UUID.randomUUID();
     // Browser-use sessions are connection-scoped, so each view keeps a separate live event WS.
     try (MuxWebSocketTestClient deniedEvents = connectOwnerEvents(actorCookie);
-        MuxWebSocketTestClient allowedEvents = connectOwnerEvents(actorCookie)) {
+        MuxWebSocketTestClient allowedEvents = connectOwnerEvents(adminCookieHeader())) {
       JsonNode deniedConnected = JSON.readTree(deniedEvents.nextText());
       JsonNode allowedConnected = JSON.readTree(allowedEvents.nextText());
       UUID eventNodeId = UUID.fromString(deniedConnected.path("eventNodeId").asText());
@@ -198,30 +194,28 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
               deniedSession,
               deniedView,
               deniedClaim,
-              deniedIdentity,
-              deniedSpace.id());
+              deniedIdentity);
       long allowedEpoch =
           openScopedView(
               allowedEvents,
-              actorCookie,
+              adminCookieHeader(),
               environmentId,
               allowedSession,
               allowedView,
               allowedClaim,
-              allowedIdentity,
-              allowedSpace.id());
+              allowedIdentity);
       registerBoundUse(
           deniedEvents, environmentId, deniedSession, deniedView, deniedClaim, deniedEpoch);
       registerBoundUse(
           allowedEvents, environmentId, allowedSession, allowedView, allowedClaim, allowedEpoch);
-      assertTrue(access.canUseEnv(actorId, environment.value(), deniedSpace.id()));
-      assertTrue(access.canUseEnv(actorId, environment.value(), allowedSpace.id()));
+      assertTrue(access.canUseEnvironment(actorId, environment.value()));
+      assertTrue(access.canUseEnvironment(adminId, environment.value()));
       await(
           () ->
               hasIdeDataGrant(daemonServer, environment, deniedView)
                   && hasIdeDataGrant(daemonServer, environment, allowedView));
-      assertEquals(deniedSpace.id(), currentView(environment, deniedView).chatSpaceId());
-      assertEquals(allowedSpace.id(), currentView(environment, allowedView).chatSpaceId());
+      assertEquals(deniedEpoch, currentView(environment, deniedView).bindingEpoch());
+      assertEquals(allowedEpoch, currentView(environment, allowedView).bindingEpoch());
       assertTrue(
           nodes.route(environment).orElseThrow().local(),
           "the initial Daemon carrier must be owned by A");
@@ -265,8 +259,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       IdeViewSummary initialAllowed = findView(readyPull.result(), allowedView);
       assertNotNull(initialDenied);
       assertNotNull(initialAllowed);
-      assertEquals(deniedSpace.id().longValue(), initialDenied.getChatSpaceId());
-      assertEquals(allowedSpace.id().longValue(), initialAllowed.getChatSpaceId());
       assertEquals(IdeViewState.OPEN, initialDenied.getState());
       assertEquals(IdeViewState.OPEN, initialAllowed.getState());
       assertTrue(
@@ -275,12 +267,12 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
               .isPresent());
       assertTrue(
           browserUse
-              .activeBoundProofs(eventNodeId, allowedConnectionId, allowedSession, actorId)
+              .activeBoundProofs(eventNodeId, allowedConnectionId, allowedSession, adminId)
               .isPresent(),
           "both original A event connections must remain live and prove their bindings after handoff");
 
-      chatSpaces.removeMember(deniedSpace.ownerId(), deniedSpace.id(), actorId);
-      assertFalse(access.canUseEnv(actorId, environment.value(), deniedSpace.id()));
+      shares.unshare(adminId, environment.value(), actorId);
+      assertFalse(access.canUseEnvironment(actorId, environment.value()));
       Observation revoke = awaitObservation(IdeAction.REVOKE_VIEW_ACCESS, deniedView);
       assertEquals(null, revoke.failure(), "the exact B revocation must receive its real result");
       assertNotNull(revoke.result());
@@ -297,7 +289,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       assertNotNull(
           stillAllowed, "the positive view must remain in B's real revoke-result snapshot");
       assertEquals(IdeViewState.OPEN, stillAllowed.getState());
-      assertEquals(allowedSpace.id().longValue(), stillAllowed.getChatSpaceId());
       assertFalse(stillAllowed.getBindingReleased());
 
       EnvironmentDaemonServer ownerB = nodeB.getBean(EnvironmentDaemonServer.class);
@@ -396,23 +387,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     throw new AssertionError("real Daemon did not reach IDE readiness through owner A");
   }
 
-  private Space foreignSharedSpace(
-      Long adminId, Long actorId, String environmentId, String suffix) {
-    var owner =
-        accounts.create(
-            "r4-ide-owner-" + suffix + "-" + UUID.randomUUID().toString().substring(0, 8),
-            "r4-ide-handoff-test-password",
-            StudioRole.USER);
-    var space = chatSpaces.create(owner.id(), "r4-ide-owner-" + suffix + " " + UUID.randomUUID());
-    // Sharing requires the Environment owner to be a member; the browser actor is a separate
-    // member.
-    chatSpaces.putMember(owner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaces.putMember(owner.id(), space.id(), actorId, Role.MEMBER);
-    shares.share(adminId, space.id(), AssetKind.ENVIRONMENT, Long.valueOf(environmentId));
-    assertTrue(access.canUseEnv(actorId, Long.valueOf(environmentId), space.id()));
-    return new Space(owner.id(), space.id());
-  }
-
   private long openScopedView(
       MuxWebSocketTestClient events,
       String cookie,
@@ -420,8 +394,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       UUID session,
       UUID view,
       UUID claim,
-      EventIdentity identity,
-      Long scope)
+      EventIdentity identity)
       throws Exception {
     JsonNode intent = registerIntent(events, session, environmentId, view, claim);
     String body =
@@ -437,9 +410,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             + intent.path("intentRevision").asText()
             + "\","
             + IntentView.createFields(daemon.workspaceDirectory().toString())
-            + ",\"chatSpaceId\":\""
-            + scope
-            + "\"}";
+            + "}";
     HttpResponse<String> response =
         HttpClient.newHttpClient()
             .send(
@@ -702,8 +673,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     assertTrue(process.waitFor(30, TimeUnit.SECONDS), "keytool invocation timed out");
     assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes()));
   }
-
-  private record Space(Long ownerId, Long id) {}
 
   private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
 
