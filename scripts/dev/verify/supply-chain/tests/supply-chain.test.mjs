@@ -6,6 +6,7 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs'
 import { mkdtempSync } from 'node:fs'
@@ -41,6 +42,10 @@ test('test entrypoint points to the existing sibling test suite', () => {
         .some((name) => name.endsWith('.test.mjs')))
 })
 
+const validBom = JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.5', version: 1, components: [] })
+const appId = `sha256:${'1'.repeat(64)}`
+const daemonId = `sha256:${'2'.repeat(64)}`
+
 function createFakeToolchain() {
     const root = mkdtempSync(path.join(os.tmpdir(), 'kk-studio-supply-chain-test-'))
     const bin = path.join(root, 'bin')
@@ -70,7 +75,8 @@ done
 [[ -n "$report_dir" ]]
 mkdir -p "$report_dir"
 if [[ " $* " == *" -Ddependency-check.skip=true "* ]]; then
-    printf '%s\\n' '{"bom-ref":"fake-backend"}' >"$report_dir/bom.json"
+    bom='${validBom}'
+    printf '%s\\n' "\${FAKE_BACKEND_BOM:-$bom}" >"$report_dir/bom.json"
 else
     printf '%s\\n' '<html>fake dependency-check report</html>' >"$report_dir/dependency-check-report.html"
     if [[ "\${FAKE_MVN_REPORT_VULNERABILITY:-}" == true ]]; then
@@ -93,7 +99,8 @@ if [[ -n "\${FAKE_NPM_ARGS_FILE:-}" ]]; then
 fi
 case " $* " in
     *" sbom "*)
-        printf '%s\\n' '{"bomFormat":"CycloneDX","components":[{"name":"fake-frontend"}]}'
+        bom='${validBom}'
+        printf '%s\\n' "\${FAKE_FRONTEND_BOM:-$bom}"
         ;;
     *" audit "*)
         registry=
@@ -148,6 +155,15 @@ printf '%s\\n' "$*" >>"\${FAKE_DOCKER_CALLS_FILE}"
 
 case "\${1:-}" in
     build)
+        id=${appId}
+        if [[ "$*" == *daemon.Dockerfile* ]]; then id=${daemonId}; fi
+        while (( $# > 0 )); do
+            if [[ "$1" == --iidfile ]]; then
+                printf '%s' "$id" >"$2"
+                break
+            fi
+            shift
+        done
         exit 0
         ;;
     image)
@@ -164,12 +180,12 @@ case "\${1:-}" in
         done
         image="\${@: -1}"
         if [[ "$format" == "{{.Id}}" ]]; then
-            if [[ "$image" == *daemon* ]]; then
-                printf '%s\\n' 'sha256:2222222222222222222222222222222222222222222222222222222222222222'
-            else
-                printf '%s\\n' 'sha256:1111111111111111111111111111111111111111111111111111111111111111'
-            fi
-        elif [[ "$image" == *daemon* ]]; then
+            # Another build has already moved both tags.
+            case "$image" in
+                ${appId}|${daemonId}) echo "$image" ;;
+                *) echo 'sha256:${'9'.repeat(64)}' ;;
+            esac
+        elif [[ "$image" == ${daemonId} ]]; then
             printf '%s\\n' 'kk-cli@sha256:4444444444444444444444444444444444444444444444444444444444444444'
         else
             printf '%s\\n' 'kk-studio-app@sha256:3333333333333333333333333333333333333333333333333333333333333333'
@@ -508,6 +524,74 @@ test('runs sbom, audit, and image into one report for all', () => {
     }
 })
 
+test('requires Docker before all or image but not sbom', t => {
+    const { root, env } = createFakeToolchain()
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const bin = path.join(root, 'bin')
+    for (const cmd of ['bash', 'dirname', 'env', 'mkdir', 'date', 'cat', 'cp', 'mv', 'rm', 'mktemp']) {
+        const dir = process.env.PATH.split(path.delimiter).find(p => existsSync(path.join(p, cmd)))
+        symlinkSync(path.join(dir, cmd), path.join(bin, cmd))
+    }
+    symlinkSync(process.execPath, path.join(bin, 'node'))
+    env.PATH = bin
+    env.SUPPLY_CHAIN_REPORT_ROOT = path.join(root, 'reports')
+    env.FAKE_MVN_ARGS_FILE = path.join(root, 'mvn')
+    env.FAKE_NPM_ARGS_FILE = path.join(root, 'npm')
+    for (const mode of ['image', 'all']) {
+        const result = runScript([mode], env)
+        assert.equal(existsSync(env.FAKE_MVN_ARGS_FILE), false, `${mode} started Maven`)
+        assert.equal(existsSync(env.FAKE_NPM_ARGS_FILE), false, `${mode} started npm`)
+        assert.equal(result.status, 2)
+        assert.match(result.stderr, /missing command: docker/)
+    }
+    const result = runScript(['sbom'], env)
+    assert.equal(result.status, 0, result.stderr)
+})
+
+test('keeps latest and pointer on partial copy failure', t => {
+    const { root, env } = createFakeToolchain()
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const reports = path.join(root, 'reports')
+    env.SUPPLY_CHAIN_REPORT_ROOT = reports
+    mkdirSync(path.join(reports, 'latest'), { recursive: true })
+    writeFileSync(path.join(reports, 'latest/summary.md'), 'previous')
+    writeFileSync(path.join(reports, 'LATEST_RUN.txt'), 'old-run')
+    writeFileSync(path.join(root, 'bin/cp'), `#!/usr/bin/env bash
+mkdir -p "\${@: -1}"
+echo partial >"\${@: -1}/summary.md"
+exit 1
+`, { mode: 0o755 })
+    assert.equal(runScript(['sbom'], env).status, 1)
+    const [run] = listRunDirectories(reports)
+    const summary = JSON.parse(readFileSync(path.join(reports, run, 'summary.json'), 'utf8'))
+    assert.equal(summary.status, 'FAIL')
+    assert.match(summary.failures.join(), /could not update the latest/)
+    assert.equal(readFileSync(path.join(reports, 'LATEST_RUN.txt'), 'utf8'), 'old-run')
+    assert.deepEqual(readdirSync(reports).sort(), [run, 'LATEST_RUN.txt', 'latest'].sort())
+    assert.equal(readFileSync(path.join(reports, 'latest/summary.md'), 'utf8'), 'previous')
+})
+
+for (const [side, invalid] of [
+    ['backend', { bomFormat: 'other' }],
+    ['frontend', { specVersion: undefined }],
+    ['backend', { version: 0 }],
+    ['frontend', { components: {} }],
+]) {
+    test(`rejects invalid ${side} SBOM ${Object.keys(invalid)}`, t => {
+        const { root, env } = createFakeToolchain()
+        t.after(() => rmSync(root, { recursive: true, force: true }))
+        env.SUPPLY_CHAIN_REPORT_ROOT = path.join(root, 'reports')
+        env[`FAKE_${side.toUpperCase()}_BOM`] = JSON.stringify({ ...JSON.parse(validBom), ...invalid })
+        assert.equal(runScript(['sbom'], env).status, 1)
+        const summary = JSON.parse(readFileSync(path.join(root, 'reports/latest/summary.json'), 'utf8'))
+        assert.equal(summary.status, 'FAIL')
+        for (const project of ['backend', 'frontend']) {
+            assert.equal(summary.checks.find(c => c.name === `${project}-sbom`).status,
+                project === side ? 'FAIL' : 'PASS')
+        }
+    })
+}
+
 test('honors a custom report root and publishes timestamped and latest reports', () => {
     // Intent: callers must be able to isolate reports while retaining the repository's latest-report workflow.
     const toolchain = createFakeToolchain()
@@ -793,7 +877,11 @@ test('builds both current images and constructs a pinned proxy-aware Trivy scan'
         )
         const appScan = summary.checks.find(check => check.name === 'app-image-scan')
         assert.equal(appScan.image, appImage)
-        assert.match(appScan.imageId, /^sha256:/)
+        for (const [name, shell, id] of [['app', 'sh', appId], ['daemon', 'bash', daemonId]]) {
+            assert.equal(summary.checks.find(check => check.name === `${name}-image-scan`).imageId, id)
+            assert.ok(runCalls.includes(`--entrypoint /bin/${shell} ${id} -ceu`))
+            assert.ok(runCalls.includes(`--severity HIGH,CRITICAL ${id}`))
+        }
         assert.match(appScan.imageDigest, /@sha256:/)
         assert.equal(appScan.scannerVersion, '0.74.0')
         assert.equal(appScan.scannerVersionStatus, 'PASS')
@@ -825,7 +913,7 @@ test('fails closed when the daemon smoke fails even though Trivy exits zero', ()
         const result = runScript(['image'], {
             ...toolchain.env,
             SUPPLY_CHAIN_REPORT_ROOT: reportRoot,
-            FAKE_DOCKER_SMOKE_FAILURE: 'daemon',
+            FAKE_DOCKER_SMOKE_FAILURE: daemonId,
             HTTP_PROXY: '',
             HTTPS_PROXY: '',
             ALL_PROXY: '',
@@ -1066,7 +1154,7 @@ test('injects the real probe through stdin with no network, host mounts or user 
         const probeCalls = calls.split('\n')
             .filter(line => line.startsWith('run ') && line.includes('--input-type=module'))
         assert.deepEqual(probeCalls, [
-            'run --rm -i --network none --read-only --tmpfs /tmp --entrypoint node kk-cli:supply-chain --input-type=module',
+            `run --rm -i --network none --read-only --tmpfs /tmp --entrypoint node ${daemonId} --input-type=module`,
         ])
         assert.doesNotMatch(probeCalls[0], /--env|-e |--volume|-v |--mount|--user|--privileged/)
         assert.equal(readFileSync(toolchain.env.FAKE_DOCKER_PROBE_STDIN_FILE, 'utf8'),

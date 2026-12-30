@@ -250,16 +250,26 @@ EOF
 publish_latest() {
     local latest="$REPORT_ROOT/latest"
     local latest_tmp="$REPORT_ROOT/.latest.tmp.$$"
-    rm -rf -- "$latest_tmp" "$latest"
-    if ! cp -a -- "$RUN_DIR" "$latest_tmp"; then
+    mkdir -- "$latest_tmp" || return 1
+    if ! cp -a -- "$RUN_DIR" "$latest_tmp/copy" ||
+        ! printf '%s\n' "$RUN_DIR" >"$latest_tmp/pointer"; then
         rm -rf -- "$latest_tmp"
         return 1
     fi
-    if ! mv -- "$latest_tmp" "$latest"; then
+    if [[ -e "$latest" ]] && ! mv -- "$latest" "$latest_tmp/previous"; then
         rm -rf -- "$latest_tmp"
         return 1
     fi
-    printf '%s\n' "$RUN_DIR" >"$REPORT_ROOT/LATEST_RUN.txt"
+    if ! mv -- "$latest_tmp/copy" "$latest" ||
+        ! mv -- "$latest_tmp/pointer" "$REPORT_ROOT/LATEST_RUN.txt"; then
+        rm -rf -- "$latest" || return 1
+        if [[ -e "$latest_tmp/previous" ]]; then
+            mv -- "$latest_tmp/previous" "$latest" || return 1
+        fi
+        rm -rf -- "$latest_tmp"
+        return 1
+    fi
+    rm -rf -- "$latest_tmp"
 }
 
 finalize_report() {
