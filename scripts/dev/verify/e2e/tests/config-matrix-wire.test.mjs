@@ -120,7 +120,7 @@ function rejectedSkills({ skillIds, useProjectSkills }) {
 }
 
 test('agent matrix consumes resource and list bodies for setup and cleanup', async () => {
-  // A direct list must discover leftover agents, and each DELETE uses the returned version.
+  // Only the failed row's own agent may be removed during teardown.
   const deletes = []
   const archives = []
   const rejections = []
@@ -129,6 +129,8 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   const modelId = '1'
   const leftoverId = '2'
   const createdId = '3'
+  const failedId = '4'
+  let failRoundTrip = false
   const ctx = {
     vars: {},
     writeArtifact: () => {},
@@ -151,6 +153,10 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
           throw new HttpError(400, JSON.stringify({ code: 'validation', detail: skillError }), path)
         }
         const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skillIds, useProjectSkills, subagentIds, version: '3' }
+        if (failRoundTrip) {
+          agent.id = failedId
+          agent.variant = 'unexpected'
+        }
         agents.set(agent.id, agent)
         return { status: 201, json: agent }
       }
@@ -178,7 +184,11 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   for (const id of ['missing_skill_ids', 'missing_use_project_skills', 'duplicate_skill', 'unknown_skill']) {
     await run(`config.agent.invalid.${id}`, ctx)
   }
+  failRoundTrip = true
+  await assert.rejects(run('config.agent.valid.empty_lists', ctx), /must round-trip/)
+  agents.get(failedId).version = '5'
   await run('matrix.agent.teardown_model', ctx)
+  assert.equal(deletedAgents.has(leftoverId), false)
   assert.equal(archives.length, 0)
   assert.deepEqual(rejections, [
     'skillIds is required',
@@ -189,7 +199,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   assert.deepEqual(deletes, [
     `/api/platform/agents/${createdId}?expectedVersion=3`,
     `/api/platform/agents/${createdId}?expectedVersion=3`,
-    `/api/platform/agents/${leftoverId}?expectedVersion=4`,
+    `/api/platform/agents/${failedId}?expectedVersion=5`,
     '/api/platform/models/model?expectedVersion=2',
     '/api/platform/providers/provider?expectedVersion=1',
   ])

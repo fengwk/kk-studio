@@ -48,13 +48,15 @@ const EXPECTED_NETWORKS = [
   'app-ingress-b',
   'minio-ingress',
 ]
-const EXPECTED_HOST_PORTS = {
-  postgres: ['15433'],
-  minio: ['19001'],
-  'http-mock': ['18090'],
-  'app-a': ['18082'],
-  'app-b': ['18083'],
-  'daemon-ingress': ['18482', '18483'],
+function expectedHostPorts(env) {
+  return {
+    postgres: [`${env.DISTRIBUTED_PG_PORT || 15433}:5432`],
+    minio: [`${env.DISTRIBUTED_MINIO_PORT || 19001}:9000`],
+    'http-mock': [`${env.DISTRIBUTED_MOCK_PORT || 18090}:8080`],
+    'app-a': [`${env.DISTRIBUTED_APP_A_PORT || 18082}:8080`],
+    'app-b': [`${env.DISTRIBUTED_APP_B_PORT || 18083}:8080`],
+    'daemon-ingress': [`${env.DISTRIBUTED_HTTPS_A_PORT || 18482}:8446`, `${env.DISTRIBUTED_HTTPS_B_PORT || 18483}:8447`],
+  }
 }
 const APPROVED_DAEMON_A_CLI_SCRIPT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -99,11 +101,12 @@ function serviceNetworks(config, service) {
 }
 
 function publishedPorts(config, service) {
-  return (config.services[service].ports || []).map((port) => String(port.published))
+  return (config.services[service].ports || []).map((port) => `${port.published}:${port.target}`)
 }
 
 /** Throw a TopologyError for the first violated invariant. */
-export function validate(config) {
+export function validate(config, env = {}) {
+  const ports = expectedHostPorts(env)
   const services = config.services
   for (const [service, expected] of Object.entries(EXPECTED_SERVICE_NETWORKS)) {
     if (!(service in services)) {
@@ -128,7 +131,7 @@ export function validate(config) {
 
   for (const service of Object.keys(services).sort()) {
     const actual = publishedPorts(config, service)
-    const expected = EXPECTED_HOST_PORTS[service] ?? []
+    const expected = ports[service] ?? []
     if (!sameSet(actual, expected)) {
       throw new TopologyError(`${service} host ports ${sortedList(actual)} != ${sortedList(expected)}`)
     }
@@ -203,7 +206,7 @@ function main() {
   }
   try {
     const config = expandConfig(values['compose-file'])
-    validate(config)
+    validate(config, process.env)
     console.log(
       `PASS distributed topology: ${Object.keys(config.services).length} services, networks ${sortedList(Object.keys(config.networks))}`,
     )
