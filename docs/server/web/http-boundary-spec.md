@@ -1,26 +1,35 @@
 # HTTP 与安全边界规格
 
-排查 HTTP 请求被拒时，先核对请求发往主站还是 IDE 站点，再检查请求来源、登录身份和角色。通过这些检查并不授予空间成员资格。浏览器可调用的路由和数据类型见从 Server 接口生成的 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)。
+排查 HTTP 请求被拒时，先核对请求发往主站还是 IDE 站点，再检查请求来源、登录身份和角色。通过这些检查并不授予空间成员资格。浏览器如何附加账号头和处理错误，见[请求客户端](../../../client/web/src/shared/api/client.ts)。修改接口后用[契约产物测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractArtifactTest.java)核对控制器定义与生成类型。
 
 ## Servlet Filter 顺序与放行契约
+
+下表的值是注册优先级，前两项同级。入口页过滤器只设缓存头；真正查找文件和回落到入口页的是 Spring MVC 资源处理器。
 
 | 顺序 | 边界层 | 生效范围与精确规则 |
 | --- | --- | --- |
 | `HIGHEST_PRECEDENCE + 10` | IDE 源隔离（`REQUEST, ERROR`，归属 IDE 模块） | 独立 IDE 源仅服务 Server 内嵌 `ide-static/` 的 `/ide-static/<ver>/lib/vscode/**`（1 年 `immutable` 本地直出）并代理 `/ide/{environmentId}/{viewId}/**` 至目标 Environment，拒绝其余路径与 WS 升级（404）；主站源拒绝 `/ide/**` 与 `/ide-static/**`（404） |
-| `HIGHEST_PRECEDENCE + 10` | Frontend 编译产物托管（`classpath:/static/`） | 对入口页外壳路由（GET 前端子路由及 HEAD `/`、`/index.html`）返回 `Cache-Control: no-cache`；对带哈希的 `/assets/**` 返回 `max-age=31536000, public, immutable`；前端路由回落要求路径末段不含扩展名，并排除 `/api/`、`/actuator/`、`/ws/`、`/ide/`、`/internal/` |
+| `HIGHEST_PRECEDENCE + 10` | Frontend 编译产物托管（`classpath:/static/`） | 对入口页外壳路由（GET 前端子路由及 HEAD `/`、`/index.html`）返回 `Cache-Control: no-cache`；对 `/assets/**` 返回 `max-age=31536000, public, immutable`；前端路由回落要求 GET 未命中资源、路径末段不含点，并排除 `/api`、`/actuator`、`/ws`、`/ide`、`/internal` 及其子路径 |
 | `HIGHEST_PRECEDENCE + 20` | 账号、同源与角色门禁 | 全部 `/api/**` 设置 `Cache-Control: no-store`；依次执行宿主脚本与绑定路径放行 → 精确 `Origin` 校验 → LoginSession Cookie 认证 → 预期账号核对 → 管理员路径检查 |
 
 ### 认证与角色路径规则
 
 [账号过滤器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)按下列顺序处理。已放行的请求不进入后续步骤。
 
-1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{environmentId}/(install|uninstall)-script`（`environmentId` 为规范正十进制）不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
+1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{environmentId}/(install|uninstall)-script`（过滤器按 `[1-9][0-9]{0,18}` 匹配环境编号）不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
 2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。须恰有一个 `Origin`，协议和主机忽略大小写、有效端口须与请求一致，不能带用户信息、路径、查询串或片段。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
-4. **预期账号核对**：请求头 `X-Studio-Account` 携带页面所属账号的规范正十进制 ID，防止多个标签页共用 Cookie 时，旧页面以新账号写入。只要携带就须恰有一个且等于当前登录账号。浏览器会话的非 `GET/HEAD` 请求必须携带；只读请求、`/ws/client` 和自动化会话可以省略。不符同样返回 **401 NOT_AUTHENTICATED**。该请求头只用于核对，不授予权限。
+4. **预期账号核对**：请求头 `X-Studio-Account` 携带页面所属账号的规范正十进制 ID，防止多个标签页共用 Cookie 时，旧页面以新账号写入。只要携带就须恰有一个且等于当前登录账号。浏览器会话的非 `GET/HEAD` 请求必须携带；GET/HEAD（含 `/ws/client` 握手）和自动化会话可以省略。不符同样返回 **401 NOT_AUTHENTICATED**。该请求头只用于核对，不授予权限。
 5. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
    - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,skill-repositories}/**`
    - 只读目录与设置：`GET/HEAD /api/platform/{settings/image-input,tools,model-catalog}`
+
+### 路由匹配后的检查
+
+认证成功后，过滤器把当前身份放入请求属性。Spring MVC 匹配到处理方法后，拦截器先于请求体绑定执行：
+
+- [查询参数检查](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/QueryParameterConfiguration.java)拒绝 `/api/**` 参数值里的空字符。
+- [执行资源检查](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/HarnessVisibilityConfiguration.java)在 `/api/harness/**` 要求当前身份，优先按路径变量 `threadId` 检查分支可见性，否则按 `sessionId` 检查会话。`/api/harness/interactions` 提供 `rootThreadId` 时按该分支检查。这些编号必须是规范正十进制，否则返回 400 `INVALID_ARGUMENT`。
 
 ## 部署标识与业务身份
 
@@ -83,14 +92,28 @@
 
 ## 严格 JSON 与并发契约
 
-- **载荷上限**：公开 JSON 请求单次有界流式解析上限 **32 MiB**；超限返回 **413 `validation`** 固定文案且不回显输入。
+[严格 JSON 转换器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StrictJsonHttpMessageConverter.java)先检查声明的 `Content-Length`，再用有界输入流一次解析为 JSON 树。声明长度或实际读取超过 **32 MiB** 时返回 **413 `validation`**，`detail` 为 `request body is too large`。树解析成功后先查空字符，再查字段是否必填，最后绑定到目标类型。
+
 - **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳统一 epoch 毫秒，`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。
 - **NUL 拒绝**：请求体 JSON 树中任意字符串值或对象键含 `U+0000` 时返回 **400 `validation`**，`detail` 为完整字段路径加 `must not contain NUL`（与必填校验同一路径格式，例如 `contents[0].text must not contain NUL`、`answer.response.note must not contain NUL`），不静默修改提交内容。`/api/**` 的查询参数值含 `U+0000` 时同样返回 400，`detail` 为参数名加 `must not contain NUL`；路径中的 `%00` 由 Jetty 直接返回 400。内部节点通道不经过这些检查。
 - **并发与前置条件**：有版本的平台与协作空间资源写接口使用 `expectedVersion`，版本冲突返回 **409 `version_conflict`**；空间目录按上述实体前置条件处理，不使用树版本。
 
 ## 统一错误响应（RFC 9457）
 
-接口异常处理器返回 `application/problem+json`，包含本地化 `title`（`en-US` / `zh-CN`）、HTTP `status`、稳定 `code` 和脱敏 `detail`。`reason` 有值时才返回，`errors` 为空时省略。发生版本冲突时，`errors` 提供 `expectedVersion` 与 `actualVersion`。
+先判断能否写响应。[断连异常解析器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/advice/DisconnectedClientExceptionResolver.java)优先处理客户端断连和已提交响应，不写第二份正文。其他本地 I/O 异常不能仅因是 I/O 错误就当成断连。
+
+[问题响应处理器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/advice/ProblemAdvice.java)返回 `application/problem+json`。必有 `type: about:blank`、本地化 `title`（`en-US` / `zh-CN`）、HTTP `status` 和稳定 `code`。`detail`、`reason` 不为 `null` 时才写入，`errors` 为空时省略。版本冲突的 `errors` 包含 `expectedVersion` 与 `actualVersion`。
+
+### 方法不匹配时的 Allow
+
+| 产生 405 的位置 | 如何确定 `Allow` |
+| --- | --- |
+| Spring MVC | 仅当状态是 405 且 Spring 的 `ErrorResponse` 提供 `Allow` 时，复制该头的全部值，不自行推算，也不批量复制其他异常头。问题正文仍为 `status: 405`、`code: validation` |
+| 独立 IDE 网关 | 网关直接设置，不经过上述转换。静态资源为 `GET, HEAD`，视图引导为 `GET`，会话端点为 `GET, POST` |
+
+例如[HTTP 边界测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/HttpBoundaryConfigurationTest.java)的探针只映射 POST。对它发 GET，应同时断言 405、问题正文和 `Allow: POST`。该探针是测试控制器，不是生产接口。
+
+### 状态与错误码
 
 | `code` | HTTP 状态 | 典型语义 |
 | --- | --- | --- |
@@ -101,7 +124,13 @@
 | `version_conflict` / `conflict` / `duplicate` / `in_use` | 409 | CAS 版本冲突、业务态冲突、重名或被引用 |
 | `unavailable` | 409 / 503 | 依赖资源不可用（领域异常返回 409，服务级不可用返回 503） |
 | `upstream_failed` | 502 / 504 | 上游模型或外部服务失败或超时 |
-| `internal` | 500 | 未预期内部错误 |
+| `internal` | 500 或未列出的框架状态 | 未预期异常默认 500；框架状态没有专门映射时保留状态 |
+
+### 定位失败原因
+
+- 缺少查询参数时，`detail` 为 `<name> is required`。类型不符为 `<name> has an invalid value`。请求体读取失败时，未知或禁止的字段报 `<path> is not allowed`，其他可定位错误报 `<path> has an invalid value`，无法定位时为 `Failed to read request`。
+- 账号控制器的请求体读取失败或 400 `ResponseStatusException` 使用 `INVALID_ARGUMENT`。`ResponseStatusException` 直接包装领域 `CONFLICT` 时采用其原因；框架 409 没有原因时用 `HTTP_CONFLICT`。
+- 领域异常的消息会成为 `detail`，抛出时就要保证可公开。未预期的服务端异常记录堆栈，问题正文不带异常消息。
 
 ## 安全与网络隔离硬约束
 
@@ -111,6 +140,9 @@
 
 ## 参考文档
 
+- [账号过滤器测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/StudioAccountFilterTest.java)：登录例外、旧标签页、管理员路径与禁止缓存
+- [断连集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/advice/DisconnectedClientExceptionResolverIntegrationTest.java)：区分断连、已提交响应与本地 I/O 异常
+- [IDE 网关测试](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayBoundaryJettyTest.java)：核对静态资源方法限制和 `Allow`
 - [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
 
 ---
