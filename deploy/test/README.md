@@ -77,7 +77,7 @@ project 名：
 
 - 全局 Blob `reserve -> checksummed create-only PUT -> complete`，验证首次写入成功、不同内容的
   重复写入被 MinIO 拒绝、original 字节不变、URL DTO 不暴露 bucket/key；
-- 配置 OpenCLI 并检查连接。HTTP mock 仅在指定 `--opencli-bearer-token` 时提供只读 `GET /api/resources/dates`，缺少或使用错误的 Bearer 密钥时返回 401；
+- 配置 OpenCLI 并检查连接。Studio API 入口只接受隔离栈的 `http://127.0.0.1:<端口>`。检查期间将后端私网目标限定为模拟服务 `opencli-hub`，带 `--with-session` 时再加 `stub.local`。结束时按本次写入的版本恢复原设置，版本冲突则报错，不覆盖并发修改。HTTP mock 仅在指定 `--opencli-bearer-token` 时提供只读 `GET /api/resources/dates`，缺少或使用错误的 Bearer 密钥时返回 401；
 - 确认部署号为 UUID、用户号和空间号为正十进制字符串，新空间的目录恰好是 `{groups: [], sessions: []}`；
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 

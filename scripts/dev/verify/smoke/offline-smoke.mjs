@@ -21,7 +21,12 @@ const sleep = (millis) => new Promise((resolve) => setTimeout(resolve, millis))
 
 /** HTTP client for the application API: resolves to the 2xx resource body, or null for 204. */
 export function createClient(baseUrl) {
-  const http = createHttpClient({ baseUrl, origin: new URL(baseUrl).origin })
+  // This smoke writes deployment settings. Only accept the Compose launcher's loopback origin.
+  const url = URL.parse(baseUrl)
+  if (url?.protocol !== 'http:' || url.hostname !== '127.0.0.1' || baseUrl !== url.origin) {
+    throw new Error('offline smoke requires the isolated Compose loopback origin')
+  }
+  const http = createHttpClient({ baseUrl, origin: url.origin })
   return {
     newId: () => randomUUID(),
     sleep,

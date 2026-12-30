@@ -382,6 +382,12 @@ test('test intent: blob upload reads the current PENDING/READY union and enforce
 
 const noSleep = { sleep: async () => {} }
 
+test('offline settings changes only target the Compose loopback origin', () => {
+  for (const url of ['https://studio.example.test', 'http://127.0.0.1:18088/path', 'http://user@127.0.0.1:18088']) {
+    assert.throws(() => createClient(url), /isolated Compose loopback origin/)
+  }
+})
+
 test('offline mock checks scope private destinations to the selected services and restore them on success or failure', async () => {
   const sections = {
     tool: {}, aiRuntime: {}, environment: {}, storageMedia: {}, mux: {}, advanced: {},
