@@ -98,10 +98,13 @@ export async function uploadTempFile(
   signal?: AbortSignal,
   onRoute?: (route: TempFileRoute) => void,
 ): Promise<TempFileResult> {
+  signal?.throwIfAborted()
   const hash = sha256.create()
   const hashChunkSize = 1024 * 1024
   for (let offset = 0; offset < file.size; offset += hashChunkSize) {
-    hash.update(new Uint8Array(await file.slice(offset, offset + hashChunkSize).arrayBuffer()))
+    const chunk = await file.slice(offset, offset + hashChunkSize).arrayBuffer()
+    signal?.throwIfAborted()
+    hash.update(new Uint8Array(chunk))
   }
   const params = encodeForOperation(operationId, 'upload', {
     name: file.name, size: file.size,

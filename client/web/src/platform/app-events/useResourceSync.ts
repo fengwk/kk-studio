@@ -10,16 +10,16 @@ import type {
 export interface ResourceSyncOptions {
   /**
    * 读取或请求权威快照。默认在订阅建立（首次与每次重连）、resync、服务端 error 时调用；
-   * 仅执行树可选择由 WebSocket refresh 帧同步。
+   * onResync、onError 分别替代对应的默认同步。执行树的 resync 由订阅层发送 refresh。
    */
   sync: () => void | Promise<unknown>
   /** 默认 true：订阅建立后同步；服务端 ack 仍会通知 onSubscribed。 */
   syncOnSubscribed?: boolean
-  /** 返回 true 的资源事件同样触发 sync（例如 version / changed / 更高 revision）。 */
+  /** 返回 true 的资源事件同样触发 sync（例如 changed）。 */
   syncOn?: (name: ApplicationEventName, data: unknown) => boolean
   /** 订阅建立后追加的动作。 */
   onSubscribed?: () => void
-  /** Explicit recovery when a tree cursor cannot be resumed. */
+  /** 自定义资源 resync 恢复。 */
   onResync?: () => void
   /** Invalidate in-flight directory recovery when its subscription ends. */
   onSubscriptionReset?: () => void

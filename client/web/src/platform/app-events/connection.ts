@@ -237,7 +237,7 @@ export class ApplicationEventConnection {
     this.livenessTimer = window.setTimeout(() => {
       this.livenessTimer = null
       this.checkLiveness()
-    }, delay)
+    }, Math.min(delay, 2 ** 31 - 1))
   }
 
   private clearLivenessTimer(): void {

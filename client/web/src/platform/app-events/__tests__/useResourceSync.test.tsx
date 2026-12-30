@@ -6,8 +6,11 @@ import { useResourceSync } from '../useResourceSync'
 
 const TREE = { kind: 'thread-tree', id: '286424977992236885' } as const
 
-function ResourceSyncHarness({ options }: { options: Parameters<typeof useResourceSync>[1] }) {
-  useResourceSync(TREE, options)
+function ResourceSyncHarness({ resource = TREE, options }: {
+  resource?: Parameters<typeof useResourceSync>[0]
+  options: Parameters<typeof useResourceSync>[1]
+}) {
+  useResourceSync(resource, options)
   return null
 }
 
@@ -55,6 +58,26 @@ describe('useResourceSync', () => {
     expect(sync).not.toHaveBeenCalled()
     expect(onError).toHaveBeenCalledWith('TREE_SNAPSHOT_FAILED', 'snapshot failed')
     view.unmount()
+  })
+
+  it.each([true, false])('handles resync exactly once (custom handler: %s)', async custom => {
+    const sync = vi.fn()
+    const resource = { kind: 'thread', id: TREE.id } as const
+    const onResync = vi.fn()
+    const sockets = new FakeApplicationEventChannelHarness()
+    render(
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
+        <ResourceSyncHarness resource={resource} options={{ sync, syncOnSubscribed: false, onResync: custom ? onResync : undefined }} />
+      </ApplicationEventProvider>,
+    )
+    const socket = sockets.openLatest()
+    await waitFor(() => expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource }]))
+    act(() => socket.emitServer({ type: 'subscribed', resource, cursor: '0' }))
+    expect(sync).not.toHaveBeenCalled()
+    expect(onResync).not.toHaveBeenCalled()
+    act(() => socket.emitServer({ type: 'resync', resource }))
+    expect(onResync).toHaveBeenCalledTimes(custom ? 1 : 0)
+    expect(sync).toHaveBeenCalledTimes(custom ? 0 : 1)
   })
 
   it('forwards snapshot-ref to the caller hook', async () => {
