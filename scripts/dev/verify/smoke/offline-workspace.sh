@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 # Compose、Dockerfile 与 mock 运行时资产属于 deploy/；本脚本只做宿主 smoke 编排。
 COMPOSE_FILE="$REPO_ROOT/deploy/test/compose.yaml"
 export COMPOSE_PROFILES=offline-test
-COMPOSE=(docker compose --project-name kk-studio-offline-test -f "$COMPOSE_FILE")
+COMPOSE=(docker compose --project-name "${OFFLINE_TEST_PROJECT_NAME:-kk-studio-offline-test}" -f "$COMPOSE_FILE")
 APP_IMAGE=${OFFLINE_TEST_APP_IMAGE:-kk-studio-app:offline-test}
 WITH_APP=false
 SESSION_ARGS=()
@@ -25,6 +25,9 @@ Options:
   --with-app      Also start the application service and wait for its healthcheck.
   --with-session  Run the daemon-backed Chat Space Session smoke (implies --with-app).
   -h, --help      Show this help.
+
+For a concurrent isolated run, set OFFLINE_TEST_PROJECT_NAME, OFFLINE_TEST_APP_IMAGE,
+BUILDKIT_CACHE_MOUNT_NS, and the four OFFLINE_TEST_*_PORT overrides to unused values.
 EOF
 }
 
@@ -126,6 +129,7 @@ docker build \
   --file "$REPO_ROOT/deploy/local/Dockerfile" \
   --tag "$APP_IMAGE" \
   --network "${OFFLINE_TEST_BUILD_NETWORK:-default}" \
+  --build-arg BUILDKIT_CACHE_MOUNT_NS \
   --build-arg "KK_STUDIO_BUILD_HTTP_PROXY=${OFFLINE_TEST_BUILD_HTTP_PROXY:-}" \
   --build-arg "KK_STUDIO_BUILD_HTTPS_PROXY=${OFFLINE_TEST_BUILD_HTTPS_PROXY:-}" \
   --build-arg "KK_STUDIO_BUILD_NO_PROXY=${OFFLINE_TEST_BUILD_NO_PROXY:-}" \

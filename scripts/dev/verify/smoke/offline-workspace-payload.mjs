@@ -1,7 +1,8 @@
 import path from 'node:path'
+import { canonicalId } from '../e2e/lib/http.mjs'
 
-/** Build the optional first message accepted by Chat Space session creation. */
-export function buildOfflineSessionRequest({ title, environmentId, cwd, agentId, marker, ...unexpected }) {
+/** A null contents opens the workspace without enqueuing a first turn. */
+export function buildOfflineSessionRequest({ title, environmentId, cwd, agentId, marker = null, ...unexpected }) {
   if (Object.keys(unexpected).length > 0) {
     throw new TypeError(`unexpected option: ${Object.keys(unexpected).join(', ')}`)
   }
@@ -11,10 +12,10 @@ export function buildOfflineSessionRequest({ title, environmentId, cwd, agentId,
   return {
     title,
     groupId: null,
-    environmentId,
+    environmentId: canonicalId(environmentId, 'environmentId'),
     workspaceMode: 'EXISTING',
     cwd,
-    agentId,
-    contents: [{ type: 'TEXT', text: marker }],
+    agentId: canonicalId(agentId, 'agentId'),
+    contents: marker === null ? null : [{ type: 'TEXT', text: marker }],
   }
 }
