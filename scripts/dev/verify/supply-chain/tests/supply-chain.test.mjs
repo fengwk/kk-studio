@@ -244,7 +244,7 @@ case "\${1:-}" in
         elif [[ "\${FAKE_DOCKER_REPORT_UNFIXED:-false}" == true ]]; then
             printf '%s\\n' '{"SchemaVersion":2,"ArtifactName":"fake-image","Results":[{"Target":"npm","Vulnerabilities":[{"VulnerabilityID":"CVE-2026-93748","PkgName":"http-cache-semantics","Severity":"HIGH"}]}]}'
         else
-            printf '%s\\n' '{"SchemaVersion":2,"ArtifactName":"fake-image","Results":[]}'
+            printf '{"SchemaVersion":2,"ArtifactName":"%s","Results":[]}\\n' "\${@: -1}"
         fi
         exit 0
         ;;
@@ -546,6 +546,25 @@ test('requires Docker before all or image but not sbom', t => {
     }
     const result = runScript(['sbom'], env)
     assert.equal(result.status, 0, result.stderr)
+})
+
+test('keeps latest when LATEST_RUN.txt is a directory', t => {
+    const { root, env } = createFakeToolchain()
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const reports = path.join(root, 'reports')
+    env.SUPPLY_CHAIN_REPORT_ROOT = reports
+    mkdirSync(path.join(reports, 'latest'), { recursive: true })
+    writeFileSync(path.join(reports, 'latest/summary.md'), 'previous')
+    mkdirSync(path.join(reports, 'LATEST_RUN.txt'))
+
+    assert.equal(runScript(['sbom'], env).status, 1)
+    const [run] = listRunDirectories(reports).filter(name => name !== 'LATEST_RUN.txt')
+    const summary = JSON.parse(readFileSync(path.join(reports, run, 'summary.json'), 'utf8'))
+    assert.equal(summary.status, 'FAIL')
+    assert.match(summary.failures.join(), /could not update the latest/)
+    assert.deepEqual(readdirSync(path.join(reports, 'LATEST_RUN.txt')), [])
+    assert.equal(readFileSync(path.join(reports, 'latest/summary.md'), 'utf8'), 'previous')
+    assert.deepEqual(readdirSync(reports).sort(), [run, 'LATEST_RUN.txt', 'latest'].sort())
 })
 
 test('keeps latest and pointer on partial copy failure', t => {
@@ -881,6 +900,8 @@ test('builds both current images and constructs a pinned proxy-aware Trivy scan'
             assert.equal(summary.checks.find(check => check.name === `${name}-image-scan`).imageId, id)
             assert.ok(runCalls.includes(`--entrypoint /bin/${shell} ${id} -ceu`))
             assert.ok(runCalls.includes(`--severity HIGH,CRITICAL ${id}`))
+            const report = readFileSync(path.join(reportRoot, `latest/image/${name}.json`), 'utf8')
+            assert.equal(JSON.parse(report).ArtifactName, id, `${name} scan target`)
         }
         assert.match(appScan.imageDigest, /@sha256:/)
         assert.equal(appScan.scannerVersion, '0.74.0')
