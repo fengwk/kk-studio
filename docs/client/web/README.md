@@ -2,53 +2,26 @@
 
 浏览器把协作空间里的会话和托管 IDE 组织在空间工作台中。一个标签页可并排放置对话和多个独立的 IDE Workbench，也可从 IDE 入口另开标签页。它们共用主站登录身份，布局和视图恢复按标签页管理。
 
+要从页面追到一次请求，先找路由装配了哪个业务模块，再沿依赖方向往下看：
+
 ```mermaid
 ---
-title: 前端架构
+title: 前端依赖
 ---
-block-beta
-  columns 1
-
-  App["L4 · App<br>路由 · 登录 · 空间缓存隔离 · 扩展装配"]:::info
-
-  block:feat["L3 · Features（工作台与设置）"]
-    columns 4
-    F1["chat-space"]
-    F2["thread"]
-    F4["environment"]
-    F5["catalog"]
-    F6["settings"]
-    F7["account"]
-    F8["extensions"]
-    F9["skills"]
-  end
-
-  block:plat["L2 · Platform（客户端运行时）"]
-    columns 4
-    P1["app-events"]
-    P2["mux"]
-    P3["workbench"]
-    P4["extensions"]
-  end
-
-  block:shared["L1 · Shared（通用库与设计系统）"]
-    columns 3
-    S1["api"]:::ok
-    S2["conflict"]:::ok
-    S3["i18n"]:::ok
-    S4["lib"]:::ok
-    S5["shortcuts"]:::ok
-    S6["ui"]:::ok
-  end
-
-  App --> feat
-  feat --> plat
-  plat --> shared
+flowchart TD
+  A["App<br>路由、登录与装配"] --> F["Features<br>工作台与设置"]
+  F --> P["Platform<br>事件订阅与实时传输"]
+  P --> S["Shared<br>请求器、组件与文案"]
+  F --> S
 ```
+
+普通 HTTP 请求可以直接调用 Shared。要让多个窗格同时看到更新，还需跟踪 Platform 的订阅和业务模块对缓存的写入。
 
 ## 登录、空间切换与工作台
 
 **App**（[`src/app`](../../../client/web/src/app)）：启动时装配编译期扩展，检查登录状态，再按路由加载工作台或设置。浏览器通知和版本更新提示独立于页面；发现构建版本不一致时提示用户手动刷新。
+
+[路由表](../../../client/web/src/app/router.tsx)把前两个入口交给 [ChatSpaceRoute](../../../client/web/src/app/ChatSpaceRoute.tsx)，设置交给 [SettingsRoute](../../../client/web/src/app/SettingsRoute.tsx)。未匹配的路径显示不可用，不跳回首页。
 
 | 入口 | 打开内容 |
 | --- | --- |
@@ -63,7 +36,7 @@ block-beta
 
 ## 数据加载与断线恢复
 
-浏览器固定当前文档的部署身份，应用级查询缓存保存账号可访问的空间列表。工作台为当前账号、当前空间另建 TanStack Query 缓存，供窗格共享；离开时清空，即使旧请求晚到也不会写入下一空间。查询默认不自动重试，也不因窗口聚焦自动重读；成员资格等需要复核的数据由对应页面主动刷新。
+浏览器固定当前文档的部署身份，[应用级查询缓存](../../../client/web/src/app/providers.tsx)保存账号可访问的空间列表。工作台为当前账号、当前空间另建 TanStack Query 缓存，供窗格共享；离开时清空，即使旧请求晚到也不会写入下一空间。查询默认不自动重试，也不因窗口聚焦自动重读；成员资格等需要复核的数据由对应页面主动刷新。
 
 **Platform** 在同一标签页内复用一条事件连接。空间目录首次打开就从这条连接取快照。临时附件和 IDE 实时数据另走浏览器与执行环境之间的加密通道。不同资源如何在断线后补齐，见[传输、契约与事件通道](transport-and-events.md)。
 
@@ -71,9 +44,11 @@ block-beta
 
 ## 技术选型与依赖方向
 
-[浏览器应用](../../../client/web/package.json)使用 React 19、TypeScript、Vite 和 TanStack Query。图中箭头表示依赖方向。下层不能反向引用上层；ESLint 只允许业务模块通过白名单入口相互引用，并检查业务模块白名单的依赖关系无环。
+[浏览器应用](../../../client/web/package.json)使用 React 19、TypeScript、Vite 和 TanStack Query。下层不能反向引用上层；ESLint 只允许业务模块通过白名单入口相互引用，并检查业务模块白名单的依赖关系无环。
 
 在 Platform 内，`app-events` 可调用 `mux`，后者不反向依赖事件模块。`workbench` 提供全局弹窗挂载点，`extensions` 提供只读扩展注册表。
+
+例如修改空间切换，在 [App.test.tsx](../../../client/web/src/app/App.test.tsx) 核对两件事：成员资格读取失败不能凭缓存放行，正常切换空间不重建事件连接。从仓库根目录运行 `npm --prefix client/web test -- src/app/App.test.tsx`。下层页面的 Vitest 用例可替换命令末尾的文件路径。
 
 ---
 
