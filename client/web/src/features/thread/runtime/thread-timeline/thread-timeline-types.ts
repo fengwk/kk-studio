@@ -12,7 +12,7 @@ type DialogueRole =
   | 'model_attempt_failure'
 type DialogueStatus = 'streaming' | 'done' | 'error'
 export type ToolAttachmentType = 'image' | 'audio' | 'video' | 'file'
-/** 控制面/回合摘要等特殊消息，与 user/assistant/tool 正文区分 */
+/** 仅用于用量行（回合页脚或压缩分支的模型调用明细）。 */
 type MetaMessageKind = 'turn_usage'
 /** Durable Entry 的非对话审计事件；未知值也必须留在时间线中。 */
 type EntryEventKind =
@@ -208,15 +208,12 @@ export interface MetaDialogueMessage extends BaseDialogueMessage {
   kind: MetaMessageKind
   text: string
   stepLabel?: string
-  /** TURN_END 后发射的类型化 usage；Branch Usage 只聚合该字段。无 usage 的纯回合结束 footer 不带该字段。 */
+  /** 类型化用量事实，供提示明细和分支统计使用；没有用量事实时不设置。 */
   turnUsage?: TurnUsage
   /**
-   * 该回合真正关闭它的 TURN_END Entry id；由 TURN_END 绑定方填写。
-   * 存在即表示为一次已关闭回合的 footer：无 usage 也必须展示结束信息与分支入口。
+   * 回合页脚绑定实际的 TURN_END Entry id，供分支与复制会话定位；单次调用用量行不绑定。
    */
   endEntryId?: string | null
-  /** 可选结构化字段（token/费用等），便于以后扩展 */
-  details?: Record<string, unknown>
 }
 
 /**
@@ -298,22 +295,14 @@ export function modelToolCardKey(requestHeadEntryId: string, attempt: number, in
 }
 
 /**
- * 判断 call/result 是否同一次调用。
- * 任一侧带 callIdentity 时必须精确相同，并同时匹配 toolCallId 与 rendererKey。
- * 便携 panel 双方都没有身份时，才按 toolCallId + rendererKey 配对。
+ * 工具配对与去重共用：严格身份存在时必须精确匹配三个字段；
+ * 便携面板仅在两侧都无 callIdentity 且 toolCallId 非空时按工具 ID 和 renderer 匹配。
  */
-export function sameToolCall(
-  left: Pick<ToolDialogueMessage, 'callIdentity' | 'toolCallId' | 'rendererKey'>,
-  right: Pick<ToolDialogueMessage, 'callIdentity' | 'toolCallId' | 'rendererKey'>,
-): boolean {
-  if (left.callIdentity || right.callIdentity) {
-    return left.callIdentity === right.callIdentity
-      && left.toolCallId === right.toolCallId
-      && left.rendererKey === right.rendererKey
-  }
-  return Boolean(left.toolCallId)
-    && left.toolCallId === right.toolCallId
-    && left.rendererKey === right.rendererKey
+export function toolCallMatchKey(
+  { callIdentity, toolCallId, rendererKey }: Pick<ToolDialogueMessage, 'callIdentity' | 'toolCallId' | 'rendererKey'>,
+): string | null {
+  if (!callIdentity && !toolCallId) return null
+  return JSON.stringify([callIdentity || '', toolCallId, rendererKey])
 }
 
 /** 在持久 transcript 之外展示的 QUEUED mailbox 命令；sequence 保持十进制字符串。 */

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { buildThreadEventTimeline } from './thread-events.fixture'
+import { buildThreadEventTimeline } from '@/test-support/thread-events.fixture'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import type {
   RealtimeModelStream,

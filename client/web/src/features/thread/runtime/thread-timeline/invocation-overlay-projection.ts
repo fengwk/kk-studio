@@ -3,8 +3,8 @@ import { extractResultEditReview } from '@/features/thread/runtime/state/mutatio
 import { parseToolErrorText } from '@/features/thread/runtime/thread-realtime/tool-stream'
 import type { RealtimeToolStream } from '@/features/thread/runtime/thread-realtime/tool-stream'
 import {
-  sameToolCall,
   toolCallIdentity,
+  toolCallMatchKey,
   type DialogueMessage,
   type ToolDialogueMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -14,7 +14,7 @@ import type { ToolInvocationDTO } from '@/shared/api/generated/contracts'
 
 export function indexDurableTools(messages: readonly DialogueMessage[]) {
   const calls = new Map<string, number>()
-  const results = new Map<string, ToolDialogueMessage[]>()
+  const results = new Set<string>()
   const cardKeys = new Set<string>()
   messages.forEach((message, index) => {
     if (message.role !== 'tool') return
@@ -24,10 +24,8 @@ export function indexDurableTools(messages: readonly DialogueMessage[]) {
         calls.set(toolCallIdentity(message.subjectEntryId, toolCallOrdinal(message.id)), index)
       }
     } else if (message.phase === 'result' && !message.id.startsWith('transient:tool-result:')) {
-      const key = message.callIdentity || message.toolCallId
-      const group = results.get(key) ?? []
-      group.push(message)
-      results.set(key, group)
+      const key = toolCallMatchKey(message)
+      if (key != null) results.add(key)
     }
   })
   return { calls, results, cardKeys }
@@ -191,10 +189,11 @@ function isTerminalInvocationStatus(status: string): boolean {
 
 /** durable result 到达后是唯一展示源；transient overlay 不得再重复输出。 */
 function hasDurableToolResult(
-  results: ReadonlyMap<string, ToolDialogueMessage[]>,
+  results: ReadonlySet<string>,
   call: ToolDialogueMessage,
 ): boolean {
-  return results.get(call.callIdentity || call.toolCallId)?.some(candidate => sameToolCall(call, candidate)) ?? false
+  const key = toolCallMatchKey(call)
+  return key != null && results.has(key)
 }
 
 function toolCallOrdinal(messageId: string): number {
