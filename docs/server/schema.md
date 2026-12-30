@@ -2,39 +2,26 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。业务判断由 Server 执行，数据库通过声明式约束保证数据一致性。`public` 下不创建自定义函数、存储过程或用户触发器。**修改基线或 Flyway 校验和不会更新已初始化的表结构。** 重建数据库前须确认操作范围并保留备份。
 
-V1 共定义 64 张应用表（ChatSpace 16、Platform Runtime 47、Work 1），包括基础设施表，不含 Flyway 维护的 `flyway_schema_history`，也不把序列计为表。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+## 从表名找到写入模块
+
+一次提交可以同时修改分支和待办，为什么不能由同一个模块直接更新两张表？事务决定哪些变化一起提交，表归属决定谁能写 SQL。下图连线表示写入归属，括号内是表数。
 
 ```mermaid
 ---
 title: 写入归属
 ---
-block-beta
-  columns 1
-
-  CS["Server L4 · ChatSpace（16 表）：chat_space*"]:::info
-
-  block:plat["Server L3 · Platform Runtime（47 表）"]
-    columns 1
-    block:p3["Platform L3 · Harness 与 Driver（19 表）"]
-      columns 3
-      HR["Harness 适配与订阅（14）<br>harness_* · realtime_subscription<br>workspace_checkpoint"]
-      DR["Driver 私有（5）<br>builtin_* · local_*"]
-    end
-    block:p2["Platform L2 · 核心业务域与临时上传（26 表）"]
-      columns 3
-      Acc["账号认证<br>2 表"]
-      Sys["设置与传输身份<br>2 表"]
-      Cat["个人目录<br>9 表"]
-      Env["受管环境<br>2 表"]
-      Plg["插件宿主<br>3 表"]
-      Stg["对象存储<br>6 表"]
-      ORC["临时上传<br>2 表"]
-    end
-    L1["Platform L1 · 基础设施（2 表）<br>cluster_node · snowflake_id_worker"]
-  end
-
-  Wrk["Server L1 · Work（1 表）：durable_work"]:::ok
+flowchart TD
+  A[应用表（64）] --> C[ChatSpace（16）]
+  A --> P[Platform Runtime（47）]
+  A --> W[Work（1）]
+  P --> H[执行与驱动（19）]
+  P --> B[业务与上传（26）]
+  P --> I[基础设施（2）]
 ```
+
+例如，`harness_thread` 的写入者是 Platform Runtime，而 `durable_work` 只能经 Work 写入。总数包含基础设施表，不含 Flyway 维护的 `flyway_schema_history` 和序列。
+
+改列时先查[表归属规则](../../scripts/dev/verify/repository/rules/tables.mjs)，再按[字段核对规则](../../scripts/dev/verify/repository/rules/schema.mjs)同步写入模块的规格：`docs/server/chat-space/data-model.md`、`docs/server/platform/data-model.md` 或 `docs/server/work.md`。核对的是这些规格中的逐列定义，不是下面的用途索引。
 
 ## 表清单
 
@@ -53,6 +40,8 @@ block-beta
 | **集群节点租约（1）** | `cluster_node`（Platform L1 集群租约） |
 | **发号槽位（1）** | `snowflake_id_worker`（Platform L1 `persistence.id`） |
 | **持久任务调度（1）** | `durable_work`（Work 模块独占写入） |
+
+### 后台执行、退出与授权
 
 `harness_shell_job.deadline_at` 在登记时按创建时间加时限冻结，非空且不可修改；等待启动与运行共用这一期限。`idx_harness_shell_job_deadline(deadline_at, id)` 仅索引 READY/RUNNING 行，供环境无关的超期清扫使用；锁后复核有效租约，终态更新与删除 Work 在同一事务提交。
 
@@ -106,7 +95,10 @@ block-beta
 2. **非业务身份与令牌**：部署作用域 `system_identity.deployment_id`、节点与 Daemon 实例、路由和凭据代次、租约、请求幂等键、确认令牌和宿主临时文件句柄保留 UUID。部署 UUID 只隔离不同部署的同号对象，不作凭据。`resource://files/<UUID>` 的 UUID 是读取令牌，库内只存其摘要并关联数字 Blob ID。插件、上游模型、原生会话和 Git 提交等外部标识按各自类型保存。
 3. **时钟**：租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
 4. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。Agent 使用 `(owner_user_id, environment_id, name_key) nulls not distinct where deleted_at is null` 唯一索引：同一环境内名称唯一，不同环境允许同名；内置 Agent 的空环境视为同一分组，允许与本地 Agent 同名。
-5. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。`durable_work.route_key` 不建外键，仍有 Work 要求该环境时直接软删。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
+5. **跨表保护与删除顺序**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。删除时按以下顺序判断：
+   - 在线环境、仍被活跃 Agent 引用的子代理不能删除。
+   - [`EnvironmentRepository`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java) 先经 Work 检查 `durable_work.route_key`。该列没有外键，仍有待办依赖该环境时直接软删，不尝试物理删除。
+   - 其余通过前置检查的环境和 [Agent](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentRepository.java) 先建保存点（`SAVEPOINT`）尝试物理删除。遇外键冲突（`23503`）才回滚到保存点并软删，释放名称。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
 6. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。`chat_space_session` 以 `session_id` 为主键，每个会话只能放在一个空间的一个分组中，根级放置也引用该空间的 `ROOT` 分组。
 7. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 
@@ -126,7 +118,11 @@ block-beta
 
 本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希，Runtime 类型只在准备结果中保存一份。
 
+### 插件授权时钟
+
 `plugin_auth_attempt` 的覆盖写入视为一次新发起，同时重置 `created_at` 与 `updated_at`，发起、更新时间与 `expires_at` 取自同一数据库语句时刻，认领与消费也按数据库时钟判断是否过期；CHECK 约束要求 `expires_at` 晚于 `created_at` 且 `updated_at` 不早于 `created_at`。
+
+### 消息内容与元数据
 
 消息历史统一使用 message、assistantMetadata 与 toolResultMetadata 三个组件。原生工具调用保存在助手消息内容中，工具结果使用独立 TOOL 消息，结果的 `toolCallId` 与展示内容只保存在 `tool_result` 内容里；`toolResultMetadata` 仅保存 invocation/assistant 身份、`callIndex`、`status`、`reason` 与输入回执，合成结果由 `reason=HISTORY_CUT` 与缺失 `invocationId` 表达。平台提示词使用 SYSTEM 段落。
 
@@ -140,7 +136,10 @@ block-beta
 | `e2e` | [`R__e2e_seed.sql`](../../server/schema/src/main/resources/db/seed/e2e/R__e2e_seed.sql)：预置测试账号的 Provider、Model、BuiltinAgent、测试 Environment 与工具审批覆盖（可与 `disposable` 联用） |
 | `fixture` | [`R__fixture_seed.sql`](../../server/schema/src/main/resources/db/seed/fixture/R__fixture_seed.sql)：供集成测试加载离线 stub Provider、Model 与 Agent |
 
-这些初始化脚本不预置协作空间。账号和目录数据使用固定数字 ID。[`FreshInstallSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/FreshInstallSchemaContractTest.java) 在隔离 PostgreSQL 17 中校验 `V1__schema.sql` 的完整表清单、表注释、指定约束与关键部分索引；[`PricingSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/PricingSchemaContractTest.java) 在各自空库中验证三类 Seed 的执行。
+这些初始化脚本不预置协作空间。账号和目录数据使用固定数字 ID。
+
+- **空库约束**：[`FreshInstallSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/FreshInstallSchemaContractTest.java) 在隔离 PostgreSQL 17 中校验 `V1__schema.sql` 的完整表清单、表注释、指定约束与关键部分索引。新增约束时对照 [SQL 探针](../../server/schema/src/test/resources/fun/fengwk/kkstudio/schema/fresh-install-probes.sql) 检查非法写入是否被数据库拒绝。外键引用侧索引由测试直接查询系统目录核对。
+- **隔离数据**：[`PricingSchemaContractTest.java`](../../server/schema/src/test/java/fun/fengwk/kkstudio/schema/PricingSchemaContractTest.java) 在各自空库中验证三类 Seed 的执行。
 
 ---
 

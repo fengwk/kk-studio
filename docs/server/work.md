@@ -6,27 +6,35 @@
 
 ## 调度状态机与核心不变量
 
+认领只取得一段时间内的处理权（租约）。如果执行期间同一目标又收到命令，旧执行者还能删掉任务吗？
+
 ```mermaid
 ---
 title: 任务认领
 ---
 flowchart TD
-  Req["写入或合并请求<br>wake_version+1<br>取更早到期时间"] --> Due["到期且无有效租约"]
-  Due --> Claim["Worker 并发认领<br>FOR UPDATE SKIP LOCKED"]
-  Claim --> Run["事务外执行 · 定期续租"]
-  Run -- "完成（期间无新唤醒）" --> Del["删除任务行"]
-  Run -- "完成时已有新唤醒" --> ReDue["释放租约，保留待办"]
-  Run -- "需要重排" --> Later["释放租约，更新到期时间"]
+  A[到期且无有效租约] --> B[认领并记下唤醒版本]
+  B --> C{完成时仍持有租约？}
+  C -->|否| D[拒绝旧执行者写回]
+  C -->|是| E{唤醒版本有变化？}
+  E -->|否| F[删除任务行]
+  E -->|是| G[清除租约，保留待办]
 ```
+
+认领事务结束后再执行任务，长任务定期续租。完成时租约决定能否写回，唤醒版本决定能否删行。执行者失联时无需等待它主动归还，租约到期后其他符合条件的执行者可重新认领。
 
 - **数据库单一时钟**：到期时刻（`available_at`）、租约截止点与到期判断均取 PostgreSQL 服务器时钟。写入的时刻取 `statement_timestamp()` 并截断到毫秒，认领时的到期与租约比较取未截断的 `statement_timestamp()`，即时唤醒判定取 `clock_timestamp()`。租约签发与常规延迟重试只传相对时长 `Duration`，消除多台 Server 之间的系统时钟漂移；`SCHEDULE` 等日历任务通过 `requestAt` 登记毫秒精度的绝对时刻（`Instant`）。
 - **并发唤醒（`wake_version`）**：新行版本从 1 开始。后续请求把版本加 1，保留较早的到期时间，不打断当前租约。完成时，若版本和认领时相同就删行，若不同只清除租约。重排时，版本相同则采用指定时间，版本不同则取现有时间与指定时间中较早的一个，避免把并发请求推迟。
 - **租约归属**：持有者操作先锁任务行，再用独立语句读取数据库时间。只有 `lease_token` 匹配且 `lease_until` 严格晚于该时间，才算仍持有租约。续租的新截止点和相对重排的到期时间也以这次读取为起点。租约过期后，即使还未被接管，旧持有者也不能写回。
-- **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_kind` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
-  - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）、`JOB`（后台 shell 执行）、`JOB_WAIT`（按线程检查是否投递等待提醒）
-  - Platform 执行适配：`WS_CHECKPOINT`（按 `TURN_END` Entry ID 捕获托管文件检查点）
-  - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_EXECUTION`（Local 原生回合）
-  - ChatSpace：`SCHEDULE`（按排期 ID 触发定时任务）、`WS_REBUILD`（按分支 ID 恢复未释放的重建占用）、`WORKSPACE_MERGE`（按合并 ID 推进工作区合并）
+
+### 目标与业务记录
+
+**目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_kind` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
+
+- Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）、`JOB`（后台 shell 执行）、`JOB_WAIT`（按线程检查是否投递等待提醒）
+- Platform 执行适配：`WS_CHECKPOINT`（按 `TURN_END` Entry ID 捕获托管文件检查点）
+- 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_EXECUTION`（Local 原生回合）
+- ChatSpace：`SCHEDULE`（按排期 ID 触发定时任务）、`WS_REBUILD`（按分支 ID 恢复未释放的重建占用）、`WORKSPACE_MERGE`（按合并 ID 推进工作区合并）
 
 ## 唤醒
 
@@ -40,7 +48,9 @@ flowchart TD
 
 Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集合交给 Work。目标 ID 与非空路由键都是正值 `bigint`。Work 只比较路由键，不解释环境状态，也不读 Platform 表；租约令牌仍为 UUID。`claimNext` 不提供集合时只能认领无路由键的任务。无候选返回空；成功返回目标 ID、认领时的唤醒版本、租约令牌、截止时刻与路由键。
 
-认领在同一条递归 CTE 语句内完成候选筛选与单行加锁，再于同一事务内写回租约：
+### 如何跳过被锁的队首
+
+[`DurableWorkStore.claimNext`](../../server/work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java) 在同一条递归公共表表达式（CTE）语句内完成候选筛选与单行加锁，再于同一事务内写回租约：
 
 1. 只考虑同 `target_kind`、`available_at <= statement_timestamp()` 且 `lease_until` 为空或不晚于 `statement_timestamp()` 的记录。
 2. 每轮分别从「无环境行」和「每个可服务环境对应的行」各取一条 `(available_at, target_id)` 严格晚于上一轮已跳过位置的索引首行，取全局最小的一条作为唯一候选。无环境行与各环境行分别走对应部分索引前缀，不扫描不可服务环境的前排积压。
@@ -54,12 +64,19 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 
 租约是否过期在选取候选和按主键复核时判断，不按到期时间全表调度。租约字段不参与索引，续租若能在原数据页中写入新行版本，PostgreSQL 可以复用已有索引项（HOT 更新）。
 
+### 认领后业务目标已不存在
+
+`target_id` 没有外键。Harness 的 PostgreSQL 适配器 [`PostgresqlWorkStore`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlWorkStore.java) 在返回任务前检查目标。目标不存在就删除该待办、记录警告并继续找下一条。单次 `claimNext` 清理到第 64 条时，登记该类型的唤醒并返回空。因此**返回空不一定表示队列已空**。这一步属于 Platform，不是通用 Work 的认领条件。
+
+### 持有者写回与失权
+
 `renew`、`complete`、`reschedule`、`finishUnchangedClaim` 在任务不存在时抛出 `IllegalStateException`，令牌不符或租约过期时抛出 `IllegalArgumentException`。调用方不能提交依赖该租约的业务变更。
 
 | 操作 | 写回规则 |
 | --- | --- |
 | `renew` | 新截止点必须晚于原截止点才更新并返回 `true`，否则返回 `false` |
 | `complete` | 删除后返回空；若有并发唤醒，返回清除租约后的记录 |
+| `reschedule` | 释放租约，按锁后数据库时间加延迟重排；若有并发唤醒，保留两个到期时间中较早的一个 |
 | `release` | 立即归还，不增加唤醒版本；失权返回 `false` |
 | `releasePreservingDue` | 仅清除租约；失权或唤醒版本已变返回 `false` |
 | `finishUnchangedClaim` | 要求唤醒版本未变，否则抛出 `IllegalArgumentException`。`following` 为空则删除，否则按指定的毫秒精度绝对时刻重排并释放租约 |
@@ -96,7 +113,9 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 
 ## 验证入口
 
-真实 PostgreSQL 集成测试位于 [`DurableWorkStoreIntegrationTest`](../../server/work/src/test/java/fun/fengwk/kkstudio/work/DurableWorkStoreIntegrationTest.java)，覆盖唤醒合并、到期认领、租约过期接管、版本校验、环境亲和性与事务回滚撤销通知。
+- **认领与失权**：[`DurableWorkStoreIntegrationTest`](../../server/work/src/test/java/fun/fengwk/kkstudio/work/DurableWorkStoreIntegrationTest.java) 在真实 PostgreSQL 上覆盖唤醒合并、到期认领、租约过期接管、版本校验、环境亲和性与事务回滚撤销通知。重点检查等待行锁期间租约到期后，旧执行者不能提交。
+- **并发选行**：[`DurableWorkClaimConcurrencyTest`](../../server/work/src/test/java/fun/fengwk/kkstudio/work/DurableWorkClaimConcurrencyTest.java) 验证路由集合重叠时不重复、不漏领，同一到期时间下跳过被锁队首且只锁胜出行。
+- **业务目标**：[`PostgresqlWorkTest`](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlWorkTest.java) 验证清除目标已不存在的 `JOB` 后仍能认领后续有效任务。
 
 ---
 
