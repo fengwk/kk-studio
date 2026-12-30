@@ -58,6 +58,18 @@ printf '%s|%s|%s|%s\\n' "$PGHOST" "$PGPORT" "$PGUSER" "$PGDATABASE"
   assert.equal(result.stdout.trim(), 'vps-host|2222|vps-user|vps_db')
 })
 
+test('a database override alone selects the direct host rather than the service', () => {
+  for (const source of ['cli', 'vps']) {
+    const result = runLibrarySnippet(
+      `configure_connection '' '' '' "${source === 'cli' ? 'target_db' : ''}"
+       printf '%s|%s|%s' "\${PGSERVICE-unset}" "$PGHOST" "$PGDATABASE"`,
+      { PGSERVICE: 'fixture-service', PGHOST: 'direct-host', VPS_POSTGRES_DATABASE: source === 'vps' ? 'target_db' : null },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, 'unset|direct-host|target_db')
+  }
+})
+
 test('test intent: native libpq PGHOSTADDR stays available without a CLI or VPS host override', () => {
   const result = runLibrarySnippet(`configure_connection '' '' '' ''\n[ "$PGHOSTADDR" = 192.0.2.10 ]`, {
     PGHOSTADDR: '192.0.2.10',
