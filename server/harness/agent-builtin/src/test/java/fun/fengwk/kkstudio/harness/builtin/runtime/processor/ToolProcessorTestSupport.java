@@ -1063,6 +1063,7 @@ public final class ToolProcessorTestSupport {
     final List<PreflightCall> preflightCalls = new CopyOnWriteArrayList<>();
     volatile Consumer<PreflightCall> preflightHook;
     volatile Runnable admitHook;
+    volatile Consumer<ReattachExecution> reattachHook;
     volatile int preflightCallsCount;
     volatile int admitCalls;
     volatile int reattachCalls;
@@ -1131,6 +1132,10 @@ public final class ToolProcessorTestSupport {
       }
       if (result instanceof RuntimeException failure) {
         throw failure;
+      }
+      Consumer<ReattachExecution> hook = reattachHook;
+      if (hook != null) {
+        hook.accept(execution);
       }
       return (Run) result;
     }
