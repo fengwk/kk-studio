@@ -839,7 +839,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed,
               "exit 0");
       invalidWorkdir.assertCapabilityFailure();
-      assertTrue(invalidWorkdir.text().contains("invalid execution command arguments"));
+      assertTrue(
+          invalidWorkdir.text().contains("usage: kk-cli env exec ID --cwd ABS_PATH -- COMMAND"),
+          invalidWorkdir.text());
       assertEquals(remoteCountBeforeInvalidWorkdir, remoteFactCount(seed));
       Path sourceFile = sourceWorkdir.resolve("copy-source.txt");
       Path targetFile = targetWorkdir.resolve("copy-target.txt");

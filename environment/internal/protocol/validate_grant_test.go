@@ -39,8 +39,9 @@ func TestValidateGrantUpdate(t *testing.T) {
 		return params
 	}
 	skillParams := marshal(&FileStreamGrant{Kind: &FileStreamGrant_Skill{Skill: &FileSkillGrant{}}})
-	copyParams := marshal(&FileStreamGrant{Kind: &FileStreamGrant_Copy{Copy: &FileCopyGrant{ExecutionId: 9007199254740995, ControlId: 9007199254740996}}})
-	execParams := marshal(&ExecStreamGrant{ExecutionId: 9007199254740995, ControlId: 9007199254740996})
+	copyParams := marshal(&FileStreamGrant{Kind: &FileStreamGrant_Copy{Copy: &FileCopyGrant{ExecutionId: 9007199254740995, ControlId: 9007199254740996, WritePath: "/to"}}})
+	execParams := marshal(&ExecStreamGrant{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Workdir: "/work"})
+	uploadParams := marshal(&FileStreamGrant{Kind: &FileStreamGrant_Upload{Upload: &FileUploadGrant{Cwd: "/work", OperationKey: strings.Repeat("0123456789abcdef", 4)}}})
 	fileGrant := func(reference string, params []byte) *Grant {
 		g := streamGrant("file", 0, params)
 		g.Key.Reference = reference
@@ -53,7 +54,11 @@ func TestValidateGrantUpdate(t *testing.T) {
 		{Sequence: 4, Grants: []*Grant{streamGrant("exec", 0, execParams)}},
 		{Sequence: 5, Revoked: []*GrantKey{{SubjectKey: subjectKey(1)}, {SubjectKey: subjectKey(1), StreamType: "file", Reference: grantReference}}},
 		{Sequence: 6, Grants: []*Grant{fileGrant(grantOperation, copyParams)}},
-		{Sequence: 7, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "file", Reference: grantOperation}}},
+		{Sequence: 7, Revoked: []*GrantKey{
+			{SubjectKey: subjectKey(1), StreamType: "file", Reference: grantOperation},
+			{SubjectKey: subjectKey(1), StreamType: "exec", Reference: "9223372036854775807"},
+		}},
+		{Sequence: 8, Grants: []*Grant{fileGrant(grantReference, uploadParams)}},
 	}
 	for _, update := range valid {
 		if err := validateGrantUpdate(update); err != nil {
@@ -63,6 +68,8 @@ func TestValidateGrantUpdate(t *testing.T) {
 	invalid := map[string]*GrantUpdate{
 		"UUID copy reference":             {Sequence: 1, Grants: []*Grant{fileGrant(grantReference, copyParams)}},
 		"decimal skill reference":         {Sequence: 1, Grants: []*Grant{fileGrant(grantOperation, skillParams)}},
+		"decimal upload reference":        {Sequence: 1, Grants: []*Grant{fileGrant(grantOperation, uploadParams)}},
+		"decimal IDE reference":           {Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "ide-data", Reference: grantOperation}}},
 		"zero exec control ID":            {Sequence: 1, Grants: []*Grant{streamGrant("exec", 0, marshal(&ExecStreamGrant{ExecutionId: 1}))}},
 		"zero sequence":                   {Grants: []*Grant{connectionGrant(1)}},
 		"empty update":                    {Sequence: 1},
@@ -80,6 +87,14 @@ func TestValidateGrantUpdate(t *testing.T) {
 		"granted and revoked":             {Sequence: 1, Grants: []*Grant{connectionGrant(1)}, Revoked: []*GrantKey{{SubjectKey: subjectKey(1)}}},
 		"uppercase revoked reference":     {Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "file", Reference: strings.ToUpper(grantReference)}}},
 		"UUID exec reference":             {Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "exec", Reference: grantReference}}},
+	}
+	for _, reference := range []string{"0", "01", "-1", "+1", "1 ", "9223372036854775808"} {
+		g := streamGrant("exec", 0, execParams)
+		g.Key.Reference = reference
+		invalid["exec grant reference "+reference] = &GrantUpdate{Sequence: 1, Grants: []*Grant{g}}
+		for _, kind := range []string{"exec", "file"} {
+			invalid[kind+" revoke reference "+reference] = &GrantUpdate{Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: kind, Reference: reference}}}
+		}
 	}
 	for name, update := range invalid {
 		if err := validateGrantUpdate(update); err == nil {
