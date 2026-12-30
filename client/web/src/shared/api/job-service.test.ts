@@ -7,14 +7,17 @@ const native = { source: 'NATIVE', jobId: 'local/a?b#c' } as const
 
 afterEach(() => vi.unstubAllGlobals())
 it.each([
-  { ...native, encoded: 'local%2Fa%3Fb%23c' },
-  { source: 'KK', jobId: '9007199254740993', encoded: '9007199254740993' },
-  { source: 'NATIVE', jobId: '9007199254740993', encoded: '9007199254740993' },
-] as const)('posts $source identity exactly for job $jobId', async ({ source, jobId, encoded }) => {
+  native,
+  { source: 'NATIVE', jobId: '.' },
+  { source: 'NATIVE', jobId: '..' },
+  { source: 'NATIVE', jobId: ' ../job-1 ' },
+  { source: 'KK', jobId: '9007199254740993' },
+  { source: 'NATIVE', jobId: '9007199254740993' },
+] as const)('posts $source identity exactly for job $jobId', async ({ source, jobId }) => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', fetch)
   await expect(cancelJob(threadId, { source, jobId }, controlId)).resolves.toBeUndefined()
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/harness/threads/${threadId}/jobs/${encoded}/cancel`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ controlId, source }) }))
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/harness/threads/${threadId}/jobs/cancel`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ controlId, source, jobId }) }))
 })
 
 it('does not send a noncanonical KK job ID', async () => {
@@ -24,10 +27,10 @@ it('does not send a noncanonical KK job ID', async () => {
   expect(fetch).not.toHaveBeenCalled()
 })
 
-it.each(['.', '..'])('does not send a native ID that the browser would remove from the cancellation URL (%s)', async (jobId) => {
+it.each(['a\u0000b', 'a\u0085b', '界'.repeat(86)])('does not send a native ID with control characters or too many UTF-8 bytes (%#)', async (jobId) => {
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  await expect(cancelJob(threadId, { source: 'NATIVE', jobId }, controlId)).rejects.toThrow('Job ID cannot be sent in the cancellation URL')
+  await expect(cancelJob(threadId, { source: 'NATIVE', jobId }, controlId)).rejects.toThrow('Invalid job identity')
   expect(fetch).not.toHaveBeenCalled()
 })
 

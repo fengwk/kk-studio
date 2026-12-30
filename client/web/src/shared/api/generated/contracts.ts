@@ -1116,6 +1116,7 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
 export interface HarnessJobCancelDTO {
   controlId: string
   source: JobSource
+  jobId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO */
@@ -3319,8 +3320,8 @@ export interface ApiRoutes {
     body: HarnessExecutionAbandonDTO
     response: HarnessThreadSnapshotDTO
   }
-  'POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel': {
-    path: { jobId: string; threadId: string }
+  'POST /api/harness/threads/{threadId}/jobs/cancel': {
+    path: { threadId: string }
     body: HarnessJobCancelDTO
     response: void
   }

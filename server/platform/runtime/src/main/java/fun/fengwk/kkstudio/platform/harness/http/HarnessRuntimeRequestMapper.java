@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -95,15 +96,25 @@ public final class HarnessRuntimeRequestMapper {
     return dto.getControlId() == null ? null : parseId(dto.getControlId(), "controlId");
   }
 
-  public static JobSource toJobCancelSource(HarnessJobCancelDTO dto) {
+  public static JobCancelTarget toJobCancelTarget(String threadId, HarnessJobCancelDTO dto) {
     requireNonNull(dto, "jobCancelDTO");
-    return requireRequired(dto.source(), "source");
+    JobSource source = requireRequired(dto.source(), "source");
+    String jobId = dto.jobId();
+    if (jobId == null
+        || jobId.isBlank()
+        || jobId.getBytes(StandardCharsets.UTF_8).length > 256
+        || jobId.codePoints().anyMatch(Character::isISOControl)) {
+      throw DomainException.validation(
+          "jobId", "jobId must contain 1 to 256 UTF-8 bytes and no control characters");
+    }
+    if (source == JobSource.KK) {
+      parseId(jobId, "jobId");
+    }
+    return new JobCancelTarget(
+        parseId(threadId, "threadId"), parseId(dto.controlId(), "controlId"), source, jobId);
   }
 
-  public static Long toJobCancelControlId(HarnessJobCancelDTO dto) {
-    requireNonNull(dto, "jobCancelDTO");
-    return parseId(dto.controlId(), "controlId");
-  }
+  public record JobCancelTarget(Long threadId, Long controlId, JobSource source, String jobId) {}
 
   public static SetThreadYoloCommand toSetThreadYoloCommand(
       String threadId, HarnessThreadYoloUpdateDTO dto) {

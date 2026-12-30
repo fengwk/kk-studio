@@ -35,10 +35,14 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
     Path distribution = Files.createDirectory(files.resolve("distribution"));
     Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
     Path cli = distribution.resolve("claude");
+    String nativeJobId = "../job-1";
     Files.writeString(
         cli,
         Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
-            .replace("800 + index * 200", "10000 + index * 200"));
+            .replace("800 + index * 200", "10000 + index * 200")
+            .replace(
+                "const id = `job-${index + 1}`",
+                "const id = index === 0 ? '" + nativeJobId + "' : `job-${index + 1}`"));
     Files.setPosixFilePermissions(cli, PosixFilePermissions.fromString("rwx------"));
     Files.createSymbolicLink(bridge.resolve("node"), localAgentTestNode());
     Files.copy(
@@ -84,9 +88,10 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
         assertEquals(JobSource.NATIVE.name(), job.required("source").asString());
         jobIds.add(job.required("jobId").asString());
       }
-      assertEquals(Set.of("job-1", "job-2"), jobIds);
-      String cancel = json.writeValueAsString(new HarnessJobCancelDTO(turn, JobSource.NATIVE));
-      request(thread + "/jobs/job-1/cancel", cancel, null, 204);
+      assertEquals(Set.of(nativeJobId, "job-2"), jobIds);
+      String cancel =
+          json.writeValueAsString(new HarnessJobCancelDTO(turn, JobSource.NATIVE, nativeJobId));
+      request(thread + "/jobs/cancel", cancel, null, 204);
       await(
           () -> {
             var view = request(thread, null, null, 200);
@@ -102,9 +107,9 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
                 return view.path("thread").path("status").asString().equals("IDLE") ? view : null;
               },
               "native session finishes other job");
-      request(thread + "/jobs/job-1/cancel", cancel, null, 404);
+      request(thread + "/jobs/cancel", cancel, null, 404);
       var history = request(thread, null, null, 200).path("entries");
-      assertEquals(1, receipts(history, "job-1", "CANCELLED"));
+      assertEquals(1, receipts(history, nativeJobId, "CANCELLED"));
       assertEquals(1, receipts(history, "job-2", "COMPLETED"));
       request(
           thread + "/turns",

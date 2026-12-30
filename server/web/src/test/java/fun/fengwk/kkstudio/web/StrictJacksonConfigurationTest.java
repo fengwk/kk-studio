@@ -231,7 +231,8 @@ class StrictJacksonConfigurationTest {
                       HarnessThreadYoloUpdateDTO.class,
                       "{\"controlId\":\"" + control + "\",\"yoloEnabled\":true}"),
                   new ControlRequest(
-                      HarnessJobCancelDTO.class, "{\"controlId\":\"" + control + "\"}"),
+                      HarnessJobCancelDTO.class,
+                      "{\"controlId\":\"" + control + "\",\"source\":\"NATIVE\",\"jobId\":\"..\"}"),
                   new ControlRequest(
                       HarnessToolApprovalDTO.class,
                       "{\"controlId\":\""

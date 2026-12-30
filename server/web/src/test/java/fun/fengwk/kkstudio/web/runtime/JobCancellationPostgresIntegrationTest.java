@@ -268,14 +268,14 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       int calls = echoGateway.calls();
       if (mode.equals("SINGLE")) {
         String control = "\"controlId\":\"" + identity.controlId() + "\"";
-        cancelHttp(parentId, "opaque-native-id", "{\"source\":\"NATIVE\"," + control + "}", 404);
-        cancelHttp(parentId, jobId.toString(), "{\"source\":\"NATIVE\"," + control + "}", 404);
-        cancelHttp(parentId, "opaque-native-id", "{\"source\":\"KK\"," + control + "}", 400);
-        cancelHttp(parentId, jobId.toString(), "{" + control + "}", 400);
-        cancelHttp(parentId, jobId.toString(), "{\"source\":\"KK\"}", 400);
-        cancelHttp(
-            parentId, jobId.toString(), "{\"source\":\"KK\",\"controlId\":\"invalid\"}", 400);
-        cancelHttp(parentId, jobId.toString(), "{\"source\":\"KK\"," + control + "}", 204);
+        String jobField = "\"jobId\":\"" + jobId + "\"";
+        cancelHttp(parentId, "{\"source\":\"NATIVE\",\"jobId\":\"./absent\"," + control + "}", 404);
+        cancelHttp(parentId, "{\"source\":\"NATIVE\"," + jobField + "," + control + "}", 404);
+        cancelHttp(parentId, "{\"source\":\"KK\",\"jobId\":\"./absent\"," + control + "}", 400);
+        cancelHttp(parentId, "{" + jobField + "," + control + "}", 400);
+        cancelHttp(parentId, "{\"source\":\"KK\"," + jobField + "}", 400);
+        cancelHttp(parentId, "{\"source\":\"KK\",\"controlId\":\"invalid\"," + jobField + "}", 400);
+        cancelHttp(parentId, "{\"source\":\"KK\"," + jobField + "," + control + "}", 204);
       } else {
         runtime.cancelJob(parentId, JobSource.KK, jobId.toString(), owner, identity.controlId());
       }
@@ -383,16 +383,9 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private void cancelHttp(Long parent, String job, String body, int status) throws Exception {
+  private void cancelHttp(Long parent, String body, int status) throws Exception {
     var uri =
-        URI.create(
-            "http://localhost:"
-                + port
-                + "/api/harness/threads/"
-                + parent
-                + "/jobs/"
-                + job
-                + "/cancel");
+        URI.create("http://localhost:" + port + "/api/harness/threads/" + parent + "/jobs/cancel");
     var response =
         HttpClient.newHttpClient()
             .send(
