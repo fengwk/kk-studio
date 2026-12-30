@@ -1,21 +1,24 @@
 # Platform Plugin API
 
-[Platform Plugin API](../../server/platform/plugin-api/pom.xml) 是 Server 的 Java Plugin SDK，规定插件声明的配置、能力与宿主端口。例如，插件可以申请读取当前会话持有的图片，但拿不到存储表或其他用户的凭据。接口模块只依赖 Common 和 Jackson 3，不依赖 Harness 或 Platform Runtime。
+开发 Server 插件时，用 [Platform Plugin API](../../server/platform/plugin-api/pom.xml) 的服务提供者接口（SPI）实现 `Plugin`。启动时注册的是定义；按个人配置创建的 `PluginInstance` 才提供工具或连接检查。访问凭据和会话资源要经过宿主提供的 `PluginContext`。例如，插件可以申请读取当前会话持有的图片，但拿不到存储表或其他用户的凭据。接口模块只依赖 Common 和 Jackson 3，不依赖 Harness 或 Platform Runtime。
 
 ```mermaid
 ---
 title: 插件接口
 ---
 flowchart TD
-  Jar["构建期插件 JAR"] --> Reg["启动期静态注册表"]
-  Reg --> Inst["按用户配置生成的插件实例"]
-  Inst -->|"提供"| Tools["Direct Tool、个人 MCP 与连接检查"]
-  Inst -->|"通过 PluginContext 调用"| Ports["凭据与会话资源"]
+  Def[插件定义] -->|注册| Reg[启动期注册表]
+  Reg -->|按标识查找| Build[配置实例]
+  Context[个人配置与宿主端口] --> Build
+  Build --> Inst[实例能力]
+  Inst --> Direct[直接工具]
+  Inst --> MCP[个人服务]
+  Inst --> Check[连接检查]
 ```
 
 ## 插件注册、配置与能力交付
 
-SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin`](../../server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin)：
+直接工具（Direct Tool）与个人模型上下文协议（MCP）服务使用同一工具接口，注册位置决定调用入口。接口源码位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin`](../../server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin)：
 
 | 契约 | 用途 | 核心约束 |
 | --- | --- | --- |
@@ -24,7 +27,13 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 | **认证模式（三选一）** | 覆盖无鉴权、静态密钥与交互授权 | `None` 不需要凭据；`StaticKey(secretField, contextFields)` 要求密钥字段已在 `secrets` 声明，适用范围字段须为已声明的普通顶层字段；`Interactive(regions, provider)` 由 `AuthProvider` 处理回调，可提供后台刷新器 |
 | **实例能力** | 从配置生成冻结的贡献 | `PluginInstance.capabilities()` 默认返回空列表。顶层 `PluginTool` 是 Direct Tool，供内置 Agent 选用，不属于内置工具集；一个实例最多贡献一个 `PluginMcpServer`，它提供说明和工具列表，服务名固定为 `user:<pluginId>`，其中的工具不作为 Direct Tool 注册。一个插件内两种工具合计不能重名。只读连接检查由顶层 `PluginConnectionCheck` 提供 |
 
-`PluginTool` 同步执行。定义含非空白名称、非空白说明、`InputSchema` 和可选 `fileParameters`（字段必须接收资源 URI 字符串或字符串数组）。`execute` 接受 `(operationId, argumentsJson, sessionId)`，其中 `sessionId` 为宿主提供的正整数 `Long`，无会话时为 `null`。返回 `(contents, error)`；预期失败用 `error=true`，正文会交给模型，不得包含凭据。执行中断或抛出运行时异常不能证明远端未执行，不自动重试。个人 MCP 调用异常日志只记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链。
+### 同步工具调用
+
+[`PluginTool`](../../server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginTool.java) 在 `configure` 时固定定义，每次 `execute(Request)` 同步返回一个 `Result`。
+
+- `Definition`：名称和说明均非空白，`inputSchema` 必填。可选 `fileParameters` 只能指定接收资源 URI 字符串或字符串数组的顶层字段。个人 MCP 一次直传预留 1–32 个不重复的文件参数，每个键一个文件，不能同时在普通实参中提供该键；数组字段收到单元素数组。
+- `Request`：`operationId` 非空白，用于关联资源，不保证远端幂等。`argumentsJson` 不为 `null`。`sessionId` 为宿主提供的正整数 `Long`，无会话时为 `null`。
+- `Result(contents, error)`：预期失败用 `error=true`，正文会交给模型，不得包含凭据。执行中断或抛出运行时异常不能证明远端未执行，不自动重试。个人 MCP 宿主捕获工具异常时只记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链。
 
 `PluginInstance.tools()` 只投影 Direct Tool，`connectionCheck()` 投影第一个检查能力，没有时返回 `Optional.empty()`。`close()` 只释放实例自身创建的资源，不关闭宿主注入的资源。
 
@@ -36,7 +45,23 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 
 宿主在保存或导入前、事务外调用该方法并解析、检查声明的目标，不连接目标。每次实际出站请求仍要重新解析并检查目标，将连接固定到本次获准的地址；不自动跟随重定向。出站策略收紧后，既有插件实例仍可构建；请求发送时若目标不符合当前策略，宿主拒绝该请求。
 
-能确定请求没有发出时（目标被拒绝或无法解析、连接未建立），宿主抛出 `RequestNotSentException`；其他失败时，远端可能已经处理了请求。插件据此判断能否重试。
+能确定请求没有发出时（目标被拒绝或无法解析、连接未建立），宿主抛出 `RequestNotSentException`；其他失败时，远端可能已经处理了请求。这不是工具自动重试机制。续期时只有能证明未发送，才能向宿主报告 `PluginRenewalNotSentException`。
+
+### 登录与续期的返回契约
+
+[`PluginCredentialMaterial`](../../server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginCredentialMaterial.java) 的 `payloadJson` 必须为 JSON 对象，UTF-8 不超过 64 KiB。静态密钥不能携带区域、到期时间或下次刷新时间。交互凭据须与尝试或旧凭据同区域且符合插件声明；若指定到期时间，必须晚于检查时刻。若指定下次刷新时间，必须有到期时间，且下次刷新时间不得早于检查时刻。
+
+认领后的 `AuthProvider.completeLogin` 和后台 `PluginCredentialRefresher.refresh` 对相同返回值有不同处理：
+
+| 插件结果 | 登录尝试 | 后台续期 |
+| --- | --- | --- |
+| 正常返回可用材料并成功写回 | `SUCCEEDED` | `CONNECTED` |
+| 正常返回 `null` 或材料未通过可用性检查 | `UNCERTAIN` | `REFRESH_FAILED` |
+| `PluginRenewalNotSentException` | `FAILED` | `REFRESH_FAILED` |
+| `PluginAuthRejectedException` | `FAILED` | `REAUTH_REQUIRED` |
+| 其他运行时异常，包括无法解析续期回执 | `UNCERTAIN` | `REFRESH_UNCERTAIN` |
+
+登录失败或结果未知时重新登录，不重放已认领回调。续期失败中只有 `REFRESH_FAILED` 安排自动重试：`kk-studio.plugins.refresh.poll-delay` 默认 1 小时，未发送从调用刷新器前计时，正常返回不可用材料从返回后计时。`lease-duration` 默认 2 分钟，两项均须为正。失去租约不能写回，过期租约回收后为 `REFRESH_UNCERTAIN`。
 
 ## 个人插件管理接口
 
@@ -66,7 +91,7 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 ```
 
 - `valuesJson` 是普通配置对象的 JSON **字符串**，未提供的字段按 Schema 补默认值，不与上次配置合并。版本缺失、使用数字版本、未知字段、配置或出站目标校验失败均返回 400。版本过期或校验期间凭据发生变化返回 409，须重新读取。
-- 可选 `secretPatch` 只接受已声明的秘密字段。省略按 `KEEP` 处理；`SET` 必须带非空白字符串 `value`（最多 4096 字节 UTF-8），`KEEP` 和 `CLEAR` 不带值。交互授权只允许 `KEEP`。静态密钥无登录回调、有效期或自动刷新。
+- 可选 `secretPatch` 只接受已声明的秘密字段。省略按 `KEEP` 处理；`SET` 必须带非空白字符串 `value`（最多 4096 字节 UTF-8），不得有首尾空白或仅由[遮罩占位字符](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/secret/SecretUpdate.java)组成。`KEEP` 和 `CLEAR` 不带值。交互授权只允许 `KEEP`。静态密钥无登录回调、有效期或自动刷新。
 - 已有凭据且适用范围变化时，未传 `confirmCredentialReset: true` 返回 409，`reason` 为 `PLUGIN_CREDENTIAL_RESET_CONFIRMATION`。确认后先丢弃原凭据，再应用补丁；`KEEP` 不会把旧值带到新地址。清空全部秘密字段会删除凭据。
 - 成功返回更新后的 `PluginDTO`。200 表示本节点已应用，202 表示已保存但尚未应用，应重新查询而非重复提交。
 
@@ -100,6 +125,13 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 - **资源输入**：须有调用会话。`resource://files/<fileToken>` 中的规范小写 UUID 是文件访问凭据，不是内部 Blob ID，须仍有效；`blob-upload:<uploadId>` 只接受本次调用已校验的上传。宿主核实后签发不含用户信息的短期 HTTPS 地址。不要在日志中记录文件凭据或签名地址。
 - **媒体输出**：远端地址必须是带主机、不含用户信息和片段的绝对 HTTPS 地址。按出站策略下载，不跟随重定向。声明长度或实际大小超限、无法确定媒体类型、类型与声明类别不符均拒绝。暂存上传达到 `READY` 后才返回资源引用。
 - **资源限额**：`kk-studio.plugins.resource` 下的 `max-bytes` 默认 256 MiB，须大于 0 且不超过 1 GiB。`connect-timeout`、`request-timeout`、`upload-timeout` 默认分别为 5 秒、30 秒、5 分钟。
+
+### 暂存与移交
+
+`READY` 只表示上传就绪。插件应在同步调用线程内暂存，在 `contents` 返回资源引用；宿主用线程绑定的[调用范围](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/resource/PluginResourceScope.java)区分已校验的输入和本次暂存的输出。输入上传不能直接当作输出交付。
+
+- [个人 MCP](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/resource/PluginExecutionStorage.java)：执行授权复核通过后，拒绝任何不属于本次暂存的上传引用。结果引用的上传在一个事务内成批移交给会话；下载还要求有效文件授权和 `ACTIVE` 状态的存储对象。
+- [直接工具](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/DirectPluginTool.java)：没有直传输入。返回后复核工具选择与访问条件，拒绝 `null` 结果或非本次暂存的上传引用，将通过检查的 `ToolResult` 交给内置 Agent 调用链。拒绝交付不表示远端操作已撤销。
 
 ## 参考文档
 
