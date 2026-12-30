@@ -316,8 +316,9 @@ class HarnessActorThreadServicePostgresTest {
                               .param("space", spaceId)
                               .param("actor", actor)
                               .update());
-                      runtime.deleteSessions(
-                          List.of(deleted.sessionId()),
+                      runtime.deleteBranch(
+                          deleted.sessionId(),
+                          deleted.id(),
                           ids ->
                               jdbc.sql("delete from space_session where session_id = :id")
                                   .param("id", deleted.sessionId())

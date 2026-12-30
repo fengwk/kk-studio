@@ -20,9 +20,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -134,8 +132,11 @@ class PostgresqlIdleExecutionIntegrationTest {
                         },
                         ids -> {}))
             .reason());
+    String historySql =
+        "select payload::text from harness_entry where session_id = ? order by sequence";
+    var original = jdbc.queryForList(historySql, String.class, source.sessionId());
     jdbc.update(
-        "update workspace_checkpoint set commit_id = ? where turn_end_entry_id = ?",
+        "update workspace_checkpoint set updated_at = '2000-01-01', commit_id = ? where turn_end_entry_id = ?",
         "a".repeat(40),
         cut);
     assertEquals(
@@ -169,25 +170,19 @@ class PostgresqlIdleExecutionIntegrationTest {
           throw new AssertionError();
         });
     assertTrue(runtime.findThreadState(source.threadId()).isEmpty());
-    var expectedHistory =
-        branchPath.entries().stream()
-            .map(
-                entry -> {
-                  if (entry.payload() instanceof TurnStartPayload start
-                      && source.threadId().equals(start.ownerThreadId())) {
-                    return new Entry(
-                        entry.id(),
-                        entry.sessionId(),
-                        entry.parentEntryId(),
-                        new TurnStartPayload(
-                            start.reason(), start.settings(), start.ownerThreadId()),
-                        entry.createdAt());
-                  }
-                  return entry;
-                })
-            .toList();
+    assertEquals(original, jdbc.queryForList(historySql, String.class, source.sessionId()));
+    assertTrue(
+        jdbc.queryForObject(
+            "select updated_at > '2000-01-01' from workspace_checkpoint where turn_end_entry_id = ?",
+            Boolean.class,
+            cut));
+    assertTrue(
+        jdbc.queryForObject(
+            "select exists(select 1 from harness_control_authorization where history_thread_id = ? and thread_id is null)",
+            Boolean.class,
+            source.threadId()));
     assertEquals(
-        expectedHistory,
+        branchPath.entries(),
         store.readSnapshot(tx -> tx.entries().loadPath(stoppedBranch.headEntryId()).entries()));
     assertEquals(
         branchId,
@@ -250,6 +245,12 @@ class PostgresqlIdleExecutionIntegrationTest {
     }
     assertTrue(runtime.findThreadState(sibling).isPresent());
     assertTrue(store.<Boolean>readSnapshot(tx -> tx.entries().find(privateHead).isEmpty()));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from harness_control_authorization where history_thread_id = ?",
+            Integer.class,
+            source.threadId()));
   }
 
   @Test
@@ -278,7 +279,7 @@ class PostgresqlIdleExecutionIntegrationTest {
                         id -> {},
                         (id, entries) -> {}))
             .reason());
-    runtime.deleteSessions(List.of(source.sessionId()), ids -> {}, ids -> {});
+    runtime.deleteBranch(source.sessionId(), source.threadId(), ids -> {}, ids -> {});
 
     assertEquals(
         fork,
@@ -310,7 +311,7 @@ class PostgresqlIdleExecutionIntegrationTest {
   }
 
   @Test
-  void sessionDeletionRemovesExecutionBranchAndForkWhilePreservingUnrelatedRoot() {
+  void explicitBranchDeletionsPreserveUnrelatedRoot() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
@@ -348,7 +349,9 @@ class PostgresqlIdleExecutionIntegrationTest {
     Long forkHeadId = fork.headEntryId();
     var survivor = seedThreadBaseline(store);
 
-    runtime.deleteSessions(List.of(source.sessionId(), forkSessionId), ids -> {}, ids -> {});
+    runtime.deleteBranch(source.sessionId(), branchId, ids -> {}, ids -> {});
+    runtime.deleteBranch(source.sessionId(), source.threadId(), ids -> {}, ids -> {});
+    runtime.deleteBranch(forkSessionId, fork.id(), ids -> {}, ids -> {});
 
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(source.threadId()).isEmpty()));
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(branchId).isEmpty()));
@@ -383,17 +386,6 @@ class PostgresqlIdleExecutionIntegrationTest {
                         },
                         ids -> {}))
             .reason());
-    assertThrows(
-        DomainException.class,
-        () ->
-            runtime.deleteSessions(
-                List.of(source.sessionId()),
-                ids -> {
-                  throw new AssertionError();
-                },
-                ids -> {
-                  throw new AssertionError();
-                }));
     assertTrue(runtime.findThreadSessionId(source.threadId()).isPresent());
   }
 
@@ -425,13 +417,13 @@ class PostgresqlIdleExecutionIntegrationTest {
             });
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {}));
+        () -> runtime.deleteBranch(root.sessionId(), root.threadId(), ids -> {}, ids -> {}));
     store.transaction(
         tx -> {
           tx.threads().lock(root.threadId()).orElseThrow();
           return tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, tx.now());
         });
-    runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {});
+    runtime.deleteBranch(root.sessionId(), root.threadId(), ids -> {}, ids -> {});
     assertTrue(runtime.findThreadSessionId(root.threadId()).isEmpty());
   }
 
@@ -471,7 +463,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertEquals(1, abandonedCount);
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {}));
+        () -> runtime.deleteBranch(root.sessionId(), root.threadId(), ids -> {}, ids -> {}));
     assertTrue(runtime.findThreadSessionId(root.threadId()).isPresent());
 
     store.transaction(
@@ -480,7 +472,7 @@ class PostgresqlIdleExecutionIntegrationTest {
           tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, tx.now());
           return null;
         });
-    runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {});
+    runtime.deleteBranch(root.sessionId(), root.threadId(), ids -> {}, ids -> {});
     assertTrue(runtime.findThreadSessionId(root.threadId()).isEmpty());
   }
 

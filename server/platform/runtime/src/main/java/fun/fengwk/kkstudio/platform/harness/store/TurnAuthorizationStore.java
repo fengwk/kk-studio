@@ -67,7 +67,7 @@ final class TurnAuthorizationStore {
 
   private static final String SCOPED_SELECT =
       """
-      select %s, a.session_id as anchor_session_id, a.thread_id as anchor_thread_id,
+      select %s, a.session_id as anchor_session_id, a.thread_id as anchor_thread_id, a.history_thread_id,
              anchor.root_thread_id as anchor_root_thread_id
       from harness_control_authorization a
       left join harness_thread anchor on anchor.session_id = a.session_id and anchor.id = a.thread_id
@@ -114,7 +114,11 @@ final class TurnAuthorizationStore {
       Long threadId, Long sessionId, Long rootThreadId, @Nullable Long compactionParentId) {}
 
   private record ScopedSnapshot(
-      TurnIdentity identity, Long sessionId, @Nullable Long rootThreadId, Long anchorThreadId) {}
+      TurnIdentity identity,
+      Long sessionId,
+      @Nullable Long rootThreadId,
+      @Nullable Long anchorThreadId,
+      @Nullable Long historyThreadId) {}
 
   static String selectColumns(String alias, String prefix) {
     String qualifier = alias.isEmpty() ? "" : alias + ".";
@@ -377,7 +381,14 @@ final class TurnAuthorizationStore {
       ScopedSnapshot snapshot = snapshotOf(snapshots, ref.controlId());
       ThreadScope thread = threads.get(ref.threadId());
       boolean mismatch;
-      if (thread == null) {
+      if (snapshot.historyThreadId() != null) {
+        // 归档后只允许读取同一 Session 已删除作者的历史；不能用于 Command、执行或新写入。
+        mismatch =
+            !read
+                || thread != null
+                || !snapshot.sessionId().equals(ref.sessionId())
+                || !snapshot.historyThreadId().equals(ref.threadId());
+      } else if (thread == null) {
         // Pre-insert Entry may precede its Thread row in the same transaction; the deferred FK
         // guarantees the exact anchor thread at commit, so only the anchor thread itself qualifies.
         mismatch =
@@ -420,7 +431,8 @@ final class TurnAuthorizationStore {
                     mapRow(rs, ""),
                     rs.getObject("anchor_session_id", Long.class),
                     rs.getObject("anchor_root_thread_id", Long.class),
-                    rs.getObject("anchor_thread_id", Long.class)),
+                    rs.getObject("anchor_thread_id", Long.class),
+                    rs.getObject("history_thread_id", Long.class)),
             arrayLiteral(controlIds));
     Map<Long, ScopedSnapshot> byId = new LinkedHashMap<>();
     for (ScopedSnapshot row : rows) {

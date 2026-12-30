@@ -171,7 +171,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
         commitWhile(
             tool,
             () -> {
-              runtime.deleteSessions(List.of(tool.sessionId()), ids -> {}, ids -> {});
+              runtime.deleteBranch(tool.sessionId(), tool.threadId(), ids -> {}, ids -> {});
               return null;
             },
             deletion -> {

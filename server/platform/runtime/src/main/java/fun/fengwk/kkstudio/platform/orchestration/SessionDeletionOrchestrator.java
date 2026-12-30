@@ -5,7 +5,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.BranchDeletionScope;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionScope;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
@@ -38,12 +37,6 @@ public class SessionDeletionOrchestrator {
   public void deleteBranch(
       Long sessionId, Long threadId, Consumer<BranchDeletionScope> beforeDelete) {
     runtime.deleteBranch(sessionId, threadId, beforeDelete, this::releaseSessionBlobRefs);
-  }
-
-  @Transactional
-  public void deleteConfirmedSession(
-      Long sessionId, Consumer<DeletionScope> confirm, Consumer<List<Long>> removePlacement) {
-    runtime.deleteSession(sessionId, confirm, removePlacement, this::releaseSessionBlobRefs);
   }
 
   /** 先锁定整批 Session 引用的全部 Blob，再逐行 release 并删除 session_blob_ref，先于 Session 删除。 */

@@ -71,7 +71,6 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -545,32 +544,6 @@ public final class HarnessRuntime implements JobOperations {
     return store.transaction(tx -> tx.threads().find(threadId));
   }
 
-  /**
-   * 深删 Session 闭包。调用方须持有产品 owner 锁，并确保回调和本操作加入同一物理事务。 两个回调各执行一次，分别在 Thread 删除前和全部 Entry/Session
-   * 删除前，接收不可变的现存 Session ID 列表。 任一失败均向调用方传播并回滚事务；空输入不打开事务或调用回调。
-   */
-  public void deleteSessions(
-      List<Long> sessionIds,
-      Consumer<List<Long>> deleteRelations,
-      Consumer<List<Long>> releaseRefs) {
-    List<Long> ids = List.copyOf(sessionIds);
-    Objects.requireNonNull(deleteRelations, "deleteRelations");
-    Objects.requireNonNull(releaseRefs, "releaseRefs");
-    if (ids.isEmpty()) {
-      return;
-    }
-    store.transaction(
-        tx -> {
-          SessionDeletion.delete(
-              tx, ids, deleteRelations, releaseRefs, driverRegistry, driverRegistry);
-          return null;
-        });
-  }
-
-  public record DeletionThread(Long id, Long sessionId, Long rootId, Long headId) {}
-
-  public record DeletionScope(List<Long> sessions, List<DeletionThread> threads) {}
-
   /** 锁内确认的目标及实际删除范围；保留的 Session 不进入引用释放列表。 */
   public record BranchDeletionScope(
       Long sessionId,
@@ -598,40 +571,6 @@ public final class HarnessRuntime implements JobOperations {
               tx, sessionId, threadId, beforeDelete, releaseRefs, driverRegistry);
           return null;
         });
-  }
-
-  /** The product holds its placement locks. The callback runs under execution tree locks. */
-  public <T> T withSettledSessionDeletionScope(Long sessionId, Function<DeletionScope, T> inspect) {
-    return store.transaction(
-        tx -> {
-          var locked = SessionDeletion.lockSettledScope(tx, List.of(sessionId), driverRegistry);
-          return inspect.apply(deletionScope(tx, locked));
-        });
-  }
-
-  /** Checks the exact current deletion closure before invoking either deletion callback. */
-  public void deleteSession(
-      Long sessionId,
-      Consumer<DeletionScope> confirm,
-      Consumer<List<Long>> removePlacement,
-      Consumer<List<Long>> releaseRefs) {
-    store.transaction(
-        tx -> {
-          var locked = SessionDeletion.lockSettledScope(tx, List.of(sessionId), driverRegistry);
-          confirm.accept(deletionScope(tx, locked));
-          SessionDeletion.checkAndDelete(tx, locked, removePlacement, releaseRefs, driverRegistry);
-          return null;
-        });
-  }
-
-  private static DeletionScope deletionScope(
-      HarnessStore.Transaction tx, SessionDeletion.LockedScope scope) {
-    return new DeletionScope(
-        scope.sessions(),
-        scope.threads().stream()
-            .map(id -> tx.threads().find(id).orElseThrow())
-            .map(t -> new DeletionThread(t.id(), t.sessionId(), t.rootThreadId(), t.headEntryId()))
-            .toList());
   }
 
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */

@@ -43,15 +43,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/**
- * {@link SessionDeletion} 的直接行为契约：在内存参考 Store 上以真实事务驱动删除闭包本身。
- *
- * <p>覆盖 PG 集成测试无法观察的内部约定：Tree -&gt; Session -&gt; Thread -&gt; Join 的规范锁序、以 Session 为单位推进的闭包（含 task
- * 子 Session 与其内无父 root fork）、关系回调先于 Thread 行删除、整批引用释放先于全部 Entry/Session 行删除、空/未匹配输入与回调
- * 失败的整体回滚，以及回调入参不可变且事务句柄不随回调外泄。
- *
- * <p>不重复 Project 模块 {@code SessionDeletionIntegrationTest} 已覆盖的真实 PG 外键行为，也不修改生产实现。
- */
 class SessionDeletionTest {
 
   private static final Long JOIN_ID = id(900L);
@@ -102,7 +93,8 @@ class SessionDeletionTest {
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {}));
+        () ->
+            runtime.deleteBranch(baseline.sessionId(), baseline.threadId(), ids -> {}, ids -> {}));
     assertTrue(threadExists(store, baseline.threadId()));
     assertTrue(hasSession(store, baseline.sessionId()));
 
@@ -113,20 +105,16 @@ class SessionDeletionTest {
               .orElseThrow();
           return null;
         });
-    runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});
+    runtime.deleteBranch(baseline.sessionId(), baseline.threadId(), ids -> {}, ids -> {});
     assertFalse(threadExists(store, baseline.threadId()));
     assertFalse(hasSession(store, baseline.sessionId()));
   }
 
   @Test
-  void deletesChildSessionAndParentlessForkInCanonicalOrder() {
-    // 测试意图：以 Session 为单位推进才能把 task 子 Session（Thread 在另一 Session）与其内无父 fork 一起删除；
-    // 同时固定 Tree -> Session -> (关系回调) -> Thread -> Join 的实际调用顺序：关系回调先于 Thread 行加锁/删除，
-    // 整批引用释放先于全部 Entry/Session 行删除。
+  void deletesChildSessionInCanonicalOrder() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
     SessionThread child = seedChildThread(store, owned.threadId());
-    SessionThread fork = seedRootThreadIn(store, child.sessionId(), child.rootEntryId(), "fork");
     Baseline survivor = HarnessRuntimeTestSupport.seedBaseline(store);
     seedSettledCommandAndJoin(store, owned.threadId(), child.threadId());
 
@@ -137,7 +125,7 @@ class SessionDeletionTest {
               ids -> {
                 events.add(line("callback.deleteRelations", ids));
                 // 归属关系必须先于 harness Thread 行删除：回调执行时整棵待删树仍然完整。
-                for (Long threadId : List.of(owned.threadId(), child.threadId(), fork.threadId())) {
+                for (Long threadId : List.of(owned.threadId(), child.threadId())) {
                   assertTrue(tx.threads().find(threadId).isPresent());
                 }
                 assertTrue(tx.entries().find(child.rootEntryId()).isPresent());
@@ -149,32 +137,29 @@ class SessionDeletionTest {
                 // Thread 行已经删除，但整批 Session 的 Entry/Session 行都尚未删除。
                 assertTrue(tx.threads().find(owned.threadId()).isEmpty());
                 assertTrue(tx.threads().find(child.threadId()).isEmpty());
-                assertTrue(tx.threads().find(fork.threadId()).isEmpty());
                 assertTrue(tx.entries().find(child.rootEntryId()).isPresent());
                 assertTrue(tx.entries().find(owned.rootEntryId()).isPresent());
                 assertTrue(tx.sessions().find(child.sessionId()).isPresent());
                 assertTrue(tx.sessions().find(owned.sessionId()).isPresent());
               };
-          SessionDeletion.delete(
+          SessionDeletion.deleteBranch(
               recording(tx, events, null),
-              List.of(owned.sessionId()),
-              deleteRelations,
+              owned.sessionId(),
+              owned.threadId(),
+              scope -> deleteRelations.accept(scope.deletedSessionIds()),
               releaseRefs,
-              new DriverRegistry(),
               new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
-    List<Long> deletedThreads = List.of(owned.threadId(), child.threadId(), fork.threadId());
+    List<Long> deletedThreads = List.of(owned.threadId(), child.threadId());
     assertEquals(
         List.of(
             line("threads.lockTree", owned.threadId()),
-            line("threads.lockTree", fork.threadId()),
             line("sessions.lockForUpdate", owned.sessionId()),
             line("sessions.lockForUpdate", child.sessionId()),
             line("threads.lock", owned.threadId()),
             line("threads.lock", child.threadId()),
-            line("threads.lock", fork.threadId()),
             line("callback.deleteRelations", List.of(owned.sessionId(), child.sessionId())),
             line("joins.deleteForThreads", deletedThreads),
             line("threads.delete", deletedThreads),
@@ -214,9 +199,10 @@ class SessionDeletionTest {
             () ->
                 store.transaction(
                     tx -> {
-                      SessionDeletion.delete(
+                      SessionDeletion.deleteBranch(
                           tx,
-                          List.of(owned.sessionId()),
+                          owned.sessionId(),
+                          owned.threadId(),
                           ids -> {
                             throw new IllegalStateException("owner relation is still referenced");
                           },
@@ -224,7 +210,6 @@ class SessionDeletionTest {
                             throw new AssertionError(
                                 "releaseRefs must not run when relations fail");
                           },
-                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -249,15 +234,15 @@ class SessionDeletionTest {
             () ->
                 store.transaction(
                     tx -> {
-                      SessionDeletion.delete(
+                      SessionDeletion.deleteBranch(
                           tx,
-                          List.of(owned.sessionId()),
+                          owned.sessionId(),
+                          owned.threadId(),
                           ids -> {},
                           ids -> {
                             released.add(ids);
                             throw new IllegalStateException("blob ref release failed");
                           },
-                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -283,10 +268,11 @@ class SessionDeletionTest {
             () ->
                 store.transaction(
                     tx -> {
-                      SessionDeletion.delete(
+                      SessionDeletion.deleteBranch(
                           recording(
                               tx, events, () -> injected.addAll(seedChildOf(tx, owned.threadId()))),
-                          List.of(owned.sessionId()),
+                          owned.sessionId(),
+                          owned.threadId(),
                           ids -> {
                             throw new AssertionError("relations must not run after closure drift");
                           },
@@ -294,7 +280,6 @@ class SessionDeletionTest {
                             throw new AssertionError(
                                 "releaseRefs must not run after closure drift");
                           },
-                          new DriverRegistry(),
                           new DriverRegistry(
                               new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
@@ -319,59 +304,23 @@ class SessionDeletionTest {
   }
 
   @Test
-  void unknownSessionIdFailsClosedBeforeLocksAndCallbacks() {
-    // 测试意图：未匹配的 Session ID 不会被静默跳过；闭包发现阶段即失败，失败前不进入删除与回调。
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
-    List<List<Long>> received = new ArrayList<>();
-
-    IllegalArgumentException thrown =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                store.transaction(
-                    tx -> {
-                      SessionDeletion.delete(
-                          tx,
-                          List.of(owned.sessionId(), id(999L)),
-                          ids -> received.add(ids),
-                          ids -> received.add(ids),
-                          new DriverRegistry(),
-                          new DriverRegistry(
-                              new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
-                      return null;
-                    }));
-
-    assertTrue(thrown.getMessage().contains("does not exist"));
-    assertTrue(received.isEmpty());
-    assertTrue(hasSession(store, owned.sessionId()));
+  void mismatchedSessionFailsBeforeCallbacks() {
+    var store = new InMemoryHarnessStore();
+    var runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
+    var owned = HarnessRuntimeTestSupport.seedBaseline(store);
+    assertThrows(
+        DomainException.class,
+        () ->
+            runtime.deleteBranch(
+                id(999),
+                owned.threadId(),
+                scope -> {
+                  throw new AssertionError();
+                },
+                ids -> {
+                  throw new AssertionError();
+                }));
     assertTrue(threadExists(store, owned.threadId()));
-    assertTrue(entryExists(store, owned.rootEntryId()));
-  }
-
-  @Test
-  void duplicateSessionIdsAreDeduplicatedBeforeDeletion() {
-    // 测试意图：重复入参只推进一次闭包，回调各收到一次且行只删除一次（重复删除会让 store 返回 false）。
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    Baseline owned = HarnessRuntimeTestSupport.seedBaseline(store);
-    List<List<Long>> received = new ArrayList<>();
-
-    store.transaction(
-        tx -> {
-          SessionDeletion.delete(
-              tx,
-              List.of(owned.sessionId(), owned.sessionId()),
-              ids -> received.add(ids),
-              ids -> received.add(ids),
-              new DriverRegistry(),
-              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
-          return null;
-        });
-
-    assertEquals(List.of(List.of(owned.sessionId()), List.of(owned.sessionId())), received);
-    assertFalse(hasSession(store, owned.sessionId()));
-    assertFalse(threadExists(store, owned.threadId()));
-    assertFalse(entryExists(store, owned.rootEntryId()));
   }
 
   @Test
@@ -387,12 +336,12 @@ class SessionDeletionTest {
     store.transaction(
         tx -> {
           handles.add(tx);
-          SessionDeletion.delete(
+          SessionDeletion.deleteBranch(
               tx,
-              List.of(owned.sessionId()),
+              owned.sessionId(),
+              owned.threadId(),
+              scope -> received.add(scope.deletedSessionIds()),
               ids -> received.add(ids),
-              ids -> received.add(ids),
-              new DriverRegistry(),
               new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
@@ -409,25 +358,6 @@ class SessionDeletionTest {
     assertThrows(IllegalStateException.class, escaped::sessions);
     assertThrows(IllegalStateException.class, escaped::threads);
     assertThrows(IllegalStateException.class, escaped::entries);
-  }
-
-  @Test
-  void emptySessionListSkipsTransactionAndCallbacks() {
-    // 测试意图：空输入是已完成的删除，不打开 Harness 事务也不触发任何清理回调。
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    HarnessRuntime runtime =
-        HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
-
-    runtime.deleteSessions(
-        List.of(),
-        ids -> {
-          throw new AssertionError("deleteRelations must not run for an empty session list");
-        },
-        ids -> {
-          throw new AssertionError("releaseRefs must not run for an empty session list");
-        });
-
-    assertEquals(0, store.transactionCount());
   }
 
   @Test
