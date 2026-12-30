@@ -340,8 +340,8 @@ func ValidateExecutionArguments(operation string, args []string) error {
 				return invalid("env.exec start requires an operation key, target ID and workdir")
 			}
 		case "status", "not-started":
-			if len(args) != 2 || !id.Valid(args[1]) {
-				return invalid("env.exec status requires an operation ID")
+			if len(args) != 2 || !(id.Valid(args[1]) || canonicalUUID.MatchString(args[1])) {
+				return invalid("env.exec status requires an operation ID or request key")
 			}
 		default:
 			return invalid("env.exec command is not allowed")
@@ -355,7 +355,11 @@ func ValidateExecutionArguments(operation string, args []string) error {
 			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || !id.Valid(args[3]) || args[4] == "" || args[5] == "" {
 				return invalid("env.cp start requires operation, source, destination, source path and destination path")
 			}
-		case "status", "not-started", "publish-local":
+		case "status", "not-started":
+			if len(args) != 2 || !(id.Valid(args[1]) || canonicalUUID.MatchString(args[1])) {
+				return invalid("env.cp status requires an operation ID or request key")
+			}
+		case "publish-local":
 			if len(args) != 2 || !id.Valid(args[1]) {
 				return invalid("env.cp command requires an operation ID")
 			}
