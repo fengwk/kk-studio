@@ -27,8 +27,8 @@ import type {
  * 全部用例使用 test-setup 注入的 Mock IndexedDB（每个用例都是全新 factory，因此连接与写链都是空的）。
  */
 
-const BLOB_ID = '00000000-0000-0000-0000-000000000001'
-const TEMP_RECEIPT_ID = '77777777-7777-4777-8777-777777777777'
+const BLOB_ID = '1'
+const TEMP_RECEIPT_ID = '2004449425989131639'
 const USER_A = 'u-alice'
 const USER_B = 'u-bob'
 

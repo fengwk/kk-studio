@@ -17,7 +17,7 @@ describe('Attachment uploads lifecycle & safety', () => {
   })
 
   it('keeps the original file and operation through offline retry and emits only the Temp receipt', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const upload = vi.fn<TempAttachmentUpload>()
       .mockRejectedValueOnce(new TempFileError('OFFLINE'))
       .mockImplementationOnce(async (_id, _file, progress, _signal, _retry, onRoute) => {

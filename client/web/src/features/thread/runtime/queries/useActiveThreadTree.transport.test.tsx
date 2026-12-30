@@ -11,9 +11,9 @@ import { useActiveThreadTree } from './useActiveThreadTree'
 
 const transport = vi.fn()
 let environmentsChanged = 0
-const ROOT = '00000000-0000-4000-8000-000000000001'
-const CHILD = '00000000-0000-4000-8000-000000000002'
-const OTHER_ROOT = '00000000-0000-4000-8000-000000000003'
+const ROOT = '1'
+const CHILD = '2'
+const OTHER_ROOT = '3'
 const CURSOR_1 = '1'.repeat(64)
 const CURSOR_2 = '2'.repeat(64)
 const CURSOR_3 = '3'.repeat(64)
@@ -25,7 +25,7 @@ function node(threadId: string, parentThreadId: string | null): HarnessThreadTre
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name: 'main',
-    agentId: '00000000-0000-4000-8000-000000000020',
+    agentId: '32',
     agentName: 'Explorer',
     driver: 'builtin',
     execution: null,
@@ -255,7 +255,7 @@ describe('execution tree transport contract', () => {
     await prime(socket)
     vi.useFakeTimers()
     act(() => socket.emitServer({
-      type: 'connected', eventNodeId: ROOT, connectionId: CHILD, heartbeatIntervalMillis: '10000',
+      type: 'connected', eventNodeId: '00000000-0000-4000-8000-000000000001', connectionId: '00000000-0000-4000-8000-000000000002', heartbeatIntervalMillis: '10000',
     }))
     const live = [node(ROOT, null), { ...node(CHILD, ROOT), name: 'still current', status: 'IDLE' as const }]
     act(() => socket.emitServer({

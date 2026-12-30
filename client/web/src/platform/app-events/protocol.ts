@@ -2,16 +2,16 @@
  * 应用事件 JSON 消息协议；由 /ws/client 上 Mux 的 events 流承载。
  *
  * client -> server（JSON 文本）：
- * - {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<UUID>"}}
- *   Thread 可附带 afterEntryId（canonical UUID）；chat-space-tree 可附带 afterTreeVersion（canonical decimal）；
+ * - {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<positive int64>"}}
+ *   Thread 可附带 afterEntryId（canonical positive int64）；chat-space-tree 可附带 afterTreeVersion（canonical decimal）；
  *   thread-tree 可附带 afterTreeCursor（lowercase SHA-256 hex）。
  * - {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
  * - {"type":"unsubscribe","resource":{...}}
- * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<UUID>"}}（已订阅资源的完整快照）
+ * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<positive int64>"}}（已订阅资源的完整快照）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>","publicKey":"<base64url>",
  *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
  * - {"type":"file-grant","requestId":"<UUID>","publicKey":"<base64url>",...FileGrantIntent}
- * - {"type":"p2p-offer","signalId":"<UUID>","environmentId":"<UUID>","daemonInstanceId":"<UUID>","publicKey":"<base64url>","offer":"<SDP>"}
+ * - {"type":"p2p-offer","signalId":"<UUID>","environmentId":"<positive int64>","daemonInstanceId":"<UUID>","publicKey":"<base64url>","offer":"<SDP>"}
  *
  * server -> client（JSON 文本）：
  * - {"type":"connected","eventNodeId":"<UUID>","connectionId":"<UUID>","heartbeatIntervalMillis":"<positive decimal>"}
@@ -26,7 +26,7 @@
  *   - chat-space-tree snapshot：data 为 ChatSpaceTreeDTO，cursor 必带且与 data.treeVersion 完全相等。
  *   - thread-tree snapshot：resource 带执行根 id；data 为 {nodes:[HarnessThreadTreeNodeDTO]}，cursor 为投影的 SHA-256 hex。
  *   - 两种树的 delta 均携带新 cursor，data.fromCursor 标明其精确基线；data 含变化项与删除 ID。
- *   - interactions changed：data {"rootThreadId":"<UUID>"}，只提示回读待处理交互与全局角标，不带 cursor。
+ *   - interactions changed：data {"rootThreadId":"<positive int64>"}，只提示回读待处理交互与全局角标，不带 cursor。
  *   - actor-threads/environments changed：data 恒为 {}，只提示回读，不带 cursor。
  *   - chat-space/chat-spaces changed：data 恒为 {}，分别提示回读 ChatSpace 元数据与当前用户空间列表，不带 cursor。
  * - {"type":"snapshot-ref","resource":{...}[,"version":"<canonical>","fingerprint":"<sha256>"]}：该资源快照本身超出单帧预算，
@@ -41,7 +41,7 @@
  * - {"type":"error","resource"?:{...},"code":"<string>","message":"<string>"}
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
- * resource 精确只有 kind+id 且 id 必须是 canonical UUID（小写十六进制）；
+ * resource 精确只有 kind+id 且 id 必须是 canonical positive int64 字符串；
  * 全局 actor-threads/interactions/environments/chat-spaces resource 不带 id；
  * resource/name 组合必须合法（thread 仅 snapshot|realtime，
  * 提示型资源仅 changed，两种树仅 snapshot|delta）；两种树的 cursor 是相应数据中的十进制版本或 SHA-256 hex。
@@ -266,7 +266,7 @@ export function readInteractionsChangedRoot(data: unknown): string | null {
     return null
   }
   const rootThreadId = data.rootThreadId
-  return isCanonicalUuid(rootThreadId) ? rootThreadId : null
+  return isCanonicalPositiveSigned64(rootThreadId) ? rootThreadId : null
 }
 
 /** interactions 的提示型 changed 事件：data 携带本次变化的真实执行根。 */
@@ -460,7 +460,7 @@ function decodeP2pAnswer(parsed: Record<string, unknown>): ApplicationEventServe
 
 function parseDaemonTarget(value: unknown): DaemonTarget | null {
   if (!isRecord(value) || !hasExactFields(value, ['environmentId', 'daemonInstanceId', 'daemonPublicKey', 'p2p'])) return null
-  if (!isCanonicalUuid(value.environmentId) || !isCanonicalUuid(value.daemonInstanceId) || !isCanonicalPublicKey(value.daemonPublicKey)) return null
+  if (!isCanonicalPositiveSigned64(value.environmentId) || !isCanonicalUuid(value.daemonInstanceId) || !isCanonicalPublicKey(value.daemonPublicKey)) return null
   let p2p: DaemonTarget['p2p']
   if (value.p2p === null) p2p = null
   else {
@@ -739,7 +739,7 @@ function decodeInteractionsChangedEvent(
   parsed: Record<string, unknown>,
   resource: ApplicationEventResource & { kind: 'interactions' },
 ): ApplicationEventServerMessage | null {
-  const rootThreadId = parseSingleUuidField(parsed.data, 'rootThreadId')
+  const rootThreadId = parseSingleBusinessIdField(parsed.data, 'rootThreadId')
   if (rootThreadId == null) {
     return null
   }
@@ -756,7 +756,7 @@ function parseResource(value: unknown): ApplicationEventResource | null {
   if (
     (value.kind !== 'thread' && value.kind !== 'thread-tree' && value.kind !== 'chat-space' && value.kind !== 'chat-space-tree')
     || !hasExactFields(value, ['kind', 'id'])
-    || !isCanonicalUuid(value.id)
+    || !isCanonicalPositiveSigned64(value.id)
   ) {
     return null
   }
@@ -801,12 +801,12 @@ function parseHeartbeatIntervalMillis(value: unknown): string | null {
   return text
 }
 
-function parseSingleUuidField(data: unknown, key: 'projectId' | 'rootThreadId'): string | null {
+function parseSingleBusinessIdField(data: unknown, key: 'rootThreadId'): string | null {
   if (!hasExactFields(data, [key])) {
     return null
   }
   const value = (data as Record<string, unknown>)[key]
-  return parseUuid(value)
+  return isCanonicalPositiveSigned64(value) ? value : null
 }
 
 function parseUuid(value: unknown): string | null {

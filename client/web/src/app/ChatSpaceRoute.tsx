@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
@@ -157,7 +158,7 @@ function ChatSpaceSelection({ id, userId, storageKey, spaces, unavailable, verif
 }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const current = spaces.find(space => space.id === id)
+  const current = isCanonicalPositiveSigned64(id) ? spaces.find(space => space.id === id) : undefined
   const [listed, setListed] = useState<'active' | 'archived'>()
   if (current && !verifyingAccess && (!listed || (listed === 'archived' && current.archivedAt == null))) {
     setListed(current.archivedAt == null ? 'active' : 'archived')

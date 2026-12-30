@@ -13,14 +13,14 @@ import * as usage from './thread-timeline/turn-usage'
 import { useThreadProjection } from './useThreadProjection'
 import type { HarnessActiveAssistantOutputDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
-const THREAD_ID = 'subagent-thread-101'
-const ROOT_THREAD_ID = 'root-thread-001'
-const LIVE_THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const LIVE_ROOT_THREAD_ID = '22222222-2222-4333-8444-555555555555'
-const SESSION_ID = '55555555-2222-4333-8444-555555555555'
-const ENTRY_ID = '33333333-2222-4333-8444-555555555555'
-const GENERATION_ID = '44444444-2222-4333-8444-555555555555'
-const AGENT_ID = '66666666-2222-4333-8444-555555555555'
+const THREAD_ID = '101'
+const ROOT_THREAD_ID = '102'
+const LIVE_THREAD_ID = '286424977992236885'
+const LIVE_ROOT_THREAD_ID = '572756130992236885'
+const SESSION_ID = '1431749589992236885'
+const ENTRY_ID = '859087283992236885'
+const GENERATION_ID = '1145418436992236885'
+const AGENT_ID = '1718080742992236885'
 
 function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands'] = []): HarnessThreadSnapshotDTO {
   return {
@@ -42,7 +42,7 @@ function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands
         driver: 'builtin',
         execution: {
           driver: 'builtin',
-          settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+          settings: { modelId: '286349917998447377', variant: 'default' },
           modelName: 'MiniMax',
         },
         modelName: 'MiniMax',

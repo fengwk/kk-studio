@@ -13,7 +13,8 @@ import type { TreeRow } from './resource-tree'
 import { deleteTreeRow, moveTreeRow } from './chat-space-api'
 import { ChatSpaceShell } from './ChatSpaceShell'
 
-const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const id = String
+const clientId = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const spaceId = id(2), groupId = id(10), architectureId = id(30), architectureThreadId = id(31)
 const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVersion: '1' }
 const tree: ChatSpaceTreeDTO = {
@@ -52,7 +53,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const selectSpace = vi.fn()
   const renderers: Partial<PaneRenderers> = {
     thread: ({ target, openBeside }) => <div data-testid={`thread-${target.threadId}`}>Thread view
-      <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open VS Code beside</button>
+      <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open VS Code beside</button>
     </div>,
     vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
   }
@@ -60,10 +61,10 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
     <ChatSpaceShell userId={id(1)} space={current} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} status={() => null} closeView={async () => true}
       environments={({ open, paneLocation }) => <>
-        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
-        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open another VS Code</button>
-        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open existing VS Code</button>
-        <output aria-label="Existing VS Code location">{paneLocation(id(40), id(42)) ?? 'none'}</output>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(41) })}>Open VS Code</button>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open another VS Code</button>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open existing VS Code</button>
+        <output aria-label="Existing VS Code location">{paneLocation(id(40), clientId(42)) ?? 'none'}</output>
       </>}
       wrapPanes={content => content} link={{ search, consume }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>
@@ -72,7 +73,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const socket = sockets.latest!
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
     socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space-tree', id: spaceId }, cursor: snapshot.treeVersion })
     socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
@@ -152,8 +153,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('validates persisted empty, Thread, and VS Code pane target shapes', () => {
     // Unbound panes hold no draft identity; session creation uses the dialog instead.
     expect(isPaneTarget({ kind: 'empty' })).toBe(true)
-    expect(isPaneTarget({ kind: 'draft', draftId: id(43) })).toBe(false)
-    expect(isPaneTarget({ kind: 'vscode', environmentId: id(40), viewId: id(41) })).toBe(true)
+    expect(isPaneTarget({ kind: 'draft', draftId: clientId(43) })).toBe(false)
+    expect(isPaneTarget({ kind: 'vscode', environmentId: id(40), viewId: clientId(41) })).toBe(true)
     expect(isPaneTarget({ kind: 'thread', threadId: id(42) })).toBe(true)
     expect(isPaneTarget({ kind: 'thread', threadId: 'invalid' })).toBe(false)
   })
@@ -306,7 +307,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(directory).getByRole('treeitem', { name: 'Design' }))
     expect(await screen.findByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open VS Code beside' }))
-    expect(await screen.findByTestId(`vscode-${id(42)}`)).toBeInTheDocument()
+    expect(await screen.findByTestId(`vscode-${clientId(42)}`)).toBeInTheDocument()
     expect(screen.getByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
   })
 
@@ -317,7 +318,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(directory).getByRole('treeitem', { name: 'Design' }))
     const threadPane = await screen.findByTestId(`thread-${architectureThreadId}`)
     fireEvent.click(screen.getByRole('button', { name: 'Open VS Code beside' }))
-    expect(await screen.findByTestId(`vscode-${id(42)}`)).toBeInTheDocument()
+    expect(await screen.findByTestId(`vscode-${clientId(42)}`)).toBeInTheDocument()
     fireEvent.pointerDown(threadPane)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Environments' }))
@@ -327,7 +328,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open existing VS Code' }))
     expect(location).toHaveTextContent('current')
     expect(document.querySelector('dialog.ws-pane-picker')).toBeNull()
-    expect(screen.getAllByTestId(`vscode-${id(42)}`)).toHaveLength(1)
+    expect(screen.getAllByTestId(`vscode-${clientId(42)}`)).toHaveLength(1)
     expect(screen.getByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
   })
 
@@ -335,14 +336,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     setup()
     fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open VS Code' }))
-    const first = await screen.findByTestId(`vscode-${id(41)}`)
+    const first = await screen.findByTestId(`vscode-${clientId(41)}`)
     const firstPane = first.closest<HTMLElement>('section[data-pane-id]')!
     fireEvent.click(within(firstPane).getByRole('button', { name: 'Split right' }))
     const emptyPane = document.querySelector<HTMLElement>('section[data-pane-active]')!
     expect(emptyPane.querySelector('.ws-empty-pane')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open another VS Code' }))
-    const second = await screen.findByTestId(`vscode-${id(42)}`)
+    const second = await screen.findByTestId(`vscode-${clientId(42)}`)
     expect(first).toBeInTheDocument()
     expect(second.closest('section[data-pane-id]')).toHaveAttribute('data-pane-active', 'true')
     expect(first.closest('section[data-pane-id]')).not.toHaveAttribute('data-pane-active')
@@ -353,14 +354,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     setup()
     fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code' }))
-    expect(await screen.findByTestId(`vscode-${id(41)}`)).toBeInTheDocument()
+    expect(await screen.findByTestId(`vscode-${clientId(41)}`)).toBeInTheDocument()
   })
 
   // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
-    const paneId = id(34)
+    const paneId = clientId(34)
     localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { paneId }, focusedPaneId: paneId,
+      version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
     setup(undefined, '', undefined, publicThreadsTree)
@@ -370,9 +371,9 @@ describe('ChatSpaceShell with ChatSpace data', () => {
 
   // A stale binding keeps its slot and uses an unavailable header instead of a generic title.
   it('renders an unavailable pane for a saved Thread absent from this space', async () => {
-    const paneId = id(34)
+    const paneId = clientId(34)
     localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { paneId }, focusedPaneId: paneId,
+      version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
     setup()
@@ -792,10 +793,10 @@ describe('ChatSpaceShell with ChatSpace data', () => {
 
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
-    const first = id(71), second = id(72)
+    const first = clientId(71), second = clientId(72)
     localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1,
-      layout: { splitId: id(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
+      version: 2,
+      layout: { splitId: clientId(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
       focusedPaneId: second,
       bindings: { [first]: { kind: 'thread', threadId: initialThreadId }, [second]: { kind: 'empty' } },
     }))

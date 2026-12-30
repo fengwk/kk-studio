@@ -39,8 +39,8 @@ import type {
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
 
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const THREAD_ID_2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+const THREAD_ID = '286424977992236885'
+const THREAD_ID_2 = '2863574239978263278'
 
 const { fakeApplicationEvents } = vi.hoisted(() => {
   const manager = {

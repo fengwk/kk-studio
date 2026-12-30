@@ -7,17 +7,17 @@ import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtur
 import { checks, identity, locales } from './workbench-review/checks'
 
 const HARNESS = '/browser-tests/chat-space-collaboration-harness.html'
-const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
-const OWNER_ID = 'f2000000-0000-4000-8000-000000000001'
-const MEMBER_ID = 'f2000000-0000-4000-8000-000000000002'
-const OWNER_ENVIRONMENT_ID = 'f3000000-0000-4000-8000-000000000001'
-const MEMBER_ENVIRONMENT_ID = 'f3000000-0000-4000-8000-000000000002'
-const OWNER_AGENT_ID = 'f7000000-0000-4000-8000-000000000002'
-const MEMBER_AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
+const SPACE_ID = '4043309056000000001'
+const OWNER_ID = '4060086272000000001'
+const MEMBER_ID = '4060086272000000002'
+const OWNER_ENVIRONMENT_ID = '4076863488000000001'
+const MEMBER_ENVIRONMENT_ID = '4076863488000000002'
+const OWNER_AGENT_ID = '4143972352000000002'
+const MEMBER_AGENT_ID = '4143972352000000001'
 const OWNER_AGENT = 'Alex helper'
 const MEMBER_AGENT = 'Sam helper'
-const GROUP_ID = 'f4000000-0000-4000-8000-000000000001'
-const SESSION_ID = 'f4000000-0000-4000-8000-000000000003'
+const GROUP_ID = '4093640704000000001'
+const SESSION_ID = '4093640704000000003'
 const SPACE_TITLE = 'Research room'
 const OWNER_USERNAME = 'alex'
 const MEMBER_USERNAME = 'sam'
@@ -131,9 +131,9 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/harness/actor-threads' && method === 'GET') {
       await route.fulfill({ json: [
-          { threadId: 'f5000000-0000-4000-8000-000000000001', name: 'Running analysis', status: state.analysisCompleted ? 'IDLE' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767225600000, lastExecution: state.analysisCompleted ? { turnStartEntryId: 'e5000000-0000-4000-8000-000000000001', endEntryId: 'e6000000-0000-4000-8000-000000000001', outcome: 'COMPLETED', endedAt: 1767225600000 } : null },
-          { threadId: 'f5000000-0000-4000-8000-000000000002', name: 'Failed run', status: 'IDLE', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767222000000, lastExecution: { turnStartEntryId: 'e5000000-0000-4000-8000-000000000002', endEntryId: 'e6000000-0000-4000-8000-000000000002', outcome: 'FAILED', endedAt: 1767222000000 } },
-          { threadId: 'f5000000-0000-4000-8000-000000000003', name: 'Completed run', status: 'IDLE', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767218400000, lastExecution: { turnStartEntryId: 'e5000000-0000-4000-8000-000000000003', endEntryId: 'e6000000-0000-4000-8000-000000000003', outcome: 'COMPLETED', endedAt: 1767218400000 } },
+          { threadId: '4110417920000000001', name: 'Running analysis', status: state.analysisCompleted ? 'IDLE' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767225600000, lastExecution: state.analysisCompleted ? { turnStartEntryId: '3841982464000000001', endEntryId: '3858759680000000001', outcome: 'COMPLETED', endedAt: 1767225600000 } : null },
+          { threadId: '4110417920000000002', name: 'Failed run', status: 'IDLE', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767222000000, lastExecution: { turnStartEntryId: '3841982464000000002', endEntryId: '3858759680000000002', outcome: 'FAILED', endedAt: 1767222000000 } },
+          { threadId: '4110417920000000003', name: 'Completed run', status: 'IDLE', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767218400000, lastExecution: { turnStartEntryId: '3841982464000000003', endEntryId: '3858759680000000003', outcome: 'COMPLETED', endedAt: 1767218400000 } },
         ] })
       return
     }

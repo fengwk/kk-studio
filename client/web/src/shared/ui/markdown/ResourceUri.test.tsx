@@ -12,7 +12,7 @@ vi.mock('@/shared/api/resource-service', () => ({
 
 const RESOURCE_ID = '12345678-1234-1234-1234-123456789abc'
 const RESOURCE_URI = `resource://files/${RESOURCE_ID}`
-const SESSION_ID = '11111111-2222-3333-4444-555555555555'
+const SESSION_ID = '286424977992236885'
 
 beforeEach(() => {
   setLocale('en-US')

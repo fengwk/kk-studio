@@ -153,7 +153,7 @@ describe('ApplicationEventConnection over browser Mux', () => {
     const largeDetail = 'x'.repeat(2 * 1024 * 1024 + 17)
     const largeEvent = {
       type: 'event',
-      resource: { kind: 'thread', id: '11111111-2222-4333-8444-555555555555' },
+      resource: { kind: 'thread', id: '286424977992236885' },
       name: 'realtime',
       data: { detail: largeDetail },
     }

@@ -1190,7 +1190,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const resumeArguments = JSON.stringify({
       subagent_type: 'coder',
       prompt: 'continue working on subtask',
-      thread_id: '00000000-0000-0000-0000-000000000001',
+      thread_id: '1',
     })
     const callMessage = message({
       phase: 'call',
@@ -1207,7 +1207,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       details: {
         kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-        threadId: '00000000-0000-0000-0000-000000000002',
+        threadId: '2',
       },
       contents: [text('Subagent report.')],
     })
@@ -1226,7 +1226,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const link = screen.getByRole('button', { name: '查看子 Agent 执行' })
     expect(link).toHaveAttribute('type', 'button')
     await user.click(link)
-    expect(onOpenThread).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000002')
+    expect(onOpenThread).toHaveBeenCalledWith('2')
     expect(container.querySelector('.thread-disclosure-actions')).toContainElement(link)
     expect(container.querySelector('.thread-tool-summary-detail')).toHaveTextContent('coder')
     expect(container.querySelector('.thread-tool-summary-detail')).not.toHaveTextContent('thread_id')
@@ -1237,7 +1237,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     // 展开后完整参数仍保留原始 thread_id，正文仍保留在详情中。
     await user.click(expandButton()!)
     expect(container.querySelector('.thread-tool-summary-detail'))
-      .toHaveTextContent('coder [thread_id=00000000-0000-0000-0000-000000000001]')
+      .toHaveTextContent('coder [thread_id=1]')
     expect(screen.getByText('continue working on subtask')).toBeInTheDocument()
     expect(screen.queryByText('Subagent report.')).not.toBeInTheDocument()
     unmount()
@@ -1293,7 +1293,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       details: {
         kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-        threadId: '00000000-0000-0000-0000-000000000003',
+        threadId: '3',
       },
       contents: [text('Failure explanation detail')],
     })
@@ -1335,7 +1335,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       phase: 'result', toolName: 'task', rendererKey: 'task',
       details: {
         kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
-        threadId: '00000000-0000-0000-0000-000000000021',
+        threadId: '33',
       },
       contents: [],
     })
@@ -1368,7 +1368,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
           phase: 'result', toolName: 'task', rendererKey: 'task',
           details: {
             kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
-            threadId: '00000000-0000-0000-0000-000000000002',
+            threadId: '2',
           },
           contents: [text('subagent report')],
         })} />
@@ -1399,7 +1399,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
             phase: 'result', toolName: 'task', rendererKey: 'task',
             details: {
               kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
-              threadId: '00000000-0000-0000-0000-000000000002',
+              threadId: '2',
             },
             contents: [text('subagent report')],
           })}

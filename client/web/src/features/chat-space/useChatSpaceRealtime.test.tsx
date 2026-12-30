@@ -8,7 +8,8 @@ import { chatSpaceKeys } from './queries'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
 import { chatSpaceTreeQuery } from './chat-space-tree-query'
 
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const id = String
+const clientId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const spaceId = id(1)
 const treeResource = { kind: 'chat-space-tree', id: spaceId } as const
 const chatSpaceResource = { kind: 'chat-space', id: spaceId } as const
@@ -39,7 +40,7 @@ function connect(channels: FakeApplicationEventChannelHarness) {
   const socket = channels.latest!
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: chatSpaceResource })
     expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource })
     socket.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
@@ -53,7 +54,7 @@ function open(channels: FakeApplicationEventChannelHarness) {
   const socket = channels.latest!
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     socket.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
   })
   return socket
@@ -247,7 +248,7 @@ it('clears a directory snapshot failure when reconnect subscription is acknowled
   const next = channels.latest!
   act(() => {
     next.open()
-    next.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    next.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     next.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
   })
   expect(next.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource, afterTreeVersion: '10' })
@@ -261,7 +262,7 @@ it('reports lost membership on a per-space resource error', () => {
   const socket = channels.latest!
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     socket.emitServer({ type: 'error', resource: chatSpaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' })
   })
   expect(onAccessLost).toHaveBeenCalledOnce()
@@ -303,7 +304,7 @@ it('keeps QueryCache authoritative when a confirmed write advances treeVersion a
   const reconnected = channels.latest!
   act(() => {
     reconnected.open()
-    reconnected.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(10), heartbeatIntervalMillis: '60000' })
+    reconnected.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(10), heartbeatIntervalMillis: '60000' })
   })
   expect(reconnected.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource, afterTreeVersion: '12' })
 })

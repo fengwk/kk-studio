@@ -20,8 +20,8 @@ describe('formatModelLabel', () => {
 
 describe('formatExecutionModelLabel', () => {
   it.each([
-    ['builtin', { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' }, 'model', 'model (high)'],
-    ['builtin', { modelId: '11111111-1111-4111-8111-111111111111', variant: null }, null, '已删除的模型'],
+    ['builtin', { modelId: '286349917998447377', variant: 'high' }, 'model', 'model (high)'],
+    ['builtin', { modelId: '286349917998447377', variant: null }, null, '已删除的模型'],
     ['local', { model: ' openai/gpt-6.2-sol ', effort: ' max ' }, 'model', 'openai/gpt-6.2-sol (max)'],
     ['local', { model: 'model', effort: ' ' }, 'model', 'model'],
     ['local', { model: ' ', effort: 'high' }, 'model', 'Agent 默认值 (high)'],

@@ -9,10 +9,10 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { setLocale } from '@/shared/i18n'
 import { ForkSessionDialog } from './ForkSessionDialog'
 
-const userId = '00000000-0000-4000-8000-000000000001'
+const userId = '1'
 const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1', treeVersion: '1' }
-const parentGroupId = '00000000-0000-4000-8000-000000000010'
-const nestedGroupId = '00000000-0000-4000-8000-000000000011'
+const parentGroupId = '16'
+const nestedGroupId = '17'
 const spaceTree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [
@@ -37,7 +37,7 @@ const spaceTree: ChatSpaceTreeDTO = {
 const streamedTree: ChatSpaceTreeDTO = {
   ...spaceTree,
   treeVersion: '2',
-  groups: [...spaceTree.groups, { id: '00000000-0000-4000-8000-000000000012', parentId: null, name: 'Fresh', position: 1 }],
+  groups: [...spaceTree.groups, { id: '18', parentId: null, name: 'Fresh', position: 1 }],
 }
 const offlineEnvironment = testChatSpaceEnvironment({
   id: 'inherited', name: 'Inherited environment', ownerId: userId, status: 'OFFLINE',

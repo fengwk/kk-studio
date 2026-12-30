@@ -9,10 +9,10 @@ import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const URL = '/browser-tests/ide-pane-harness.html'
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE_ID = '10000000-0000-4000-8000-000000000001'
+const CHAT_SPACE_ID = '268435456000000001'
 const ideTestServers: IdeTestServer[] = []
 
 test.afterEach(async () => {
@@ -170,8 +170,8 @@ async function mockIde(page: Page, options: {
           sharedInSpace: options.sharedInSpace ?? false,
           capabilities: options.capabilities ?? [],
         }),
-        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
-        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
+        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
+        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
       ]
       await route.fulfill({ json: environments })
       return

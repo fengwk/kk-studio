@@ -21,7 +21,7 @@ setLocale('zh-CN')
 
 let entrySequence = 0
 
-const MODEL_ID = '11111111-1111-4111-8111-111111111111'
+const MODEL_ID = '286349917998447377'
 const BRANCH_SETTINGS = {
   agentId: 'agent-coder',
   agentName: 'coder',

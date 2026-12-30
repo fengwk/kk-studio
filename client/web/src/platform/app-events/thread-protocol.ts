@@ -1,3 +1,4 @@
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   ENTRY_TYPE_VALUES,
   EXECUTION_EXIT_KIND_VALUES,
@@ -33,18 +34,17 @@ import type {
   HarnessUsageCostDTO,
   ToolInvocationDTO,
 } from '@/shared/api/generated/contracts'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   hasOnlyFields,
   isFiniteNumber,
   isRecord,
   nonBlank,
 } from '@/shared/lib/value'
-import { CANONICAL_DECIMAL } from '@/shared/lib/decimal'
+import { isCanonicalPositiveSigned64, CANONICAL_DECIMAL } from '@/shared/lib/decimal'
 import {
   hasExactFields,
   isTreeCursor,
-  isUuidList,
+  isBusinessIdList,
 } from './protocol-fields'
 
 /** 契约类型的字段清单：契约增减字段或改变可选性时，清单不同步则编译失败。 */
@@ -69,10 +69,10 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
   }
   const snapshot = value as unknown as HarnessThreadSnapshotDTO
   return isThreadDTO(snapshot.thread, threadId)
-    && (snapshot.activeControlId == null || isCanonicalUuid(snapshot.activeControlId))
-    && (snapshot.currentActorId == null || isCanonicalUuid(snapshot.currentActorId))
+    && (snapshot.activeControlId == null || isCanonicalPositiveSigned64(snapshot.activeControlId))
+    && (snapshot.currentActorId == null || isCanonicalPositiveSigned64(snapshot.currentActorId))
     && (snapshot.localRuntimeCapabilities == null || isLocalRuntimeCapabilities(snapshot.localRuntimeCapabilities))
-    && (snapshot.baseEntryId === null || isCanonicalUuid(snapshot.baseEntryId))
+    && (snapshot.baseEntryId === null || isCanonicalPositiveSigned64(snapshot.baseEntryId))
     && Array.isArray(snapshot.jobs) && snapshot.jobs.every(isJob)
     && Array.isArray(snapshot.entries)
     && snapshot.entries.every(isThreadSnapshotEntry)
@@ -112,7 +112,7 @@ function isExecutionSelectionDto(value: unknown): boolean {
   const settings = value.settings
   if (value.driver === 'builtin') {
     return hasExactFields(settings, ['modelId', 'variant'])
-      && isCanonicalUuid(settings.modelId)
+      && isCanonicalPositiveSigned64(settings.modelId)
       && (settings.variant === null || nonBlank(settings.variant))
   }
   if (value.driver === 'local') {
@@ -130,7 +130,7 @@ function isBranchSettingsDto(value: unknown): boolean {
   })) {
     return false
   }
-  return isCanonicalUuid(value.agentId)
+  return isCanonicalPositiveSigned64(value.agentId)
     && nullableString(value.agentName)
     && (value.driver === null || value.driver === 'builtin' || value.driver === 'local')
     && (value.execution === null || isExecutionSelectionDto(value.execution))
@@ -151,11 +151,11 @@ function isThreadDTO(value: unknown, threadId: string): boolean {
   return value.threadId === threadId
     && typeof value.version === 'string'
     && CANONICAL_DECIMAL.test(value.version)
-    && isCanonicalUuid(value.threadId)
-    && (value.parentThreadId === null || isCanonicalUuid(value.parentThreadId))
-    && isCanonicalUuid(value.sessionId)
-    && isCanonicalUuid(value.headEntryId)
-    && isCanonicalUuid(value.rootThreadId)
+    && isCanonicalPositiveSigned64(value.threadId)
+    && (value.parentThreadId === null || isCanonicalPositiveSigned64(value.parentThreadId))
+    && isCanonicalPositiveSigned64(value.sessionId)
+    && isCanonicalPositiveSigned64(value.headEntryId)
+    && isCanonicalPositiveSigned64(value.rootThreadId)
     && typeof value.name === 'string'
     && typeof value.yoloEnabled === 'boolean'
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as (typeof THREAD_RUNTIME_STATUS_VALUES)[number])
@@ -175,9 +175,9 @@ function isThreadSnapshotEntry(value: unknown): boolean {
     entryId: 'required', sessionId: 'required', parentEntryId: 'required', entryType: 'required',
     payload: 'required', createdAt: 'required', usageCost: 'required',
   })
-    && isCanonicalUuid(value.entryId)
-    && isCanonicalUuid(value.sessionId)
-    && (value.parentEntryId === null || isCanonicalUuid(value.parentEntryId))
+    && isCanonicalPositiveSigned64(value.entryId)
+    && isCanonicalPositiveSigned64(value.sessionId)
+    && (value.parentEntryId === null || isCanonicalPositiveSigned64(value.parentEntryId))
     && ENTRY_TYPE_VALUES.includes(value.entryType as (typeof ENTRY_TYPE_VALUES)[number])
     && isBoundaryEntryPayload(value.entryType as EntryType, value.payload)
     && isFiniteNumber(value.createdAt)
@@ -216,7 +216,7 @@ function isBoundaryEntryPayload(entryType: EntryType, payload: unknown): boolean
     return ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(payload.status as string)
       && Array.isArray(payload.unansweredInput)
   }
-  return typeof payload.compactionStartEntryId === 'string' && !Object.hasOwn(payload, 'turnStartEntryId')
+  return isCanonicalPositiveSigned64(payload.compactionStartEntryId) && !Object.hasOwn(payload, 'turnStartEntryId')
 }
 
 function isThreadCommand(value: unknown): boolean {
@@ -224,7 +224,7 @@ function isThreadCommand(value: unknown): boolean {
     threadId: 'required', sequence: 'required', type: 'required', state: 'required',
     idempotencyKey: 'required', payload: 'required', cancelledAt: 'required', createdAt: 'required',
   }) && isRecord(value)
-    && isCanonicalUuid(value.threadId)
+    && isCanonicalPositiveSigned64(value.threadId)
     && typeof value.sequence === 'string' && CANONICAL_DECIMAL.test(value.sequence)
     && THREAD_COMMAND_TYPE_VALUES.includes(value.type as (typeof THREAD_COMMAND_TYPE_VALUES)[number])
     && THREAD_COMMAND_STATE_VALUES.includes(value.state as (typeof THREAD_COMMAND_STATE_VALUES)[number])
@@ -239,9 +239,9 @@ function isGenerationFailure(value: unknown): boolean {
     attempt: 'required', sequence: 'required', text: 'required', thinking: 'required',
     errorCode: 'required', errorMessage: 'required', failedAt: 'required', retryAt: 'required',
   }) && isRecord(value)
-    && isCanonicalUuid(value.generationId)
-    && isCanonicalUuid(value.turnStartEntryId)
-    && isCanonicalUuid(value.requestHeadEntryId)
+    && isCanonicalPositiveSigned64(value.generationId)
+    && isCanonicalPositiveSigned64(value.turnStartEntryId)
+    && isCanonicalPositiveSigned64(value.requestHeadEntryId)
     && Number.isSafeInteger(value.attempt) && Number(value.attempt) > 0
     && typeof value.sequence === 'string' && CANONICAL_DECIMAL.test(value.sequence)
     && ['text', 'thinking', 'errorCode', 'errorMessage'].every((key) => typeof value[key] === 'string')
@@ -258,14 +258,14 @@ function isToolInvocation(value: unknown): boolean {
     approval: 'required', result: 'required', error: 'required', createdAt: 'required',
     updatedAt: 'required',
   }) && isRecord(value)
-    && isCanonicalUuid(value.id) && isCanonicalUuid(value.threadId)
-    && isCanonicalUuid(value.turnStartEntryId)
-    && isCanonicalUuid(value.assistantEntryId) && Number.isSafeInteger(value.callIndex)
+    && isCanonicalPositiveSigned64(value.id) && isCanonicalPositiveSigned64(value.threadId)
+    && isCanonicalPositiveSigned64(value.turnStartEntryId)
+    && isCanonicalPositiveSigned64(value.assistantEntryId) && Number.isSafeInteger(value.callIndex)
     && TOOL_INVOCATION_STATUS_VALUES.includes(value.status as (typeof TOOL_INVOCATION_STATUS_VALUES)[number])
     && Number.isSafeInteger(value.attempt) && Number(value.attempt) >= 0
     && typeof value.toolCallId === 'string' && nullableString(value.queuedBehindToolCallId)
     && typeof value.toolName === 'string' && typeof value.rendererKey === 'string'
-    && nullableUuid(value.environmentId) && nullableUuid(value.requiredEnvironmentId)
+    && nullableBusinessId(value.environmentId) && nullableBusinessId(value.requiredEnvironmentId)
     && nullableString(value.requiredEnvironmentName)
     && (value.environmentWaitFreshnessAt === null || isFiniteNumber(value.environmentWaitFreshnessAt))
     && typeof value.waitingForEnvironment === 'boolean' && typeof value.argumentsJson === 'string'
@@ -277,8 +277,8 @@ function isStopReceipt(value: unknown): boolean {
     threadId: 'required', stopRequestId: 'required', stopBoundaryEntryId: 'required',
     cancelledCommandCount: 'required', cancelledInputs: 'required',
   }) && isRecord(value)
-    && isCanonicalUuid(value.threadId) && isCanonicalUuid(value.stopRequestId)
-    && nullableUuid(value.stopBoundaryEntryId)
+    && isCanonicalPositiveSigned64(value.threadId) && isCanonicalUuid(value.stopRequestId)
+    && nullableBusinessId(value.stopBoundaryEntryId)
     && Number.isSafeInteger(value.cancelledCommandCount) && Array.isArray(value.cancelledInputs)
     && value.cancelledInputs.every(isCancelledInput)
 }
@@ -298,9 +298,9 @@ function isExecutionExit(value: unknown): boolean {
     executionId: 'required', kind: 'required', registeredAt: 'required', controlId: 'required',
     actorId: 'required', expectedVersion: 'required',
   })
-    && isRecord(value) && isCanonicalUuid(value.executionId)
-    && (value.controlId === null || isCanonicalUuid(value.controlId))
-    && (value.actorId === null || isCanonicalUuid(value.actorId))
+    && isRecord(value) && isCanonicalPositiveSigned64(value.executionId)
+    && (value.controlId === null || isCanonicalPositiveSigned64(value.controlId))
+    && (value.actorId === null || isCanonicalPositiveSigned64(value.actorId))
     && typeof value.expectedVersion === 'string' && CANONICAL_DECIMAL.test(value.expectedVersion)
     && EXECUTION_EXIT_KIND_VALUES.includes(value.kind as (typeof EXECUTION_EXIT_KIND_VALUES)[number])
     && isFiniteNumber(value.registeredAt)
@@ -312,15 +312,15 @@ function isActiveAssistantOutput(value: unknown): boolean {
     status: 'required', attempt: 'required', sequence: 'required', contents: 'required', error: 'required',
     resultEntryId: 'required', createdAt: 'required', updatedAt: 'required',
   }) && isRecord(value)
-    && isCanonicalUuid(value.generationId) && isCanonicalUuid(value.turnStartEntryId)
-    && isCanonicalUuid(value.requestHeadEntryId)
+    && isCanonicalPositiveSigned64(value.generationId) && isCanonicalPositiveSigned64(value.turnStartEntryId)
+    && isCanonicalPositiveSigned64(value.requestHeadEntryId)
     && GENERATION_STATUS_VALUES.includes(value.status as (typeof GENERATION_STATUS_VALUES)[number])
     && Number.isSafeInteger(value.attempt) && Number(value.attempt) >= 0
     && typeof value.sequence === 'string' && CANONICAL_DECIMAL.test(value.sequence)
     && Array.isArray(value.contents) && value.contents.every(isActiveContent)
     && (value.error === null || (hasExactFields(value.error, ['code', 'message'])
       && isRecord(value.error) && typeof value.error.code === 'string' && typeof value.error.message === 'string'))
-    && (value.resultEntryId === null || isCanonicalUuid(value.resultEntryId))
+    && (value.resultEntryId === null || isCanonicalPositiveSigned64(value.resultEntryId))
     && isFiniteNumber(value.createdAt) && isFiniteNumber(value.updatedAt)
 }
 
@@ -352,7 +352,7 @@ function isJob(value: unknown): boolean {
     && JOB_STATUS_VALUES.includes(value.status as typeof JOB_STATUS_VALUES[number])
     && ['toolCallId', 'agent', 'model', 'activity'].every((key) => nullableString(value[key]))
     && ['waitingJobs', 'turns', 'toolCalls'].every((key) => value[key] === null || (Number.isSafeInteger(value[key]) && Number(value[key]) >= 0))
-    && nullableUuid(value.childThreadId) && isFiniteNumber(value.startedAt)
+    && nullableBusinessId(value.childThreadId) && isFiniteNumber(value.startedAt)
     && (value.deadlineAt === null || isFiniteNumber(value.deadlineAt)) && typeof value.stoppable === 'boolean'
 }
 
@@ -360,8 +360,8 @@ function nullableString(value: unknown): boolean {
   return value === null || typeof value === 'string'
 }
 
-function nullableUuid(value: unknown): boolean {
-  return value === null || isCanonicalUuid(value)
+function nullableBusinessId(value: unknown): boolean {
+  return value === null || isCanonicalPositiveSigned64(value)
 }
 
 function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
@@ -374,11 +374,11 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
     modelName: 'required', variant: 'required', status: 'required', executionControl: 'required',
     turnCount: 'required', toolCallCount: 'required', outcome: 'required', updatedAt: 'required',
   })
-    && isCanonicalUuid(value.threadId)
-    && (value.parentThreadId === null || isCanonicalUuid(value.parentThreadId))
+    && isCanonicalPositiveSigned64(value.threadId)
+    && (value.parentThreadId === null || isCanonicalPositiveSigned64(value.parentThreadId))
     && THREAD_KIND_VALUES.includes(value.kind as HarnessThreadTreeNodeDTO['kind'])
     && typeof value.name === 'string'
-    && isCanonicalUuid(value.agentId)
+    && isCanonicalPositiveSigned64(value.agentId)
     && nullableString(value.agentName)
     && (value.driver === null || value.driver === 'builtin' || value.driver === 'local')
     && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
@@ -443,7 +443,7 @@ export function validateThreadTreeDelta(
     !hasExactFields(data, ['fromCursor', 'nodes', 'removedThreadIds'])
     || !isTreeCursor(data.fromCursor)
     || data.fromCursor === cursor
-    || !isUuidList(data.removedThreadIds)
+    || !isBusinessIdList(data.removedThreadIds)
   ) {
     return null
   }

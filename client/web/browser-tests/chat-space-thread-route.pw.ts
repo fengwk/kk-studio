@@ -9,40 +9,40 @@ import type {
 } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
-const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
-const OTHER_SPACE_ID = 'f1000000-0000-4000-8000-000000000002'
-const USER_ID = 'f2000000-0000-4000-8000-000000000001'
-const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
-const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
-const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
-const OTHER_THREAD_ID = 'f4000000-0000-4000-8000-000000000003'
-const OTHER_SESSION_ID = 'f3000000-0000-4000-8000-000000000004'
-const OTHER_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000003'
-const TEMP_RECEIPT_ID = 'fc000000-0000-4000-8000-000000000001'
-const REVIEW_THREAD_ID = 'f4000000-0000-4000-8000-000000000002'
-const NEW_SESSION_ID = 'f5000000-0000-4000-8000-000000000001'
-const NEW_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
-const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
-const LOCAL_AGENT_ID = 'f7000000-0000-4000-8000-000000000002'
-const SHARED_AGENT_ID = 'f7000000-0000-4000-8000-000000000003'
-const PERSONAL_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000002'
-const SHARING_OWNER_ID = 'f2000000-0000-4000-8000-000000000002'
+const SPACE_ID = '4043309056000000001'
+const OTHER_SPACE_ID = '4043309056000000002'
+const USER_ID = '4060086272000000001'
+const GROUP_ID = '4076863488000000001'
+const SESSION_ID = '4076863488000000003'
+const THREAD_ID = '9007199254740992'
+const OTHER_THREAD_ID = '4093640704000000003'
+const OTHER_SESSION_ID = '4076863488000000004'
+const OTHER_ENVIRONMENT_ID = '4127195136000000003'
+const TEMP_RECEIPT_ID = '4227858432000000001'
+const REVIEW_THREAD_ID = '9007199254740993'
+const NEW_SESSION_ID = '4110417920000000001'
+const NEW_THREAD_ID = '4110417920000000002'
+const ENVIRONMENT_ID = '4127195136000000001'
+const LOCAL_AGENT_ID = '4143972352000000002'
+const SHARED_AGENT_ID = '4143972352000000003'
+const PERSONAL_ENVIRONMENT_ID = '4127195136000000002'
+const SHARING_OWNER_ID = '4060086272000000002'
 const ENVIRONMENT_NAME = 'Test environment'
-const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
-const TEST_MODEL_ID = 'f9000000-0000-4000-8000-000000000011'
-const TEST_GROUP_MODEL_ID = 'f9000000-0000-4000-8000-000000000012'
-const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
-const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
-const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
+const AGENT_ID = '4143972352000000001'
+const TEST_MODEL_ID = '4177526784000000017'
+const TEST_GROUP_MODEL_ID = '4177526784000000018'
+const ROOT_ENTRY_ID = '4160749568000000001'
+const MESSAGE_ENTRY_ID = '4160749568000000002'
+const TURN_END_ENTRY_ID = '4160749568000000003'
 const TREE_CURSOR = 'a'.repeat(64)
 const MESSAGE = 'Route-level thread renderer check'
 const CREATED_MESSAGE = 'Created session thread is active'
-const LOCAL_TOOL_ENTRY_ID = 'fa000000-0000-4000-8000-0000000000a1'
-const LOCAL_EXECUTION_ID = 'fa000000-0000-4000-8000-000000000001'
-const LOCAL_CONTROL_ID = 'fa000000-0000-4000-8000-000000000002'
-const LOCAL_USER_ENTRY_ID = 'fa000000-0000-4000-8000-000000000003'
-const LOCAL_ASSISTANT_ENTRY_ID = 'fa000000-0000-4000-8000-000000000004'
-const LOCAL_TURN_END_ENTRY_ID = 'fa000000-0000-4000-8000-000000000005'
+const LOCAL_TOOL_ENTRY_ID = '4194304000000000161'
+const LOCAL_EXECUTION_ID = '4194304000000000001'
+const LOCAL_CONTROL_ID = '4194304000000000002'
+const LOCAL_USER_ENTRY_ID = '4194304000000000003'
+const LOCAL_ASSISTANT_ENTRY_ID = '4194304000000000004'
+const LOCAL_TURN_END_ENTRY_ID = '4194304000000000005'
 const LOCAL_ASSISTANT_TEXT = 'The workspace scan is complete.'
 const LOCAL_USER_TEXT = 'Inspect the workspace and summarize the changes.'
 
@@ -79,7 +79,7 @@ const otherTree = {
 }
 
 function completedHead(turnCount: number) {
-  return `f8000000-0000-4000-9000-${String(turnCount).padStart(12, '0')}`
+  return String(10000 + turnCount)
 }
 
 function mockThreadSnapshot(
@@ -178,7 +178,7 @@ async function mockChatSpace(
     const withQueue = threadId === THREAD_ID && queuedCommands.length > 0
       ? {
           ...snapshot,
-          activeControlId: 'f9000000-0000-4000-8000-000000000099',
+          activeControlId: '4177526784000000153',
           thread: { ...snapshot.thread, status: 'RUNNING' as const },
           queuedCommands,
         }
@@ -411,7 +411,7 @@ async function mockChatSpace(
     if (path === '/api/harness/interactions' && method === 'GET') {
       const root = url.searchParams.get('rootThreadId')
       const items = crossSpace && !otherSpaceDenied && (root == null || root === OTHER_THREAD_ID) ? [{
-        type: 'APPROVAL', toolInvocationId: 'fd000000-0000-4000-8000-000000000001', threadId: OTHER_THREAD_ID,
+        type: 'APPROVAL', toolInvocationId: '4244635648000000001', threadId: OTHER_THREAD_ID,
         sessionId: OTHER_SESSION_ID, rootThreadId: OTHER_THREAD_ID,
         spaceId: OTHER_SPACE_ID,
         toolCallId: 'call-1', toolName: 'shell', argumentsJson: '{"command":"pwd"}', queuedSameFileCount: 0, createdAt: 1767225600000,
@@ -506,7 +506,7 @@ async function mockChatSpace(
           data: snapshotFor(threadId, current.sessionId, text) }
         expect(decodeServerMessage(JSON.stringify(updated))).toMatchObject({ type: 'event' })
         push?.(updated)
-        return json({ sessionId: current.sessionId, threadId, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
+        return json({ sessionId: current.sessionId, threadId, commandSequence: '1', controlId: '4177526784000000001' })
       }
     }
 
@@ -1210,7 +1210,7 @@ test('archived space shows Local history without input or exit abandonment', asy
 })
 
 test('production ChatSpace hides Local abandon action from a different Actor', async ({ page, context }) => {
-  const OTHER_ACTOR_ID = 'f2000000-0000-4000-8000-000000000099'
+  const OTHER_ACTOR_ID = '4060086272000000153'
   const mock = await mockChatSpace(context, { localTurn: true, actorId: OTHER_ACTOR_ID })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(`/spaces/${SPACE_ID}`)

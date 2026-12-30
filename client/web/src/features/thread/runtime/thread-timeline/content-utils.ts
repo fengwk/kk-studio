@@ -1,5 +1,5 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { translate } from '@/shared/i18n'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { getString, stringifyJson } from '@/shared/lib/value'
 import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
 import type {
@@ -17,7 +17,7 @@ export function toDialogueContents(
     if (text.trim()) {
       return [{ type: 'text', text }]
     }
-    if (content.type === 'temp_file' && isCanonicalUuid(content.receiptId) && typeof content.name === 'string') {
+    if (content.type === 'temp_file' && isCanonicalPositiveSigned64(content.receiptId) && typeof content.name === 'string') {
       return [{ type: 'temp_file', name: content.name, receiptId: content.receiptId }]
     }
     const { imageTier } = content

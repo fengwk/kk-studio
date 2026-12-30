@@ -65,7 +65,7 @@ describe('pane layout', () => {
     const stored = JSON.parse(raw)
     stored.bindings[a] = { unknown: true }
     expect(deserializePaneState(JSON.stringify(stored), isText)).toEqual({ ...state, bindings: {} })
-    for (const invalid of ['{', JSON.stringify({ ...stored, version: 2 }),
+    for (const invalid of ['{', JSON.stringify({ ...stored, version: 1 }),
       JSON.stringify({ ...stored, focusedPaneId: 'missing' }),
       JSON.stringify({ ...stored, layout: { ...stored.layout, second: stored.layout.first } }),
       JSON.stringify({ ...stored, layout: { ...stored.layout, ratio: 2 } })]) {

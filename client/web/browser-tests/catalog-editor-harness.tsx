@@ -23,7 +23,7 @@ import { FIXTURE_MODELS } from './model-browser-fixtures'
 setLocale(new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
 
 const SAMPLE_PROVIDER: ProviderDTO = {
-  id: '00000000-0000-4000-8000-000000000040',
+  id: '64',
   name: 'openai',
   description: 'OpenAI 兼容端点',
   providerType: 'openai',
@@ -46,7 +46,7 @@ const SAMPLE_TOOLS: ToolCatalogEntryDTO[] = [
 /** 离线子代理目录：来源是全局 Agent 定义。 */
 const SAMPLE_AGENTS: AgentDTO[] = [
   {
-    id: '00000000-0000-4000-8000-000000000041',
+    id: '65',
     name: 'reviewer',
     description: 'Reviews pull requests',
     driver: 'builtin',

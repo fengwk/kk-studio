@@ -14,6 +14,8 @@ import {
   type TreeRecoveryState,
 } from '@/platform/app-events/tree-recovery'
 
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+
 export interface ApplicationEventListener {
   /** Thread subscribe/reconnect 用当前缓存的真实 Entry head 续接。 */
   getAfterEntryId?: () => string | undefined
@@ -65,6 +67,9 @@ export class SubscriptionRegistry {
   ) {}
 
   subscribe(resource: ApplicationEventResource, listener: ApplicationEventListener): () => void {
+    if ('id' in resource && !isCanonicalPositiveSigned64(resource.id)) {
+      throw new Error('Invalid event subscription resource ID')
+    }
     const key = resourceKey(resource)
     let entry = this.entries.get(key)
     if (entry == null) {
@@ -259,7 +264,7 @@ export class SubscriptionRegistry {
     entry.subscribedCursor = null
     const candidates = [...entry.refs.keys()]
     const afterEntryId = entry.resource.kind === 'thread'
-      ? candidates.map((listener) => listener.getAfterEntryId?.()).find(Boolean)
+      ? candidates.map((listener) => listener.getAfterEntryId?.()).find(isCanonicalPositiveSigned64)
       : undefined
     const afterTreeVersion = entry.resource.kind === 'chat-space-tree'
       ? chatSpaceResumeVersion(entry.tree, candidates.map((listener) => listener.getAfterTreeVersion?.()).find(Boolean))

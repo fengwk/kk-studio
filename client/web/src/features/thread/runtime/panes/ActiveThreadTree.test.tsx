@@ -9,10 +9,10 @@ import type { HarnessThreadTreeNodeDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
-const ROOT_ID = '00000000-0000-4000-8000-000000000001'
-const WORKER_ID = '00000000-0000-4000-8000-000000000002'
-const IDLE_ID = '00000000-0000-4000-8000-000000000003'
-const EXIT_ID = '00000000-0000-4000-8000-000000000004'
+const ROOT_ID = '1'
+const WORKER_ID = '2'
+const IDLE_ID = '3'
+const EXIT_ID = '4'
 const CURSOR = 'c'.repeat(64)
 
 function treeNode(
@@ -28,12 +28,12 @@ function treeNode(
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name,
-    agentId: '00000000-0000-4000-8000-000000000021',
+    agentId: '33',
     agentName: 'assistant',
     driver: 'builtin',
     execution: {
       driver: 'builtin',
-      settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+      settings: { modelId: '286349917998447377', variant: 'default' },
       modelName: 'MiniMax',
     },
     modelName: 'MiniMax',
@@ -121,7 +121,7 @@ describe('ActiveThreadTree', () => {
     const socket = await openTreeSubscription(sockets, WORKER_ID)
     const worker = {
       ...treeNode(WORKER_ID, ROOT_ID, true, 'main'),
-      agentId: '00000000-0000-4000-8000-000000000022',
+      agentId: '34',
       agentName: 'Explorer',
       turnCount: 7,
       toolCallCount: 12,
@@ -129,7 +129,7 @@ describe('ActiveThreadTree', () => {
     const nodes = [
       treeNode(ROOT_ID, null, false, 'root'),
       worker,
-      { ...treeNode(IDLE_ID, WORKER_ID, true, 'review'), agentId: '00000000-0000-4000-8000-000000000023', agentName: 'Reviewer', status: 'WAITING' as const },
+      { ...treeNode(IDLE_ID, WORKER_ID, true, 'review'), agentId: '35', agentName: 'Reviewer', status: 'WAITING' as const },
     ]
     emitAckAndSnapshot(socket, WORKER_ID, nodes)
 

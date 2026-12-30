@@ -40,12 +40,12 @@ vi.mock('@/features/environment/DaemonUpgradeButton', () => ({
   DaemonUpgradeButton: ({ environmentId }: { environmentId: string }) => <button data-testid="daemon-upgrade">Upgrade {environmentId}</button>,
 }))
 
-const ENV_ID = 'a1000000-0000-4000-8000-000000000001'
+const ENV_ID = '2701131776000000001'
 const VIEW_A = 'c1000000-0000-4000-8000-000000000001'
 const VIEW_B = 'c2000000-0000-4000-8000-000000000002'
 const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {

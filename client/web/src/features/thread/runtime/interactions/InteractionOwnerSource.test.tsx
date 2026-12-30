@@ -8,8 +8,8 @@ import type { InteractionApproval, InteractionDTO } from '@/shared/api/generated
 const childInvocation: InteractionApproval = {
   type: 'APPROVAL',
   toolInvocationId: 'inv-1',
-  threadId: '0f3c9a2e-1111-4000-8000-000000000001',
-  rootThreadId: '9a2e0f3c-2222-4000-8000-000000000002',
+  threadId: '255629870000000001',
+  rootThreadId: '2586709820000000002',
   sessionId: 'session-1',
   spaceId: 'space-1',
   toolCallId: 'call-1',
@@ -50,7 +50,7 @@ describe('interaction owner source', () => {
     const button = screen.getByRole('button', { name: '打开子 Agent' })
     expect(button).toHaveAttribute('type', 'button')
     fireEvent.click(button)
-    expect(openThread).toHaveBeenCalledWith('0f3c9a2e-1111-4000-8000-000000000001')
+    expect(openThread).toHaveBeenCalledWith('255629870000000001')
   })
 
   it('hides the subagent action when pane navigation is not installed', () => {

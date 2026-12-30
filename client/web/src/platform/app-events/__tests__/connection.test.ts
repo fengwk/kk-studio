@@ -9,8 +9,8 @@ import { sessionExpiry } from '@/shared/api/session-expiry'
 import { INVALID_EVENT_PAYLOAD, type ApplicationEventServerMessage } from '@/platform/app-events/protocol'
 
 const URL = 'ws://test/ws/client'
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const SPACE_ID = 'cccccccc-0000-4000-8000-000000000001'
+const THREAD_ID = '286424977992236885'
+const SPACE_ID = '3435973836000000001'
 const HEARTBEAT_INTERVAL_MS = 1000
 /** connected 帧：20s 服务端间隔由测试统一改为 1s，方便用假定时器推导失联预算。 */
 const CONNECTED = {

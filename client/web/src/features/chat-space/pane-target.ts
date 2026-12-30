@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import type { ComponentType } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
@@ -28,10 +29,10 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
     case 'empty':
       return hasExactKeys(value, ['kind'])
     case 'thread':
-      return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalUuid(value.threadId)
+      return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalPositiveSigned64(value.threadId)
     case 'vscode':
       return hasExactKeys(value, ['kind', 'environmentId', 'viewId'])
-        && isCanonicalUuid(value.environmentId) && isCanonicalUuid(value.viewId)
+        && isCanonicalPositiveSigned64(value.environmentId) && isCanonicalUuid(value.viewId)
     default:
       return false
   }

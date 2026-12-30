@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
@@ -298,7 +299,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     if (!threadId) { consumed.current = ''; return }
     if (consumed.current === link.search) return
     consumed.current = link.search
-    if (index.get(threadId)?.kind === 'thread') openPane({ kind: 'thread', threadId })
+    if (isCanonicalPositiveSigned64(threadId) && index.get(threadId)?.kind === 'thread') openPane({ kind: 'thread', threadId })
     else report(t('chatSpace.unavailable'))
     link.consume()
   }, [index, link, openPane, report, t, threadId])

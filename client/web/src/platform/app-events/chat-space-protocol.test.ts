@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { decodeServerMessage, type ApplicationEventChatSpaceResource } from './protocol'
 
-const spaceId = '780cbbd3-a765-45df-aec6-8048b6d8ce2a'
+const spaceId = '2014241484793662506'
 const decode = (frame: unknown) => decodeServerMessage(JSON.stringify(frame))
 
 describe('ChatSpace event frames', () => {

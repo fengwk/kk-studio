@@ -104,7 +104,7 @@ describe('UserMessageBlock ordered contents', () => {
   })
 
   it('reads the historical attachment by receipt and marks expired bytes unavailable', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const requestFileGrant = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
     const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
@@ -121,9 +121,9 @@ describe('UserMessageBlock ordered contents', () => {
   })
 
   it('re-grants once when reading a receipt needs a new Daemon connection', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const target = {
-      environmentId: '11111111-1111-4111-8111-111111111111',
+      environmentId: '286349917998447377',
       daemonInstanceId: '22222222-2222-4222-8222-222222222222', daemonPublicKey: 'A'.repeat(43), p2p: null,
     }
     const requestFileGrant = vi.fn().mockResolvedValue(target)
@@ -162,7 +162,7 @@ describe('UserMessageBlock ordered contents', () => {
   })
 
   it('downloads archived history through the Session and never opens a host relay', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const requestFileGrant = vi.fn()
     const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})

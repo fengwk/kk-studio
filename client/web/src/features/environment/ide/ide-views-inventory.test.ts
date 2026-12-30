@@ -10,7 +10,7 @@ import {
 
 vi.mock('@/shared/api/client', () => ({ request: vi.fn() }))
 
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 const requestMock = vi.mocked(request)
 
 function makeLocalView(overrides: Partial<IdeViewState> = {}): IdeViewState {

@@ -16,8 +16,8 @@ import type {
 
 setLocale('zh-CN')
 
-export const HARNESS_CHILD_THREAD_ID = '22222222-2222-4333-8444-555555555555'
-export const HARNESS_ROOT_THREAD_ID = '11111111-2222-4333-8444-555555555555'
+export const HARNESS_CHILD_THREAD_ID = '572756130992236885'
+export const HARNESS_ROOT_THREAD_ID = '286424977992236885'
 
 export const INITIAL_TASK_TEXT = '子代理初始任务：分析代码结构'
 export const SUPPLEMENTARY_TEXT = '请补充自动化测试覆盖率'
@@ -133,7 +133,7 @@ export function CustomMessageQueueHarness() {
         driver: 'builtin',
         execution: {
           driver: 'builtin',
-          settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+          settings: { modelId: '286349917998447377', variant: 'default' },
           modelName: 'MiniMax',
         },
         modelName: 'MiniMax',
