@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次 Model Invocation 的持久化当前状态。
@@ -24,17 +23,17 @@ import java.util.UUID;
  * <p>Store 必须在每次 {@code update*} 写入前调用 {@link #validateTransition}。
  */
 public record ModelInvocation(
-    UUID id,
-    UUID threadId,
-    UUID turnStartEntryId,
-    UUID requestHeadEntryId,
+    Long id,
+    Long threadId,
+    Long turnStartEntryId,
+    Long requestHeadEntryId,
     ModelRequestSpec requestSpec,
     ModelInvocationStatus status,
     int attempt,
     StreamCheckpoint streamCheckpoint,
     ProviderResponse result,
     ModelInvocationError error,
-    UUID resultEntryId,
+    Long resultEntryId,
     List<ModelAttemptFailure> failedAttempts,
     Instant createdAt,
     Instant updatedAt,
@@ -339,7 +338,7 @@ public record ModelInvocation(
   /**
    * Terminal -&gt; 同一 terminal 状态，并链接执行结果 Entry；已物化的 checkpoint / failedAttempts 从 invocation 清空。
    */
-  public ModelInvocation attachResultEntry(UUID resultEntryId, Instant now) {
+  public ModelInvocation attachResultEntry(Long resultEntryId, Instant now) {
     return withState(status, attempt, null, result, error, resultEntryId, List.of(), now);
   }
 
@@ -356,7 +355,7 @@ public record ModelInvocation(
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       List<ModelAttemptFailure> failedAttempts,
       Instant now) {
     return withState(
@@ -373,7 +372,7 @@ public record ModelInvocation(
 
   /**
    * 同 {@link #withState(ModelInvocationStatus, int, StreamCheckpoint, ProviderResponse,
-   * ModelInvocationError, UUID, List, Instant)}，但把组进度一并作为待校验的下一状态。
+   * ModelInvocationError, Long, List, Instant)}，但把组进度一并作为待校验的下一状态。
    */
   private ModelInvocation withState(
       ModelInvocationStatus status,
@@ -381,7 +380,7 @@ public record ModelInvocation(
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       List<ModelAttemptFailure> failedAttempts,
       ModelGroupProgress groupProgress,
       Instant now) {
@@ -408,7 +407,7 @@ public record ModelInvocation(
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       List<ModelAttemptFailure> failedAttempts,
       Instant updatedAt,
       ModelGroupProgress groupProgress,

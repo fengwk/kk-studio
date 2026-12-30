@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -48,7 +49,7 @@ import java.util.stream.Stream;
 
 class EnvironmentNodeRpcHandlerTest {
 
-  private static final UUID ENVIRONMENT = UUID.randomUUID();
+  private static final Long ENVIRONMENT = TestIds.id(149);
   private static final UUID DAEMON = UUID.randomUUID();
   private static final UUID PEER = UUID.randomUUID();
 
@@ -131,7 +132,7 @@ class EnvironmentNodeRpcHandlerTest {
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
-    UUID skill = UUID.randomUUID();
+    Long skill = TestIds.id(150);
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     when(adapter.agentContext(stamp, "/work", List.of(skill), paths, false, true))
         .thenReturn(HostAgentContext.EMPTY);
@@ -153,13 +154,13 @@ class EnvironmentNodeRpcHandlerTest {
           assertThrows(NodeRpc.Failure.class, () -> handler.agentContext(invalid));
       assertEquals("validation", failure.code());
     }
-    var largest = Stream.generate(UUID::randomUUID).limit(128).toList();
+    var largest = Stream.generate(TestIds::next).limit(128).toList();
     handler.agentContext(contextRequest(largest, paths));
     verify(adapter).agentContext(stamp, "/work", largest, paths, false, false);
   }
 
   private static EnvironmentNodeRpc.AgentContextRequest contextRequest(
-      List<UUID> skillIds, List<String> paths) {
+      List<Long> skillIds, List<String> paths) {
     return new EnvironmentNodeRpc.AgentContextRequest(
         ENVIRONMENT, DAEMON, "/work", skillIds, paths, false, false);
   }
@@ -240,10 +241,10 @@ class EnvironmentNodeRpcHandlerTest {
         mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
     var owner =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        new DaemonGrantRegistry.Owner(TestIds.next(), TestIds.key(1), TestIds.next().toString());
     byte[] subjectKey = new byte[32];
     byte[] params = new byte[] {1, 2, 3};
-    String reference = UUID.randomUUID().toString();
+    String reference = TestIds.next().toString();
     var upsert =
         new DaemonGrantRpc.UpsertRequest(
             ENVIRONMENT, DAEMON.toString(), owner, subjectKey, "exec", reference, params);
@@ -312,7 +313,9 @@ class EnvironmentNodeRpcHandlerTest {
                                 environment,
                                 DAEMON.toString(),
                                 new DaemonGrantRegistry.Owner(
-                                    owner.userId(), owner.loginSessionId(), UUID.randomUUID()),
+                                    owner.userId(),
+                                    owner.loginSessionId(),
+                                    TestIds.next().toString()),
                                 grant))));
     verify(registry).endExecutionOwner(environment, DAEMON.toString(), owner);
   }
@@ -331,7 +334,7 @@ class EnvironmentNodeRpcHandlerTest {
         mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
     var owner =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        new DaemonGrantRegistry.Owner(TestIds.next(), TestIds.key(1), TestIds.next().toString());
     when(nodes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(PEER)));
 
     NodeRpc.Failure upsertFailure =
@@ -347,7 +350,7 @@ class EnvironmentNodeRpcHandlerTest {
                             owner,
                             new byte[32],
                             "exec",
-                            UUID.randomUUID().toString(),
+                            TestIds.next().toString(),
                             new byte[0])));
     NodeRpc.Failure revokeFailure =
         assertThrows(
@@ -361,7 +364,7 @@ class EnvironmentNodeRpcHandlerTest {
                             DAEMON.toString(),
                             owner.holderId(),
                             "exec",
-                            UUID.randomUUID().toString())));
+                            TestIds.next().toString())));
 
     assertEquals("ENVIRONMENT_UNAVAILABLE", upsertFailure.code());
     assertEquals("ENVIRONMENT_UNAVAILABLE", revokeFailure.code());

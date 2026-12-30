@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -39,10 +40,10 @@ import java.util.UUID;
 
 class EnvironmentHostWorkspaceRpcHandlerTest {
 
-  private static final UUID ENV = UUID.fromString("123e4567-e89b-42d3-a456-426614174000");
+  private static final Long ENV = TestIds.id(153);
   private static final UUID DAEMON = UUID.randomUUID();
-  private static final UUID SESSION = UUID.randomUUID();
-  private static final UUID THREAD = UUID.randomUUID();
+  private static final Long SESSION = TestIds.id(154);
+  private static final Long THREAD = TestIds.id(155);
   private static final UUID TICKET = UUID.randomUUID();
   private static final String COMMIT = "c".repeat(40);
 

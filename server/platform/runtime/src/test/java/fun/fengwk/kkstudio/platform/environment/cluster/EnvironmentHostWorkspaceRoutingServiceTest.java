@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -42,11 +43,11 @@ import java.util.UUID;
 
 class EnvironmentHostWorkspaceRoutingServiceTest {
 
-  private static final UUID OWNER = UUID.randomUUID();
+  private static final Long OWNER = TestIds.id(141);
   private static final HostStamp STAMP =
-      new HostStamp(EnvironmentId.of(UUID.randomUUID()), UUID.randomUUID());
-  private static final UUID SESSION = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
-  private static final UUID THREAD = UUID.fromString("11111111-2222-4333-8444-555555555555");
+      new HostStamp(EnvironmentId.of(TestIds.id(12)), UUID.randomUUID());
+  private static final Long SESSION = TestIds.id(142);
+  private static final Long THREAD = TestIds.id(143);
   private static final UUID TICKET = UUID.fromString("77777777-6666-4555-8444-333333333333");
   private static final String COMMIT = "a".repeat(40);
   private static final HostWorkspace.Target TARGET =

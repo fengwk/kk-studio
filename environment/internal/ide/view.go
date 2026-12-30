@@ -11,10 +11,11 @@ import (
 type viewRecord struct {
 	viewID                string
 	browserSession        string
-	chatSpaceID           string
+	chatSpaceID           int64
 	bindingReleased       bool
 	bindingReleasePending bool
 	accessRevoking        bool
+	revokedFromEpoch      int64
 	pendingEventNode      string
 	pendingConnection     string
 	eventNode             string
@@ -39,7 +40,10 @@ type viewRecord struct {
 	nativeCloseCancel     context.CancelCauseFunc
 	sessionGeneration     uint64
 
-	directoryPersistenceFailed bool
+	// Cleanup progress is serialized by the view key lock.
+	closeAuthorized   bool
+	nativeClosed      bool
+	recoveryConfirmed bool
 }
 
 type activeIdeStream struct {
@@ -58,9 +62,10 @@ type claimRecord struct {
 }
 
 type parsedOpen struct {
-	viewID, browserSession, eventNode, connectionID, claimID, chatSpaceID string
-	mode                                                                  protocol.IdeOpenMode
-	directory                                                             string
-	hasDirectory                                                          bool
-	expectedEpoch                                                         int64
+	viewID, browserSession, eventNode, connectionID, claimID string
+	chatSpaceID                                              int64
+	mode                                                     protocol.IdeOpenMode
+	directory                                                string
+	hasDirectory                                             bool
+	expectedEpoch                                            int64
 }

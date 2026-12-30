@@ -63,27 +63,29 @@ type entry struct {
 // Manager serializes quota, publication, leases and eviction across all cwd values.
 type Manager struct {
 	mu                    sync.Mutex
-	environment, manifest string
+	deployment            string
+	environment           int64
+	manifest              string
 	entries               map[string]*entry
 	byPath                map[string]*entry
 	uploads               map[string]*entry
 	used                  int64
-	copyOutcomes          map[string]copyReceipt
-	copyAdmissions        map[string]int
-	copyHistory           map[string]struct{}
-	copyHistoryOrder      []string
+	copyOutcomes          map[[3]int64]copyReceipt
+	copyAdmissions        map[[3]int64]int
+	copyHistory           map[[3]int64]struct{}
+	copyHistoryOrder      [][3]int64
 	copyHistoryNext       int
 	copyHistoryIncomplete bool
 	now                   func() time.Time
 }
 
-// Open loads the Environment manifest and reconciles any interrupted publication.
-func Open(dataDir, environment string) (*Manager, error) {
-	if !filepath.IsAbs(dataDir) || !uuid.Canonical(environment) {
-		return nil, errors.New("temp: absolute data directory and canonical Environment ID are required")
+// Open loads the manifest in the deployment- and environment-scoped card data directory.
+func Open(dataDir, deployment string, environment int64) (*Manager, error) {
+	if !filepath.IsAbs(dataDir) || !uuid.Canonical(deployment) || environment <= 0 {
+		return nil, errors.New("temp: absolute data directory and canonical deployment UUID and positive Environment ID are required")
 	}
-	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
-		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry), copyOutcomes: make(map[string]copyReceipt), copyAdmissions: make(map[string]int), copyHistory: make(map[string]struct{})}
+	m := &Manager{deployment: deployment, environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
+		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry), copyOutcomes: make(map[[3]int64]copyReceipt), copyAdmissions: make(map[[3]int64]int), copyHistory: make(map[[3]int64]struct{})}
 	if err := m.load(); err != nil {
 		return nil, err
 	}

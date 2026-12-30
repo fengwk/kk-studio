@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Used by one fixed-delay scheduler per node. The cursor wraps so newly active roots are revisited.
@@ -15,11 +14,11 @@ import java.util.UUID;
 public final class HarnessExecutionEligibilitySweep {
   private static final Logger log = LoggerFactory.getLogger(HarnessExecutionEligibilitySweep.class);
   private static final int PAGE_SIZE = 32;
-  private static final UUID FIRST = new UUID(0, 0);
+  private static final Long FIRST = 0L;
 
   private final HarnessRuntime harness;
   private final HarnessExecutionEligibility eligibility;
-  private UUID after = FIRST;
+  private Long after = FIRST;
 
   public HarnessExecutionEligibilitySweep(
       HarnessRuntime harness, HarnessExecutionEligibility eligibility) {
@@ -35,7 +34,7 @@ public final class HarnessExecutionEligibilitySweep {
       log.warn("Failed to read the Harness execution eligibility page", error);
       return;
     }
-    for (UUID root : page.roots()) {
+    for (Long root : page.roots()) {
       if (Thread.currentThread().isInterrupted()) {
         return;
       }

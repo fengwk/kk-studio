@@ -130,7 +130,7 @@ func newRetirePair(t *testing.T) retirePair {
 		reference: uuid.New(),
 	}
 	pair.peer = PeerTarget{
-		EnvironmentID: uuid.New(), DaemonInstanceID: uuid.New(),
+		EnvironmentID: 9007199254740993, DaemonInstanceID: uuid.New(),
 		PublicKey: base64.RawURLEncoding.EncodeToString(pair.target.localKey.Public),
 	}
 	var err error

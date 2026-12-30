@@ -57,9 +57,9 @@ message IdeCommand {
   optional int64 expected_binding_epoch = 11;
   // OPEN_VIEW 及绑定操作必须核对的 Daemon 进程代次。
   optional string expected_daemon_instance_id = 12;
-  reserved 13, 14;
+  reserved 15, 13, 14;
   // Studio-authorized scope of OPEN_VIEW; absent means personal use.
-  optional string chat_space_id = 15;
+  optional int64 chat_space_id = 16;
 }
 
 message IdeResult {
@@ -94,7 +94,8 @@ message IdeViewSummary {
   // Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
   optional bool release_deferred = 10;
   optional bool binding_released = 11;
-  optional string chat_space_id = 12;
+  optional int64 chat_space_id = 13;
+  reserved 12;
 }
 
 // The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.

@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireJsonValue;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireSingleLine;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
@@ -41,16 +42,14 @@ final class ControlProtocolLocalTurnChecks {
 
   private static void validateLocalTurnControl(LocalTurnControl control) {
     requireNoUnknown(control, "localTurnControl");
-    if (control.getActionCase() == LocalTurnControl.ActionCase.LIST_MODELS) {
-      if (!control.getRunId().isEmpty()) {
-        throw new ControlProtocolException("localTurnControl.listModels must not declare runId");
+    switch (control.getActionCase()) {
+      case PROBE, LIST_MODELS, INVENTORY -> {
+        if (control.hasRunId()) {
+          throw new ControlProtocolException("localTurnControl query must not declare runId");
+        }
       }
-    } else if (control.getActionCase() == LocalTurnControl.ActionCase.INVENTORY) {
-      if (!control.getRunId().isEmpty()) {
-        throw new ControlProtocolException("localTurnControl.inventory must not declare runId");
-      }
-    } else {
-      requireText(true, control.getRunId(), "localTurnControl.runId", 128, true);
+      default -> requirePositiveId(
+          control.hasRunId(), control.getRunId(), "localTurnControl.runId");
     }
     requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
     switch (control.getActionCase()) {
@@ -114,19 +113,11 @@ final class ControlProtocolLocalTurnChecks {
         validateLocalLaunchAuthorization(
             control.getAttach().getAuthorization(), "localTurnControl.attach.authorization");
       }
-      case ABORT -> requireText(
-          true,
-          control.getAbort().getExecutionId(),
-          "localTurnControl.abort.executionId",
-          128,
-          true);
+      case ABORT -> requirePositiveId(
+          true, control.getAbort().getExecutionId(), "localTurnControl.abort.executionId");
       case ANSWER -> {
-        requireText(
-            true,
-            control.getAnswer().getExecutionId(),
-            "localTurnControl.answer.executionId",
-            128,
-            true);
+        requirePositiveId(
+            true, control.getAnswer().getExecutionId(), "localTurnControl.answer.executionId");
         requireText(
             true,
             control.getAnswer().getQuestionId(),
@@ -139,27 +130,21 @@ final class ControlProtocolLocalTurnChecks {
             "localTurnControl.answer.answerJson",
             64 * 1024);
       }
+      case APPROVE -> requirePositiveId(
+          true, control.getApprove().getExecutionId(), "localTurnControl.approve.executionId");
       case STOP_JOB -> {
         if (control.getStopJob().getJobId().getBytes(StandardCharsets.UTF_8).length > 256) {
           throw new ControlProtocolException(
               "localTurnControl.stopJob.jobId exceeds its byte limit");
         }
-        requireText(
-            true,
-            control.getStopJob().getExecutionId(),
-            "localTurnControl.stopJob.executionId",
-            128,
-            true);
+        requirePositiveId(
+            true, control.getStopJob().getExecutionId(), "localTurnControl.stopJob.executionId");
         requireText(
             true, control.getStopJob().getJobId(), "localTurnControl.stopJob.jobId", 256, true);
       }
       case STEER -> {
-        requireText(
-            true,
-            control.getSteer().getExecutionId(),
-            "localTurnControl.steer.executionId",
-            128,
-            true);
+        requirePositiveId(
+            true, control.getSteer().getExecutionId(), "localTurnControl.steer.executionId");
         requireText(
             true, control.getSteer().getInput(), "localTurnControl.steer.input", 64 * 1024, false);
       }
@@ -170,8 +155,8 @@ final class ControlProtocolLocalTurnChecks {
 
   private static void validateLocalLaunchAuthorization(
       LocalLaunchAuthorization authorization, String path) {
-    requireUuid(true, authorization.getExecutionId(), path + ".executionId");
-    requireUuid(true, authorization.getControlId(), path + ".controlId");
+    requirePositiveId(true, authorization.getExecutionId(), path + ".executionId");
+    requirePositiveId(true, authorization.getControlId(), path + ".controlId");
     requireUuid(true, authorization.getDaemonInstanceId(), path + ".daemonInstanceId");
     requireUuid(true, authorization.getRouteGeneration(), path + ".routeGeneration");
     if (authorization.getIssuedAtMillis() <= 0) {
@@ -181,13 +166,18 @@ final class ControlProtocolLocalTurnChecks {
 
   private static void validateLocalTurnResult(LocalTurnResult result) {
     requireNoUnknown(result, "localTurnResult");
-    if (result.hasModels() || result.hasInventory()) {
-      if (!result.getRunId().isEmpty()) {
+    if (result.hasRunId()) {
+      requirePositiveId(true, result.getRunId(), "localTurnResult.runId");
+      if (result.hasModels() || result.hasInventory() || result.getCapabilitiesCount() > 0) {
         throw new ControlProtocolException(
             "localTurnResult must not declare runId for query result");
       }
-    } else if (!result.getRunId().isEmpty() || result.getErrorCode().isEmpty()) {
-      requireText(true, result.getRunId(), "localTurnResult.runId", 128, true);
+    }
+    if (result.hasExecutionId()) {
+      requirePositiveId(true, result.getExecutionId(), "localTurnResult.executionId");
+      if (!result.hasRunId()) {
+        throw new ControlProtocolException("localTurnResult.executionId requires runId");
+      }
     }
     requireText(true, result.getRequestId(), "localTurnResult.requestId", 128, true);
     if (result.getState() == LocalTurnState.UNRECOGNIZED

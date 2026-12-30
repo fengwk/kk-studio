@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -35,7 +36,7 @@ func CleanupLeftovers(cfg config.DaemonConfig) error {
 }
 
 func ipcPrefix(cfg config.DaemonConfig) string {
-	return native.EnvironmentTempPrefix(ipcDirectoryKind, cfg.EnvironmentID, cfg.DataDir)
+	return native.EnvironmentTempPrefix(ipcDirectoryKind, strconv.FormatInt(cfg.EnvironmentID, 10), cfg.DataDir)
 }
 
 func cleanupIPCDirectories(parent string, cfg config.DaemonConfig) error {

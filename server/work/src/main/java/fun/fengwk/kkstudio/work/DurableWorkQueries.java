@@ -2,8 +2,9 @@ package fun.fengwk.kkstudio.work;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * {@code durable_work} 的集中只读契约：提供固定到期视图 SQL 片段供业务方在同一 SQL 中 LEFT JOIN，并提供跨类型路由存在性查询。
@@ -27,9 +28,9 @@ public final class DurableWorkQueries {
   }
 
   /** 跨全部 target type 判断是否存在以 {@code routeKey} 为路由键的 Work。 */
-  public boolean existsByRouteKey(UUID routeKey) {
+  public boolean existsByRouteKey(Long routeKey) {
     return jdbc.sql("select exists (select 1 from durable_work where route_key = :routeKey)")
-        .param("routeKey", Objects.requireNonNull(routeKey, "routeKey"))
+        .param("routeKey", DecimalLongs.requirePositive(routeKey, "routeKey"))
         .query(Boolean.class)
         .single();
   }

@@ -29,8 +29,7 @@ final class IdeConnectionEndedSubscriber {
               throw new IllegalArgumentException(
                   "Expected environment, event node and connection IDs");
             }
-            EnvironmentId environment =
-                EnvironmentId.of(Uuids.parseCanonical(fields[0], "environmentId"));
+            EnvironmentId environment = EnvironmentId.parse(fields[0]);
             ConnectionIdentity identity =
                 new ConnectionIdentity(
                     Uuids.parseCanonical(fields[1], "eventNodeId"),

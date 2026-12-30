@@ -186,7 +186,7 @@ final class ToolInvocationValidation {
   private static void requireStableSuccessResult(ToolResult result) {
     for (ResultContent content : result.contents()) {
       if (content instanceof ResourceResultContent resource
-          && resource.resource().sessionBlobId() == null) {
+          && resource.resource().fileToken() == null) {
         throw new IllegalArgumentException(
             "SUCCEEDED result resources must be stable session resources");
       }
@@ -225,6 +225,9 @@ final class ToolInvocationValidation {
       return;
     }
     requireStableIdentity(stored, next);
+    if (!Objects.equals(stored.taskChildThreadId(), next.taskChildThreadId())) {
+      throw new IllegalArgumentException("taskChildThreadId must not change");
+    }
     int attemptDelta = next.attempt() - stored.attempt();
     if (attemptDelta < 0) {
       throw new IllegalArgumentException("attempt must not regress");

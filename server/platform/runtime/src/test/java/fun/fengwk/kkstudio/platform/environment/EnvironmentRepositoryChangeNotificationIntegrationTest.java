@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
@@ -36,7 +37,7 @@ import java.util.UUID;
 class EnvironmentRepositoryChangeNotificationIntegrationTest
     extends EnvironmentNotificationTestSupport {
 
-  private static final UUID OWNER_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+  private static final Long OWNER_ID = TestIds.id(134);
 
   @BeforeEach
   void insertOwner() {
@@ -88,17 +89,18 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
             listener.assertSilent();
           });
       listener.assertNotification(created[0].getId());
-      assertNull(environmentRepository.getById(UUID.fromString(bound.getEnvironmentId())));
+      assertNull(
+          environmentRepository.getById(EnvironmentId.parse(bound.getEnvironmentId()).value()));
     }
   }
 
   /** 测试意图：写方法在执行 SQL 前校验外层真实事务；无事务调用必须拒绝，数据与 version 都不变且观察者静默。 */
   @Test
   void repositoryWritesRequireAnOuterTransaction() throws Exception {
-    UUID seededId = seedEnvironment("require-tx-seeded", "require-tx-token", 7);
+    Long seededId = seedEnvironment("require-tx-seeded", "require-tx-token", 7);
     try (EnvironmentChannelListener listener = listen()) {
       Environment created = new Environment();
-      created.setId(UUID.randomUUID());
+      created.setId(TestIds.next());
       created.setOwnerUserId(OWNER_ID);
       created.setName("require-tx-created");
       created.setRegistrationTokenHash(RegistrationTokens.hash("require-tx-created-token"));
@@ -128,7 +130,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   /** 测试意图：发布失败时，真实 mapper 写入必须随外层事务回滚，不留下已写事实。 */
   @Test
   void notificationFailureRollsBackTheRepositoryWrite() throws Exception {
-    UUID seededId = seedEnvironment("notify-failure-seeded", "notify-failure-token", 7);
+    Long seededId = seedEnvironment("notify-failure-seeded", "notify-failure-token", 7);
     try (EnvironmentChannelListener listener = listen()) {
       EnvironmentChangeNotifier failingNotifier = mock(EnvironmentChangeNotifier.class);
       doThrow(new DataAccessResourceFailureException("environment notification unavailable"))
@@ -139,7 +141,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
       Environment created = new Environment();
-      created.setId(UUID.randomUUID());
+      created.setId(TestIds.next());
       created.setOwnerUserId(OWNER_ID);
       created.setName("notify-failure-created");
       created.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
@@ -168,7 +170,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   /** 测试意图：CAS 未命中（0 行）保持静默且不改数据，只有真实写入才投递。 */
   @Test
   void casMissStaysSilentAndPreservesData() throws Exception {
-    UUID seededId = seedEnvironment("cas-miss-seeded", "cas-miss-token", 7);
+    Long seededId = seedEnvironment("cas-miss-seeded", "cas-miss-token", 7);
     try (EnvironmentChannelListener listener = listen()) {
       TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
@@ -214,7 +216,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   /** 测试意图：脱离写事务使用 notifier 必须拒绝，避免 autocommit 提前发出信号。 */
   @Test
   void environmentNotifierRequiresTransaction() {
-    assertThrows(IllegalStateException.class, () -> notifier.environmentChanged(UUID.randomUUID()));
+    assertThrows(IllegalStateException.class, () -> notifier.environmentChanged(TestIds.next()));
   }
 
   private static EnvironmentCreateDTO createDto(String name) {
@@ -225,13 +227,13 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   }
 
   /** 用固定 version 播种一行 environment，使拒绝与 CAS 未命中路径可以观测 version 是否被改写。 */
-  private UUID seedEnvironment(String name, String token, long version) {
-    UUID id = UUID.randomUUID();
+  private Long seedEnvironment(String name, String token, long version) {
+    Long id = TestIds.next();
     jdbcTemplate.update(
         "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
             + " values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,"
-            + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, ?)",
+            + "\"proxyUrl\":null}'::jsonb, ?)",
         id,
         OWNER_ID,
         name,
@@ -249,7 +251,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   /**
    * Seed an expired row to test the FK cascade without exercising unrelated handshake admission.
    */
-  private void insertExpiredConnection(UUID environmentId) {
+  private void insertExpiredConnection(Long environmentId) {
     jdbcTemplate.update(
         """
         insert into environment_connection (
@@ -265,7 +267,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
         UUID.randomUUID());
   }
 
-  private boolean connectionRowExists(UUID environmentId) {
+  private boolean connectionRowExists(Long environmentId) {
     return Boolean.TRUE.equals(
         jdbcTemplate.queryForObject(
             "select exists (select 1 from environment_connection where environment_id = ?)",

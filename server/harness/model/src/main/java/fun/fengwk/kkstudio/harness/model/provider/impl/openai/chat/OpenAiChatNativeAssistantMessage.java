@@ -33,8 +33,23 @@ final class OpenAiChatNativeAssistantMessage {
 
   void mergeDelta(JsonNode delta) {
     for (Map.Entry<String, JsonNode> field : delta.properties()) {
-      mergeField(message, field.getKey(), field.getValue());
+      if (!"tool_calls".equals(field.getKey())) {
+        mergeField(message, field.getKey(), field.getValue());
+      }
     }
+  }
+
+  /** 工具枚举是标量，不是字符串分片；合并后立即投影当前片段。 */
+  JsonNode mergeToolCall(int wireIndex, JsonNode fragment) {
+    ObjectNode slot = indexedSlot(message.withArray("tool_calls"), BigInteger.valueOf(wireIndex));
+    for (Map.Entry<String, JsonNode> field : fragment.properties()) {
+      switch (field.getKey()) {
+        case "index" -> {}
+        case "type" -> slot.set("type", field.getValue().deepCopy());
+        default -> mergeField(slot, field.getKey(), field.getValue());
+      }
+    }
+    return slot;
   }
 
   private static void mergeField(ObjectNode target, String field, JsonNode incoming) {
@@ -115,7 +130,7 @@ final class OpenAiChatNativeAssistantMessage {
       return null;
     }
     for (JsonNode call : calls) {
-      if (call.path("index").isInt() && call.path("index").intValue() == wireIndex) {
+      if (call.path("index").bigIntegerValue().equals(BigInteger.valueOf(wireIndex))) {
         return call;
       }
     }

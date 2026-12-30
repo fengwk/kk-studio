@@ -826,6 +826,7 @@ class HarnessRuntimeManualCompactionTest {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.results.add(
         new TurnResolution.Rejected(new AssistantError("CONFIG_ERROR", "model unavailable")));
+    int originalEntryCount = path(fixture.store, baseline.threadId()).entries().size();
 
     DomainException rejected =
         assertThrows(
@@ -840,7 +841,8 @@ class HarnessRuntimeManualCompactionTest {
         baseline.threadId(),
         baseline.turnEndEntryId(),
         baseline.version(),
-        path(fixture.store, baseline.threadId()).entries().size());
+        originalEntryCount);
+    assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 
   @Test

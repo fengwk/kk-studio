@@ -43,7 +43,7 @@ export async function scenario(runtime, input, onFrame, { realPi, extension, pre
     let id = 1;
     const send = command => child.stdin.write(`${JSON.stringify({ id: ++id, ...command })}\n`);
     child.stdin.on('error', () => {});
-    child.stdin.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'scenario', plan: { runtime, cwd: home, input } })}\n`);
+    child.stdin.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'scenario', plan: { runId: '9007199254740993', runtime, cwd: home, input } })}\n`);
     const reading = (async () => {
       for await (const line of createInterface({ input: child.stdout })) {
         const frame = JSON.parse(line); frames.push(frame); onFrame?.(frame, send, frames);

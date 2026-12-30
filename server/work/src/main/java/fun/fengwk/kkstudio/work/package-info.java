@@ -11,7 +11,7 @@
  * fun.fengwk.kkstudio.work.DurableWorkStore#lock} 与 {@link
  * fun.fengwk.kkstudio.work.DurableWorkStore#lockClaimed} 要求调用方已有活动事务。
  *
- * <p>可选路由只由不透明 UUID 路由键 {@code route_key} 表达，Work 不解释其业务含义；本节点可服务的路由键集合由平台适配器通过 {@link
+ * <p>可选路由只由不透明 数字路由键 {@code route_key} 表达，Work 不解释其业务含义；本节点可服务的路由键集合由平台适配器通过 {@link
  * fun.fengwk.kkstudio.work.ServiceableRoutes} 在 claim 事务内提供。路由存在性查询与到期只读视图 SQL 片段集中在 {@link
  * fun.fengwk.kkstudio.work.DurableWorkQueries}。
  *

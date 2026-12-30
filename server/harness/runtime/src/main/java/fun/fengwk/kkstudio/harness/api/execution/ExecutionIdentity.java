@@ -16,18 +16,33 @@ import java.util.UUID;
  * <p>逻辑 Invocation 被删除、Work 被 Stop 清掉，都不改变这一身份；旧代确认也不能确认新代。
  */
 public record ExecutionIdentity(
-    UUID executionId,
-    UUID threadId,
-    UUID turnStartEntryId,
-    UUID invocationId,
+    Long executionId,
+    Long threadId,
+    Long turnStartEntryId,
+    Long invocationId,
     int attempt,
     UUID ownerLeaseToken,
     ExecutionExitKind kind,
-    UUID parentExecutionId,
+    Long parentExecutionId,
     EnvironmentId environmentId,
     String capability) {
 
   public ExecutionIdentity {
+    if (executionId != null && executionId <= 0) {
+      throw new IllegalArgumentException("executionId must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (parentExecutionId != null && parentExecutionId <= 0) {
+      throw new IllegalArgumentException("parentExecutionId must be positive");
+    }
     executionId = Objects.requireNonNull(executionId, "executionId");
     threadId = Objects.requireNonNull(threadId, "threadId");
     invocationId = Objects.requireNonNull(invocationId, "invocationId");

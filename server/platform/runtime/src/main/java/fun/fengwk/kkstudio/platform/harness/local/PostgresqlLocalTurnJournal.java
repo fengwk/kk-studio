@@ -40,6 +40,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -64,13 +65,16 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     Prepared<PreparedPlan> prepare(
         Execution execution,
         LocalTurnPlan plan,
-        UUID cut,
+        Long cut,
         String summary,
         List<LocalTurnPlan.Input> history);
 
     Prepared<Input> input(Execution execution, List<LocalTurnPlan.Input> inputs);
 
-    default void lockAuthorization(TurnIdentity identity, UUID rootThreadId) {}
+    /** Locks the original grant and returns whether its space is archived. */
+    default boolean lockAuthorization(TurnIdentity identity, Long rootThreadId) {
+      return false;
+    }
 
     default boolean authorizedReferences(Execution execution, List<LocalTurnPlan.Input> inputs) {
       return true;
@@ -116,14 +120,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         commit(
             claim,
             route,
-            work -> {
+            (work, archived) -> {
               if (work.fact != null || work.stopped() || work.turn.terminalEntryId() != null) {
+                return null;
+              }
+              if (archived) {
+                work.rejectAndWake("SPACE_ARCHIVED");
                 return null;
               }
               LocalTurnPlan plan = work.decodePlan();
               return plan == null ? null : work.startPreparation(plan);
             },
-            CommitOptions.authorization(true));
+            CommitOptions.PREPARE_START);
     Prepared<PreparedPlan> prepared =
         pending == null
             ? null
@@ -136,7 +144,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     return commit(
         claim,
         route,
-        work -> {
+        (work, archived) -> {
           var fact = work.fact;
           var turn = work.turn;
           if (fact != null && fact.state().confirmed()
@@ -148,6 +156,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           UUID generation = turn.routeGeneration();
           PreparedPlan launchPlan;
           if (fact == null) {
+            if (archived) {
+              work.rejectAndWake("SPACE_ARCHIVED");
+              return null;
+            }
             if (prepared == null) {
               work.rejectAndWake("LOCAL_HANDOFF_UNAVAILABLE");
               return null;
@@ -212,28 +224,38 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               pendingAnswer,
               work.data.path("hostApprovals").asBoolean());
         },
-        CommitOptions.authorization(pending != null));
+        pending == null ? CommitOptions.DEFAULT : CommitOptions.PREPARE_START);
   }
 
   @Override
   public void beforeStart(ClaimedWork claim, Route route) {
-    commit(
-        claim,
-        route,
-        work -> {
-          if (work.stopped()
-              || work.turn.accepted()
-              || work.turn.terminalEntryId() != null
-              || work.fact == null
-              || work.fact.state() != ExecutionExitState.UNCONFIRMED
-              || !work.turn.routeGeneration().equals(route.generation())
-              || work.data.path("offered").asBoolean()) {
-            throw new ClaimLostSignal();
-          }
-          work.data.put("offered", true);
-          work.save();
-          return null;
-        });
+    boolean offered =
+        commit(
+            claim,
+            route,
+            (work, archived) -> {
+              if (work.stopped()
+                  || work.turn.accepted()
+                  || work.turn.terminalEntryId() != null
+                  || work.fact == null
+                  || work.fact.state() != ExecutionExitState.UNCONFIRMED
+                  || !work.turn.routeGeneration().equals(route.generation())
+                  || work.data.path("offered").asBoolean()) {
+                throw new ClaimLostSignal();
+              }
+              if (archived) {
+                work.rejectAndWake("SPACE_ARCHIVED");
+                work.exit(ExecutionExitState.NOT_STARTED);
+                return false;
+              }
+              work.data.put("offered", true);
+              work.save();
+              return true;
+            },
+            CommitOptions.OFFER_START);
+    if (!offered) {
+      throw new ClaimLostSignal();
+    }
   }
 
   @Override
@@ -481,8 +503,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         commit(
             claim,
             route,
-            work -> steerReservation(work, route, snapshot),
-            CommitOptions.queue(snapshot.state() == State.RUNNING));
+            (work, archived) -> steerReservation(work, route, snapshot, archived),
+            snapshot.state() == State.RUNNING ? CommitOptions.STEER : CommitOptions.QUEUE);
     if (reservation.reconciled() != null || reservation.fresh() == null) {
       return reservation.reconciled();
     }
@@ -491,9 +513,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     return commit(
         claim,
         route,
-        work -> {
+        (work, archived) -> {
           var command = work.steerCommand();
-          if (command == null) {
+          if (archived || command == null) {
             return null;
           }
           var key = "steer:" + command.sequence();
@@ -514,10 +536,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           work.save();
           return new LocalTurnWorker.Steer(key, input, false);
         },
-        CommitOptions.queue(true));
+        CommitOptions.STEER);
   }
 
-  private SteerReservation steerReservation(LocalTurnWork work, Route route, Snapshot snapshot) {
+  private SteerReservation steerReservation(
+      LocalTurnWork work, Route route, Snapshot snapshot, boolean archived) {
     var checkpoint = work.checkpoint();
     if (!work.stopped() && work.turn.terminalEntryId() == null && !checkpoint.ended()) {
       String pending = work.data.path("pendingSteer").asString("");
@@ -540,7 +563,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       }
     }
     var command = work.steerCommand();
-    if (command == null || work.pendingSteer(command) || !work.canSteer(route, snapshot)) {
+    if (archived
+        || command == null
+        || work.pendingSteer(command)
+        || !work.canSteer(route, snapshot)) {
       return new SteerReservation(null, null);
     }
     var message = (UserMessageCommandPayload) command.payload();
@@ -656,6 +682,14 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
   private <T> T commit(
       ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation, CommitOptions options) {
+    return commit(claim, route, (work, archived) -> mutation.apply(work), options);
+  }
+
+  private <T> T commit(
+      ClaimedWork claim,
+      Route route,
+      BiFunction<LocalTurnWork, Boolean, T> mutation,
+      CommitOptions options) {
     return store.transaction(
         tx -> {
           var local = tx.driverStorage(LocalAgentDriver.ID, LocalExecutionStore.class);
@@ -663,14 +697,16 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
             throw new ClaimLostSignal();
           }
-          if (options.lockAuthorization()
+          boolean archived = false;
+          if (options.admission() != Admission.NONE
               && initial.terminalEntryId() == null
-              && (options.lockQueue() || tx.exits().find(initial.id()).isEmpty())) {
+              && (options.admission() != Admission.PREPARE_START
+                  || tx.exits().find(initial.id()).isEmpty())) {
             var owner = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
             var start =
                 (HistoryStartPayload)
                     tx.entries().find(initial.launchEntryId()).orElseThrow().payload();
-            preparation.lockAuthorization(start.identity(), owner.rootThreadId());
+            archived = preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
           // Daemon admission locks the environment before its connection row; take the connection
@@ -685,7 +721,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   : List.<ThreadCommand>of();
           var turn = local.lock(initial.id()).orElseThrow(ClaimLostSignal::new);
           T result =
-              mutation.apply(new LocalTurnWork(tx, store, local, turn, thread, queue, drivers));
+              mutation.apply(
+                  new LocalTurnWork(tx, store, local, turn, thread, queue, drivers), archived);
           if (options.finalFence()) {
             fence(tx, claim);
           }
@@ -711,18 +748,23 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     return value == null || value.isEmpty();
   }
 
-  private record CommitOptions(boolean finalFence, boolean lockQueue, boolean lockAuthorization) {
-    private static final CommitOptions DEFAULT = new CommitOptions(true, false, false);
-    private static final CommitOptions QUEUE = new CommitOptions(true, true, false);
-    private static final CommitOptions SELF_FENCED = new CommitOptions(false, false, false);
+  private enum Admission {
+    NONE,
+    PREPARE_START,
+    OFFER_START,
+    STEER
+  }
 
-    private static CommitOptions authorization(boolean lock) {
-      return new CommitOptions(true, false, lock);
-    }
-
-    private static CommitOptions queue(boolean lockAuthorization) {
-      return new CommitOptions(true, true, lockAuthorization);
-    }
+  private record CommitOptions(boolean finalFence, boolean lockQueue, Admission admission) {
+    private static final CommitOptions DEFAULT = new CommitOptions(true, false, Admission.NONE);
+    private static final CommitOptions QUEUE = new CommitOptions(true, true, Admission.NONE);
+    private static final CommitOptions SELF_FENCED =
+        new CommitOptions(false, false, Admission.NONE);
+    private static final CommitOptions PREPARE_START =
+        new CommitOptions(true, false, Admission.PREPARE_START);
+    private static final CommitOptions OFFER_START =
+        new CommitOptions(true, false, Admission.OFFER_START);
+    private static final CommitOptions STEER = new CommitOptions(true, true, Admission.STEER);
   }
 
   private record SteerReservation(LocalTurnWorker.Steer reconciled, SteerPreparation fresh) {}

@@ -174,19 +174,19 @@ public final class EnvironmentNodeRpc {
           WORKSPACE_REQUEST_BYTES,
           HOST_BYTES);
 
-  public record WorkspaceHostRequest(UUID environmentId, UUID daemonInstanceId) {}
+  public record WorkspaceHostRequest(Long environmentId, UUID daemonInstanceId) {}
 
   public record WorkspaceTargetRequest(
-      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId) {}
+      Long environmentId, UUID daemonInstanceId, Long sessionId, Long threadId) {}
 
   public record WorkspaceForkRequest(
-      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, String commit) {}
+      Long environmentId, UUID daemonInstanceId, Long sessionId, Long threadId, String commit) {}
 
   public record WorkspaceSnapshotRequest(
-      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, UUID operationId) {}
+      Long environmentId, UUID daemonInstanceId, Long sessionId, Long threadId, UUID operationId) {}
 
   public record WorkspaceRebuildRequest(
-      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, UUID ticket) {}
+      Long environmentId, UUID daemonInstanceId, Long sessionId, Long threadId, UUID ticket) {}
 
   public record WorkspaceTicketResponse(UUID ticket) {
     public WorkspaceTicketResponse {
@@ -197,15 +197,15 @@ public final class EnvironmentNodeRpc {
   }
 
   public record WorkspaceMergeBaseRequest(
-      UUID environmentId, UUID daemonInstanceId, UUID sessionId, String source, String target) {}
+      Long environmentId, UUID daemonInstanceId, Long sessionId, String source, String target) {}
 
   public record WorkspaceDiffRequest(
-      UUID environmentId, UUID daemonInstanceId, UUID sessionId, String from, String to) {}
+      Long environmentId, UUID daemonInstanceId, Long sessionId, String from, String to) {}
 
   public record WorkspaceReadRequest(
-      UUID environmentId,
+      Long environmentId,
       UUID daemonInstanceId,
-      UUID sessionId,
+      Long sessionId,
       String commit,
       String path,
       int maxBytes) {}
@@ -245,29 +245,29 @@ public final class EnvironmentNodeRpc {
     return new NodeRpc.Procedure<>(name, request, response, maxRequestBytes, maxResponseBytes);
   }
 
-  public record EnvironmentRequest(UUID environmentId) {}
+  public record EnvironmentRequest(Long environmentId) {}
 
   public record DirectoryRequest(
-      UUID environmentId, UUID daemonInstanceId, String cwd, DirectoryUse use) {}
+      Long environmentId, UUID daemonInstanceId, String cwd, DirectoryUse use) {}
 
   public record DirectoriesRequest(
-      UUID environmentId, UUID daemonInstanceId, HostDirectoryQuery query) {}
+      Long environmentId, UUID daemonInstanceId, HostDirectoryQuery query) {}
 
   public record AgentContextRequest(
-      UUID environmentId,
+      Long environmentId,
       UUID daemonInstanceId,
       String cwd,
-      List<UUID> skillIds,
+      List<Long> skillIds,
       List<String> builtinAgentsMdPaths,
       boolean skillsOnly,
       boolean useProjectSkills) {}
 
-  public record LocalRuntimeRequest(UUID environmentId, UUID daemonInstanceId, String runtime) {}
+  public record LocalRuntimeRequest(Long environmentId, UUID daemonInstanceId, String runtime) {}
 
   public record LocalModelsRequest(
-      UUID environmentId, UUID daemonInstanceId, String runtime, String cwd) {}
+      Long environmentId, UUID daemonInstanceId, String runtime, String cwd) {}
 
-  public record LocalRuntimesRequest(UUID environmentId, UUID daemonInstanceId) {}
+  public record LocalRuntimesRequest(Long environmentId, UUID daemonInstanceId) {}
 
   public record LocalRuntimesResponse(List<EnvironmentLocalRuntimeDTO> runtimes) {
     public LocalRuntimesResponse {
@@ -294,7 +294,7 @@ public final class EnvironmentNodeRpc {
   }
 
   public record LocalInventoryRequest(
-      UUID environmentId, UUID daemonInstanceId, String runtime, String cwd, String kind) {}
+      Long environmentId, UUID daemonInstanceId, String runtime, String cwd, String kind) {}
 
   public record LocalInventoryResponse(
       String kind, boolean partial, List<LocalInventoryItemResponse> items) {

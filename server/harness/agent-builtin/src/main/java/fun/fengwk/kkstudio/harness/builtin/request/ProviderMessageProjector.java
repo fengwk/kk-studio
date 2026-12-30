@@ -143,7 +143,7 @@ public final class ProviderMessageProjector {
     }
     if (content instanceof ResourceMessageContent value) {
       return new ProviderResourceBlock(
-          value.blobId(),
+          value.fileToken(),
           value.name(),
           value.totalBytes(),
           value.totalLines(),

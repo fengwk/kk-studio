@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
@@ -27,7 +26,7 @@ public class EnvironmentSkillSyncController {
 
   @GetMapping("/installed-skills")
   public List<InstalledSkillDTO> installedSkills(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
+      @PathVariable Long environmentId, StudioPrincipal principal) {
     return relay.installed(ready(environmentId, principal)).stream()
         .map(InstalledSkillDTO::of)
         .toList();
@@ -35,13 +34,13 @@ public class EnvironmentSkillSyncController {
 
   @PostMapping("/sync-skills")
   public List<InstalledSkillDTO> syncSkills(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
+      @PathVariable Long environmentId, StudioPrincipal principal) {
     return relay.sync(ready(environmentId, principal), List.of(), true).stream()
         .map(InstalledSkillDTO::of)
         .toList();
   }
 
-  private HostStamp ready(UUID id, StudioPrincipal principal) {
+  private HostStamp ready(Long id, StudioPrincipal principal) {
     EnvironmentOwnership.require(access, id, principal);
     return hosts
         .ready(EnvironmentId.of(id))

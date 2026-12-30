@@ -11,7 +11,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** User-scoped JDBC persistence for stable Model identities and normalized group membership. */
@@ -27,11 +26,11 @@ public class ModelRepository {
   private static final RowMapper<Model> ROW_MAPPER =
       (rs, rowNum) ->
           new Model(
-              rs.getObject("id", UUID.class),
-              rs.getObject("owner_user_id", UUID.class),
+              rs.getObject("id", Long.class),
+              rs.getObject("owner_user_id", Long.class),
               rs.getString("name"),
               ModelKind.valueOf(rs.getString("kind")),
-              rs.getObject("provider_id", UUID.class),
+              rs.getObject("provider_id", Long.class),
               rs.getString("provider_name"),
               rs.getString("upstream_model_id"),
               rs.getString("description"),
@@ -50,7 +49,7 @@ public class ModelRepository {
     this.builtinReferences = new BuiltinModelReferences(jdbcClient);
   }
 
-  public List<Model> listAll(UUID ownerUserId) {
+  public List<Model> listAll(Long ownerUserId) {
     return jdbcClient
         .sql("select " + COLUMNS + FROM + " where m.owner_user_id = :owner order by m.name")
         .param("owner", ownerUserId)
@@ -59,7 +58,7 @@ public class ModelRepository {
   }
 
   /** Provider compatibility reads do not acquire locks. */
-  public List<Model> listByProvider(UUID ownerUserId, UUID providerId) {
+  public List<Model> listByProvider(Long ownerUserId, Long providerId) {
     return jdbcClient
         .sql(
             "select "
@@ -73,7 +72,7 @@ public class ModelRepository {
   }
 
   /** Batched lookup by global model identity for response projection. */
-  public List<Model> listByIds(Collection<UUID> ids) {
+  public List<Model> listByIds(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -85,7 +84,7 @@ public class ModelRepository {
   }
 
   /** Ordered provider references of a group within the owner scope; provider may be unset. */
-  public List<UUID> groupMemberProviderIds(UUID ownerUserId, UUID groupId) {
+  public List<Long> groupMemberProviderIds(Long ownerUserId, Long groupId) {
     return jdbcClient
         .sql(
             """
@@ -97,12 +96,12 @@ public class ModelRepository {
             """)
         .param("owner", ownerUserId)
         .param("group", groupId)
-        .query((rs, rowNum) -> rs.getObject("provider_id", UUID.class))
+        .query((rs, rowNum) -> rs.getObject("provider_id", Long.class))
         .list();
   }
 
   /** Batched member configurations per group in member order. */
-  public Map<UUID, List<String>> groupMemberConfigs(Collection<UUID> groupIds) {
+  public Map<Long, List<String>> groupMemberConfigs(Collection<Long> groupIds) {
     if (groupIds.isEmpty()) {
       return Map.of();
     }
@@ -118,7 +117,7 @@ public class ModelRepository {
         .param("groups", groupIds)
         .query(
             (rs, rowNum) ->
-                Map.entry(rs.getObject("group_model_id", UUID.class), rs.getString("config")))
+                Map.entry(rs.getObject("group_model_id", Long.class), rs.getString("config")))
         .list()
         .stream()
         .collect(
@@ -126,15 +125,15 @@ public class ModelRepository {
                 Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
   }
 
-  public Model getById(UUID ownerUserId, UUID id) {
+  public Model getById(Long ownerUserId, Long id) {
     return findById(ownerUserId, id, "");
   }
 
-  public Model getByIdForShare(UUID ownerUserId, UUID id) {
+  public Model getByIdForShare(Long ownerUserId, Long id) {
     return findById(ownerUserId, id, " for share of m");
   }
 
-  private Model findById(UUID ownerUserId, UUID id, String lockClause) {
+  private Model findById(Long ownerUserId, Long id, String lockClause) {
     return jdbcClient
         .sql(
             "select "
@@ -149,15 +148,15 @@ public class ModelRepository {
         .orElse(null);
   }
 
-  public Model getByName(UUID ownerUserId, String name) {
+  public Model getByName(Long ownerUserId, String name) {
     return findOne(ownerUserId, name, false);
   }
 
-  public Model getByNameForUpdate(UUID ownerUserId, String name) {
+  public Model getByNameForUpdate(Long ownerUserId, String name) {
     return findOne(ownerUserId, name, true);
   }
 
-  List<Model> lockMembers(UUID ownerUserId, UUID groupId, List<String> names) {
+  List<Model> lockMembers(Long ownerUserId, Long groupId, List<String> names) {
     return jdbcClient
         .sql(
             "select "
@@ -178,7 +177,7 @@ public class ModelRepository {
   }
 
   /** Locks the GROUPs containing a member; callers already hold the member's row lock. */
-  List<Model> lockGroupsOf(UUID ownerUserId, UUID memberId) {
+  List<Model> lockGroupsOf(Long ownerUserId, Long memberId) {
     return jdbcClient
         .sql(
             "select "
@@ -197,7 +196,7 @@ public class ModelRepository {
   }
 
   /** Locks a Config Sync batch's existing MODELs before any GROUPs. */
-  public List<Model> lockReferences(UUID ownerUserId, List<String> names) {
+  public List<Model> lockReferences(Long ownerUserId, List<String> names) {
     if (names.isEmpty()) {
       return List.of();
     }
@@ -214,7 +213,7 @@ public class ModelRepository {
         .list();
   }
 
-  public boolean create(UUID ownerUserId, Model model) {
+  public boolean create(Long ownerUserId, Model model) {
     return jdbcClient
             .sql(
                 """
@@ -237,7 +236,7 @@ public class ModelRepository {
         == 1;
   }
 
-  public boolean updateByName(UUID ownerUserId, Model model, long expectedVersion) {
+  public boolean updateByName(Long ownerUserId, Model model, long expectedVersion) {
     boolean updated =
         jdbcClient
                 .sql(
@@ -263,7 +262,7 @@ public class ModelRepository {
     return updated;
   }
 
-  public boolean deleteByName(UUID ownerUserId, String name, long expectedVersion) {
+  public boolean deleteByName(Long ownerUserId, String name, long expectedVersion) {
     return jdbcClient
             .sql(
                 "delete from model where owner_user_id = :owner and name = :name and version = :expected")
@@ -275,7 +274,7 @@ public class ModelRepository {
   }
 
   public void replaceGroupMembers(
-      UUID ownerUserId, UUID groupId, List<UUID> memberIds, List<String> variants) {
+      Long ownerUserId, Long groupId, List<Long> memberIds, List<String> variants) {
     jdbcClient
         .sql(
             "delete from model_group_member where owner_user_id = :owner and group_model_id = :group")
@@ -296,7 +295,7 @@ public class ModelRepository {
   }
 
   /** 按 {@code position} 读取不可变成员关系事实；展示 DTO 映射由上层负责。 */
-  public List<ModelGroupMember> listGroupMembers(UUID ownerUserId, UUID groupId) {
+  public List<ModelGroupMember> listGroupMembers(Long ownerUserId, Long groupId) {
     return jdbcClient
         .sql(
             """
@@ -309,17 +308,17 @@ public class ModelRepository {
         .query(
             (rs, row) ->
                 new ModelGroupMember(
-                    rs.getObject("model_id", UUID.class),
+                    rs.getObject("model_id", Long.class),
                     rs.getString("model_name"),
                     rs.getString("variant")))
         .list();
   }
 
-  public boolean hasAgents(UUID ownerUserId, UUID modelId) {
+  public boolean hasAgents(Long ownerUserId, Long modelId) {
     return builtinReferences.hasAgents(ownerUserId, modelId);
   }
 
-  public boolean hasGroupsReferencing(UUID ownerUserId, UUID modelId) {
+  public boolean hasGroupsReferencing(Long ownerUserId, Long modelId) {
     return jdbcClient
         .sql(
             "select exists(select 1 from model_group_member where owner_user_id = :owner and member_model_id = :id)")
@@ -329,7 +328,7 @@ public class ModelRepository {
         .single();
   }
 
-  public boolean hasVariantReferences(UUID ownerUserId, UUID modelId, String variant) {
+  public boolean hasVariantReferences(Long ownerUserId, Long modelId, String variant) {
     if (builtinReferences.hasVariant(ownerUserId, modelId, variant)) {
       return true;
     }
@@ -343,7 +342,7 @@ public class ModelRepository {
         .single();
   }
 
-  private Model findOne(UUID ownerUserId, String name, boolean forUpdate) {
+  private Model findOne(Long ownerUserId, String name, boolean forUpdate) {
     return jdbcClient
         .sql(
             "select "

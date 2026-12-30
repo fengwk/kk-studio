@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
@@ -16,7 +17,6 @@ import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,11 +33,15 @@ final class RemoteToolExecution {
 
   private final EnvironmentCapabilityTransport capabilityTransport;
   private final ToolResultFinalizer finalizer;
+  private final IdGenerator idGenerator;
 
   RemoteToolExecution(
-      EnvironmentCapabilityTransport capabilityTransport, ToolResultFinalizer finalizer) {
+      EnvironmentCapabilityTransport capabilityTransport,
+      ToolResultFinalizer finalizer,
+      IdGenerator idGenerator) {
     this.capabilityTransport = Objects.requireNonNull(capabilityTransport, "capabilityTransport");
     this.finalizer = Objects.requireNonNull(finalizer, "finalizer");
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
   }
 
   /** 装配本次执行的阻塞 Environment 绑定；只有带 Environment 路由身份的调用才需要。 */
@@ -46,7 +50,7 @@ final class RemoteToolExecution {
       String modelCallId,
       ExpectedFile expectedFile,
       ToolGateway.RemoteExecutionObserver remoteExecutions,
-      UUID controlId,
+      Long controlId,
       String executionCwd,
       String imageInputTier) {
     return new PlatformBoundEnvironment(
@@ -57,7 +61,8 @@ final class RemoteToolExecution {
         remoteExecutions,
         controlId,
         executionCwd,
-        imageInputTier);
+        imageInputTier,
+        idGenerator);
   }
 
   /**
@@ -70,7 +75,7 @@ final class RemoteToolExecution {
   ToolGateway.Run reattach(ToolGateway.ReattachExecution reattach)
       throws EnvironmentCapabilityUnavailableException {
     EnvironmentId environmentId = reattach.environmentId();
-    UUID remoteExecutionId = reattach.remoteExecutionId();
+    Long remoteExecutionId = reattach.remoteExecutionId();
     String modelCallId = reattach.request().call().id();
 
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
@@ -164,7 +169,7 @@ final class RemoteToolExecution {
 
   /** 远端结果映射回模型 call id：反向回显（模型 id）不是合法远端关联，保留为不匹配。 */
   static ToolResult toToolResult(
-      EnvironmentCapabilityResult result, UUID remoteExecutionId, String modelCallId) {
+      EnvironmentCapabilityResult result, Long remoteExecutionId, String modelCallId) {
     // 远端只应回显本次执行 id；映射回模型 call id。模型 id 回显不是合法远端关联，保留为不匹配。
     String remoteCallId = remoteExecutionId.toString();
     String toolCallId = result.callId();

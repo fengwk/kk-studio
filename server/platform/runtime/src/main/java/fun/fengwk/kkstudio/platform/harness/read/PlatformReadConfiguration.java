@@ -5,9 +5,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 
 /** 装配 Platform 资源 URI 读取器。 */
 @Configuration(proxyBeanMethods = false)
@@ -21,13 +21,13 @@ public class PlatformReadConfiguration {
 
   @Bean
   public PlatformResourceContentReader platformResourceContentReader(
-      SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
       StorageBlobContentService storageBlobContentService,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      StorageFileGrants fileGrants) {
     TransactionTemplate metadataReads = new TransactionTemplate(transactionManager);
     metadataReads.setReadOnly(true);
     return new PlatformResourceContentReader(
-        sessionBlobRefManager, storageBlobManager, storageBlobContentService, metadataReads);
+        storageBlobManager, storageBlobContentService, metadataReads, fileGrants);
   }
 }

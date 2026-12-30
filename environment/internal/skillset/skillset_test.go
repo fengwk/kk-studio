@@ -15,15 +15,15 @@ import (
 
 func TestScanReturnsValidSkillsInDirectoryOrder(t *testing.T) {
 	root := t.TempDir()
-	writeSkill(t, root, "b-directory", "---\nname: zeta\ndescription: Last\n---\n")
-	writeSkill(t, root, "a-directory", "\ufeff---\r\nname: alpha\r\ndescription: >-\r\n  First\r\n  skill\r\n---\r\n# body\r\n")
+	writeSkill(t, root, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "---\nname: zeta\ndescription: Last\n---\n")
+	writeSkill(t, root, "0007", "\ufeff---\r\nname: alpha\r\ndescription: >-\r\n  First\r\n  skill\r\n---\r\n# body\r\n")
 	files, err := scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []File{
-		{Name: "alpha", Description: "First skill", Location: filepath.Join(root, "a-directory", "SKILL.md")},
-		{Name: "zeta", Description: "Last", Location: filepath.Join(root, "b-directory", "SKILL.md")},
+		{Name: "alpha", Description: "First skill", Location: filepath.Join(root, "0007", "SKILL.md")},
+		{Name: "zeta", Description: "Last", Location: filepath.Join(root, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "SKILL.md")},
 	}
 	if fmt.Sprintf("%#v", files) != fmt.Sprintf("%#v", want) {
 		t.Fatalf("Scan(%q) = %#v, want %#v", root, files, want)

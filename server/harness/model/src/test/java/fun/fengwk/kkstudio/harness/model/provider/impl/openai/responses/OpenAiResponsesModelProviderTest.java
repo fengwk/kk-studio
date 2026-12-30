@@ -157,8 +157,8 @@ class OpenAiResponsesModelProviderTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test",
-        "gpt-5.4-mini",
+        9007199254741021L,
+        9007199254741012L,
         "gpt-5.4-mini",
         Set.of(ModelInputModality.TEXT),
         true,
@@ -185,7 +185,7 @@ class OpenAiResponsesModelProviderTest {
   void nativeOptionsAndCacheKeyReachSentRequestBody() throws Exception {
     ScriptedSseTransport scripted = ScriptedSseTransport.events();
 
-    String cacheKey = "00000000-0000-0000-0000-000000000001";
+    String cacheKey = "9007199254741043";
     ProviderDescriptor descriptor = createDescriptor();
     ProviderRequest base = createRequest();
     ProviderRequest request =
@@ -200,7 +200,7 @@ class OpenAiResponsesModelProviderTest {
             base.systemInstruction(),
             base.messages(),
             base.tools(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, cacheKey));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, Long.valueOf(cacheKey)));
 
     createProvider(scripted, descriptor, "sk-test").stream(request, new RecordingStreamHandler());
 
@@ -234,7 +234,7 @@ class OpenAiResponsesModelProviderTest {
   /** 验证 SHORT 只发会话 key 与两个同值身份头，不发送 retention。 */
   @Test
   void shortCacheUsesSessionHeadersWithoutRetention() throws Exception {
-    String sessionId = "33333333-3333-3333-3333-333333333333";
+    String sessionId = "9007199254741030";
     ProviderRequest base = createRequest();
     ProviderRequest request =
         new ProviderRequest(
@@ -244,7 +244,7 @@ class OpenAiResponsesModelProviderTest {
             base.systemInstruction(),
             base.messages(),
             base.tools(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, sessionId));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, Long.valueOf(sessionId)));
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
 
     createProvider(stubTransport((req, cb) -> capturedRequest.set(req)), createDescriptor(), null)
@@ -264,8 +264,8 @@ class OpenAiResponsesModelProviderTest {
   void longCacheUsesSessionHeadersAndTwelveHourWireOption() throws Exception {
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.6",
+            9007199254741021L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -281,7 +281,7 @@ class OpenAiResponsesModelProviderTest {
             base.systemInstruction(),
             base.messages(),
             base.tools(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "long-session"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741044L));
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
 
     createProvider(stubTransport((req, cb) -> capturedRequest.set(req)), createDescriptor(), null)
@@ -289,11 +289,11 @@ class OpenAiResponsesModelProviderTest {
 
     HttpRequest req = capturedRequest.get();
     assertNotNull(req);
-    assertEquals("long-session", req.headers().firstValue("session-id").orElse(""));
-    assertEquals("long-session", req.headers().firstValue("x-client-request-id").orElse(""));
+    assertEquals("9007199254741044", req.headers().firstValue("session-id").orElse(""));
+    assertEquals("9007199254741044", req.headers().firstValue("x-client-request-id").orElse(""));
     JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(req));
     assertEquals("12h", body.path("prompt_cache_options").path("ttl").asString(""));
-    assertEquals("long-session", body.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741044", body.path("prompt_cache_key").asString(""));
 
     // A compatible endpoint is not granted the official 12-hour mode by model name alone.
     ProviderDescriptor proxyDescriptor =

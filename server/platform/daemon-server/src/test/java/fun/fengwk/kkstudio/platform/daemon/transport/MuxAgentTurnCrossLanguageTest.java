@@ -62,12 +62,11 @@ import java.util.concurrent.atomic.AtomicReference;
 @EnabledIfEnvironmentVariable(named = "LOCAL_TURN_TEST_PEER", matches = ".+")
 @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class MuxAgentTurnCrossLanguageTest {
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long ENVIRONMENT_ID = 9102L;
   private static final String DAEMON_INSTANCE_ID = "22222222-2222-4222-8222-222222222222";
   private static final String ROUTE_GENERATION = "33333333-3333-4333-8333-333333333333";
-  private static final String CONTROL_ID = "44444444-4444-4444-8444-444444444444";
-  private static final String EXECUTION_ID = "55555555-5555-4555-8555-555555555555";
+  private static final Long CONTROL_ID = 9103L;
+  private static final Long EXECUTION_ID = 9110L;
 
   @TempDir Path workdir;
 
@@ -195,7 +194,7 @@ class MuxAgentTurnCrossLanguageTest {
                                       .setNativeAgent("fixture-profile"))
                               .setAuthorization(
                                   LocalLaunchAuthorization.newBuilder()
-                                      .setControlId("66666666-6666-4666-8666-666666666666")
+                                      .setControlId(9109L)
                                       .setExecutionId(EXECUTION_ID)
                                       .setDaemonInstanceId(DAEMON_INSTANCE_ID)
                                       .setRouteGeneration(ROUTE_GENERATION)

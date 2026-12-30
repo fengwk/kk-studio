@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -72,7 +73,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 class PluginCallOperationTest {
-  private static final UUID INPUT_UPLOAD = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final UUID FILE_TOKEN = UUID.randomUUID();
+  private static final Long INPUT_UPLOAD = 117L;
   private static final String FILE_SHA256 = "a".repeat(64);
   private static final String SENSITIVE_MARKER = "FAKE-SENSITIVE-MARKER";
   private static final String UNKNOWN_RESULT =
@@ -90,8 +92,8 @@ class PluginCallOperationTest {
   private final PluginExecutionStorage storage =
       new PluginExecutionStorage(
           uploadService, blobManager, materializer, mock(SessionBlobRefManager.class));
-  private final UUID actor = UUID.randomUUID();
-  private final UUID session = UUID.randomUUID();
+  private final Long actor = nextId();
+  private final Long session = nextId();
   private final List<PluginCallOperation> operations = new ArrayList<>();
 
   @AfterEach
@@ -103,17 +105,16 @@ class PluginCallOperationTest {
   void unknownInputHoldExpiresButActiveInvocationKeepsItsInputs() {
     var ledger = new PluginTransferLedger(storage);
     try {
-      var binding =
-          new PluginTransferLedger.Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+      var binding = new PluginTransferLedger.Binding(nextId(), execution(), "my.plugin.run");
       var activeId = UUID.randomUUID();
       var active = ledger.begin(activeId, binding);
-      var activeUpload = UUID.randomUUID();
+      var activeUpload = nextId();
       active.uploads.put("file", activeUpload);
       active.phase = PluginTransferLedger.Phase.RUNNING;
       active.expires = System.nanoTime() - 1;
       var unknownId = UUID.randomUUID();
       var unknown = ledger.begin(unknownId, binding);
-      var unknownUpload = UUID.randomUUID();
+      var unknownUpload = nextId();
       unknown.uploads.put("file", unknownUpload);
       ledger.settle(unknown, null, true);
       unknown.expires = System.nanoTime() - 1;
@@ -265,7 +266,7 @@ class PluginCallOperationTest {
         "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
-    UUID executionId = UUID.randomUUID();
+    Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
 
     var reserved =
@@ -288,7 +289,7 @@ class PluginCallOperationTest {
             () -> true);
     var wrongActor =
         operation.execute(
-            execution(UUID.randomUUID(), UUID.randomUUID()),
+            execution(nextId(), nextId()),
             List.of("my.plugin.run"),
             "invoke-wrong-actor",
             executionId,
@@ -345,7 +346,7 @@ class PluginCallOperationTest {
         "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
-    UUID executionId = UUID.randomUUID();
+    Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
     operation.execute(
         execution,
@@ -380,13 +381,13 @@ class PluginCallOperationTest {
 
   @Test
   void verifiesReservedFileBeforeCallingTool() throws Exception {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     prepareFileUpload(blobId);
     prepareTool(
         "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
-    UUID executionId = UUID.randomUUID();
+    Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
     operation.execute(
         execution,
@@ -409,14 +410,15 @@ class PluginCallOperationTest {
     order.verify(tool).execute(any());
     var request = ArgumentCaptor.forClass(PluginTool.Request.class);
     verify(tool).execute(request.capture());
-    assertTrue(request.getValue().argumentsJson().contains("resource://files/" + blobId));
+    assertTrue(
+        request.getValue().argumentsJson().contains(ResourceRef.blobUploadUri(INPUT_UPLOAD)));
   }
 
   @Test
   void retainsInputAndStagedOutputUntilUnknownTransferExpires() throws Exception {
     prepareFileUpload();
     prepareTool("my.plugin.run", null);
-    var outputUpload = UUID.randomUUID();
+    var outputUpload = nextId();
     when(tool.execute(any()))
         .thenAnswer(
             invocation -> {
@@ -425,7 +427,7 @@ class PluginCallOperationTest {
             });
     var operation = operation(registry("my.plugin"));
     var execution = execution();
-    UUID executionId = UUID.randomUUID();
+    Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
     operation.execute(
         execution,
@@ -489,11 +491,11 @@ class PluginCallOperationTest {
     prepareFileUpload();
     prepareTool("my.plugin.run", null);
     var call = operation(registry("my.plugin"));
-    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var binding = new Binding(nextId(), execution(), "my.plugin.run");
     var operationId = UUID.randomUUID();
-    var outputUpload = UUID.randomUUID();
-    var blobId = UUID.randomUUID();
-    var stable = resource(ResourceRef.sessionResourceUri(blobId));
+    var outputUpload = nextId();
+    var blobId = nextId();
+    var stable = resource(ResourceRef.sessionResourceUri(FILE_TOKEN));
     when(materializer.materialize(eq(session), eq("plugin-execution"), any()))
         .thenReturn(new ToolResult("plugin-execution", List.of(stable), false, "{}"));
     var blob = new StorageBlob();
@@ -543,9 +545,9 @@ class PluginCallOperationTest {
     prepareFileUpload();
     prepareTool("my.plugin.run", null);
     var call = operation(registry("my.plugin"));
-    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var binding = new Binding(nextId(), execution(), "my.plugin.run");
     var operationId = UUID.randomUUID();
-    var outputUpload = UUID.randomUUID();
+    var outputUpload = nextId();
     when(tool.execute(any()))
         .thenAnswer(
             invocation -> {
@@ -574,7 +576,7 @@ class PluginCallOperationTest {
     prepareTool("my.plugin.run", null);
     when(tool.execute(any())).thenAnswer(invocation -> throwRuntimeFailure());
     var call = operation(registry("my.plugin"));
-    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var binding = new Binding(nextId(), execution(), "my.plugin.run");
     var operationId = UUID.randomUUID();
     transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
 
@@ -670,7 +672,7 @@ class PluginCallOperationTest {
             "stack=[" + PluginCallOperationTest.class.getName() + "." + throwingMethod + ":"));
   }
 
-  private static void recordOutput(UUID uploadId) {
+  private static void recordOutput(Long uploadId) {
     // Simulate the resource gateway recording a completed staging operation inside the tool scope.
     invokeMethod(PluginResourceScope.class, "recordStagedOutput", uploadId);
   }
@@ -714,11 +716,11 @@ class PluginCallOperationTest {
   }
 
   private void prepareFileUpload() {
-    prepareFileUpload(UUID.randomUUID());
+    prepareFileUpload(nextId());
   }
 
-  private void prepareFileUpload(UUID blobId) {
-    UUID uploadId = INPUT_UPLOAD;
+  private void prepareFileUpload(Long blobId) {
+    Long uploadId = INPUT_UPLOAD;
     var put =
         StoragePresignedUrlDTO.builder().url("https://storage.test/put").headers(Map.of()).build();
     when(uploadService.reserveStaged(any()))
@@ -777,18 +779,11 @@ class PluginCallOperationTest {
   }
 
   private ExecutionLookup.Execution execution() {
-    return execution(actor, UUID.randomUUID());
+    return execution(actor, nextId());
   }
 
-  private ExecutionLookup.Execution execution(UUID owner, UUID turn) {
+  private ExecutionLookup.Execution execution(Long owner, Long turn) {
     return new ExecutionLookup.Execution(
-        turn,
-        owner,
-        session,
-        session,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        "/tmp");
+        turn, owner, session, session, nextId(), nextId(), nextId(), "/tmp");
   }
 }

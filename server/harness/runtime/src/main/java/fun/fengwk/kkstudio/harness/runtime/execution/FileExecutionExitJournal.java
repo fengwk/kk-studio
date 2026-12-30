@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
@@ -32,7 +33,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -164,7 +164,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
   }
 
   @Override
-  public void delete(UUID executionId) {
+  public void delete(Long executionId) {
     Objects.requireNonNull(executionId, "executionId");
     writeLock.lock();
     try {
@@ -304,7 +304,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
     }
   }
 
-  private Path fileFor(UUID executionId) {
+  private Path fileFor(Long executionId) {
     return directory.resolve(executionId + SUFFIX);
   }
 
@@ -399,13 +399,15 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       throw new IllegalArgumentException("attempt must be an integer");
     }
     JsonNode turnStartNode = node.get("turnStartEntryId");
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         turnStartNode == null || turnStartNode.isNull()
             ? null
-            : uuid(turnStartNode, "turnStartEntryId");
+            : positiveId(turnStartNode, "turnStartEntryId");
     JsonNode parentNode = node.get("parentExecutionId");
-    UUID parent =
-        parentNode == null || parentNode.isNull() ? null : uuid(parentNode, "parentExecutionId");
+    Long parent =
+        parentNode == null || parentNode.isNull()
+            ? null
+            : positiveId(parentNode, "parentExecutionId");
     JsonNode envNode = node.get("environmentId");
     EnvironmentId environmentId =
         envNode == null || envNode.isNull()
@@ -428,12 +430,13 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
             : Instant.parse(text(confirmedNode, "confirmedAt"));
     return new ExecutionExitJournalRecord(
         new ExecutionIdentity(
-            uuid(node.get("executionId"), "executionId"),
-            uuid(node.get("threadId"), "threadId"),
+            positiveId(node.get("executionId"), "executionId"),
+            positiveId(node.get("threadId"), "threadId"),
             turnStartEntryId,
-            uuid(node.get("invocationId"), "invocationId"),
+            positiveId(node.get("invocationId"), "invocationId"),
             attemptNode.intValue(),
-            uuid(node.get("ownerLeaseToken"), "ownerLeaseToken"),
+            Uuids.parseCanonical(
+                text(node.get("ownerLeaseToken"), "ownerLeaseToken"), "ownerLeaseToken"),
             ExecutionExitKind.valueOf(text(node.get("kind"), "kind")),
             parent,
             environmentId,
@@ -443,12 +446,12 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
         confirmedAt);
   }
 
-  private static UUID uuid(JsonNode node, String name) {
+  private static Long positiveId(JsonNode node, String name) {
     String value = text(node, name);
     try {
-      return Uuids.parseCanonical(value, name);
+      return DecimalLongs.parsePositive(value, name);
     } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(name + " must be a canonical UUID", error);
+      throw new IllegalArgumentException(name + " must be a canonical positive decimal", error);
     }
   }
 

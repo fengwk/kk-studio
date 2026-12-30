@@ -62,6 +62,8 @@ export function releaseGuards(root, manual) {
     const version = read(java).match(/PROTOCOL_VERSION\s*=\s*(\d+)/u)?.[1]
     const go = 'environment/internal/protocol/codec.go'
     if (existsSync(path.join(root, go)) && read(go).match(/ControlProtocolVersion\s*=\s*(\d+)/u)?.[1] !== version) errors.push('control protocol: Java/Go versions differ')
+    const register = 'server/platform/daemon-server/src/main/protocol/golden/register/register.textproto'
+    if (existsSync(path.join(root, register)) && read(register).match(/^protocol_version:\s*(\d+)\s*$/mu)?.[1] !== version) errors.push(`${register}: REGISTER version differs from ${version}`)
     for (const file of files(root, 'docs').filter(file => /\.md$/u.test(file))) {
       for (const match of read(file).matchAll(/(?:控制协议版本[^\n\d]{0,16}|REGISTER\([^\n)]*?\bv|\bprotocol(?:Version|_version)\s*[:=]\s*)(\d+)/gu)) {
         if (match[1] !== version) errors.push(`${file}: control protocol version ${match[1]} differs from ${version}`)

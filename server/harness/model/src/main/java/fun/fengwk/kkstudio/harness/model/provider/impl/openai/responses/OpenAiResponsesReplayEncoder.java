@@ -155,10 +155,12 @@ final class OpenAiResponsesReplayEncoder {
     if (!"reasoning".equals(data.itemType()) || data.contentType() == null) {
       return false;
     }
-    ObjectNode summary = item.withArray("summary").addObject();
-    mergeNativeFields(summary, data.nativeFields().get("summaryPartFields"));
-    summary.put("type", data.contentType());
-    summary.put("text", block.thinking());
+    boolean reasoningText = "reasoning_text".equals(data.contentType());
+    ObjectNode part = item.withArray(reasoningText ? "content" : "summary").addObject();
+    mergeNativeFields(
+        part, data.nativeFields().get(reasoningText ? "contentFields" : "summaryPartFields"));
+    part.put("type", data.contentType());
+    part.put("text", block.thinking());
     return true;
   }
 

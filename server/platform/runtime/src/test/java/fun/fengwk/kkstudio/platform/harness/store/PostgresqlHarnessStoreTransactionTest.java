@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -437,7 +436,7 @@ class PostgresqlHarnessStoreTransactionTest {
             new PostgresqlBuiltinHarnessStore(
                 null,
                 transactionManager,
-                () -> UUID.randomUUID(),
+                PostgresqlHarnessStoreFixture::nextFixtureId,
                 PostgresqlHarnessStoreFixture.notificationBus(
                     PostgresqlHarnessStoreFixture.dataSource())));
     assertThrows(
@@ -446,7 +445,7 @@ class PostgresqlHarnessStoreTransactionTest {
             new PostgresqlBuiltinHarnessStore(
                 PostgresqlHarnessStoreFixture.dataSource(),
                 null,
-                () -> UUID.randomUUID(),
+                PostgresqlHarnessStoreFixture::nextFixtureId,
                 PostgresqlHarnessStoreFixture.notificationBus(
                     PostgresqlHarnessStoreFixture.dataSource())));
     assertThrows(

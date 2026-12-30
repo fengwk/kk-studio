@@ -9,6 +9,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
@@ -41,7 +42,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -61,6 +61,8 @@ public class AgentService {
   private final ApplicationEventPublisher events;
   private final EnvironmentRegistry environmentRegistry;
 
+  private final IdGenerator idGenerator;
+
   public AgentService(
       AgentRepository repository,
       AgentReferenceResolver references,
@@ -71,7 +73,9 @@ public class AgentService {
       SharedAssetUsageQuery sharedAssetUsage,
       EnvironmentRepository environments,
       EnvironmentRegistry environmentRegistry,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
@@ -84,20 +88,20 @@ public class AgentService {
     this.events = Objects.requireNonNull(events, "events");
   }
 
-  public List<AgentDTO> listAgents(UUID owner) {
-    Map<UUID, Environment> names = environmentMap(owner);
+  public List<AgentDTO> listAgents(Long owner) {
+    Map<Long, Environment> names = environmentMap(owner);
     return repository.listAll(owner).stream().map(agent -> toDto(agent, names)).toList();
   }
 
   @Transactional
-  public AgentDTO createAgent(UUID owner, AgentCreateDTO dto) {
+  public AgentDTO createAgent(Long owner, AgentCreateDTO dto) {
     if (dto == null) {
       throw DomainException.validation(RESOURCE, "Agent body is required");
     }
     AgentConfig config = configValidator.from(dto, hasSkills(dto.getSkillIds()));
-    List<UUID> skillIds = skillIds(dto.getSkillIds());
-    List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
-    UUID modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
+    List<Long> skillIds = skillIds(dto.getSkillIds());
+    List<Long> subagentIds = subagentIds(dto.getSubagentIds());
+    Long modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
     if (!references.lockAndValidateReferences(owner, modelId, subagentIds)) {
       throw DomainException.validation(
           RESOURCE, "model or active subagent reference is unavailable");
@@ -105,7 +109,7 @@ public class AgentService {
     Agent agent =
         normalize(
             owner,
-            UUID.randomUUID(),
+            idGenerator.nextId(),
             dto.getName(),
             dto.getDescription(),
             config,
@@ -126,16 +130,16 @@ public class AgentService {
   }
 
   @Transactional
-  public AgentDTO updateAgent(UUID owner, UUID agentId, AgentUpdateDTO dto) {
+  public AgentDTO updateAgent(Long owner, Long agentId, AgentUpdateDTO dto) {
     if (dto == null || dto.getExpectedVersion() == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
     Agent current = references.requireAgent(owner, agentId);
     ensureVersion(current, dto.getExpectedVersion());
     AgentConfig config = configValidator.from(dto, hasSkills(dto.getSkillIds()));
-    List<UUID> skillIds = skillIds(dto.getSkillIds());
-    List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
-    UUID modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
+    List<Long> skillIds = skillIds(dto.getSkillIds());
+    List<Long> subagentIds = subagentIds(dto.getSubagentIds());
+    Long modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
     if (!references.lockMutationReferences(owner, current.id(), modelId, subagentIds)) {
       throw DomainException.validation(
           RESOURCE, "model or active subagent reference is unavailable");
@@ -145,7 +149,7 @@ public class AgentService {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(locked, dto.getExpectedVersion());
-    List<UUID> removedSubagentIds =
+    List<Long> removedSubagentIds =
         locked.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
     Agent updated =
         normalize(
@@ -162,7 +166,7 @@ public class AgentService {
             locked);
     validateEnvironmentBinding(owner, locked, updated);
     references.lockSkills(owner, updated.skillIds());
-    List<UUID> addedSubagentIds =
+    List<Long> addedSubagentIds =
         updated.subagentIds().stream().filter(id -> !locked.subagentIds().contains(id)).toList();
     try {
       if (!repository.update(
@@ -177,7 +181,7 @@ public class AgentService {
           new PlatformAccessRevokedEvent.AgentDelegationRemoved(
               owner, locked.id(), removedSubagentIds));
     }
-    Set<UUID> updatedSkills = Set.copyOf(updated.skillIds());
+    Set<Long> updatedSkills = Set.copyOf(updated.skillIds());
     if (locked.skillIds().stream().anyMatch(skill -> !updatedSkills.contains(skill))) {
       events.publishEvent(new SkillLibraryChanged(owner, false));
     }
@@ -185,14 +189,14 @@ public class AgentService {
   }
 
   @Transactional
-  public void deleteAgent(UUID owner, UUID agentId, long expectedVersion) {
+  public void deleteAgent(Long owner, Long agentId, long expectedVersion) {
     Agent agent = repository.getByIdForUpdate(owner, agentId);
     if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(agent, expectedVersion);
     references.ensureNotReferencedAsSubagent(owner, agent.id());
-    List<UUID> sharedSpaceIds = sharedAssetUsage.sharedAgentSpaceIds(owner, agent.id());
+    List<Long> sharedSpaceIds = sharedAssetUsage.sharedAgentSpaceIds(owner, agent.id());
     if (!repository.deleteOrSoftDelete(owner, agent.id(), expectedVersion)) {
       Agent actual = repository.getById(owner, agent.id());
       if (actual == null || actual.deleted()) {
@@ -207,7 +211,7 @@ public class AgentService {
 
   /** Resolves the current Agent tools and active subagents without resolving its model. */
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
-  public AgentRuntime resolveCurrentAgent(UUID agentId, UUID authorizedOwnerId) {
+  public AgentRuntime resolveCurrentAgent(Long agentId, Long authorizedOwnerId) {
     var state = access.find(agentId).orElseThrow(() -> DomainException.notFound(RESOURCE));
     if (!authorizedOwnerId.equals(state.ownerUserId())
         || state.deleted()
@@ -223,7 +227,7 @@ public class AgentService {
   /** Resolves the current Agent and selected model inside the caller's planning transaction. */
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
   public AgentRuntime resolveCurrentRuntime(
-      UUID agentId, UUID authorizedOwnerId, ExecutionSelection modelOverride) {
+      Long agentId, Long authorizedOwnerId, ExecutionSelection modelOverride) {
     var state = access.find(agentId).orElseThrow(() -> DomainException.notFound(RESOURCE));
     if (!authorizedOwnerId.equals(state.ownerUserId())
         || state.deleted()
@@ -238,8 +242,8 @@ public class AgentService {
   /** Resolves the selected default or overridden model under the same trusted Agent owner. */
   @Transactional
   public AgentRuntime resolveRuntime(
-      UUID agentId,
-      UUID expectedOwnerUserId,
+      Long agentId,
+      Long expectedOwnerUserId,
       long expectedVersion,
       ExecutionSelection modelOverride) {
     Agent candidate = requireActiveSnapshotAgent(repository.getById(expectedOwnerUserId, agentId));
@@ -274,7 +278,7 @@ public class AgentService {
 
   private List<AgentRuntime.SubagentRuntime> subagents(Agent agent) {
     List<AgentRuntime.SubagentRuntime> subagents = new ArrayList<>();
-    for (UUID subagentId : agent.subagentIds()) {
+    for (Long subagentId : agent.subagentIds()) {
       Agent subagent = repository.getById(agent.ownerUserId(), subagentId);
       if (subagent == null || subagent.deleted()) {
         throw DomainException.conflict(
@@ -389,7 +393,18 @@ public class AgentService {
 
   /** Projects matching, unarchived Agents in input order; callers authorize the keys. */
   public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {
-    return repository.sharedProjections(keys).stream()
+    List<AgentSharedProjection> agents = repository.sharedProjections(keys);
+    Set<EnvironmentId> environmentIds =
+        agents.stream()
+            .map(AgentSharedProjection::environmentId)
+            .filter(Objects::nonNull)
+            .map(EnvironmentId::of)
+            .collect(Collectors.toSet());
+    Set<EnvironmentId> readyEnvironments =
+        environmentIds.isEmpty()
+            ? Set.of()
+            : environmentRegistry.findReadyEnvironmentIds(environmentIds);
+    return agents.stream()
         .map(
             agent ->
                 new AgentSharedProjection(
@@ -403,9 +418,7 @@ public class AgentService {
                     agent.environmentName(),
                     agent.environmentId() == null
                         ? null
-                        : environmentRegistry
-                            .findReadyRoute(EnvironmentId.of(agent.environmentId()))
-                            .isPresent()))
+                        : readyEnvironments.contains(EnvironmentId.of(agent.environmentId()))))
         .toList();
   }
 
@@ -427,7 +440,7 @@ public class AgentService {
     subagentIds(properties.getSubagentIds());
   }
 
-  private Map<UUID, Environment> environmentMap(UUID owner) {
+  private Map<Long, Environment> environmentMap(Long owner) {
     return environments.listNewestFirst(owner).stream()
         .collect(Collectors.toMap(Environment::getId, Function.identity()));
   }
@@ -436,7 +449,7 @@ public class AgentService {
     return toDto(agent, environmentMap(agent.ownerUserId()));
   }
 
-  private AgentDTO toDto(Agent agent, Map<UUID, Environment> environmentNames) {
+  private AgentDTO toDto(Agent agent, Map<Long, Environment> environmentNames) {
     AgentDTO dto = new AgentDTO();
     dto.setId(agent.id());
     dto.setName(agent.name());
@@ -450,7 +463,7 @@ public class AgentService {
       dto.setLaunchArgs(List.of());
     } else {
       AgentConfig.Local local = (AgentConfig.Local) agent.config();
-      UUID environmentId = local.environmentId();
+      Long environmentId = local.environmentId();
       dto.setEnvironmentId(environmentId);
       dto.setRuntime(local.runtime());
       dto.setModel(local.model());
@@ -480,13 +493,13 @@ public class AgentService {
   }
 
   private Agent normalize(
-      UUID owner,
-      UUID id,
+      Long owner,
+      Long id,
       String name,
       String description,
       AgentConfig config,
-      List<UUID> skillIds,
-      List<UUID> subagents,
+      List<Long> skillIds,
+      List<Long> subagents,
       boolean useProjectSkills,
       boolean allowDelegation,
       Instant createdAt,
@@ -515,7 +528,7 @@ public class AgentService {
         .build();
   }
 
-  private String effectiveVariant(UUID owner, UUID modelId, String requestedVariant) {
+  private String effectiveVariant(Long owner, Long modelId, String requestedVariant) {
     Model model = modelRepository.getById(owner, modelId);
     if (model == null || !owner.equals(model.ownerUserId())) {
       throw DomainException.validation(RESOURCE, "default model is unavailable");
@@ -538,7 +551,7 @@ public class AgentService {
     }
   }
 
-  private void validateSubagentSelection(UUID owner, Agent agent) {
+  private void validateSubagentSelection(Long owner, Agent agent) {
     validateSubagentSelection(
         owner,
         agent.subagentIds(),
@@ -547,12 +560,12 @@ public class AgentService {
   }
 
   private void validateSubagentSelection(
-      UUID owner, List<UUID> ids, UUID parentEnvironment, boolean allowSubagents) {
+      Long owner, List<Long> ids, Long parentEnvironment, boolean allowSubagents) {
     if (!allowSubagents && !ids.isEmpty()) {
       throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
     }
     Set<String> names = new HashSet<>();
-    for (UUID id : ids) {
+    for (Long id : ids) {
       Agent child = references.requireAgent(owner, id);
       String key =
           Normalizer.normalize(child.name(), Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
@@ -560,7 +573,7 @@ public class AgentService {
         throw DomainException.validation(
             RESOURCE, "Subagent names must be unique within one parent Agent");
       }
-      UUID childEnvironment = localEnvironmentId(child);
+      Long childEnvironment = localEnvironmentId(child);
       if (parentEnvironment != null
           && childEnvironment != null
           && !parentEnvironment.equals(childEnvironment)) {
@@ -570,29 +583,29 @@ public class AgentService {
     }
   }
 
-  private static List<UUID> subagentIds(List<UUID> values) {
+  private static List<Long> subagentIds(List<Long> values) {
     if (values == null) {
       return List.of();
     }
-    List<UUID> result = new ArrayList<>();
-    for (UUID value : values) {
-      if (value == null) {
-        throw DomainException.validation(RESOURCE, "subagentIds must not contain null items");
+    List<Long> result = new ArrayList<>();
+    for (Long value : values) {
+      if (value == null || value <= 0) {
+        throw DomainException.validation(RESOURCE, "subagentIds must contain positive IDs");
       }
       result.add(value);
     }
-    List<UUID> sorted = result.stream().distinct().sorted().toList();
+    List<Long> sorted = result.stream().distinct().sorted().toList();
     if (sorted.size() != result.size()) {
       throw DomainException.validation(RESOURCE, "subagentIds must not contain duplicates");
     }
     return sorted;
   }
 
-  private void validateEnvironmentBinding(UUID owner, Agent previous, Agent current) {
+  private void validateEnvironmentBinding(Long owner, Agent previous, Agent current) {
     if (!(current.config() instanceof AgentConfig.Local currentLocal)) {
       return;
     }
-    UUID environmentId = currentLocal.environmentId();
+    Long environmentId = currentLocal.environmentId();
     if (previous != null
         && previous.config() instanceof AgentConfig.Local previousLocal
         && environmentId.equals(previousLocal.environmentId())) {
@@ -604,20 +617,20 @@ public class AgentService {
     }
   }
 
-  private static UUID localEnvironmentId(Agent agent) {
+  private static Long localEnvironmentId(Agent agent) {
     return localEnvironmentId(agent.config());
   }
 
-  private static UUID localEnvironmentId(AgentConfig config) {
+  private static Long localEnvironmentId(AgentConfig config) {
     return config instanceof AgentConfig.Local local ? local.environmentId() : null;
   }
 
-  private static boolean hasSkills(List<UUID> skillIds) {
+  private static boolean hasSkills(List<Long> skillIds) {
     return skillIds != null && !skillIds.isEmpty();
   }
 
   /** The selection order is significant and kept as submitted. */
-  private static List<UUID> skillIds(List<UUID> values) {
+  private static List<Long> skillIds(List<Long> values) {
     if (values == null) {
       return List.of();
     }
@@ -625,10 +638,10 @@ public class AgentService {
       throw DomainException.validation(
           RESOURCE, "skillIds must contain at most " + AgentSkillNames.MAX_NAMES + " items");
     }
-    Set<UUID> unique = new HashSet<>();
-    for (UUID value : values) {
-      if (value == null) {
-        throw DomainException.validation(RESOURCE, "skillIds must not contain null items");
+    Set<Long> unique = new HashSet<>();
+    for (Long value : values) {
+      if (value == null || value <= 0) {
+        throw DomainException.validation(RESOURCE, "skillIds must contain positive IDs");
       }
       if (!unique.add(value)) {
         throw DomainException.validation(RESOURCE, "skillIds must not contain duplicates");

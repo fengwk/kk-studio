@@ -82,8 +82,8 @@ class GeminiModelProviderUnitTest {
 
     ModelDescriptor model =
         new ModelDescriptor(
-            "google-unit",
-            "gemini-2.5-flash",
+            9007199254741017L,
+            9007199254741008L,
             "gemini-2.5-flash",
             Set.of(ModelInputModality.TEXT),
             true,

@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.toolCall;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,6 +44,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
@@ -97,7 +99,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
   private static final long WAIT_SECONDS = 60;
   private static final Duration LEASE = Duration.ofMinutes(5);
   private static final UUID OLD_LEASE = UUID.randomUUID();
-  private static final EnvironmentId ENVIRONMENT = new EnvironmentId(new UUID(0, 1));
+  private static final EnvironmentId ENVIRONMENT = new EnvironmentId(TestIds.id(1));
 
   @Autowired private GlobalStorageToolResultHistoryMaterializer materializer;
   @Autowired private StorageUploadService uploads;
@@ -106,7 +108,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
   @Autowired private DataSource dataSource;
   @Autowired private PlatformTransactionManager transactionManager;
 
-  private final UUID actor = UUID.randomUUID();
+  private final Long actor = nextFixtureId();
   private HarnessStore store;
   private HarnessRuntime runtime;
   private ScheduledExecutorService scheduler;
@@ -118,7 +120,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
         new PostgresqlBuiltinHarnessStore(
             dataSource,
             transactionManager,
-            UUID::randomUUID,
+            PostgresqlHarnessStoreFixture::nextFixtureId,
             new PostgresNotificationBus(
                 new JdbcTemplate(dataSource),
                 () -> Duration.ofSeconds(1),
@@ -190,7 +192,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
   @Timeout(value = 180, unit = TimeUnit.SECONDS)
   void toolSuccessAndHistoricalBranchDoNotDeadlock() throws Exception {
     RunningTool tool = seedRunningTool();
-    UUID branchId = UUID.randomUUID();
+    Long branchId = nextFixtureId();
 
     TurnReceipt receipt =
         commitWhile(
@@ -276,29 +278,29 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
         tx -> {
           var thread = tx.threads().lock(root.threadId()).orElseThrow();
           Instant now = tx.now();
-          UUID closedStart =
+          Long closedStart =
               append(
                   tx,
                   root.sessionId(),
                   root.rootEntryId(),
                   resolvedTurnStartPayload(thread.id()),
                   now);
-          UUID closedUser = append(tx, root.sessionId(), closedStart, userMessagePayload(), now);
-          UUID closedAnswer = append(tx, root.sessionId(), closedUser, assistantPayload(), now);
-          UUID closedEnd =
+          Long closedUser = append(tx, root.sessionId(), closedStart, userMessagePayload(), now);
+          Long closedAnswer = append(tx, root.sessionId(), closedUser, assistantPayload(), now);
+          Long closedEnd =
               append(
                   tx,
                   root.sessionId(),
                   closedAnswer,
                   new TurnEndPayload(closedStart, TurnEndOutcome.COMPLETED, false, null),
                   now);
-          UUID start =
+          Long start =
               append(tx, root.sessionId(), closedEnd, resolvedTurnStartPayload(thread.id()), now);
-          UUID user = append(tx, root.sessionId(), start, userMessagePayload(), now);
-          UUID assistant = append(tx, root.sessionId(), user, assistantPayload("call-0"), now);
+          Long user = append(tx, root.sessionId(), start, userMessagePayload(), now);
+          Long assistant = append(tx, root.sessionId(), user, assistantPayload("call-0"), now);
           tx.threads().update(thread.advanceHead(assistant, now));
 
-          UUID toolId = tx.nextId();
+          Long toolId = tx.nextId();
           tx.tools()
               .insert(
                   List.of(
@@ -316,11 +318,12 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
                           null,
                           null,
                           now,
-                          now)));
+                          now,
+                          null)));
           ToolInvocation ready = tx.tools().lock(toolId).orElseThrow().markApprovalNotRequired(now);
           tx.tools().update(List.of(ready));
           tx.tools().update(List.of(ready.markRunning(now)));
-          UUID execution =
+          Long execution =
               ExecutionExitLedger.register(
                       tx,
                       tx.nextId(),
@@ -333,7 +336,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
                       null,
                       start)
                   .executionId();
-          UUID remote =
+          Long remote =
               ExecutionExitLedger.registerCapability(
                       tx,
                       tx.nextId(),
@@ -350,9 +353,9 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
         });
   }
 
-  private static UUID append(
-      HarnessStore.Transaction tx, UUID session, UUID parent, EntryPayload payload, Instant now) {
-    UUID id = tx.nextId();
+  private static Long append(
+      HarnessStore.Transaction tx, Long session, Long parent, EntryPayload payload, Instant now) {
+    Long id = tx.nextId();
     tx.entries().insert(new Entry(id, session, parent, payload, now));
     return id;
   }
@@ -380,9 +383,9 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
         UUID.randomUUID(),
         null,
         AgentMessage.user("branch"),
-        new TurnIdentity.AgentRef(new UUID(4, 1), actor, "builtin"),
-        new TurnIdentity.Placement(new UUID(4, 2), ENVIRONMENT.value(), "/test"),
-        new UUID(0, 999));
+        new TurnIdentity.AgentRef(TestIds.id(40001), actor, "builtin"),
+        new TurnIdentity.Placement(TestIds.id(40002), ENVIRONMENT.value(), "/test"),
+        TestIds.id(999));
   }
 
   private ToolProcessor processor(ToolGateway gateway) {
@@ -409,7 +412,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
         (identity, request) -> Optional.empty());
   }
 
-  private static int lockToolRow(Connection connection, UUID toolId) throws Exception {
+  private static int lockToolRow(Connection connection, Long toolId) throws Exception {
     try (PreparedStatement statement =
         connection.prepareStatement(
             "select pg_backend_pid() from harness_tool_invocation where id = ? for update")) {
@@ -455,11 +458,11 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
   }
 
   private record RunningTool(
-      UUID sessionId,
-      UUID threadId,
-      UUID historicalEndId,
-      UUID toolId,
-      UUID remoteExecutionId,
+      Long sessionId,
+      Long threadId,
+      Long historicalEndId,
+      Long toolId,
+      Long remoteExecutionId,
       StorageUploadService.StagedUpload upload) {}
 
   private record ReattachGateway(RunningTool tool, CountDownLatch entered, CountDownLatch finish)

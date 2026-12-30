@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -55,7 +56,7 @@ final class StopNodeConverger {
       List<ToolInvocation> toolSiblings) {}
 
   /** terminal Driver generation 物化后的事实：推进后的 Thread 与可结算的终止边界。 */
-  record Materialized(ThreadState thread, UUID terminalEntryId, UUID finalAnswerEntryId) {}
+  record Materialized(ThreadState thread, Long terminalEntryId, Long finalAnswerEntryId) {}
 
   /** 收敛起点的事实与本次 Stop 全程沿用的 Driver（物化前按原 path 解析）。 */
   private record MaterializedNode(NodeFacts facts, AgentDriver driver) {}
@@ -64,16 +65,16 @@ final class StopNodeConverger {
   record Converged(
       ThreadState thread,
       StoppedThreadReceipt receipt,
-      List<UUID> driverExecutionIds,
-      List<UUID> toolExecutionIds) {}
+      List<Long> driverExecutionIds,
+      List<Long> toolExecutionIds) {}
 
   /** 单节点收敛期间的当前事实：Thread、路径、已锁 Driver 状态与其 sibling，以及据此得出的上下文。 */
   private record NodeFacts(
       ThreadState thread,
       EntryPath path,
       LockedDriverState driverState,
-      List<ToolInvocation> siblings,
-      ThreadContext context) {}
+      ThreadContext context,
+      boolean transientSiblings) {}
 
   private final DriverRegistry driverRegistry;
 
@@ -88,22 +89,26 @@ final class StopNodeConverger {
       Instant now,
       TurnEndReason reason,
       JobCancelReason cancelReason,
-      UUID actorId,
-      UUID controlId) {
+      Long actorId,
+      Long controlId) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
 
     List<ThreadCommand> queuedNotifications =
         original.queued().stream().filter(command -> command.type().isNotification()).toList();
-    List<UUID> toolExecutionIds = nonTerminalSiblingIds(facts.context());
+    List<Long> toolExecutionIds =
+        facts.transientSiblings() ? List.of() : nonTerminalSiblingIds(facts.context());
 
     // Tool 结果与子行必须先收敛，Driver 才能删除其私有 parent；Thread head 仍保持原样供 Driver 校验。
-    UUID toolOutcomeHead = null;
+    Long toolOutcomeHead = null;
     if (facts.context() instanceof ThreadContext.ToolActive active) {
       ImageInputTier imageTier =
           facts.driverState().requireImageInputTier("tool batch on thread " + facts.thread().id());
       toolOutcomeHead =
           StopTurnWrites.settleTools(tx, facts.path(), active, imageTier, now, reason);
+      if (!facts.transientSiblings()) {
+        tx.tools().deleteByIds(active.siblings().stream().map(ToolInvocation::id).toList());
+      }
     }
     // 沿用物化前解析出的 Driver，避免同一 Stop 内两次解析出不同实现。
     AgentDriver driver = materialized.driver();
@@ -169,27 +174,51 @@ final class StopNodeConverger {
         throw new IllegalStateException(
             "terminal generation on thread " + facts.thread().id() + " has no driver identity");
       }
-      Materialized materialized =
-          materializeTerminalGeneration(tx, facts, pending.driverState(), driver);
-      if (materialized.terminalEntryId() != null) {
-        committedTerminals.add(materialized);
+      List<ToolInvocation> newSiblings = new ArrayList<>();
+      Instant now = tx.now();
+      DriverApplied applied =
+          driver.applyResponse(
+              facts.thread(),
+              facts.path(),
+              pending.driverState(),
+              DriverCommits.forStopResponse(tx, driver.id(), newSiblings::addAll));
+      if (!newSiblings.equals(applied.toolInvocations())) {
+        throw new IllegalStateException(
+            "driver returned a different Tool batch than it materialized");
       }
-      facts = relockedFacts(tx, materialized.thread(), true, driver);
-    } else if (facts.context() instanceof ThreadContext.ToolTerminalPending pending) {
+      ThreadState advanced =
+          DriverCommits.adoptHead(tx, facts.thread(), applied.headEntryId(), now);
+      if (applied.terminal()) {
+        committedTerminals.add(
+            new Materialized(advanced, applied.headEntryId(), applied.finalAnswerEntryId()));
+      }
+      facts =
+          refreshedFacts(tx, advanced, driver, List.copyOf(newSiblings), !newSiblings.isEmpty());
+    }
+    if (facts.context() instanceof ThreadContext.ToolTerminalPending pending) {
       if (driver == null) {
         throw new IllegalStateException(
             "tool batch on thread " + facts.thread().id() + " has no driver identity");
       }
       ThreadState materialized =
-          ToolBatchHistory.complete(
-              tx,
-              driver,
-              facts.thread(),
-              facts.path(),
-              facts.driverState(),
-              pending.siblings(),
-              tx.now());
-      facts = relockedFacts(tx, materialized, false, driver);
+          facts.transientSiblings()
+              ? ToolBatchHistory.completeUnscheduled(
+                  tx,
+                  driver,
+                  facts.thread(),
+                  facts.path(),
+                  facts.driverState(),
+                  pending.siblings(),
+                  tx.now())
+              : ToolBatchHistory.complete(
+                  tx,
+                  driver,
+                  facts.thread(),
+                  facts.path(),
+                  facts.driverState(),
+                  pending.siblings(),
+                  tx.now());
+      facts = refreshedFacts(tx, materialized, driver, List.of(), false);
     }
     if (facts.context() instanceof ThreadContext.GenerationTerminalPending
         || facts.context() instanceof ThreadContext.ToolTerminalPending) {
@@ -209,31 +238,29 @@ final class StopNodeConverger {
         thread,
         path,
         original.driverState(),
-        original.toolSiblings(),
-        CLASSIFIER.classify(thread, state, original.driverState(), original.toolSiblings()));
+        CLASSIFIER.classify(thread, state, original.driverState(), original.toolSiblings()),
+        false);
   }
 
-  /**
-   * 物化写入后按新 head 重新加锁 Driver 状态并重读 sibling，再分类。
-   *
-   * <p>generation 物化后仍需锁定新 head 上的 assistant sibling；Tool batch 物化已删除全部 sibling，直接以空集合分类。
-   */
-  private NodeFacts relockedFacts(
-      HarnessStore.Transaction tx, ThreadState thread, boolean loadSiblings, AgentDriver driver) {
+  /** 重读已持锁的 Driver 状态，不为从未发布的 Tool batch 获取行锁。 */
+  private NodeFacts refreshedFacts(
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      AgentDriver driver,
+      List<ToolInvocation> siblings,
+      boolean transientSiblings) {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     EntryCurrentState state = EntryCurrentState.from(path);
     LockedDriverState driverState =
         driver == null
             ? NoDriverState.INSTANCE
-            : driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, state);
-    List<ToolInvocation> siblings =
-        loadSiblings ? loadAssistantSiblings(tx, thread, path, driverState) : List.of();
+            : driver.readState(DriverCommits.storageOf(tx, driver.id()), thread, state);
     return new NodeFacts(
         thread,
         path,
         driverState,
-        siblings,
-        CLASSIFIER.classify(thread, state, driverState, siblings));
+        CLASSIFIER.classify(thread, state, driverState, siblings),
+        transientSiblings);
   }
 
   /** 只取消人类/可信任务输入与设置；系统 NOTIFICATION 不取消，稍后物化进历史。 */
@@ -251,7 +278,7 @@ final class StopNodeConverger {
   }
 
   /** 仍需在事务提交后取消的 process-local Tool execution；terminal sibling 已无执行。 */
-  private static List<UUID> nonTerminalSiblingIds(ThreadContext context) {
+  private static List<Long> nonTerminalSiblingIds(ThreadContext context) {
     if (!(context instanceof ThreadContext.ToolActive active)) {
       return List.of();
     }
@@ -270,7 +297,7 @@ final class StopNodeConverger {
       NodeFacts facts,
       List<ThreadCommand> queuedNotifications,
       DriverStopResult driverStop,
-      UUID toolOutcomeHead,
+      Long toolOutcomeHead,
       Instant now,
       TurnEndReason reason) {
     ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
@@ -290,7 +317,8 @@ final class StopNodeConverger {
         }
       }
       current =
-          new NodeFacts(afterDriver, path, facts.driverState(), facts.siblings(), facts.context());
+          new NodeFacts(
+              afterDriver, path, facts.driverState(), facts.context(), facts.transientSiblings());
     }
     return writeNodeStop(
         tx, current, queuedNotifications, driverStop, toolOutcomeHead, now, reason);
@@ -301,7 +329,7 @@ final class StopNodeConverger {
       NodeFacts facts,
       List<ThreadCommand> queuedNotifications,
       DriverStopResult driverStop,
-      UUID toolOutcomeHead,
+      Long toolOutcomeHead,
       Instant now,
       TurnEndReason reason) {
     ThreadState thread = facts.thread();
@@ -320,21 +348,6 @@ final class StopNodeConverger {
       case ThreadContext.ToolTerminalPending ignored -> throw new IllegalStateException(
           "terminal Tool context escaped the Stop guard");
     };
-  }
-
-  private Materialized materializeTerminalGeneration(
-      HarnessStore.Transaction tx,
-      NodeFacts facts,
-      LockedDriverState generationState,
-      AgentDriver driver) {
-    Instant mutationNow = tx.now();
-    DriverApplied applied =
-        driver.applyResponse(
-            facts.thread(), facts.path(), generationState, DriverCommits.of(tx, driver.id()));
-    ThreadState advanced =
-        DriverCommits.adoptHead(tx, facts.thread(), applied.headEntryId(), mutationNow);
-    return new Materialized(
-        advanced, applied.terminal() ? applied.headEntryId() : null, applied.finalAnswerEntryId());
   }
 
   /** Assistant head 上属于本 Thread 的 Tool siblings；共享的 foreign turn 不得锁定原 owner 的工具。 */

@@ -37,12 +37,11 @@ import java.util.UUID;
 /** 意图：SessionRegistry 只管理 cookie 生命周期，按完整绑定身份复用并独立过期，过期与旧 epoch 条目不会无限滞留。 */
 class IdeBrowserSessionRegistryTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
-  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
+  private static final Long USER_ID = 9007199254740993L;
+  private static final Long CHAT_SPACE_ID = 9007199254740995L;
   private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
   private static final String STUDIO_ORIGIN = "https://studio.example.com";
   private static final String IDE_ORIGIN = "https://ide.example.com";
@@ -62,7 +61,7 @@ class IdeBrowserSessionRegistryTest {
       String viewId,
       long epoch,
       String workspace,
-      UUID userId) {
+      Long userId) {
     return open(registry, identity, viewId, epoch, workspace, userId, null);
   }
 
@@ -72,8 +71,8 @@ class IdeBrowserSessionRegistryTest {
       String viewId,
       long epoch,
       String workspace,
-      UUID userId,
-      UUID chatSpaceId) {
+      Long userId,
+      Long chatSpaceId) {
     return registry.open(
         new IdeBrowserSessionBinding(
             identity,
@@ -88,7 +87,7 @@ class IdeBrowserSessionRegistryTest {
   }
 
   private static IdeBrowserSessionBinding binding(
-      DaemonConnectionIdentity identity, String viewId, long epoch, String workspace, UUID userId) {
+      DaemonConnectionIdentity identity, String viewId, long epoch, String workspace, Long userId) {
     return binding(identity, viewId, epoch, workspace, userId, null);
   }
 
@@ -97,8 +96,8 @@ class IdeBrowserSessionRegistryTest {
       String viewId,
       long epoch,
       String workspace,
-      UUID userId,
-      UUID chatSpaceId) {
+      Long userId,
+      Long chatSpaceId) {
     return new IdeBrowserSessionBinding(
         identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
@@ -286,7 +285,7 @@ class IdeBrowserSessionRegistryTest {
     String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
     IdeBrowserSessionBinding binding = registry.lookup(token, ENV, viewId).orElseThrow();
     IdeBrowserSessionBinding wrongBinding =
-        binding(IDENTITY, viewId, 1L, "/workspace", UUID.randomUUID(), CHAT_SPACE_ID);
+        binding(IDENTITY, viewId, 1L, "/workspace", 9007199254740994L, CHAT_SPACE_ID);
 
     assertFalse(registry.invalidate(token, wrongBinding));
     assertTrue(registry.lookup(token, ENV, viewId).isPresent());
@@ -323,7 +322,7 @@ class IdeBrowserSessionRegistryTest {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
     String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
-    EnvironmentId otherEnv = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+    EnvironmentId otherEnv = EnvironmentId.parse("9007199254740994");
 
     assertFalse(registry.lookup("unknown", ENV, viewId).isPresent());
     assertFalse(registry.lookup(token, otherEnv, viewId).isPresent());

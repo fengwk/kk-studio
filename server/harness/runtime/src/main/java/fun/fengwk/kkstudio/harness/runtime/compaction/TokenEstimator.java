@@ -26,7 +26,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 请求上下文 token 的纯估算：只用 root-to-head {@link EntryPath} 与调用方已准备好的 system instruction，不读 Store、不读 时钟、不写
@@ -180,7 +179,7 @@ public final class TokenEstimator {
     return chars;
   }
 
-  private static int indexOfId(List<Entry> entries, UUID entryId) {
+  private static int indexOfId(List<Entry> entries, Long entryId) {
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(entryId)) {
         return i;

@@ -59,7 +59,7 @@ func TestIndexLockBlocksGitAddAndPreoccupiedSnapshot(t *testing.T) {
 	writeFile(t, filepath.Join(wt, "base.txt"), "one")
 	mustSnapshot(t, m, sessionA, threadA, "one")
 
-	adminDir, err := m.managedAdminDir(sessionA, wt, false)
+	adminDir, err := m.managedAdminDir(sessionA, wt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestIndexSymlinkNeverFollowedOrReplaced(t *testing.T) {
 	wt := m.threadDir(sessionA, threadA)
 	writeFile(t, filepath.Join(wt, "a.txt"), "content")
 	committed := mustSnapshot(t, m, sessionA, threadA, "content").Commit
-	adminDir, err := m.managedAdminDir(sessionA, wt, false)
+	adminDir, err := m.managedAdminDir(sessionA, wt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestIndexSymlinkNeverFollowedOrReplaced(t *testing.T) {
 func TestIndexLockSymlinkNeverFollowedOrRemoved(t *testing.T) {
 	m, _ := testManager(t)
 	wt := prepareThread(t, m, sessionA, threadA).Directory
-	adminDir, err := m.managedAdminDir(sessionA, wt, false)
+	adminDir, err := m.managedAdminDir(sessionA, wt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,6 +268,26 @@ func TestOwnershipMarkersCheckedByCheckBareAndVerifyWorktree(t *testing.T) {
 		}
 		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("Rebuild accepted wrong-scope repository marker")
+		}
+	})
+
+	t.Run("noncanonical session ID never owns an existing baseline", func(t *testing.T) {
+		m, _ := testManager(t)
+		initial := prepareThread(t, m, sessionA, threadA)
+		path := m.repoOwnerPath(sessionA)
+		marker := readFile(t, path)
+		canonical := `"sessionId":"9007199254740993"`
+		if !strings.Contains(marker, canonical) {
+			t.Fatalf("missing canonical session ID in %s", marker)
+		}
+		for _, alias := range []string{`"sessionId":9007199254740993`, `"sessionId":"09007199254740993"`, `"sessionId":"11111111-1111-4111-8111-111111111111"`, `"sessionId":"1",` + canonical} {
+			writeFile(t, path, strings.Replace(marker, canonical, alias, 1))
+			if _, err := m.Snapshot(t.Context(), sessionA, threadA, "bad-owner"); !errors.Is(err, ErrWorkspaceUnhealthy) {
+				t.Fatalf("Snapshot with alias %s = %v", alias, err)
+			}
+			if head := m.lastBranchCommit(t, sessionA, threadA); head != initial.Commit {
+				t.Fatalf("invalid ownership changed baseline to %s", head)
+			}
 		}
 	})
 

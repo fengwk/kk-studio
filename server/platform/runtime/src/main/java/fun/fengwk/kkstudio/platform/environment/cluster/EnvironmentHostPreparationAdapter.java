@@ -166,7 +166,7 @@ final class EnvironmentHostPreparationAdapter {
   HostAgentContext agentContext(
       HostStamp stamp,
       String cwd,
-      List<UUID> skillIds,
+      List<Long> skillIds,
       List<String> builtinAgentsMdPaths,
       boolean skillsOnly,
       boolean useProjectSkills) {
@@ -176,7 +176,9 @@ final class EnvironmentHostPreparationAdapter {
             .put("cwd", cwd)
             .put("skillsOnly", skillsOnly)
             .put("useProjectSkills", useProjectSkills);
-    args.set("skillIds", HOST_CONTEXT_JSON.valueToTree(skillIds));
+    args.set(
+        "skillIds",
+        HOST_CONTEXT_JSON.valueToTree(skillIds.stream().map(Object::toString).toList()));
     args.set("builtinAgentsMdPaths", HOST_CONTEXT_JSON.valueToTree(builtinAgentsMdPaths));
     EnvironmentCapabilityResult result =
         invoke(
@@ -217,14 +219,13 @@ final class EnvironmentHostPreparationAdapter {
     }
     LocalTurnControl request =
         LocalTurnControl.newBuilder()
-            .setRunId(UUID.randomUUID().toString())
             .setRequestId(UUID.randomUUID().toString())
             .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes(runtime))
             .build();
     try {
       var response = localTurn.exchange(request, Duration.ofSeconds(5)).get(5, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
-          || !request.getRunId().equals(response.getRunId())
+          || response.hasRunId()
           || !request.getRequestId().equals(response.getRequestId())
           || response.getCapabilitiesCount() > 1) {
         throw EnvironmentHostQueries.unavailable("Local runtime probe failed");
@@ -280,14 +281,13 @@ final class EnvironmentHostPreparationAdapter {
     try {
       LocalTurnControl request =
           LocalTurnControl.newBuilder()
-              .setRunId(UUID.randomUUID().toString())
               .setRequestId(UUID.randomUUID().toString())
               .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(runtimes))
               .build();
       LocalTurnResult response =
           localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
-          || !request.getRunId().equals(response.getRunId())
+          || response.hasRunId()
           || !request.getRequestId().equals(response.getRequestId())
           || response.getCapabilitiesCount() != runtimes.size()
           || response.hasModels()) {
@@ -342,7 +342,7 @@ final class EnvironmentHostPreparationAdapter {
       var response = localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
           || !request.getRequestId().equals(response.getRequestId())
-          || !response.getRunId().isEmpty()
+          || response.hasRunId()
           || response.getCapabilitiesCount() != 0
           || !response.hasModels()) {
         throw EnvironmentHostQueries.unavailable("Local model listing failed");
@@ -385,7 +385,7 @@ final class EnvironmentHostPreparationAdapter {
       var response = localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
           || !request.getRequestId().equals(response.getRequestId())
-          || !response.getRunId().isEmpty()
+          || response.hasRunId()
           || response.getCapabilitiesCount() != 0
           || !response.hasInventory()) {
         throw EnvironmentHostQueries.unavailable("Local inventory query failed");

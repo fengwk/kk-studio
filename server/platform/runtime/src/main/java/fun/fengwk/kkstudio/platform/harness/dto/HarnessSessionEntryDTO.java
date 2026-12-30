@@ -9,18 +9,16 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 
 import java.time.Instant;
 
-/** Session Entry 查询投影；实体 id 均为 canonical UUID string。 */
+/** Session Entry 查询投影；实体 id 均为 规范正十进制字符串。 */
 @Data
 public class HarnessSessionEntryDTO {
-  /** Entry 主键：canonical UUID string。 */
+  /** Entry 主键：规范正十进制字符串。 */
   private String entryId;
 
-  /** 所属 Session 主键：canonical UUID string。 */
+  /** 所属 Session 主键：规范正十进制字符串。 */
   private String sessionId;
 
-  /**
-   * 父 Entry 主键：canonical UUID string；仅 ROOT Entry 为 null（{@code @JsonInclude(ALWAYS)} 保证 null 也输出）。
-   */
+  /** 父 Entry 主键：规范正十进制字符串；仅 ROOT Entry 为 null（{@code @JsonInclude(ALWAYS)} 保证 null 也输出）。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String parentEntryId;
 

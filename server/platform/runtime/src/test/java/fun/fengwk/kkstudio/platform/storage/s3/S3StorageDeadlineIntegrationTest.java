@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.s3;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -113,7 +113,7 @@ class S3StorageDeadlineIntegrationTest {
     assertTrue(elapsedMillis < 4_000L, "握手必须在读取截止内失败，实际耗时 " + elapsedMillis + " ms");
 
     // 读取边界：握手超时对外表达为读取超时，并保留 SDK 失败作为原因。
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageReadTimeoutException failure =
         assertThrows(
             StorageReadTimeoutException.class,
@@ -162,7 +162,7 @@ class S3StorageDeadlineIntegrationTest {
         });
     S3StorageService storageService = newStorageService();
 
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService =
         newContentService(storageService, blobId, blobManager);
@@ -213,7 +213,7 @@ class S3StorageDeadlineIntegrationTest {
           }
         });
     S3StorageService storageService = newStorageService();
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService =
         newContentService(storageService, blobId, blobManager);
@@ -235,7 +235,7 @@ class S3StorageDeadlineIntegrationTest {
   }
 
   private static StorageBlobContentService newContentService(
-      S3StorageService storageService, UUID blobId, StorageBlobManager blobManager) {
+      S3StorageService storageService, Long blobId, StorageBlobManager blobManager) {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -246,7 +246,7 @@ class S3StorageDeadlineIntegrationTest {
   }
 
   /** 走受管资源文本读取的完整边界：读取预算在入口冻结，超时由读取边界翻译。 */
-  private static void readResourceText(StorageBlobContentService contentService, UUID blobId) {
+  private static void readResourceText(StorageBlobContentService contentService, Long blobId) {
     ReadDeadline deadline = ReadDeadline.after(Duration.ofSeconds(1L));
     contentService.withBlobStream(
         blobId,

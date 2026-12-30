@@ -60,7 +60,14 @@ class OpenAiChatPrecisionRegressionTest {
           new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   private final ModelDescriptor model =
       new ModelDescriptor(
-          "openai", "gpt-4o", "gpt-4o", Set.of(ModelInputModality.TEXT), true, false, false, false);
+          9007199254740997L,
+          9007199254741011L,
+          "gpt-4o",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          false,
+          false,
+          false);
   private final ProviderStreamBridge bridge =
       new ProviderStreamBridge(
           new ProviderStreamHandler() {

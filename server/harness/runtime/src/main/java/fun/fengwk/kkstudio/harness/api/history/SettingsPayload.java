@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 压缩分支创建时 append 的 branch settings 快照。
@@ -14,9 +13,12 @@ import java.util.UUID;
  *
  * <p>{@code ownerThreadId} 记录该快照所属的 Thread。
  */
-public record SettingsPayload(BranchSettings settings, UUID ownerThreadId) implements EntryPayload {
+public record SettingsPayload(BranchSettings settings, Long ownerThreadId) implements EntryPayload {
 
   public SettingsPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     settings = Objects.requireNonNull(settings, "settings");
     ownerThreadId = Objects.requireNonNull(ownerThreadId, "ownerThreadId");
   }

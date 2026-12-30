@@ -19,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
@@ -39,9 +40,8 @@ import java.util.UUID;
 
 class EnvironmentHostPreparationRoutingServiceTest {
 
-  private static final HostStamp STAMP =
-      new HostStamp(EnvironmentId.parse("11111111-1111-1111-1111-111111111111"), UUID.randomUUID());
-  private static final UUID OWNER = UUID.randomUUID();
+  private static final HostStamp STAMP = new HostStamp(EnvironmentId.parse("1"), UUID.randomUUID());
+  private static final Long OWNER = TestIds.id(144);
 
   private final EnvironmentHostRoutes routes = mock(EnvironmentHostRoutes.class);
   private final EnvironmentHostPreparationAdapter local =
@@ -86,7 +86,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
   @Test
   void routesAgentContextArgumentsToTheRemoteOwnerRpc() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER);
-    UUID skill = UUID.randomUUID();
+    Long skill = TestIds.id(145);
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     when(routes.route(STAMP)).thenReturn(remote);
     when(rpc.call(

@@ -244,7 +244,7 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 	}
 	peerEvents := make(chan struct{}, 2)
 	connection := &ControlConnection{
-		session: session, environmentID: muxInteropView, localKey: relayKey, ctx: ctx,
+		session: session, environmentID: productionEnvironmentID, localKey: relayKey, ctx: ctx,
 		ready: make(chan struct{}), done: make(chan struct{}),
 	}
 	connection.host, err = capability.NewHost([]capability.Registration{{
@@ -391,7 +391,7 @@ func assertMuxControlRoundTrip(t *testing.T, ctx context.Context, session *mux.S
 	}
 	envelope := &protocol.Envelope{
 		MessageType:   protocol.MessageType_HEARTBEAT,
-		EnvironmentId: proto.String(muxInteropView),
+		EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{
 			RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{DaemonVersion: proto.String("1.3.6")}},
 		}},

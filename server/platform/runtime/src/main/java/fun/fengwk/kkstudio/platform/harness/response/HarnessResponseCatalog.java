@@ -5,7 +5,6 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.MissingNode;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -38,7 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -83,9 +81,9 @@ public final class HarnessResponseCatalog {
   }
 
   public record Lookup(
-      Map<UUID, String> agentNames,
-      Map<String, String> modelNames,
-      Map<UUID, UUID> childAgentIds,
+      Map<Long, String> agentNames,
+      Map<Long, String> modelNames,
+      Map<Long, Long> childAgentIds,
       Map<BranchSettings, BranchView> branches,
       Function<String, Set<String>> settingFieldWhitelists) {
     public Lookup {
@@ -106,11 +104,11 @@ public final class HarnessResponseCatalog {
       return Set.copyOf(settingFieldWhitelists.apply(driverId));
     }
 
-    public @Nullable String agentName(UUID agentId) {
+    public @Nullable String agentName(Long agentId) {
       return agentNames.get(agentId);
     }
 
-    public @Nullable String modelName(String modelRef) {
+    public @Nullable String modelName(Long modelRef) {
       return modelNames.get(modelRef);
     }
 
@@ -118,14 +116,14 @@ public final class HarnessResponseCatalog {
       return branches.getOrDefault(settings, BranchView.UNAVAILABLE);
     }
 
-    public @Nullable String childAgentName(UUID childThreadId) {
-      UUID agentId = childAgentIds.get(childThreadId);
+    public @Nullable String childAgentName(Long childThreadId) {
+      Long agentId = childAgentIds.get(childThreadId);
       return agentId == null ? null : agentNames.get(agentId);
     }
 
     /** A delegated task never overrides the model, so it runs on its Agent's current default. */
-    public @Nullable String childModelName(UUID childThreadId) {
-      UUID agentId = childAgentIds.get(childThreadId);
+    public @Nullable String childModelName(Long childThreadId) {
+      Long agentId = childAgentIds.get(childThreadId);
       return agentId == null ? null : branch(new BranchSettings(agentId, null)).modelName();
     }
   }
@@ -133,11 +131,10 @@ public final class HarnessResponseCatalog {
   public Lookup lookup(
       Collection<BranchSettings> branches,
       Collection<Entry> entries,
-      Collection<UUID> childThreadIds) {
+      Collection<Long> childThreadIds) {
     Set<BranchSettings> allBranches = new HashSet<>(branches);
-    Set<UUID> children = new HashSet<>(childThreadIds);
-    Set<String> modelRefs = new HashSet<>();
-    Set<UUID> modelIds = new HashSet<>();
+    Set<Long> children = new HashSet<>(childThreadIds);
+    Set<Long> modelIds = new HashSet<>();
     for (Entry entry : entries) {
       if (entry.payload() instanceof NotificationPayload notification
           && notification.job() != null
@@ -150,15 +147,14 @@ public final class HarnessResponseCatalog {
       }
       ModelSelection selection = modelSelection(entry.payload());
       if (selection != null) {
-        modelRefs.add(selection.modelRef());
-        modelIds.add(Uuids.parseCanonical(selection.modelRef(), "modelRef"));
+        modelIds.add(selection.modelRef());
       }
     }
-    Map<UUID, UUID> childAgentIds = treeActors.currentAgentIds(children);
-    for (UUID agentId : childAgentIds.values()) {
+    Map<Long, Long> childAgentIds = treeActors.currentAgentIds(children);
+    for (Long agentId : childAgentIds.values()) {
       allBranches.add(new BranchSettings(agentId, null));
     }
-    Map<UUID, DisplayRow> agents =
+    Map<Long, DisplayRow> agents =
         agentAccess
             .findDisplayRows(
                 allBranches.stream().map(BranchSettings::agentId).collect(Collectors.toSet()))
@@ -171,25 +167,25 @@ public final class HarnessResponseCatalog {
         modelIds.add(selection.modelId());
       }
     }
-    Map<UUID, Model> models =
+    Map<Long, Model> models =
         modelRepository.listByIds(modelIds).stream()
             .collect(Collectors.toMap(Model::id, Function.identity()));
-    Map<UUID, List<String>> groupMembers =
+    Map<Long, List<String>> groupMembers =
         modelRepository.groupMemberConfigs(
             models.values().stream()
                 .filter(model -> model.kind() == ModelKind.GROUP)
                 .map(Model::id)
                 .toList());
 
-    Map<UUID, String> agentNames = new HashMap<>();
+    Map<Long, String> agentNames = new HashMap<>();
     for (DisplayRow agent : agents.values()) {
       if (!agent.deleted()) {
         agentNames.put(agent.id(), agent.name());
       }
     }
-    Map<String, String> modelNames = new HashMap<>();
-    for (String modelRef : modelRefs) {
-      Model model = models.get(Uuids.parseCanonical(modelRef, "modelRef"));
+    Map<Long, String> modelNames = new HashMap<>();
+    for (Long modelRef : modelIds) {
+      Model model = models.get(modelRef);
       if (model != null) {
         modelNames.put(modelRef, model.name());
       }
@@ -241,8 +237,8 @@ public final class HarnessResponseCatalog {
   private BranchView branchView(
       BranchSettings branch,
       @Nullable DisplayRow agent,
-      Map<UUID, Model> models,
-      Map<UUID, List<String>> groupMembers) {
+      Map<Long, Model> models,
+      Map<Long, List<String>> groupMembers) {
     boolean overridden = branch.execution() != null;
     BuiltinExecution.Selection builtin = builtinSelection(branch, agent);
     if (builtin != null) {
@@ -276,7 +272,7 @@ public final class HarnessResponseCatalog {
   }
 
   private static @Nullable Model ownedModel(
-      Map<UUID, Model> models, UUID modelId, @Nullable UUID ownerUserId) {
+      Map<Long, Model> models, Long modelId, @Nullable Long ownerUserId) {
     Model model = models.get(modelId);
     return model == null || ownerUserId != null && !ownerUserId.equals(model.ownerUserId())
         ? null
@@ -289,7 +285,7 @@ public final class HarnessResponseCatalog {
         : null;
   }
 
-  private @Nullable Integer contextWindow(Model model, Map<UUID, List<String>> groupMembers) {
+  private @Nullable Integer contextWindow(Model model, Map<Long, List<String>> groupMembers) {
     List<String> configs =
         model.kind() == ModelKind.MODEL
             ? List.of(model.configJson())

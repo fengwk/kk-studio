@@ -280,7 +280,6 @@ esac
       FAKE_SERVICE_STATE: this.state,
       FAKE_SERVICE_VERSION: args[0] === 'update' ? args[args.indexOf('--version') + 1] : '',
       FAKE_CARD_WORK: path.join(this.installRoot, 'environments', args[args.indexOf('--env') + 1] ?? '', '.work'),
-      FAKE_KICKSTART_PID: String(process.pid),
       FAKE_SERVICE_PID: String(process.pid),
       FAKE_SERVICE_GENERATION: 'fixture-generation-1',
       DAEMON_VERIFY_TIMEOUT_SECONDS: '1',
@@ -391,12 +390,22 @@ case "$1" in
     last=""
     for target in "$@"; do last="$target"; done
     case "$last" in
-      gui/*/*) [ -f "$state/active" ] && exit 0 || exit 1 ;;
+      gui/*/*)
+        [ -f "$state/active" ] || exit 1
+        printf '%s = {\n' "$last"
+        if [ "$FAKE_LAUNCHD_STOPPED" != 1 ]; then
+          printf '\tstate = running\n\tpid = %s\n' "$FAKE_SERVICE_PID"
+        else
+          printf '\tstate = not running\n\tchildren = {\n\t\tpid = %s\n\t}\n' "$FAKE_SERVICE_PID"
+        fi
+        printf '}\n'
+        exit 0 ;;
       gui/*) exit 0 ;;
       *) exit 0 ;;
     esac
     ;;
   bootout)
+    [ -f "$state/active" ] || exit 3
     rm -f "$state/active"
     exit 0
     ;;
@@ -425,7 +434,7 @@ case "$1" in
     exit 0
     ;;
   kickstart)
-    printf '%s\n' "$FAKE_KICKSTART_PID"
+    [ "$2" = '-k' ] || exit 2
     exit 0
     ;;
   *) exit 0 ;;

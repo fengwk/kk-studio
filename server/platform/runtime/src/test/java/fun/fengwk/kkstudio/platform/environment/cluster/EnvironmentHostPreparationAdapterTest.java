@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
 import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
@@ -49,7 +50,7 @@ import java.util.concurrent.CompletableFuture;
 
 class EnvironmentHostPreparationAdapterTest {
   private static final HostStamp STAMP =
-      new HostStamp(EnvironmentId.of(UUID.randomUUID()), UUID.randomUUID());
+      new HostStamp(EnvironmentId.of(TestIds.id(28)), UUID.randomUUID());
   private static final String CWD = "/host/work space";
   private final EnvironmentDaemonServer daemons = mock(EnvironmentDaemonServer.class);
   private final EnvironmentHostRoutes routes = mock(EnvironmentHostRoutes.class);
@@ -148,7 +149,7 @@ class EnvironmentHostPreparationAdapterTest {
 
   @Test
   void sendsSkillIdsProjectSwitchAndBuiltinAgentsPathsAsRequiredCapabilityArguments() {
-    UUID skill = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    Long skill = TestIds.id(157);
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     dispatch(
         invocation -> {
@@ -157,7 +158,9 @@ class EnvironmentHostPreparationAdapterTest {
           assertEquals(
               JsonValues.readTree(
                   "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,\"useProjectSkills\":true,"
-                      + "\"skillIds\":[\"44444444-4444-4444-4444-444444444444\"],"
+                      + "\"skillIds\":[\""
+                      + skill
+                      + "\"],"
                       + "\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/work/AGENTS.md\"]}"),
               JsonValues.readTree(request.call().argumentsJson()));
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
@@ -190,8 +193,7 @@ class EnvironmentHostPreparationAdapterTest {
         assertThrows(
             DomainException.class,
             () ->
-                adapter.agentContext(
-                    STAMP, CWD, List.of(UUID.randomUUID()), List.of(), true, false));
+                adapter.agentContext(STAMP, CWD, List.of(TestIds.next()), List.of(), true, false));
     assertEquals("AGENT_CONTEXT_UNAVAILABLE", failure.reason());
   }
 
@@ -243,7 +245,6 @@ class EnvironmentHostPreparationAdapterTest {
               LocalTurnControl request = invocation.getArgument(0);
               return CompletableFuture.completedFuture(
                   LocalTurnResult.newBuilder()
-                      .setRunId(request.getRunId())
                       .setRequestId(request.getRequestId())
                       .addCapabilities(
                           LocalRuntimeCapability.newBuilder()
@@ -270,7 +271,7 @@ class EnvironmentHostPreparationAdapterTest {
             invocation -> {
               LocalTurnControl request = invocation.getArgument(0);
               assertEquals(Duration.ofSeconds(15), invocation.getArgument(1));
-              assertTrue(request.getRunId().isEmpty());
+              assertTrue(!request.hasRunId());
               assertTrue(request.hasListModels());
               assertEquals("claude", request.getListModels().getRuntime());
               assertEquals(CWD, request.getListModels().getCwd());
@@ -300,10 +301,8 @@ class EnvironmentHostPreparationAdapterTest {
               assertTrue(request.hasProbe());
               List<String> runtimes = request.getProbe().getRuntimesList();
               assertEquals(LocalRuntimeIds.ALL, runtimes);
-              var response =
-                  LocalTurnResult.newBuilder()
-                      .setRunId(request.getRunId())
-                      .setRequestId(request.getRequestId());
+              var response = LocalTurnResult.newBuilder().setRequestId(request.getRequestId());
+
               for (String runtime : runtimes) {
                 boolean installed = runtime.equals("claude");
                 response.addCapabilities(

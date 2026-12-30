@@ -234,13 +234,7 @@ class ConfigSyncExporterTest {
     assertEquals("env", environmentEntry.get("name"));
     Map<?, ?> daemonConfig = (Map<?, ?>) environmentEntry.get("daemonConfig");
     assertEquals(
-        Set.of(
-            "bashExecutable",
-            "lsp",
-            "proxyUrl",
-            "mcpServers",
-            "builtinAgentsMdPaths",
-            "localAgent"),
+        Set.of("bashExecutable", "proxyUrl", "mcpServers", "builtinAgentsMdPaths", "localAgent"),
         daemonConfig.keySet());
     assertFalse(document.containsKey("settings"));
   }
@@ -250,8 +244,6 @@ class ConfigSyncExporterTest {
     var env = environment("studio");
     env.setConfigJson(
         "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
-            + "\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],"
-            + "\"enabled\":false,\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
             + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
             + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
             + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
@@ -264,19 +256,13 @@ class ConfigSyncExporterTest {
     Map<String, Object> config =
         (Map<String, Object>)
             ((List<Map<String, Object>>) document.get("environments")).get(0).get("daemonConfig");
-    @SuppressWarnings("unchecked")
-    Map<String, Object> lsp = (Map<String, Object>) config.get("lsp");
-    @SuppressWarnings("unchecked")
-    Map<String, Object> java =
-        (Map<String, Object>) ((Map<String, Object>) lsp.get("servers")).get("java");
     assertEquals(
         List.of("~/.agents/AGENTS.md", "/etc/agents.md"), config.get("builtinAgentsMdPaths"));
-    assertEquals(false, java.get("enabled"));
-    assertEquals(Map.of("JAVA_HOME", "/jdk"), java.get("env"));
     @SuppressWarnings("unchecked")
     Map<String, Object> mcp =
         (Map<String, Object>) ((Map<String, Object>) config.get("mcpServers")).get("tools");
     assertEquals("Search", mcp.get("description"));
+    assertFalse(config.containsKey("lsp"));
     assertEquals(90, mcp.get("timeoutSeconds"));
     assertEquals("~/work", mcp.get("cwd"));
     assertEquals(List.of("find"), mcp.get("includeTools"));

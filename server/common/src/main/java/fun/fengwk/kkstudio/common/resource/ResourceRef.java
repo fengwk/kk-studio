@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.common.resource;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -50,11 +51,6 @@ public record ResourceRef(String uri, String mediaType, String name, Long size, 
   /** {@code blob-upload} scheme 名。 */
   private static final String BLOB_UPLOAD_SCHEME = "blob-upload";
 
-  /** 完整 {@code blob-upload:<uploadId>} 形态：scheme + 规范小写 UUID，无任何其它成分。 */
-  private static final Pattern BLOB_UPLOAD_PATTERN =
-      Pattern.compile(
-          BLOB_UPLOAD_SCHEME + ":([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})");
-
   /** 平台 Session 资源 scheme 名。 */
   public static final String SESSION_RESOURCE_SCHEME = "resource";
 
@@ -101,39 +97,35 @@ public record ResourceRef(String uri, String mediaType, String name, Long size, 
   }
 
   /** 构造规范 {@code blob-upload:<uploadId>} 瞬态引用 URI。 */
-  public static String blobUploadUri(UUID uploadId) {
-    return BLOB_UPLOAD_SCHEME + ":" + Objects.requireNonNull(uploadId, "uploadId");
+  public static String blobUploadUri(Long uploadId) {
+    return BLOB_UPLOAD_SCHEME + ":" + DecimalLongs.requirePositive(uploadId, "uploadId");
   }
 
   /**
    * 严格解析 {@code blob-upload:<uploadId>} 引用，返回其全局上传 id；不是该 scheme 时返回 {@code null}。
    *
-   * <p>只有完整且规范的形态（scheme、单个冒号、规范小写 UUID、无其余字符）才被识别：任何近似但非法的形态（大写 UUID、多余成分、空上传 id）都在这里 返回 {@code
+   * <p>只有完整且规范的形态（scheme、单个冒号、正十进制、无其余字符）才被识别：任何近似但非法的形态（前导零、多余成分、空上传 id）都在这里 返回 {@code
    * null}，需要拒绝时由调用方按自己的协议语义报错，而不是被误判为有效引用。
    */
-  public static UUID blobUploadId(String uri) {
-    if (uri == null) {
-      return null;
-    }
-    Matcher matcher = BLOB_UPLOAD_PATTERN.matcher(uri);
-    if (!matcher.matches()) {
+  public static Long blobUploadId(String uri) {
+    if (uri == null || !uri.startsWith(BLOB_UPLOAD_SCHEME + ":")) {
       return null;
     }
     try {
-      return UUID.fromString(matcher.group(1));
+      return DecimalLongs.parsePositive(uri.substring(BLOB_UPLOAD_SCHEME.length() + 1), "uploadId");
     } catch (IllegalArgumentException error) {
       return null;
     }
   }
 
   /** 本引用是否为 {@code blob-upload} 瞬态引用。 */
-  public UUID blobUploadId() {
+  public Long blobUploadId() {
     return blobUploadId(uri);
   }
 
   /** 构造规范 {@code resource://files/<uuid>} Session 资源引用 URI。 */
-  public static String sessionResourceUri(UUID blobId) {
-    return SESSION_RESOURCE_URI_PREFIX + Objects.requireNonNull(blobId, "blobId");
+  public static String sessionResourceUri(UUID fileToken) {
+    return SESSION_RESOURCE_URI_PREFIX + Objects.requireNonNull(fileToken, "fileToken");
   }
 
   /**
@@ -141,7 +133,7 @@ public record ResourceRef(String uri, String mediaType, String name, Long size, 
    *
    * <p>只有完整且规范的形态才被识别：任何近似但非法的形态都在这里返回 {@code null}，需要拒绝时由调用方按自己的协议语义报错，而不是被误判为有效引用。
    */
-  public static UUID sessionBlobId(String uri) {
+  public static UUID fileToken(String uri) {
     if (uri == null) {
       return null;
     }
@@ -157,8 +149,8 @@ public record ResourceRef(String uri, String mediaType, String name, Long size, 
   }
 
   /** 本引用是否为 {@code resource://files/<uuid>} Session 资源引用。 */
-  public UUID sessionBlobId() {
-    return sessionBlobId(uri);
+  public UUID fileToken() {
+    return fileToken(uri);
   }
 
   /** 严格计算 UTF-8 字节数；拒绝 Java String 中未配对的代理项，避免静默替换后突破协议边界。 */

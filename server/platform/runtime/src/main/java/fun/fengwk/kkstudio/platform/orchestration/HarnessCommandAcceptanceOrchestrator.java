@@ -20,13 +20,13 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -38,6 +38,7 @@ import java.util.function.Function;
 @Service
 public class HarnessCommandAcceptanceOrchestrator {
 
+  private final StorageFileGrants grants;
   private final HarnessRuntime runtime;
   private final TempUploadReceiptService tempReceipts;
   private final HarnessPlacementQuery placements;
@@ -54,7 +55,9 @@ public class HarnessCommandAcceptanceOrchestrator {
       SystemSettingsSnapshot settingsSnapshot,
       TempUploadReceiptService tempReceipts,
       HarnessPlacementQuery placements,
-      ObjectProvider<ThreadWorkspaces> threadWorkspaces) {
+      ObjectProvider<ThreadWorkspaces> threadWorkspaces,
+      StorageFileGrants grants) {
+    this.grants = grants;
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.tempReceipts = tempReceipts;
     this.placements = placements;
@@ -67,18 +70,19 @@ public class HarnessCommandAcceptanceOrchestrator {
             blobManager,
             uploadService,
             () -> settingsSnapshot.get().storageMedia().imageTier(),
-            () -> settingsSnapshot.get().storageMedia().maxImagesPerRequest());
+            () -> settingsSnapshot.get().storageMedia().maxImagesPerRequest(),
+            grants);
   }
 
   /** Joins the product transaction; placement is inserted through the hook under pre-held locks. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<TurnReceipt> createSession(
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String name,
       BranchSettings initialSettings,
       OpeningTurn firstTurn,
-      Consumer<UUID> insertPlacement,
+      Consumer<Long> insertPlacement,
       Integer protocolMaxImages) {
     return createSession(
         sessionId,
@@ -94,14 +98,14 @@ public class HarnessCommandAcceptanceOrchestrator {
   /** Consumes creation-bound Temp receipts under the caller's locked space placement. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<TurnReceipt> createSession(
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String name,
       BranchSettings initialSettings,
       OpeningTurn firstTurn,
-      Consumer<UUID> insertPlacement,
+      Consumer<Long> insertPlacement,
       Integer protocolMaxImages,
-      UUID spaceId) {
+      Long spaceId) {
     Binding binding = null;
     if (spaceId != null && firstTurn != null && firstTurn.placement() != null) {
       var placement = firstTurn.placement();
@@ -126,19 +130,20 @@ public class HarnessCommandAcceptanceOrchestrator {
         insertPlacement,
         firstTurn == null
             ? AcceptancePreflight.IDENTITY
-            : preflight(firstTurn.actorId(), ignored -> openingBinding, protocolMaxImages));
+            : preflight(
+                firstTurn.actorId(), threadId, ignored -> openingBinding, protocolMaxImages));
   }
 
   /** Joins the product transaction and copies only visible history into the new session. */
   @Transactional(propagation = Propagation.MANDATORY)
   public ThreadState createForkedSession(
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String name,
-      UUID sourceSessionId,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      Consumer<UUID> insertPlacement) {
+      Long sourceSessionId,
+      Long sourceThreadId,
+      Long turnEndEntryId,
+      Consumer<Long> insertPlacement) {
 
     runtime
         .findThreadState(sourceThreadId)
@@ -152,17 +157,16 @@ public class HarnessCommandAcceptanceOrchestrator {
         turnEndEntryId,
         insertPlacement,
         (target, entries) ->
-            SessionEntryResources.retainCopied(
-                blobManager, refManager, sourceSessionId, target, entries));
+            SessionEntryResources.retainCopied(blobManager, refManager, grants, target, entries));
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */
   @Transactional(propagation = Propagation.MANDATORY)
   public TurnReceipt createExecutionBranch(
-      UUID sourceThreadId,
-      UUID expectedHeadEntryId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long expectedHeadEntryId,
+      Long turnEndEntryId,
+      Long threadId,
       String name,
       OpeningTurn firstTurn,
       Integer protocolMaxImages) {
@@ -179,10 +183,10 @@ public class HarnessCommandAcceptanceOrchestrator {
 
   @Transactional(propagation = Propagation.MANDATORY)
   public TurnReceipt createExecutionBranch(
-      UUID sourceThreadId,
-      UUID expectedHeadEntryId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long expectedHeadEntryId,
+      Long turnEndEntryId,
+      Long threadId,
       String name,
       OpeningTurn firstTurn,
       Integer protocolMaxImages,
@@ -194,7 +198,11 @@ public class HarnessCommandAcceptanceOrchestrator {
         threadId,
         name,
         firstTurn,
-        preflight(firstTurn.actorId(), ignored -> creationBinding(firstTurn), protocolMaxImages),
+        preflight(
+            firstTurn.actorId(),
+            threadId,
+            ignored -> creationBinding(firstTurn),
+            protocolMaxImages),
         creationRequestHash);
   }
 
@@ -208,22 +216,28 @@ public class HarnessCommandAcceptanceOrchestrator {
     return runtime.submitTurn(
         command,
         preflight(
-            command.actorId(), sid -> turnBinding(command, sid, appendTarget), protocolMaxImages));
+            command.actorId(),
+            command.threadId(),
+            sid -> turnBinding(command, sid, appendTarget),
+            protocolMaxImages));
   }
 
   private AcceptancePreflight preflight(
-      UUID actorId, Function<UUID, Binding> bindingBySession, Integer protocolMaxImages) {
+      Long actorId,
+      Long threadId,
+      Function<Long, Binding> bindingBySession,
+      Integer protocolMaxImages) {
     return (sessionId, message) -> {
       AgentMessage resolved =
           TempMessageAttachments.consume(
-              tempReceipts, message, sessionId, () -> bindingBySession.apply(sessionId));
+              tempReceipts, message, sessionId, threadId, () -> bindingBySession.apply(sessionId));
       return contentPreparer.prepare(actorId, sessionId, resolved, protocolMaxImages);
     };
   }
 
-  private Binding turnBinding(TurnCommand command, UUID sessionId, TurnIdentity appendTarget) {
+  private Binding turnBinding(TurnCommand command, Long sessionId, TurnIdentity appendTarget) {
     TurnIdentity.Placement placement;
-    UUID spaceId;
+    Long spaceId;
     if (command instanceof TurnCommand.Start start) {
       placement = start.placement();
       spaceId = start.spaceId();

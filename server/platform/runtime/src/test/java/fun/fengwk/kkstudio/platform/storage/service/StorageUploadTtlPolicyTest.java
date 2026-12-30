@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.service;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,7 +77,7 @@ class StorageUploadTtlPolicyTest {
 
   private static StorageUpload newUpload() {
     StorageUpload upload = new StorageUpload();
-    upload.setId(UUID.randomUUID());
+    upload.setId(nextId());
     upload.setCreatedAt(CREATED);
     return upload;
   }

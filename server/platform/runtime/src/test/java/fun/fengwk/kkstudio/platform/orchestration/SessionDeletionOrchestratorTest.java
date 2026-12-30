@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -17,7 +18,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Runtime tree/session 深删除与 Session blob 引用释放的协调契约。 */
@@ -42,18 +42,18 @@ class SessionDeletionOrchestratorTest {
   /** 一次深删可释放多个 Session 的引用：必须先一次锁定全部 Blob，再逐 Session 释放。 */
   @Test
   void deleteSessionUsesRuntimeDeletionCallbacks() {
-    UUID sessionId = UUID.randomUUID();
-    UUID childId = UUID.randomUUID();
-    UUID ownBlob = UUID.randomUUID();
-    UUID sharedBlob = UUID.randomUUID();
+    Long sessionId = nextId();
+    Long childId = nextId();
+    Long ownBlob = nextId();
+    Long sharedBlob = nextId();
     when(refManager.listBlobIds(sessionId)).thenReturn(List.of(ownBlob, sharedBlob));
     when(refManager.listBlobIds(childId)).thenReturn(List.of(sharedBlob));
     service.deleteSession(sessionId, ignored -> {});
 
     @SuppressWarnings("unchecked")
-    ArgumentCaptor<Consumer<List<UUID>>> relations = ArgumentCaptor.forClass(Consumer.class);
+    ArgumentCaptor<Consumer<List<Long>>> relations = ArgumentCaptor.forClass(Consumer.class);
     @SuppressWarnings("unchecked")
-    ArgumentCaptor<Consumer<List<UUID>>> refs = ArgumentCaptor.forClass(Consumer.class);
+    ArgumentCaptor<Consumer<List<Long>>> refs = ArgumentCaptor.forClass(Consumer.class);
     verify(runtime).deleteSessions(eq(List.of(sessionId)), relations.capture(), refs.capture());
     relations.getValue().accept(List.of(sessionId));
     refs.getValue().accept(List.of(sessionId, childId));

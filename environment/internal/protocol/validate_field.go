@@ -67,6 +67,13 @@ func requireBytesString(value *string, name string, nonblank bool, max int) erro
 	return nil
 }
 
+func positiveID(n int64, name string) error {
+	if n <= 0 {
+		return invalid(name + " must be positive")
+	}
+	return nil
+}
+
 func uuid(s, name string) error {
 	if !canonicalUUID.MatchString(s) {
 		return invalid(name + " must be a canonical lowercase UUID")

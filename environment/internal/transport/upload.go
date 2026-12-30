@@ -21,7 +21,7 @@ import (
 // UploadControl performs correlated upload-ticket and commit exchanges on the control stream.
 type UploadControl interface {
 	RequestTicket(context.Context, string, *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error)
-	Commit(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error)
+	Commit(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error)
 }
 
 const (
@@ -49,7 +49,7 @@ func (u *ResourceUploader) Upload(ctx context.Context, invocationID string, cont
 	ticketWait, retryBackoff := uploadTicketWait, uploadBackoff
 	transferID := uuid.New()
 	request := uploadRequest(transferID, content)
-	var uploadID string
+	var uploadID int64
 	for attempt := 0; attempt < maxUploadAttempts; attempt++ {
 		ticket, err := u.acquireTicket(ctx, ticketWait, retryBackoff, invocationID, transferID, request)
 		if err != nil {
@@ -59,15 +59,15 @@ func (u *ResourceUploader) Upload(ctx context.Context, invocationID string, cont
 		case protocol.TicketState_TICKET_FAILED:
 			return runtimeapi.ResultContent{}, &runtimeapi.ResourceUploadError{Stage: "request", Category: "ticket-failed", CleanupConfirmed: true}
 		case protocol.TicketState_TICKET_READY:
-			if !uuid.Canonical(ticket.GetUploadId()) || uploadID != "" && uploadID != ticket.GetUploadId() {
+			if ticket.GetUploadId() <= 0 || uploadID != 0 && uploadID != ticket.GetUploadId() {
 				return runtimeapi.ResultContent{}, fmt.Errorf("resource upload ticket is invalid")
 			}
 			return uploadedContent(content, ticket.GetUploadId()), nil
 		}
-		if ticket.GetState() != protocol.TicketState_TICKET_PENDING || ticket.GetPresignedPut() == nil || !uuid.Canonical(ticket.GetUploadId()) || ticket.GetPresignedPut().GetMethod() != http.MethodPut || ticket.GetPresignedPut().GetExpiresAtEpochMs() <= 0 {
+		if ticket.GetState() != protocol.TicketState_TICKET_PENDING || ticket.GetPresignedPut() == nil || ticket.GetUploadId() <= 0 || ticket.GetPresignedPut().GetMethod() != http.MethodPut || ticket.GetPresignedPut().GetExpiresAtEpochMs() <= 0 {
 			return runtimeapi.ResultContent{}, fmt.Errorf("resource upload ticket is invalid")
 		}
-		if uploadID != "" && uploadID != ticket.GetUploadId() {
+		if uploadID != 0 && uploadID != ticket.GetUploadId() {
 			return runtimeapi.ResultContent{}, fmt.Errorf("resource upload ticket is invalid")
 		}
 		uploadID = ticket.GetUploadId()
@@ -171,36 +171,36 @@ func (u *ResourceUploader) putWithRetry(ctx context.Context, ticket *protocol.Re
 }
 
 // commitUntilReady waits for a matching READY ticket within the attempt and call budgets.
-func (u *ResourceUploader) commitUntilReady(ctx context.Context, wait, backoff time.Duration, invocationID, transferID, uploadID string) (string, error) {
+func (u *ResourceUploader) commitUntilReady(ctx context.Context, wait, backoff time.Duration, invocationID, transferID string, uploadID int64) (int64, error) {
 	for attempt := 0; attempt < maxUploadAttempts; attempt++ {
 		committed, err := u.commit(ctx, wait, invocationID, transferID, uploadID)
 		if err != nil {
 			if err = retryAfter(ctx, backoff); err != nil {
-				return "", uploadFailure("commit", "cancelled", true, err)
+				return 0, uploadFailure("commit", "cancelled", true, err)
 			}
 			continue
 		}
 		if committed == nil || committed.GetTransferId() != transferID {
-			return "", fmt.Errorf("resource upload commit ticket is invalid")
+			return 0, fmt.Errorf("resource upload commit ticket is invalid")
 		}
-		if committed.GetState() == protocol.TicketState_TICKET_FAILED && committed.GetUploadId() == "" {
-			return "", uploadFailure("commit", "ticket-failed", true, nil)
+		if committed.GetState() == protocol.TicketState_TICKET_FAILED && committed.GetUploadId() == 0 {
+			return 0, uploadFailure("commit", "ticket-failed", true, nil)
 		}
 		if committed.GetUploadId() != uploadID {
-			return "", fmt.Errorf("resource upload commit ticket is invalid")
+			return 0, fmt.Errorf("resource upload commit ticket is invalid")
 		}
 		switch committed.GetState() {
 		case protocol.TicketState_TICKET_READY:
 			return committed.GetUploadId(), nil
 		case protocol.TicketState_TICKET_PENDING:
 		default:
-			return "", fmt.Errorf("resource upload commit ticket is invalid")
+			return 0, fmt.Errorf("resource upload commit ticket is invalid")
 		}
 		if err = retryAfter(ctx, backoff); err != nil {
-			return "", uploadFailure("commit", "cancelled", true, err)
+			return 0, uploadFailure("commit", "cancelled", true, err)
 		}
 	}
-	return "", uploadFailure("commit", "retry-exhausted", false, nil)
+	return 0, uploadFailure("commit", "retry-exhausted", false, nil)
 }
 
 func uploadRequest(transferID string, content runtimeapi.ResultContent) *protocol.ResourceUploadRequest {
@@ -233,7 +233,7 @@ func (u *ResourceUploader) requestTicket(ctx context.Context, wait time.Duration
 	return u.Control.RequestTicket(ticketCtx, invocationID, request)
 }
 
-func (u *ResourceUploader) commit(ctx context.Context, wait time.Duration, invocationID, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+func (u *ResourceUploader) commit(ctx context.Context, wait time.Duration, invocationID, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 	commitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	return u.Control.Commit(commitCtx, invocationID, transferID, uploadID)
@@ -250,7 +250,7 @@ func retryAfter(ctx context.Context, backoff time.Duration) error {
 	}
 }
 
-func uploadedContent(content runtimeapi.ResultContent, uploadID string) runtimeapi.ResultContent {
+func uploadedContent(content runtimeapi.ResultContent, uploadID int64) runtimeapi.ResultContent {
 	digest := sha256.Sum256(content.Bytes)
 	content.Type = "resource"
 	content.UploadID = uploadID

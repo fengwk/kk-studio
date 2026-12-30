@@ -12,10 +12,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
@@ -46,8 +45,8 @@ type Capability struct {
 }
 
 type Status struct {
-	SessionID string
-	ThreadID  string
+	SessionID int64
+	ThreadID  int64
 	Directory string
 	Commit    string
 	Healthy   bool
@@ -84,7 +83,7 @@ type Manager struct {
 	sessionLocks     [64]sync.Mutex
 	// Sessions use different locks but share one ticket map. Always lock the session first.
 	ticketMu       sync.Mutex
-	rebuildTickets map[string]rebuildTicket
+	rebuildTickets map[[2]int64]rebuildTicket
 }
 
 func NewManager(root string) (*Manager, error) {
@@ -136,9 +135,9 @@ func resolveExistingAncestor(path string) (string, error) {
 	return filepath.Join(append([]string{resolved}, missing...)...), nil
 }
 
-func (m *Manager) lockSession(sessionID string) func() {
+func (m *Manager) lockSession(sessionID int64) func() {
 	hasher := fnv.New32a()
-	_, _ = hasher.Write([]byte(sessionID))
+	_, _ = hasher.Write([]byte(strconv.FormatInt(sessionID, 10)))
 	lock := &m.sessionLocks[hasher.Sum32()%uint32(len(m.sessionLocks))]
 	lock.Lock()
 	return lock.Unlock
@@ -309,31 +308,31 @@ func (m *Manager) runGit(ctx context.Context, workDir string, extraEnv []string,
 	return stdout.buf.Bytes(), nil
 }
 
-func validateIDs(sessionID, threadID string) error {
-	if !uuid.Canonical(sessionID) || !uuid.Canonical(threadID) {
-		return fmt.Errorf("%w: session and thread IDs must be canonical UUIDs", ErrInvalidArgument)
+func validateIDs(sessionID, threadID int64) error {
+	if sessionID <= 0 || threadID <= 0 {
+		return fmt.Errorf("%w: session and thread IDs must be positive", ErrInvalidArgument)
 	}
 	return nil
 }
 
 // Keep managed paths short: Git for Windows rejects a Git directory near 220 characters,
 // and tools running in the worktree share the 260-character path limit.
-func (m *Manager) sessionDir(sessionID string) string {
-	return filepath.Join(m.root, sessionID)
+func (m *Manager) sessionDir(sessionID int64) string {
+	return filepath.Join(m.root, strconv.FormatInt(sessionID, 10))
 }
 
-func (m *Manager) repoDir(sessionID string) string {
+func (m *Manager) repoDir(sessionID int64) string {
 	return filepath.Join(m.sessionDir(sessionID), "repo.git")
 }
 
-func (m *Manager) threadDir(sessionID, threadID string) string {
-	return filepath.Join(m.sessionDir(sessionID), "threads", threadID)
+func (m *Manager) threadDir(sessionID, threadID int64) string {
+	return filepath.Join(m.sessionDir(sessionID), "threads", strconv.FormatInt(threadID, 10))
 }
 
-func branchName(threadID string) string   { return "threads/" + threadID }
-func branchRef(threadID string) string    { return "refs/heads/" + branchName(threadID) }
+func branchName(threadID int64) string    { return "threads/" + strconv.FormatInt(threadID, 10) }
+func branchRef(threadID int64) string     { return "refs/heads/" + branchName(threadID) }
 func shortCommitRev(commit string) string { return commit + "^{commit}" }
 
-func (m *Manager) bareArgs(sessionID string, args ...string) []string {
+func (m *Manager) bareArgs(sessionID int64, args ...string) []string {
 	return append([]string{"--git-dir=" + m.repoDir(sessionID)}, args...)
 }

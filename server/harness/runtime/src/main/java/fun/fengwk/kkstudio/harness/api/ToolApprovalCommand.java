@@ -12,8 +12,8 @@ import java.util.UUID;
  * decidedAt}，因此重试永不携带客户端时间戳。
  */
 public record ToolApprovalCommand(
-    UUID threadId,
-    UUID toolInvocationId,
+    Long threadId,
+    Long toolInvocationId,
     ToolApprovalDecision decision,
     UUID decisionId,
     String reason) {
@@ -22,6 +22,12 @@ public record ToolApprovalCommand(
   private static final int REASON_MAX_CHARS = 1024;
 
   public ToolApprovalCommand {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (toolInvocationId != null && toolInvocationId <= 0) {
+      throw new IllegalArgumentException("toolInvocationId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(toolInvocationId, "toolInvocationId");
     decision = Objects.requireNonNull(decision, "decision");

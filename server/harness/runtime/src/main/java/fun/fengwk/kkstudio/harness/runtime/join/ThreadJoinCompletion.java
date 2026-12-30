@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -7,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -77,19 +79,22 @@ public final class ThreadJoinCompletion {
                     receipt.childThreadId(),
                     status == JobStatus.COMPLETED ? receipt.report() : receipt.partialResult(),
                     receipt.error(),
-                    status == JobStatus.CANCELLED ? stopCancelReason(tx, matched) : null),
+                    status == JobStatus.CANCELLED ? stopCancelReason(tx, matched) : null,
+                    JobSource.KK),
                 null));
     ThreadCommand command =
         new ThreadCommand(
             parent.id(),
             sequence,
             payload,
-            matched.invocationId(),
+            CommandKeyKind.JOB_RESULT.forInvocation(matched.invocationId()),
             ThreadCommandPayloadJsonCodec.requestHash(payload),
             null,
             null,
             null,
-            now);
+            now,
+            null,
+            CommandKeyKind.JOB_RESULT);
     return new Delivery(command, matched.delivered(sequence, now));
   }
 
@@ -102,7 +107,7 @@ public final class ThreadJoinCompletion {
   }
 
   /** 由 Join invocationId 确定派生的通知 identity（同一 Join 重复交付幂等）。 */
-  public static UUID notificationId(UUID invocationId) {
+  public static UUID notificationId(Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     return UUID.nameUUIDFromBytes(
         ("subagent-result:" + invocationId).getBytes(StandardCharsets.UTF_8));

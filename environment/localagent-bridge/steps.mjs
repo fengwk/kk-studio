@@ -126,7 +126,7 @@ export class Steps {
     if (e.kind === 'input_dropped') this.inputs.delete(e.inputId);
   }
   event(e) {
-    if (e.kind === 'compaction_ended') {
+    if (e.kind === 'compaction_ended' && e.outcome === 'completed') {
       this.compactions++;
       this.boundary();
       this.boundaries.push(['compaction', { trigger: boundedName(e.trigger ?? '', 64) || 'native' }]);

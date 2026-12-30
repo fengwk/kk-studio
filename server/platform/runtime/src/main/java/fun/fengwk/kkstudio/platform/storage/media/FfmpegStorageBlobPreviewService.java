@@ -18,7 +18,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /** 基于 ffmpeg 的 Blob webp 预览生成器：{@code blobs/{blobId}/preview.webp} 只由本服务写入，已存在时幂等跳过。 */
 public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewService {
@@ -46,7 +45,7 @@ public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewServic
    * @return 是否需要生成（true = 已生成；false = 已存在或非图片/视频）
    */
   @Override
-  public boolean ensurePreview(UUID blobId, String mediaType, ReadDeadline deadline) {
+  public boolean ensurePreview(Long blobId, String mediaType, ReadDeadline deadline) {
     Objects.requireNonNull(blobId, "blobId");
     Objects.requireNonNull(deadline, "deadline");
     if (!StorageMediaTypes.isPreviewable(mediaType)) {

@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -33,9 +32,9 @@ public final class ExecutionExitAbandonment {
   }
 
   /** Immutable authorization basis; the platform must requalify it before entering Harness. */
-  public record Target(UUID rootThreadId, UUID turnStartEntryId, TurnIdentity identity) {}
+  public record Target(Long rootThreadId, Long turnStartEntryId, TurnIdentity identity) {}
 
-  public Optional<Target> findTarget(UUID threadId, UUID executionId) {
+  public Optional<Target> findTarget(Long threadId, Long executionId) {
     return store.readSnapshot(
         tx ->
             tx.threads()
@@ -85,7 +84,7 @@ public final class ExecutionExitAbandonment {
 
   /** 执行一次放弃；原 Actor 与精确目标在锁内重验，重放也不能绕过。 */
   public void abandon(
-      UUID threadId, UUID executionId, UUID actorId, Target authorized, long expectedVersion) {
+      Long threadId, Long executionId, Long actorId, Target authorized, long expectedVersion) {
     store.transaction(
         tx -> {
           ExecutionExitLedger.lockAncestorChain(tx, threadId);

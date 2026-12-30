@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -25,21 +24,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Composes product relations and platform asset facts; no Studio role grants space access. */
 public class SpaceAccess {
-  public record Asset(AssetKind kind, UUID id) {}
+  public record Asset(AssetKind kind, Long id) {}
 
   public enum Source {
     OWNED,
     SHARED
   }
 
-  public record Qualification(Asset asset, UUID ownerId, Source source) {}
+  public record Qualification(Asset asset, Long ownerId, Source source) {}
 
-  public record Delegation(UUID ownerId, UUID parentAgentId, UUID subagentId) {}
+  public record Delegation(Long ownerId, Long parentAgentId, Long subagentId) {}
 
   private final SpaceRelations relations;
   private final StudioUserLock users;
@@ -61,26 +59,26 @@ public class SpaceAccess {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public boolean canUseEnv(UUID actor, UUID environment, @Nullable UUID space) {
+  public boolean canUseEnv(Long actor, Long environment, @Nullable Long space) {
     return canUse(actor, new Asset(AssetKind.ENVIRONMENT, environment), space);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public boolean canUploadTemp(UUID actor, UUID environment, UUID space) {
+  public boolean canUploadTemp(Long actor, Long environment, Long space) {
     return relations.isActive(space) && canUseEnv(actor, environment, space);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public boolean canUseAgent(UUID actor, UUID agent, @Nullable UUID space) {
+  public boolean canUseAgent(Long actor, Long agent, @Nullable Long space) {
     return canUse(actor, new Asset(AssetKind.AGENT, agent), space);
   }
 
-  private boolean canUse(UUID actor, Asset asset, @Nullable UUID space) {
+  private boolean canUse(Long actor, Asset asset, @Nullable Long space) {
     return readQualification(actor, asset, space).isPresent();
   }
 
   /** Advisory counterpart to lockUse, evaluated within the caller's read snapshot. */
-  Optional<Qualification> readQualification(UUID actor, Asset asset, @Nullable UUID space) {
+  Optional<Qualification> readQualification(Long actor, Asset asset, @Nullable Long space) {
     if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
       return Optional.empty();
     }
@@ -88,7 +86,7 @@ public class SpaceAccess {
         .filter(state -> !state.deleted() && state.ownerEnabled())
         .flatMap(
             state -> {
-              UUID owner = state.ownerUserId();
+              Long owner = state.ownerUserId();
               if (actor.equals(owner)) {
                 return Optional.of(new Qualification(asset, owner, Source.OWNED));
               }
@@ -104,15 +102,15 @@ public class SpaceAccess {
    */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public List<Qualification> lockUse(
-      UUID actor, @Nullable UUID space, Collection<Asset> assets, boolean exclusiveSpace) {
+      Long actor, @Nullable Long space, Collection<Asset> assets, boolean exclusiveSpace) {
     return lockUse(actor, space, assets, exclusiveSpace, List.of(), null, false);
   }
 
   /** Also guards the frozen delegation edges of a parent turn, after their assets. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public List<Qualification> lockUse(
-      UUID actor,
-      @Nullable UUID space,
+      Long actor,
+      @Nullable Long space,
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations) {
@@ -122,8 +120,8 @@ public class SpaceAccess {
   /** Allows stopping an already-active execution even after its space was archived. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   List<Qualification> lockUseAllowingArchived(
-      UUID actor,
-      @Nullable UUID space,
+      Long actor,
+      @Nullable Long space,
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations) {
@@ -133,7 +131,7 @@ public class SpaceAccess {
   /** Locks both memberships before target assets and the source placement. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockFork(
-      UUID actor, UUID sourceSpace, UUID sourceSession, UUID targetSpace, UUID targetEnvironment) {
+      Long actor, Long sourceSpace, Long sourceSession, Long targetSpace, Long targetEnvironment) {
     lockUse(
         actor,
         targetSpace,
@@ -146,17 +144,17 @@ public class SpaceAccess {
   }
 
   private List<Qualification> lockUse(
-      UUID actor,
-      @Nullable UUID space,
+      Long actor,
+      @Nullable Long space,
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations,
-      @Nullable UUID sourceSpace,
+      @Nullable Long sourceSpace,
       boolean allowArchivedSpace) {
     if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
       throw notFound();
     }
-    var ordered = new LinkedHashMap<Asset, UUID>();
+    var ordered = new LinkedHashMap<Asset, Long>();
     Stream.concat(
             assets.stream(),
             delegations.stream()
@@ -166,7 +164,7 @@ public class SpaceAccess {
                             new Asset(AssetKind.AGENT, edge.parentAgentId()),
                             new Asset(AssetKind.AGENT, edge.subagentId()))))
         .distinct()
-        .sorted(Comparator.comparing(Asset::kind).thenComparing(Asset::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(Asset::kind).thenComparing(Asset::id))
         .forEach(
             asset ->
                 ordered.put(asset, find(asset).orElseThrow(SpaceAccess::notFound).ownerUserId()));
@@ -176,12 +174,8 @@ public class SpaceAccess {
       throw notFound();
     }
     var spaces =
-        Stream.of(space, sourceSpace)
-            .filter(id -> id != null)
-            .distinct()
-            .sorted(UuidOrder.COMPARATOR)
-            .toList();
-    for (UUID id : spaces) {
+        Stream.of(space, sourceSpace).filter(id -> id != null).distinct().sorted().toList();
+    for (Long id : spaces) {
       var membership =
           relations
               .lockMembership(id, actor, exclusiveSpace && id.equals(space))
@@ -212,8 +206,8 @@ public class SpaceAccess {
         delegations.stream()
             .distinct()
             .sorted(
-                Comparator.comparing(Delegation::parentAgentId, UuidOrder.COMPARATOR)
-                    .thenComparing(Delegation::subagentId, UuidOrder.COMPARATOR))
+                Comparator.comparing(Delegation::parentAgentId)
+                    .thenComparing(Delegation::subagentId))
             .toList()) {
       if (!edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.parentAgentId())))
           || !edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.subagentId())))
@@ -235,12 +229,12 @@ public class SpaceAccess {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<Placement> visiblePlacement(UUID actor, UUID session) {
+  public Optional<Placement> visiblePlacement(Long actor, Long session) {
     return Optional.ofNullable(visiblePlacements(actor, List.of(session)).get(session));
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Map<UUID, Placement> visiblePlacements(UUID actor, Collection<UUID> sessions) {
+  public Map<Long, Placement> visiblePlacements(Long actor, Collection<Long> sessions) {
     if (sessions.isEmpty() || !enabled(actor)) {
       return Map.of();
     }
@@ -248,7 +242,7 @@ public class SpaceAccess {
   }
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Placement lockVisiblePlacement(UUID actor, UUID session) {
+  public Placement lockVisiblePlacement(Long actor, Long session) {
     if (!users.shareEnabled(actor)) {
       throw notFound();
     }
@@ -260,8 +254,8 @@ public class SpaceAccess {
   }
 
   public StudioUserLock.Availability accountAvailability(
-      UUID actor, UUID agentId, @Nullable UUID environmentId, boolean lock) {
-    var ids = new HashSet<UUID>();
+      Long actor, Long agentId, @Nullable Long environmentId, boolean lock) {
+    var ids = new HashSet<Long>();
     ids.add(actor);
     agents.find(agentId).ifPresent(agent -> ids.add(agent.ownerUserId()));
     if (environmentId != null) {
@@ -289,11 +283,11 @@ public class SpaceAccess {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public boolean isMember(UUID actor, UUID space) {
+  public boolean isMember(Long actor, Long space) {
     return enabled(actor) && relations.membership(space, actor).isPresent();
   }
 
-  private boolean enabled(UUID user) {
+  private boolean enabled(Long user) {
     return jdbc.sql("select disabled_at is null from studio_user where id = :id")
         .param("id", user)
         .query(Boolean.class)

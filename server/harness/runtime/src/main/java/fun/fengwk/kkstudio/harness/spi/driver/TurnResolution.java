@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Driver 在调用方事务内解析的 Turn 计划。
@@ -55,6 +54,6 @@ public sealed interface TurnResolution
      * <p>必须使用调用方提供的事务提交端口；不得开启新事务或执行外部 I/O。
      */
     List<DriverWorkRequest> install(
-        DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId);
+        DriverCommit commit, Long threadId, Long turnStartEntryId, Long requestHeadEntryId);
   }
 }

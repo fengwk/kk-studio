@@ -33,7 +33,7 @@ public interface HostWorkspace {
 
   int MAX_DIFF_CHANGES = 20_000;
 
-  record Target(HostStamp host, UUID sessionId, UUID threadId) {}
+  record Target(HostStamp host, Long sessionId, Long threadId) {}
 
   /** Absolute path and exact commit returned by successful preparation. */
   record Checkout(String directory, String commit) {}
@@ -71,9 +71,9 @@ public interface HostWorkspace {
    */
   void fenceRebuild(Target target);
 
-  @Nullable String mergeBase(HostStamp host, UUID sessionId, String source, String target);
+  @Nullable String mergeBase(HostStamp host, Long sessionId, String source, String target);
 
-  List<Change> diff(HostStamp host, UUID sessionId, String from, String to);
+  List<Change> diff(HostStamp host, Long sessionId, String from, String to);
 
-  byte[] read(HostStamp host, UUID sessionId, String commit, String path, int maxBytes);
+  byte[] read(HostStamp host, Long sessionId, String commit, String path, int maxBytes);
 }

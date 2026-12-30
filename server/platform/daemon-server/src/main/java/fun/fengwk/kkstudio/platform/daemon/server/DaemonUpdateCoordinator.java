@@ -92,7 +92,7 @@ final class DaemonUpdateCoordinator {
     Envelope envelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.UPDATE)
-            .setEnvironmentId(environmentId.value().toString())
+            .setEnvironmentId(environmentId.value())
             .setUpdate(updateMessage)
             .build();
     DaemonOfferResult outcome;

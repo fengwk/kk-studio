@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -74,12 +75,12 @@ import java.util.stream.Stream;
 class FileGrantsTest {
   @Test
   void routesIssueToRemoteOwnerWithoutStoringCallerNodeMetadata() throws Exception {
-    UUID user = UUID.randomUUID();
-    UUID loginSession = UUID.randomUUID();
+    Long user = nextId();
+    Long loginSession = nextId();
     UUID holder = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID receipt = UUID.randomUUID();
+    Long space = nextId();
+    Long environment = nextId();
+    Long receipt = nextId();
     UUID operation = UUID.randomUUID();
     UUID remoteNode = UUID.randomUUID();
     String publicKey = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
@@ -158,12 +159,12 @@ class FileGrantsTest {
 
   @Test
   void rechecksFileAuthorizationOnChatSpaceAndArchiveHints() {
-    UUID user = UUID.randomUUID();
-    UUID loginSession = UUID.randomUUID();
+    Long user = nextId();
+    Long loginSession = nextId();
     UUID holder = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID receiptId = UUID.randomUUID();
+    Long space = nextId();
+    Long environment = nextId();
+    Long receiptId = nextId();
     UUID operation = UUID.randomUUID();
     UUID managedEntry = UUID.randomUUID();
     byte[] browserKey = new byte[32];
@@ -313,12 +314,12 @@ class FileGrantsTest {
 
   @Test
   void issuesAcknowledgedReadGrantForTheAuthorizedReceiptAndOperation() throws Exception {
-    UUID user = UUID.randomUUID();
-    UUID loginSession = UUID.randomUUID();
+    Long user = nextId();
+    Long loginSession = nextId();
     UUID holder = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID receiptId = UUID.randomUUID();
+    Long space = nextId();
+    Long environment = nextId();
+    Long receiptId = nextId();
     UUID managedEntry = UUID.randomUUID();
     UUID operation = UUID.randomUUID();
     byte[] browserKey = new byte[32];
@@ -435,8 +436,8 @@ class FileGrantsTest {
   private record Files(
       FileGrants grants,
       BrowserSource source,
-      UUID login,
-      UUID space,
+      Long login,
+      Long space,
       Daemon target,
       FileGrants.Request upload,
       FileGrants.Request read,
@@ -463,10 +464,10 @@ class FileGrantsTest {
   }
 
   private Files files(ScheduledExecutorService worker, Queue<Runnable> pending) {
-    UUID user = UUID.randomUUID();
-    UUID login = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long user = nextId();
+    Long login = nextId();
+    Long space = nextId();
+    Long environment = nextId();
     var source = new BrowserSource(user, UUID.randomUUID());
     var target =
         new Daemon(
@@ -489,8 +490,7 @@ class FileGrantsTest {
             UUID.randomUUID(),
             null,
             null);
-    var read =
-        new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, UUID.randomUUID());
+    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, nextId());
     var grant = mock(TempRelayAuthorization.UploadGrant.class);
     when(grant.cwd()).thenReturn(upload.cwd());
     when(grant.operationKey()).thenReturn(upload.operationId().toString());
@@ -799,12 +799,12 @@ class FileGrantsTest {
 
   @Test
   void issuesStudioUploadWithoutRequiringABrowserLogin() {
-    UUID user = UUID.randomUUID();
+    Long user = nextId();
     UUID holder = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
+    Long space = nextId();
+    Long environment = nextId();
+    Long session = nextId();
+    Long threadId = nextId();
     UUID operation = UUID.randomUUID();
     Daemon target =
         new Daemon(
@@ -1065,10 +1065,10 @@ class FileGrantsTest {
 
   @Test
   void postAckLoginVerificationDbFailureRevokesInstalledGrantAndDoesNotDeliver() {
-    UUID user = UUID.randomUUID();
-    UUID login = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long user = nextId();
+    Long login = nextId();
+    Long space = nextId();
+    Long environment = nextId();
     var source = new BrowserSource(user, UUID.randomUUID());
     var target =
         new Daemon(
@@ -1082,8 +1082,7 @@ class FileGrantsTest {
     when(nodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var authorization = mock(TempRelayAuthorization.class);
-    var read =
-        new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, UUID.randomUUID());
+    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, nextId());
     var receipt = mock(Reference.class);
     when(receipt.environmentId()).thenReturn(environment);
     when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
@@ -1205,10 +1204,10 @@ class FileGrantsTest {
     ScheduledExecutorService scheduler =
         Executors.newSingleThreadScheduledExecutor(
             task -> Thread.ofPlatform().daemon().name("file-grants-test-worker").unstarted(task));
-    UUID user = UUID.randomUUID();
-    UUID login = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long user = nextId();
+    Long login = nextId();
+    Long space = nextId();
+    Long environment = nextId();
     var source = new BrowserSource(user, UUID.randomUUID());
     var target =
         new Daemon(
@@ -1222,8 +1221,7 @@ class FileGrantsTest {
     when(nodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var authorization = mock(TempRelayAuthorization.class);
-    var read =
-        new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, UUID.randomUUID());
+    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, nextId());
     var receipt = mock(Reference.class);
     when(receipt.environmentId()).thenReturn(environment);
     when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());

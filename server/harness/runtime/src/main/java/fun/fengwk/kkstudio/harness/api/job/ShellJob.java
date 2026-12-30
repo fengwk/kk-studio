@@ -6,13 +6,12 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /** 后台 shell 权威记录。身份与请求冻结；终态只允许首次写入。 */
 public record ShellJob(
-    UUID id,
-    UUID threadId,
-    UUID turnStartEntryId,
+    Long id,
+    Long threadId,
+    Long turnStartEntryId,
     EnvironmentId environmentId,
     String toolCallId,
     String title,
@@ -28,6 +27,15 @@ public record ShellJob(
     Instant deadlineAt) {
 
   public ShellJob {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
@@ -194,7 +202,8 @@ public record ShellJob(
         startedAt == null ? createdAt : startedAt,
         deadlineAt,
         endedAt,
-        !status.terminal() && cancelReason == null);
+        !status.terminal() && cancelReason == null,
+        JobSource.KK);
   }
 
   private ShellJob copy(

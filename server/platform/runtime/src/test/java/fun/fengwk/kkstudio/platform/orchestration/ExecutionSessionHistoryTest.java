@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -12,27 +13,24 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 class ExecutionSessionHistoryTest {
   @Test
   void fixedHeadExcludesEntriesAppendedAfterCapture() {
-    UUID session = UUID.randomUUID();
-    Entry root =
-        new Entry(UUID.randomUUID(), session, null, new RootPayload(settings()), Instant.EPOCH);
+    Long session = nextId();
+    Entry root = new Entry(nextId(), session, null, new RootPayload(settings()), Instant.EPOCH);
     Entry captured =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             session,
             root.id(),
             new MessagePayload(AgentMessage.user("before"), null, null),
             Instant.EPOCH.plusSeconds(1));
     Entry later =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             session,
             captured.id(),
             new MessagePayload(AgentMessage.user("after"), null, null),
@@ -46,8 +44,6 @@ class ExecutionSessionHistoryTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        new ExecutionSelection("local", "{}"));
+    return new BranchSettings(nextId(), new ExecutionSelection("local", "{}"));
   }
 }

@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -20,12 +19,12 @@ final class FailureBackoff {
 
   private static final int[] BACKOFF_SECONDS = {1, 2, 4, 8, 16, 30};
 
-  private final ConcurrentMap<UUID, Failure> failures = new ConcurrentHashMap<>();
+  private final ConcurrentMap<Long, Failure> failures = new ConcurrentHashMap<>();
   private final Set<String> reportedFileFailures = ConcurrentHashMap.newKeySet();
   private final AtomicReference<DirectoryFailure> directoryFailure = new AtomicReference<>();
 
   /** 该执行现在是否允许再次尝试。 */
-  boolean shouldAttempt(UUID executionId, Instant now) {
+  boolean shouldAttempt(Long executionId, Instant now) {
     Failure failure = failures.get(executionId);
     return failure == null || !now.isBefore(failure.nextAttemptAt());
   }
@@ -41,7 +40,7 @@ final class FailureBackoff {
    *
    * @return true 表示这是连续同一原因之外的首次失败，调用方应告警一次
    */
-  boolean record(UUID executionId, FailureReason reason, Instant now) {
+  boolean record(Long executionId, FailureReason reason, Instant now) {
     Failure previous = failures.get(executionId);
     boolean sameReason = previous != null && previous.reason() == reason;
     int attempts = sameReason ? previous.attempts() + 1 : 1;
@@ -51,7 +50,7 @@ final class FailureBackoff {
     return !sameReason;
   }
 
-  void forget(UUID executionId) {
+  void forget(Long executionId) {
     failures.remove(executionId);
   }
 
@@ -61,7 +60,7 @@ final class FailureBackoff {
   }
 
   /** 该执行是否已有待重试的失败记录。 */
-  boolean hasFailure(UUID executionId) {
+  boolean hasFailure(Long executionId) {
     return failures.containsKey(executionId);
   }
 

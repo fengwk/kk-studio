@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,7 +27,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class PostgresqlEntryBulkTest {
@@ -47,11 +47,11 @@ class PostgresqlEntryBulkTest {
             PostgresqlEntryPathCteCounter.countingDataSource(
                 counted, deletes, sql -> sql.contains("delete from harness_entry")));
     var other = seedThreadBaseline(store);
-    UUID sessionId = UUID.randomUUID();
-    UUID root = UUID.randomUUID();
+    Long sessionId = nextFixtureId();
+    Long root = nextFixtureId();
     List<Entry> chain = turns(sessionId, root, size);
-    UUID head = chain.getLast().id();
-    UUID chainThread = chainOwner(chain);
+    Long head = chain.getLast().id();
+    Long chainThread = chainOwner(chain);
     store.transaction(
         tx -> {
           tx.sessions().insert(session(sessionId));
@@ -141,7 +141,7 @@ class PostgresqlEntryBulkTest {
           tx.entries().insertForkEntries(target.rootEntryId(), chain);
           return null;
         });
-    UUID marker = UUID.randomUUID();
+    Long marker = nextFixtureId();
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -155,18 +155,18 @@ class PostgresqlEntryBulkTest {
         5, store.transaction(tx -> tx.entries().loadPath(chain.getLast().id())).entries().size());
   }
 
-  private static UUID chainOwner(List<Entry> chain) {
+  private static Long chainOwner(List<Entry> chain) {
     return ((TurnStartPayload) chain.getFirst().payload()).ownerThreadId();
   }
 
-  private static List<Entry> turns(UUID sessionId, UUID parent, int size) {
+  private static List<Entry> turns(Long sessionId, Long parent, int size) {
     List<Entry> entries = new ArrayList<>();
-    UUID thread = UUID.randomUUID();
+    Long thread = nextFixtureId();
     while (entries.size() < size) {
-      UUID start = UUID.randomUUID();
-      UUID user = UUID.randomUUID();
-      UUID assistant = UUID.randomUUID();
-      UUID end = UUID.randomUUID();
+      Long start = nextFixtureId();
+      Long user = nextFixtureId();
+      Long assistant = nextFixtureId();
+      Long end = nextFixtureId();
       entries.add(new Entry(start, sessionId, parent, resolvedTurnStartPayload(thread), T1));
       entries.add(new Entry(user, sessionId, start, userMessagePayload(), T1));
       entries.add(new Entry(assistant, sessionId, user, assistantPayload("call"), T1));

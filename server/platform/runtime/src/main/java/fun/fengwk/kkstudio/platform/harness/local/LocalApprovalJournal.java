@@ -35,7 +35,7 @@ final class LocalApprovalJournal {
   }
 
   /** With YOLO the request is allowed on arrival; one already shown keeps waiting for the user. */
-  void open(LocalStepFrame.Approval frame, UUID interactionId, Instant now, boolean yolo) {
+  void open(LocalStepFrame.Approval frame, Long interactionId, Instant now, boolean yolo) {
     var entry = journal.withObjectProperty(APPROVALS).putObject(frame.requestId());
     entry.put("interactionId", interactionId.toString());
     entry.put("createdAt", now.toEpochMilli());

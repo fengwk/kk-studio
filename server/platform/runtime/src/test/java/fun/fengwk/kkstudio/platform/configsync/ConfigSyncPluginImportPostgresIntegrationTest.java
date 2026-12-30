@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -54,7 +55,6 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -63,7 +63,7 @@ import java.util.function.Consumer;
 class ConfigSyncPluginImportPostgresIntegrationTest {
 
   private static final String PLUGIN_ID = "configsync.static.plugin";
-  private static final UUID OWNER_USER_ID = new UUID(0L, 1L);
+  private static final Long OWNER_USER_ID = TestIds.id(1);
   private static final String IMPORTED_VALUES =
       "{\"endpoint\":\"https://v1.example.com\",\"label\":\"portable\"}";
 

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -30,15 +31,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /** Pure bridge-step projection; scheduling and persistence belong to callers. */
 public final class LocalStepProjector {
-  private final UUID executionId;
   private final String runtime;
 
-  public LocalStepProjector(UUID executionId, String runtime) {
-    this.executionId = Objects.requireNonNull(executionId, "executionId");
+  public LocalStepProjector(String runtime) {
     if (runtime == null || runtime.isBlank()) {
       throw new IllegalArgumentException("runtime must be nonblank");
     }
@@ -280,7 +278,8 @@ public final class LocalStepProjector {
                   null,
                   null,
                   null,
-                  null)));
+                  null,
+                  JobSource.NATIVE)));
     }
     state.jobs.clear();
     var ending = outcome;
@@ -408,7 +407,8 @@ public final class LocalStepProjector {
                   null,
                   null,
                   null,
-                  null)));
+                  null,
+                  JobSource.NATIVE)));
     }
     state.jobs.clear();
     state.realigning = false;
@@ -491,7 +491,8 @@ public final class LocalStepProjector {
                 data.report(),
                 // 本地运行时对成功任务可能上报空串 error，回执以缺失表示没有错误。
                 status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error(),
-                null);
+                null,
+                JobSource.NATIVE);
         if (open != null) {
           receipts.add(value);
         } else {
@@ -515,7 +516,8 @@ public final class LocalStepProjector {
                 Instant.parse(data.startedAt()).truncatedTo(ChronoUnit.MILLIS),
                 null,
                 null,
-                data.stoppable());
+                data.stoppable(),
+                JobSource.NATIVE);
         jobs.put(data.jobId(), value);
       }
     }
@@ -564,7 +566,8 @@ public final class LocalStepProjector {
         ToolResultStatus status = mapped.status();
         results.add(
             new LocalStepAction.ToolOutcome(
-                LocalStepProtocol.invocationId(executionId, tool.callId()),
+                tool.streamEpoch(),
+                tool.seq(),
                 status,
                 new ToolResultMessageContent(
                     tool.callId(),

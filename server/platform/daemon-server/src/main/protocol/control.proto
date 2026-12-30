@@ -181,14 +181,18 @@ message Error {
 
 // The authenticated Noise handshake supplies the daemon public key, not this payload.
 message Register {
-  string environment_id = 1;
+  int64 environment_id = 5;
   string daemon_instance_id = 2;
   string token = 3;
   uint32 protocol_version = 4;
+  reserved 1;
 }
 
 message RegisterAck {
   string route_generation = 1;
+  // Required canonical UUID from Studio's system_identity.deployment_id. Scopes local paths
+  // using business IDs across deployments; it is not a credential or a route generation.
+  string deployment_id = 2;
 }
 
 // P2P signaling for one end-to-end connection, carried on control between a Daemon and Studio.
@@ -204,12 +208,13 @@ message P2pSignal {
     string failure = 4;
   }
   // Offerer -> Studio only: the answering Daemon.
-  string environment_id = 5;
+  optional int64 environment_id = 9;
   string daemon_instance_id = 6;
   // Studio -> answerer only: the offerer's 32-byte X25519 static key.
   bytes peer_key = 7;
   // Studio -> answerer only.
   P2pNetwork network = 8;
+  reserved 5;
 }
 
 // Deployment-provided P2P network conditions: STUN servers and the Daemon's P2P UDP port.
@@ -224,8 +229,9 @@ message P2pNetwork {
 // Studio opens on the target Daemon's connection has empty parameters. The end-to-end Noise IK
 // handshake then runs inside the relayed bytes.
 message RelayOpen {
-  string environment_id = 1;
+  int64 environment_id = 3;
   string daemon_instance_id = 2;
+  reserved 1;
 }
 
 // OPEN parameters of every stream on an end-to-end connection (file, exec, ide-data). The base
@@ -233,7 +239,8 @@ message RelayOpen {
 // and reference (and, for ide-data, this binding epoch); params belong to the stream's
 // capability and are not interpreted by the base.
 message EndToEndOpen {
-  // Operation ID for file and exec; view ID for ide-data.
+  // Opaque stream reference: canonical positive decimal for registered exec/copy operations,
+  // request UUID for temp/skill file operations, and view ID for ide-data.
   string reference = 1;
   int64 binding_epoch = 2;
   bytes params = 3;
@@ -277,7 +284,7 @@ message GrantAck {
 
 message Envelope {
   MessageType message_type = 1;
-  optional string environment_id = 2;
+  optional int64 environment_id = 134;
   optional string invocation_id = 3;
 
   oneof payload {
@@ -319,6 +326,6 @@ message Envelope {
     CapabilityConfig capability_config = 132;
     CapabilityConfigResult capability_config_result = 133;
   }
-  reserved 21, 26, 28, 29, 100;
+  reserved 2, 21, 26, 28, 29, 100;
   reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket", "ide_lease", "relay_rtc_signal";
 }

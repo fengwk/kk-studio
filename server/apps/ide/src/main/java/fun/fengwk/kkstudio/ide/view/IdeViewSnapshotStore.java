@@ -49,7 +49,7 @@ public final class IdeViewSnapshotStore {
       IdeViewState state,
       boolean releaseDeferred,
       boolean bindingReleased,
-      @Nullable UUID chatSpaceId) {
+      @Nullable Long chatSpaceId) {
 
     public View {
       viewId = Objects.requireNonNull(viewId, "viewId");

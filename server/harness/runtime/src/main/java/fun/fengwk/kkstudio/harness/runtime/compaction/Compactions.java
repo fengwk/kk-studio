@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 从 root-to-head EntryPath 派生父 Thread COMPACTION_START…COMPACTION_END 协调区间的完整事实；{@link
@@ -67,7 +66,7 @@ public final class Compactions {
 
   /** 当前开放、归属 {@code ownerId} 且等待 Join 的 USER_REQUEST SUMMARY 压缩；其它情况为空。 */
   public static Optional<CompactionStart> openUserRequest(
-      Optional<Entry> openCompactionStart, UUID ownerId) {
+      Optional<Entry> openCompactionStart, Long ownerId) {
     return openCompactionStart
         .map(Entry::payload)
         .filter(CompactionStartPayload.class::isInstance)

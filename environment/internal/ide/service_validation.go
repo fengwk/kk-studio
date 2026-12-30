@@ -158,7 +158,7 @@ func openShape(command parsedOpen) string {
 		BrowserSessionID     string `json:"browserSessionId"`
 		EventNodeID          string `json:"eventNodeId"`
 		ConnectionID         string `json:"connectionId"`
-		ChatSpaceID          string `json:"chatSpaceId,omitempty"`
+		ChatSpaceID          int64  `json:"chatSpaceId,omitempty,string"`
 		ClaimID              string `json:"claimId"`
 		Mode                 string `json:"mode"`
 		Directory            any    `json:"directory"`
@@ -225,12 +225,9 @@ func (s *Service) parseOpen(command *protocol.IdeCommand) (parsedOpen, error) {
 	if err != nil {
 		return parsedOpen{}, err
 	}
-	chatSpaceID := ""
-	if command.ChatSpaceId != nil {
-		chatSpaceID, err = validateUUIDField(command.GetChatSpaceId(), "chatSpaceId")
-		if err != nil {
-			return parsedOpen{}, err
-		}
+	chatSpaceID := command.GetChatSpaceId()
+	if command.ChatSpaceId != nil && chatSpaceID <= 0 {
+		return parsedOpen{}, NewError("chatSpaceId is invalid", "UNAVAILABLE")
 	}
 	parsed := parsedOpen{viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, chatSpaceID: chatSpaceID, mode: command.GetMode(), expectedEpoch: expected}
 	if command.Directory != nil {

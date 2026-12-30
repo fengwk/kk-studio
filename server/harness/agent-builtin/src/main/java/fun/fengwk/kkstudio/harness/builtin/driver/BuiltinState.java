@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Builtin 的 Driver 私有状态：当前 open Turn 的 generation 投影。
@@ -121,12 +120,12 @@ final class BuiltinState implements LockedDriverState {
   }
 
   @Override
-  public UUID requestHeadEntryId() {
+  public Long requestHeadEntryId() {
     return model.requestHeadEntryId();
   }
 
   @Override
-  public UUID resultEntryId() {
+  public Long resultEntryId() {
     return model.resultEntryId();
   }
 
@@ -136,7 +135,7 @@ final class BuiltinState implements LockedDriverState {
   }
 
   @Override
-  public UUID generationId() {
+  public Long generationId() {
     return model.id();
   }
 

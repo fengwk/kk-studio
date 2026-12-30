@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSup
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** Exit confirmation claims must not be replaced by attach or pin tombstones after release. */
 class DaemonInvocationTrackerExitConfirmationTest {
@@ -23,7 +22,7 @@ class DaemonInvocationTrackerExitConfirmationTest {
   @Test
   void attachCannotReplaceClaimedTombstoneAndCanAttachAfterClaimRelease() {
     DaemonInvocationTracker tracker = new DaemonInvocationTracker();
-    UUID invocationId = UUID.randomUUID();
+    String invocationId = "9007199254740993";
     ActiveInvocation original = active(invocationId, INSTANCE_ID);
     tracker.register(original);
     assertTrue(tracker.retire(original));
@@ -41,10 +40,10 @@ class DaemonInvocationTrackerExitConfirmationTest {
   @Test
   void claimedTombstonesCannotPreventTheTrackerCapacityBound() {
     DaemonInvocationTracker tracker = new DaemonInvocationTracker();
-    List<UUID> invocationIds = new ArrayList<>();
+    List<String> invocationIds = new ArrayList<>();
     List<ExitConfirmation> claims = new ArrayList<>();
     for (int index = 0; index <= DaemonInvocationTracker.MAX_INVOCATION_TOMBSTONES; index++) {
-      UUID invocationId = new UUID(0L, index + 1L);
+      String invocationId = Long.toString(index + 1L);
       ActiveInvocation active = active(invocationId, INSTANCE_ID);
       tracker.register(active);
       ExitConfirmation claim =
@@ -66,7 +65,7 @@ class DaemonInvocationTrackerExitConfirmationTest {
             ENVIRONMENT_ID, invocationIds.getLast(), claims.getLast(), false));
   }
 
-  private static ActiveInvocation active(UUID invocationId, String daemonInstanceId) {
+  private static ActiveInvocation active(String invocationId, String daemonInstanceId) {
     return new ActiveInvocation(
         ENVIRONMENT_ID,
         invocationId,

@@ -437,7 +437,6 @@ describe('EnvironmentsPage', () => {
       daemonConfig: {
         bashExecutable: null,
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
-        lsp: null,
         proxyUrl: null,
         mcpServers: {
           local: {
@@ -514,7 +513,6 @@ describe('EnvironmentsPage', () => {
       daemonConfig: {
         bashExecutable: '/bin/bash',
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
-        lsp: null,
         proxyUrl: 'http://127.0.0.1:7890',
       },
     })

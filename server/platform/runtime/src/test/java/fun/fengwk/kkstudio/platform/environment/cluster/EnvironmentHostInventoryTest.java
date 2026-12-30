@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
@@ -42,8 +43,8 @@ import java.util.concurrent.CompletableFuture;
 class EnvironmentHostInventoryTest {
 
   private static final HostStamp STAMP =
-      new HostStamp(EnvironmentId.of(UUID.randomUUID()), UUID.randomUUID());
-  private static final UUID OWNER = UUID.randomUUID();
+      new HostStamp(EnvironmentId.of(TestIds.id(23)), UUID.randomUUID());
+  private static final Long OWNER = TestIds.id(152);
   private static final String CWD = "/host/work space";
 
   private final EnvironmentDaemonServer daemons = mock(EnvironmentDaemonServer.class);
@@ -72,7 +73,7 @@ class EnvironmentHostInventoryTest {
             invocation -> {
               LocalTurnControl request = invocation.getArgument(0);
               assertEquals(Duration.ofSeconds(15), invocation.getArgument(1));
-              assertTrue(request.getRunId().isEmpty());
+              assertTrue(!request.hasRunId());
               assertTrue(request.hasInventory());
               assertEquals("claude", request.getInventory().getRuntime());
               assertEquals(CWD, request.getInventory().getCwd());

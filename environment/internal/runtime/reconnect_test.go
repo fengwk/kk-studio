@@ -16,15 +16,15 @@ import (
 func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 	first, second := newTestConnection(), newTestConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest(t, "env", status)
+	manager := runtimeEnvironmentConfigForTest(t, testEnvironmentID, status)
 	queueEnvironmentConfigHandshake(first, manager)
 	first.push(invocationEnvelope())
 	queueEnvironmentConfigHandshake(second, manager)
-	second.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+	second.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	started, release := make(chan struct{}), make(chan struct{})
 	var executions atomic.Int32
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:         "env",
+		EnvironmentID:         testEnvironmentID,
 		DaemonVersion:         "1.0.0",
 		Connections:           &sequenceConnectionFactory{connections: []Connection{first, second}},
 		InitialReconnectDelay: time.Millisecond,
@@ -214,9 +214,9 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 					t.Fatal(err)
 				}
 				conn := newTestConnection()
-				conn.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+				conn.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 				environmentFrame := func(version int64, cfg *protocol.DaemonConfiguration) *protocol.Envelope {
-					return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: cfg}}}
+					return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: cfg}}}
 				}
 				conn.push(environmentFrame(initial.ConfigVersion, initial.ProtocolConfiguration()))
 				var observer ControlObserver
@@ -241,7 +241,7 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 					}
 					return nil, ErrRegistrationRejected
 				})
-				r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", EnvironmentConfig: manager, Connections: factory, InitialReconnectDelay: initialDelay, MaxReconnectDelay: time.Minute})
+				r, err := NewRuntime(RuntimeOptions{EnvironmentID: testEnvironmentID, EnvironmentConfig: manager, Connections: factory, InitialReconnectDelay: initialDelay, MaxReconnectDelay: time.Minute})
 				if err != nil {
 					t.Fatal(err)
 				}

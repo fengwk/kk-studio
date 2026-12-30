@@ -11,22 +11,21 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Frozen identities and caller commands for seeded executable turns. */
 public final class TurnControlCommands {
-  public static final UUID ACCOUNT_ACTOR = new UUID(0L, 9101L);
-  public static final UUID ACCOUNT_AGENT_OWNER = new UUID(0L, 9102L);
-  public static final UUID ACCOUNT_ENV_OWNER = new UUID(0L, 9103L);
+  public static final Long ACCOUNT_ACTOR = TestIds.id(9101);
+  public static final Long ACCOUNT_AGENT_OWNER = TestIds.id(9102);
+  public static final Long ACCOUNT_ENV_OWNER = TestIds.id(9103);
 
   private TurnControlCommands() {}
 
   public static TurnIdentity identity(
-      UUID entryId, UUID threadId, UUID acceptedHead, BranchSettings settings) {
+      Long entryId, Long threadId, Long acceptedHead, BranchSettings settings) {
     return new TurnIdentity(
         entryId,
         ACCOUNT_ACTOR,
-        new UUID(0L, 999L),
+        TestIds.id(999),
         new TurnIdentity.AgentRef(
             settings.agentId(),
             ACCOUNT_AGENT_OWNER,
@@ -36,7 +35,7 @@ public final class TurnControlCommands {
         0);
   }
 
-  public static TurnIdentity identity(HarnessRuntime runtime, UUID threadId) {
+  public static TurnIdentity identity(HarnessRuntime runtime, Long threadId) {
     return runtime.getThreadHistory(threadId).path().entries().reversed().stream()
         .filter(
             entry ->

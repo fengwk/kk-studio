@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath.PermissionTarget;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
@@ -50,9 +51,8 @@ public final class PermissionEvaluator {
    * 把绝对 {@code path} 词法解析为 filesystem-root 匹配坐标：Unix 去掉 {@code /} 前缀，Windows drive/UNC 保留
    * root-qualified；全程不读取 Backend cwd/HOME。
    */
-  PathTarget describePathTarget(String rawPath) {
-    boolean directory = rawPath.endsWith("/") || rawPath.endsWith("\\");
-    return new PathTarget(LexicalTargetPath.permissionCoordinate(rawPath), directory);
+  PermissionTarget describePathTarget(String rawPath) {
+    return LexicalTargetPath.permissionTarget(rawPath);
   }
 
   List<String> describeCandidates(JsonNode input) {
@@ -64,7 +64,7 @@ public final class PermissionEvaluator {
   }
 
   private PermissionAction evaluatePathRules(
-      PathTarget target, ToolSettings settings, String toolName) {
+      PermissionTarget target, ToolSettings settings, String toolName) {
     PermissionAction action = PermissionAction.ALLOW;
     List<List<PermissionRule>> rulesets =
         List.of(settings.globalRules(), settings.rulesFor(toolName));
@@ -102,7 +102,7 @@ public final class PermissionEvaluator {
       return PermissionAction.ASK;
     }
     if (analysis.segments().isEmpty()) {
-      return evaluateWildcardRules(List.of(command), settings, toolName);
+      return evaluateCommandRules(command, settings, toolName);
     }
     PermissionAction action = PermissionAction.ALLOW;
     for (String segment : analysis.segments()) {
@@ -123,6 +123,9 @@ public final class PermissionEvaluator {
   private PermissionAction evaluateCommandRules(
       String segment, ToolSettings settings, String toolName) {
     List<String> restrictiveCandidates = new ArrayList<>(bashAnalyzer.buildCandidates(segment));
+    if (restrictiveCandidates.isEmpty()) {
+      restrictiveCandidates.add(segment);
+    }
     String canonical = BashSafeRedirections.strip(segment);
     if (canonical != null) {
       restrictiveCandidates.addAll(bashAnalyzer.buildCandidates(canonical));
@@ -136,6 +139,9 @@ public final class PermissionEvaluator {
                 ? (canonical == null ? List.of() : List.of(canonical))
                 : restrictiveCandidates;
         if (candidates.stream().anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
+          if (rule.action() == PermissionAction.DENY) {
+            return PermissionAction.DENY;
+          }
           action = rule.action();
         }
       }
@@ -183,7 +189,4 @@ public final class PermissionEvaluator {
     regex.append('$');
     return Pattern.compile(regex.toString(), Pattern.DOTALL).matcher(normalizedCandidate).matches();
   }
-
-  /** 单次调用绝对 {@code path} 的 filesystem-root 匹配坐标与 raw path 末尾分隔符表达的 directory hint。 */
-  record PathTarget(String posixPath, boolean directory) {}
 }

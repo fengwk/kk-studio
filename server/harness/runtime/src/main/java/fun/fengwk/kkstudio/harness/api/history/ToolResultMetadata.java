@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * ToolResult MESSAGE 的稳定 metadata。
@@ -21,14 +20,20 @@ import java.util.UUID;
  * detailsJson}。synthetic 结果不携带回执。工具名称由同一结果的 {@code tool_result} 内容承载。
  */
 public record ToolResultMetadata(
-    UUID invocationId,
-    UUID assistantEntryId,
+    Long invocationId,
+    Long assistantEntryId,
     int callIndex,
     ToolResultStatus status,
     ToolResultReason reason,
     ToolInputReceipt inputReceipt) {
 
   public ToolResultMetadata {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (assistantEntryId != null && assistantEntryId <= 0) {
+      throw new IllegalArgumentException("assistantEntryId must be positive");
+    }
     assistantEntryId = Objects.requireNonNull(assistantEntryId, "assistantEntryId");
     if (callIndex < 0) {
       throw new IllegalArgumentException("callIndex must not be negative");

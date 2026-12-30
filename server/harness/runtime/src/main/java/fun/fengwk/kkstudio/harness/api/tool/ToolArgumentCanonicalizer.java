@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
@@ -101,6 +102,9 @@ public final class ToolArgumentCanonicalizer {
     }
     if (shell) {
       schema = modelSchema(raw.toolName(), schema);
+      if (args.has("timeout_seconds")) {
+        shellTimeoutSeconds(args.get("timeout_seconds"));
+      }
     }
     String normalized = InputNormalizer.normalize(JsonValues.write(args), schema);
     InputValidator.validate(normalized, schema);
@@ -162,6 +166,21 @@ public final class ToolArgumentCanonicalizer {
       }
     }
     return new ToolCall(raw.id(), raw.toolName(), JsonValues.write(args));
+  }
+
+  /** 校验显式 Shell 超时，不将数字字符串、小数或 null 当作整数。 */
+  public static long shellTimeoutSeconds(JsonNode explicit) {
+    if (!explicit.isIntegralNumber()) {
+      throw new IllegalArgumentException("timeout_seconds must be an integer");
+    }
+    if (explicit.bigIntegerValue().signum() <= 0) {
+      throw new IllegalArgumentException("timeout_seconds must be positive");
+    }
+    if (!explicit.canConvertToLong() || explicit.longValue() > ShellTimeouts.MAX.toSeconds()) {
+      throw new IllegalArgumentException(
+          "timeout_seconds must not exceed " + ShellTimeouts.MAX.toSeconds());
+    }
+    return explicit.longValue();
   }
 
   /** 归一化 shell 参数中只供 Server 编排使用的字段不下发给 {@code process.exec}。 */

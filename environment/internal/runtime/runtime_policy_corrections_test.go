@@ -19,9 +19,9 @@ func TestRuntimeRetriesSettingsWithoutEnvironment(t *testing.T) {
 	queueHandshake(second)
 	factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: factory,
+		EnvironmentID: testEnvironmentID, DaemonVersion: "1.0.0", Connections: factory,
 		InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond,
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestRuntimeProtectedExecutionRejectsUpdateAndRecoversExit(t *testing.T) {
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 1 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 1
 	})
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 2 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 2
 	})
@@ -306,7 +306,7 @@ type controlledUploader struct {
 func (u *controlledUploader) Upload(_ context.Context, _ string, content ResultContent) (ResultContent, error) {
 	u.once.Do(func() { close(u.started) })
 	<-u.release
-	return ResultContent{Type: "resource", UploadID: "upload-1", MediaType: content.MediaType, Size: int64(len(content.Bytes))}, nil
+	return ResultContent{Type: "resource", UploadID: 9007199254740993, MediaType: content.MediaType, Size: int64(len(content.Bytes))}, nil
 }
 
 // Confirms result delivery finishes before a successful upload's exit acknowledgement.

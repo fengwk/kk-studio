@@ -2,12 +2,14 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
@@ -54,12 +56,14 @@ final class ShellJobDelivery {
             thread.id(),
             thread.nextCommandSequence(),
             payload,
-            job.id(),
+            CommandKeyKind.JOB_RESULT.forInvocation(job.id()),
             ThreadCommandPayloadJsonCodec.requestHash(payload),
             null,
             null,
             null,
-            now);
+            now,
+            null,
+            CommandKeyKind.JOB_RESULT);
     tx.commands().insert(List.of(command));
     tx.shellJobs().update(job.delivered(command.sequence(), now));
     ThreadLifecycleCoordinator.settleNotifications(tx, thread, List.of(command), now);
@@ -106,7 +110,8 @@ final class ShellJobDelivery {
         null,
         tail(report),
         job.status() == ShellJobStatus.SUCCEEDED ? null : tail(error),
-        job.cancelReason());
+        job.cancelReason(),
+        JobSource.KK);
   }
 
   /** 退出说明与完整输出位置都在末尾，因此超长时保留尾部。 */

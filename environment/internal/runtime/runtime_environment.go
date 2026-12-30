@@ -9,7 +9,7 @@ import (
 )
 
 func (r *Runtime) handleSettings(e *protocol.Envelope) error {
-	if e.EnvironmentId == nil || *e.EnvironmentId == "" || *e.EnvironmentId != r.options.EnvironmentID {
+	if e.EnvironmentId == nil || *e.EnvironmentId <= 0 || *e.EnvironmentId != r.options.EnvironmentID {
 		return errors.New("settings environmentId is missing or does not match")
 	}
 	settings, ok := e.Payload.(*protocol.Envelope_Settings)

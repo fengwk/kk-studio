@@ -36,17 +36,17 @@ type LocalRuntimeHost interface {
 	// Context bounds native admission, not the lifetime of an admitted turn.
 	// After reservation, launch failures are observable in the returned Turn.
 	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
-	Abort(ctx context.Context, nativeExecutionID string) (ControlResult, error)
-	Answer(ctx context.Context, nativeExecutionID, requestID string, answer QuestionAnswer) (ControlResult, error)
-	Steer(ctx context.Context, nativeExecutionID, requestID, input string) (ControlResult, error)
-	StopJob(ctx context.Context, nativeExecutionID, jobID string) (ControlResult, error)
-	Approve(ctx context.Context, nativeExecutionID, approvalID, decision, reason string) (ControlResult, error)
+	Abort(ctx context.Context, runID int64) (ControlResult, error)
+	Answer(ctx context.Context, runID int64, requestID string, answer QuestionAnswer) (ControlResult, error)
+	Steer(ctx context.Context, runID int64, requestID, input string) (ControlResult, error)
+	StopJob(ctx context.Context, runID int64, jobID string) (ControlResult, error)
+	Approve(ctx context.Context, runID int64, approvalID, decision, reason string) (ControlResult, error)
 	// Compact starts an isolated, idle operation against an existing native session.
 	Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 }
 
 type Plan struct {
-	RunID              string   `json:"-"`
+	RunID              int64    `json:"runId,string"`
 	Runtime            string   `json:"runtime"`
 	Cwd                string   `json:"cwd"`
 	Input              string   `json:"input,omitempty"`
@@ -93,7 +93,7 @@ type host struct {
 	cliDir    string
 	loginPath func() string
 	mu        sync.Mutex
-	turns     map[string]*Turn
+	turns     map[int64]*Turn
 }
 
 // New uses the Daemon's process supervisor; its owner is responsible for closing it.
@@ -106,7 +106,7 @@ func New(processes native.Supervisor, node, bundle, cliDir string, loginPath fun
 	if loginPath == nil {
 		return nil, errors.New("local host requires a login PATH source")
 	}
-	return &host{processes: processes, node: node, bundle: bundle, cliDir: cliDir, loginPath: loginPath, turns: make(map[string]*Turn)}, nil
+	return &host{processes: processes, node: node, bundle: bundle, cliDir: cliDir, loginPath: loginPath, turns: make(map[int64]*Turn)}, nil
 }
 
 func (h *host) spec(args ...string) native.ProcessSpec {
@@ -266,7 +266,7 @@ func (h *host) Compact(ctx context.Context, plan Plan, observe func(Event)) (*Tu
 }
 
 func (h *host) start(ctx context.Context, operation string, plan Plan, observe func(Event)) (*Turn, error) {
-	if plan.RunID == "" {
+	if plan.RunID <= 0 {
 		return nil, errors.New("turn ID is required")
 	}
 	body, err := json.Marshal(plan)
@@ -321,27 +321,27 @@ func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerp
 	return turn, true, nil
 }
 
-func (h *host) Abort(ctx context.Context, nativeExecutionID string) (ControlResult, error) {
-	return h.control(ctx, nativeExecutionID, command{Type: "abort"})
+func (h *host) Abort(ctx context.Context, runID int64) (ControlResult, error) {
+	return h.control(ctx, runID, command{Type: "abort"})
 }
 
-func (h *host) Answer(ctx context.Context, nativeExecutionID, requestID string, answer QuestionAnswer) (ControlResult, error) {
+func (h *host) Answer(ctx context.Context, runID int64, requestID string, answer QuestionAnswer) (ControlResult, error) {
 	if requestID == "" || (answer.Kind != "answered" && answer.Kind != "declined") {
 		return ControlResult{}, errors.New("invalid question answer")
 	}
-	return h.control(ctx, nativeExecutionID, command{Type: "answer", RequestID: requestID, Answer: &answer})
+	return h.control(ctx, runID, command{Type: "answer", RequestID: requestID, Answer: &answer})
 }
 
-func (h *host) Steer(ctx context.Context, nativeExecutionID, requestID, input string) (ControlResult, error) {
+func (h *host) Steer(ctx context.Context, runID int64, requestID, input string) (ControlResult, error) {
 	if input == "" {
 		return ControlResult{}, errors.New("steer input is required")
 	}
-	return h.control(ctx, nativeExecutionID, command{Type: "steer", RequestID: requestID, Input: input})
+	return h.control(ctx, runID, command{Type: "steer", RequestID: requestID, Input: input})
 }
 
-func (h *host) control(ctx context.Context, nativeExecutionID string, cmd command) (ControlResult, error) {
+func (h *host) control(ctx context.Context, runID int64, cmd command) (ControlResult, error) {
 	h.mu.Lock()
-	turn := h.turns[nativeExecutionID]
+	turn := h.turns[runID]
 	h.mu.Unlock()
 	if turn == nil {
 		return ControlResult{}, fmt.Errorf("unknown local turn: %w", ErrNotActive)
@@ -349,10 +349,10 @@ func (h *host) control(ctx context.Context, nativeExecutionID string, cmd comman
 	return turn.control(ctx, cmd)
 }
 
-func (h *host) StopJob(ctx context.Context, nativeExecutionID, jobID string) (ControlResult, error) {
-	return h.control(ctx, nativeExecutionID, command{Type: "stop_job", JobID: jobID})
+func (h *host) StopJob(ctx context.Context, runID int64, jobID string) (ControlResult, error) {
+	return h.control(ctx, runID, command{Type: "stop_job", JobID: jobID})
 }
 
-func (h *host) Approve(ctx context.Context, nativeExecutionID, approvalID, decision, reason string) (ControlResult, error) {
-	return h.control(ctx, nativeExecutionID, command{Type: "approve", RequestID: approvalID, Decision: decision, Reason: reason})
+func (h *host) Approve(ctx context.Context, runID int64, approvalID, decision, reason string) (ControlResult, error) {
+	return h.control(ctx, runID, command{Type: "approve", RequestID: approvalID, Decision: decision, Reason: reason})
 }

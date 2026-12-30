@@ -18,6 +18,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenanceWakeup;
@@ -56,7 +57,6 @@ import java.util.Collection;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -98,6 +98,7 @@ public class StorageUploadService {
   private final ObjectProvider<StorageMaintenanceWakeup> maintenanceWakeups;
   private final SystemSettingsSnapshot settingsSnapshot;
   private final Clock clock;
+  private final IdGenerator ids;
   private final TransactionTemplate transactionTemplate;
   private final TransactionTemplate mandatoryTransactionTemplate;
   private final StorageUploadExpiryService expiryService;
@@ -119,7 +120,9 @@ public class StorageUploadService {
       SystemSettingsSnapshot settingsSnapshot,
       StorageMaintenanceProperties maintenanceProperties,
       Clock clock,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      IdGenerator ids) {
+    this.ids = Objects.requireNonNull(ids, "ids");
     this.uploadRepository = Objects.requireNonNull(uploadRepository, "uploadRepository");
     this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
@@ -169,7 +172,8 @@ public class StorageUploadService {
             clock,
             transactionTemplate,
             this::generatePreviewBestEffort,
-            this::requestFailedStageCleanup);
+            this::requestFailedStageCleanup,
+            ids);
   }
 
   /**
@@ -184,7 +188,7 @@ public class StorageUploadService {
   }
 
   /** 预约用户上传：图片必须携带客户端缩放后的 MIME 与像素事实。 */
-  public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, UUID userId) {
+  public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, Long userId) {
     return reservation.reserve(request, userId);
   }
 
@@ -194,7 +198,7 @@ public class StorageUploadService {
   }
 
   /** 仅接受 Daemon 传输流程已由服务端为本次传输签发的暂存上传 ID；重签不创建行，也不延长有效期。 */
-  public StorageUploadDTO renewStaged(UUID uploadId) {
+  public StorageUploadDTO renewStaged(Long uploadId) {
     try (StorageUploadOperationLock.Handle ignored = operationLock.acquire(uploadId)) {
       long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
       StorageUpload upload = requireAvailableUpload(uploadId, uploadTtl);
@@ -207,11 +211,11 @@ public class StorageUploadService {
   }
 
   /** 完成上传：校验直传对象并绑定 blob，返回 READY。 */
-  public StorageUploadReadyDTO complete(UUID uploadId) {
+  public StorageUploadReadyDTO complete(Long uploadId) {
     return complete(uploadId, null);
   }
 
-  public StorageUploadReadyDTO complete(UUID uploadId, UUID userId) {
+  public StorageUploadReadyDTO complete(Long uploadId, Long userId) {
     Objects.requireNonNull(uploadId, "uploadId must not be null");
     // 一次操作读取同一份 TTL 快照，complete 全程用它判定过期与绑定阈值。
     long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
@@ -222,11 +226,11 @@ public class StorageUploadService {
     }
   }
 
-  private StorageUploadReadyDTO completeLocked(UUID uploadId, long uploadTtl) {
+  private StorageUploadReadyDTO completeLocked(Long uploadId, long uploadTtl) {
     return completeLocked(uploadId, uploadTtl, null);
   }
 
-  private StorageUploadReadyDTO completeLocked(UUID uploadId, long uploadTtl, UUID userId) {
+  private StorageUploadReadyDTO completeLocked(Long uploadId, long uploadTtl, Long userId) {
     // 在读取上传行之前冻结整次写窗口硬截止：即使持有锁的会话在写对象途中意外断开、后台立刻回收该行，
     // 在途 S3 校验/探测/复制也必然在 uploadOperationBudget 内中止。
     ReadDeadline opDeadline = ReadDeadline.after(uploadOperationBudget);
@@ -246,7 +250,7 @@ public class StorageUploadService {
     S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey, opDeadline);
     verifyObject(head, upload);
     StorageMediaFacts facts = mediaProbe.probe(tempKey, head, opDeadline);
-    UUID blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
+    Long blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
     return toReadyDTO(upload, blobId, expiresAt(upload.getCreatedAt(), uploadTtl));
   }
 
@@ -326,8 +330,8 @@ public class StorageUploadService {
 
   private StagedUpload stageSpooled(
       String filename, String mediaType, Path content, FileFacts fileFacts, long uploadTtl) {
-    UUID uploadId = UUID.randomUUID();
-    UUID candidateBlobId = UUID.randomUUID();
+    Long uploadId = ids.nextId();
+    Long candidateBlobId = ids.nextId();
     Instant createdAt = clock.instant();
     StorageUpload upload =
         newUpload(
@@ -372,7 +376,7 @@ public class StorageUploadService {
         S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey, opDeadline);
         verifyObject(head, upload);
         StorageMediaFacts facts = mediaProbe.probe(tempKey, head, opDeadline);
-        UUID blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
+        Long blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
         StorageBlob blob = blobManager.getBlob(blobId);
         if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
           throw new IllegalStateException("staged upload resolved to a missing blob");
@@ -392,7 +396,7 @@ public class StorageUploadService {
    * <p>READY 已在本方法内的短事务提交，因此之后的删除失败只能记录日志并留给过期/清理路径：{@code candidate_blob_id} 与临时键是后台按行事实
    * 回收的证据，删除成功与否都不改变 READY 结果。
    */
-  private UUID materializeAndBind(
+  private Long materializeAndBind(
       StorageUpload upload, StorageMediaFacts facts, long uploadTtl, ReadDeadline opDeadline) {
     verifyProbedImage(
         upload.getDeclaredMediaType(),
@@ -405,7 +409,7 @@ public class StorageUploadService {
     // 先物化候选 blob 的最终对象，再让 DB 引用它：DB 绝不引用缺失的最终对象。
     s3StorageService.copyObject(
         tempKey, StorageObjectKeys.blobOriginal(upload.getCandidateBlobId()), opDeadline);
-    UUID blobId =
+    Long blobId =
         transactionTemplate.execute(status -> resolveBlobAndBindUpload(upload, facts, uploadTtl));
     if (!blobId.equals(upload.getCandidateBlobId())) {
       // 去重落败：未使用的候选对象尽力清理（预览先于原始）；READY 上传行（candidate_blob_id）
@@ -423,7 +427,7 @@ public class StorageUploadService {
    * <p>整体硬截止在读取 {@code storage_blob} 状态之前冻结：只要本次调用观测到 {@code ACTIVE}，其开始时刻必然早于该 blob 转入 {@code
    * DELETING} 的时刻，因此预览写入必在 {@code DELETING} 之后 {@code operationTimeout} 内结束。
    */
-  private void generatePreviewBestEffort(UUID blobId) {
+  private void generatePreviewBestEffort(Long blobId) {
     try {
       ReadDeadline previewDeadline = ReadDeadline.after(mediaProperties.getOperationTimeout());
       StorageBlob blob = blobManager.getBlob(blobId);
@@ -447,7 +451,7 @@ public class StorageUploadService {
    *
    * @throws DomainException 上传不存在
    */
-  public void delete(UUID uploadId) {
+  public void delete(Long uploadId) {
     Objects.requireNonNull(uploadId, "uploadId must not be null");
     if (TransactionSynchronizationManager.isActualTransactionActive()) {
       requestCleanupInCurrentTransaction(uploadId);
@@ -470,7 +474,7 @@ public class StorageUploadService {
    * @throws DomainException {@link DomainErrorCode#CONFLICT} reason {@code
    *     STORAGE_VERIFICATION}：上传仍为 PENDING、已过期、 已请求 cleanup 或已被 claim
    */
-  public ReadyUpload lockReady(UUID uploadId) {
+  public ReadyUpload lockReady(Long uploadId) {
     return lockReady(uploadId, null);
   }
 
@@ -479,7 +483,7 @@ public class StorageUploadService {
    *
    * <p>同一事务消费多个上传时，在逐条处理前以全部上传调用一次。
    */
-  public Set<UUID> lockUploads(Collection<UUID> uploadIds) {
+  public Set<Long> lockUploads(Collection<Long> uploadIds) {
     Objects.requireNonNull(uploadIds, "uploadIds must not be null");
     if (uploadIds.isEmpty()) {
       return Set.of();
@@ -493,8 +497,8 @@ public class StorageUploadService {
   }
 
   /** 事务内先锁定全部上传行，再锁定它们绑定的全部 Blob 行，两段各自按 ID 升序。 */
-  public void lockUploadsAndBlobs(Collection<UUID> uploadIds) {
-    Set<UUID> blobIds = lockUploads(uploadIds);
+  public void lockUploadsAndBlobs(Collection<Long> uploadIds) {
+    Set<Long> blobIds = lockUploads(uploadIds);
     if (!blobIds.isEmpty()) {
       blobManager.lockBlobs(blobIds);
     }
@@ -503,7 +507,7 @@ public class StorageUploadService {
   /**
    * Locks a ready upload owned by {@code userId}; null selects trusted ownerless staging uploads.
    */
-  public ReadyUpload lockReady(UUID uploadId, UUID userId) {
+  public ReadyUpload lockReady(Long uploadId, Long userId) {
     Objects.requireNonNull(uploadId, "uploadId must not be null");
     long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
     return mandatoryTransactionTemplate.execute(
@@ -544,7 +548,7 @@ public class StorageUploadService {
   }
 
   /** 在上传行锁保护的事务内消解或创建去重 Blob，并与当前上传记录安全绑定。 */
-  private UUID resolveBlobAndBindUpload(
+  private Long resolveBlobAndBindUpload(
       StorageUpload upload, StorageMediaFacts facts, long uploadTtl) {
     // 先在绑定事务内锁定上传行：同一上传的并发 complete 在行锁上串行，保证 retain/insert 只发生在
     // 最终成功绑定的一方，杜绝对已有 ACTIVE blob 的重复计数。
@@ -559,7 +563,7 @@ public class StorageUploadService {
       return locked.getBlobId();
     }
     // 唯一索引冲突与 retain 在一条语句内完成；与最后一次 release 在 blob 行上串行化。
-    UUID blobId = blobRepository.retainOrInsertActive(newCandidateBlob(upload, facts));
+    Long blobId = blobRepository.retainOrInsertActive(newCandidateBlob(upload, facts));
     if (!blobId.equals(upload.getCandidateBlobId())
         && upload.getDeclaredMediaType().startsWith("image/")) {
       // 另一个上传可能在预约后建成 Blob；校验实际复用的事实，失败时回滚本次 retain。
@@ -604,19 +608,19 @@ public class StorageUploadService {
     }
   }
 
-  public void delete(UUID uploadId, UUID userId) {
+  public void delete(Long uploadId, Long userId) {
     StorageUpload upload = uploadRepository.getById(uploadId);
     requireOwner(upload, userId);
     delete(uploadId);
   }
 
-  private static void requireOwner(StorageUpload upload, UUID userId) {
+  private static void requireOwner(StorageUpload upload, Long userId) {
     if (upload == null || !Objects.equals(userId, upload.getOwnerUserId())) {
       throw DomainException.notFound("upload", "unknown upload");
     }
   }
 
-  private void requestCleanupInCurrentTransaction(UUID uploadId) {
+  private void requestCleanupInCurrentTransaction(Long uploadId) {
     StorageUpload locked = uploadRepository.getByIdForUpdate(uploadId);
     if (locked == null) {
       throw DomainException.notFound("upload", "unknown upload: " + uploadId);
@@ -637,7 +641,7 @@ public class StorageUploadService {
     registerMaintenanceWakeup();
   }
 
-  private StorageUpload requireAvailableUpload(UUID uploadId, long uploadTtl) {
+  private StorageUpload requireAvailableUpload(Long uploadId, long uploadTtl) {
     StorageUpload upload = uploadRepository.getById(uploadId);
     if (upload == null) {
       throw DomainException.notFound("upload", "unknown upload: " + uploadId);
@@ -678,7 +682,7 @@ public class StorageUploadService {
         });
   }
 
-  private void ensureBlobOriginal(UUID blobId, UUID uploadId, ReadDeadline opDeadline) {
+  private void ensureBlobOriginal(Long blobId, Long uploadId, ReadDeadline opDeadline) {
     String originalKey = StorageObjectKeys.blobOriginal(blobId);
     if (s3StorageService.exists(originalKey, opDeadline)) {
       return;
@@ -693,7 +697,7 @@ public class StorageUploadService {
   }
 
   private S3ObjectMetadata headObjectWithChecksumOrFail(
-      UUID uploadId, String tempKey, ReadDeadline opDeadline) {
+      Long uploadId, String tempKey, ReadDeadline opDeadline) {
     try {
       return s3StorageService.headObjectWithChecksum(tempKey, opDeadline);
     } catch (NoSuchKeyException e) {
@@ -718,9 +722,9 @@ public class StorageUploadService {
 
   /** 组装一条待登记的上传行；图片尺寸缺省时保持四列为 null。 */
   static StorageUpload newUpload(
-      UUID uploadId,
-      UUID candidateBlobId,
-      UUID blobId,
+      Long uploadId,
+      Long candidateBlobId,
+      Long blobId,
       String filename,
       String mediaType,
       long sizeBytes,
@@ -777,7 +781,7 @@ public class StorageUploadService {
         upload.getStoredHeight());
   }
 
-  static StorageUploadReadyDTO toReadyDTO(StorageUpload upload, UUID blobId, Instant expiresAt) {
+  static StorageUploadReadyDTO toReadyDTO(StorageUpload upload, Long blobId, Instant expiresAt) {
     return new StorageUploadReadyDTO(
         upload.getId().toString(),
         blobId.toString(),
@@ -790,8 +794,8 @@ public class StorageUploadService {
 
   /** 服务端 staging 完成后的权威事实；媒体类型来自探针，不信任调用方声明。 */
   public record StagedUpload(
-      UUID uploadId,
-      UUID blobId,
+      Long uploadId,
+      Long blobId,
       String filename,
       String mediaType,
       long sizeBytes,
@@ -799,14 +803,14 @@ public class StorageUploadService {
 
   /** READY 上传的权威消费事实。 */
   public record ReadyUpload(
-      UUID blobId,
+      Long blobId,
       String filename,
       Integer originalWidth,
       Integer originalHeight,
       Integer storedWidth,
       Integer storedHeight) {
 
-    public ReadyUpload(UUID blobId, String filename) {
+    public ReadyUpload(Long blobId, String filename) {
       this(blobId, filename, null, null, null, null);
     }
   }

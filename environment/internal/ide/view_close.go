@@ -25,20 +25,23 @@ func (s *Service) closeView(ctx context.Context, command *protocol.IdeCommand) (
 	}
 	s.mu.Lock()
 	state, cleanupFailed := view.state, view.cleanupFailed
-	directoryPersistenceFailed := view.directoryPersistenceFailed
 	epoch := view.bindingEpoch
 	s.mu.Unlock()
 	if state == viewClosing {
 		if !cleanupFailed {
 			return nil, NewError("view is closing", "BUSY")
 		}
-		if directoryPersistenceFailed {
+		if !view.closeAuthorized && !view.recoveryConfirmed {
 			if !command.GetDiscard() {
-				return nil, NewError("directory state could not be persisted; confirm force close to continue", "CONTROL_UNAVAILABLE")
+				return nil, NewError("window state could not be confirmed; confirm force close to continue", "CONTROL_UNAVAILABLE")
 			}
-			s.snapshotForClose(ctx, view)
+			return s.performClose(ctx, view, ManagedViewCloseDiscard, true)
 		}
-		return s.performClose(ctx, view, ManagedViewCloseDiscard)
+		mode := ManagedViewCloseDiscard
+		if view.recoveryConfirmed {
+			mode = ManagedViewCloseExpired
+		}
+		return s.performClose(ctx, view, mode, false)
 	}
 	mode := ManagedViewCloseNormal
 	if command.GetDiscard() {
@@ -57,7 +60,7 @@ func (s *Service) closeView(ctx context.Context, command *protocol.IdeCommand) (
 			s.deferUnknownOutcome(view)
 			return nil, NewError("IDE control channel is unavailable; confirm force close to continue", "CONTROL_UNAVAILABLE")
 		}
-		result, err := s.requestNativeClose(ctx, view, epoch, false)
+		result, err := s.requestNativeClose(ctx, view, epoch)
 		if err != nil || result == nil {
 			return nil, err
 		}
@@ -72,37 +75,31 @@ func (s *Service) closeView(ctx context.Context, command *protocol.IdeCommand) (
 			}
 			return nil, NewError(result.MessageOr("IDE close outcome is unknown"), code)
 		}
-		if !s.isCurrent(view) {
-			return nil, NewError("view binding changed", "VIEW_GONE")
-		}
-		forceAllowed := false
-		if err := s.enterClosing(view, &forceAllowed); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := s.enterClosing(view, nil); err != nil {
-			return nil, err
-		}
-		s.snapshotForClose(ctx, view)
 	}
-	return s.performClose(ctx, view, mode)
+	force := mode == ManagedViewCloseDiscard
+	if err := s.enterClosing(view, !force); err != nil {
+		return nil, err
+	}
+	return s.performClose(ctx, view, mode, force)
 }
+
+const forceCloseSnapshotTimeout = 250 * time.Millisecond
 
 var errNativeCloseLeaseExpired = errors.New("IDE lease expired while waiting for native close")
 var errIDEAccessRevoked = errors.New("IDE binding access was revoked")
 
 // requestNativeClose asks the connected window to close while holding its view key lock.
-func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoch int64, discard bool) (*BridgeResult, error) {
+func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoch int64) (*BridgeResult, error) {
 	closeCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s.mu.Lock()
 	// A due expiry may already be queued on the view key lock. Do not start an
 	// unbounded wait that its callback could no longer interrupt.
-	if s.views[view.viewID] != view || view.bindingEpoch != epoch || view.bindingAccessFenced() || !discard && !view.acceptsBindingAccess(epoch) {
+	if s.views[view.viewID] != view || view.bindingEpoch != epoch || !view.acceptsBindingAccess(epoch) {
 		s.mu.Unlock()
 		return nil, NewError("IDE binding is no longer active", "STALE_BINDING")
 	}
-	if !discard && !s.scheduler.Now().Before(view.expiresAt) {
+	if !s.scheduler.Now().Before(view.expiresAt) {
 		s.mu.Unlock()
 		return nil, NewError("IDE view lease expired", "BUSY")
 	}
@@ -110,7 +107,7 @@ func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoc
 	s.mu.Unlock()
 	stop := context.AfterFunc(s.lifetime, func() { cancel(nil) })
 	defer stop()
-	result, requestErr := s.bridge.Request(closeCtx, view.viewID, BridgeCommand{Op: "closeView", Discard: discard}, BridgeRequestOptions{ExpectedEpoch: epoch})
+	result, requestErr := s.bridge.Request(closeCtx, view.viewID, BridgeCommand{Op: "closeView"}, BridgeRequestOptions{ExpectedEpoch: epoch})
 	s.mu.Lock()
 	view.nativeCloseCancel = nil
 	fenced := view.bindingAccessFenced()
@@ -126,9 +123,6 @@ func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoc
 		// The host may still finish its dialog. Leave the due timer in charge of
 		// recovery, rather than treating the interrupted wait as a new lease.
 		return nil, NewError("IDE close outcome is unknown", "OUTCOME_UNKNOWN")
-	}
-	if discard {
-		return &result, requestErr
 	}
 	if requestErr == nil && result.Code == "CANCELLED" {
 		return &result, nil
@@ -157,48 +151,36 @@ func (s *Service) deferUnknownOutcome(view *viewRecord) {
 }
 
 // enterClosing commits the revision and marks the view closing in one critical section.
-// forceAllowed is only assigned when supplied, matching the two close modes' distinct intent.
-func (s *Service) enterClosing(view *viewRecord, forceAllowed *bool) error {
+func (s *Service) enterClosing(view *viewRecord, editorsSettled bool) error {
 	s.mu.Lock()
-	if view.bindingAccessFenced() {
+	if s.views[view.viewID] != view || !view.acceptsBindingAccess(view.bindingEpoch) {
 		s.mu.Unlock()
 		return NewError("IDE binding is no longer active", "STALE_BINDING")
-	}
-	if forceAllowed != nil {
-		view.forceAllowed = *forceAllowed
 	}
 	_, err := s.commitRevisionLocked()
 	if err == nil {
 		view.state = viewClosing
+		view.closeAuthorized = editorsSettled
 		view.releaseDeferred = false
+		s.clearExpiryLocked(view)
 	}
-	s.clearExpiryLocked(view)
 	s.mu.Unlock()
 	return err
 }
 
-func (s *Service) performClose(ctx context.Context, view *viewRecord, mode ManagedViewCloseMode) (*protocol.IdeResult, error) {
+func (s *Service) performClose(ctx context.Context, view *viewRecord, mode ManagedViewCloseMode, backup bool) (*protocol.IdeResult, error) {
 	if err := s.waitViewStreams(ctx, view); err != nil {
 		return nil, s.cleanupFailed(view, err)
+	}
+	if backup {
+		s.snapshotForClose(ctx, view)
+		view.closeAuthorized = true
 	}
 	return s.finishClose(ctx, view, mode)
 }
 
 func (s *Service) finishClose(ctx context.Context, view *viewRecord, mode ManagedViewCloseMode) (*protocol.IdeResult, error) {
 	epoch := view.bindingEpoch
-	if mode == ManagedViewCloseDiscard && s.bridge.IsConnected(view.viewID, epoch) {
-		result, err := s.requestNativeClose(ctx, view, epoch, true)
-		if result == nil {
-			return nil, err
-		}
-		if err != nil || !result.OK {
-			message := "ide window did not confirm close"
-			if result.Message != "" {
-				message = result.Message
-			}
-			return nil, s.cleanupFailed(view, NewError(message, "CLEANUP_FAILED"))
-		}
-	}
 	if !s.isCurrent(view) {
 		return nil, NewError("view binding changed", "VIEW_GONE")
 	}
@@ -213,12 +195,15 @@ func (s *Service) finishClose(ctx context.Context, view *viewRecord, mode Manage
 	if mode == ManagedViewCloseNormal {
 		serverMode = ManagedViewCloseDiscard
 	}
-	result, err := s.manager.CloseView(ctx, view.viewID, epoch, serverMode)
-	if err != nil {
-		return nil, s.cleanupFailed(view, err)
-	}
-	if result == nil || !result.Cleanup.Complete || result.State != ManagedViewClosed {
-		return nil, s.cleanupFailed(view, NewError("managed view resources did not report exit", "CLEANUP_FAILED"))
+	if !view.nativeClosed {
+		result, err := s.manager.CloseView(ctx, view.viewID, epoch, serverMode)
+		if err != nil {
+			return nil, s.cleanupFailed(view, err)
+		}
+		if result == nil || result.ViewID != view.viewID || !result.Cleanup.Complete || result.State != ManagedViewClosed {
+			return nil, s.cleanupFailed(view, NewError("managed view resources did not report exit", "CLEANUP_FAILED"))
+		}
+		view.nativeClosed = true
 	}
 	s.clearExpiry(view)
 	s.bridge.Revoke(view.viewID, epoch)
@@ -227,6 +212,7 @@ func (s *Service) finishClose(ctx context.Context, view *viewRecord, mode Manage
 		return nil, s.cleanupFailed(view, NewError("managed workspace could not be removed", "CLEANUP_FAILED"))
 	}
 	s.mu.Lock()
+	var err error
 	if s.views[view.viewID] == view && view.bindingEpoch == epoch {
 		_, err = s.commitRevisionLocked()
 		if err == nil {
@@ -263,7 +249,13 @@ func (s *Service) snapshotRecovery(ctx context.Context, view *viewRecord, requir
 	if limit > 4<<20 {
 		limit = 4 << 20
 	}
-	signal, cancel := context.WithTimeout(ctx, closeOperationTimeout)
+	budget := closeOperationTimeout
+	if !requireComplete {
+		// A force close can salvage responsive drafts but must not spend the
+		// cleanup budget waiting for a broken extension host.
+		budget = forceCloseSnapshotTimeout
+	}
+	signal, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	result, err := s.bridge.Request(signal, view.viewID, BridgeCommand{Op: "snapshot", MaxBytes: limit}, BridgeRequestOptions{ExpectedEpoch: view.bindingEpoch})
 	if err != nil {
