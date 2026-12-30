@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
@@ -1095,6 +1096,56 @@ class PostgresqlLocalTurnStorageTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void launchAtHeadReachesAuthorizationButAnOffPathRunStaysInactive(boolean launchAtHead) {
+    var store = resetStore();
+    var env = EnvironmentId.of(nextFixtureId());
+    LocalTurnStoreTestSupport.seedEnvironment(env.value());
+    Long runId = nextFixtureId();
+    var seed = seedLocalLaunch(store, env, runId);
+    if (!launchAtHead) {
+      store.transaction(
+          tx -> {
+            tx.threads().lockTree(seed.threadId());
+            var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+            var priorHead = tx.entries().find(seed.start()).orElseThrow().parentEntryId();
+            tx.threads().update(thread.advanceHead(priorHead, tx.now()));
+            return null;
+          });
+    }
+    var fullPathReads = new AtomicInteger();
+    var source =
+        PostgresqlEntryPathCteCounter.countingDataSource(
+            PostgresqlHarnessStoreFixture.dataSource(), fullPathReads);
+    var countedStore = createStore(source);
+    // Exercise the real actor-mismatch guard, before it could use any placement dependencies.
+    var service =
+        new LocalInteractionService(
+            runtime(countedStore, UUID.randomUUID()),
+            countedStore,
+            mock(HarnessTurnAuthorization.class, CALLS_REAL_METHODS),
+            new DataSourceTransactionManager(source));
+    var otherActor = new StudioPrincipal(nextFixtureId(), StudioRole.USER);
+    var error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                service.decide(
+                    otherActor,
+                    seed.threadId(),
+                    runId,
+                    "fixture-approval",
+                    UUID.randomUUID(),
+                    true,
+                    null));
+    assertEquals(launchAtHead ? DomainErrorCode.NOT_FOUND : DomainErrorCode.CONFLICT, error.code());
+    if (!launchAtHead) {
+      assertEquals("LOCAL_APPROVAL_NOT_ACTIVE", error.reason());
+    }
+    assertEquals(0, fullPathReads.get(), "a rejected decision must not load the full history");
+  }
+
   @Test
   void nativeQuestionProjectionAndReceiptsFollowAnswerDeliveryUnderTheExecutionTreeLock()
       throws Exception {
@@ -1149,12 +1200,15 @@ class PostgresqlLocalTurnStorageTest {
         pending
             .questions(fixture.actor(), null, question.createdAt(), question.interactionId(), 1)
             .isEmpty());
+    var fullPathReads = new AtomicInteger();
+    var countedSource = PostgresqlEntryPathCteCounter.countingDataSource(source, fullPathReads);
+    var countedStore = createStore(countedSource);
     var answerService =
         new LocalInteractionService(
-            runtime(store, node),
-            store,
+            runtime(countedStore, node),
+            countedStore,
             mock(HarnessTurnAuthorization.class),
-            new DataSourceTransactionManager(source));
+            new DataSourceTransactionManager(countedSource));
     UUID requestId = UUID.randomUUID();
     var response =
         HarnessJson.STRICT_DECIMAL.readTree(
@@ -1213,6 +1267,7 @@ class PostgresqlLocalTurnStorageTest {
       var admission = answer.get(10, TimeUnit.SECONDS);
       assertEquals(Status.PENDING, admission.status());
       assertEquals(requestId.toString(), admission.requestId());
+      assertEquals(0, fullPathReads.get(), "answer admission must not load the full history");
     }
 
     var pendingQuestion = pending.questions(fixture.actor(), null, null, null, 1).getFirst();
