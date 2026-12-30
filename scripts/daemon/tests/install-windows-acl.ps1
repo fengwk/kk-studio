@@ -35,6 +35,28 @@ if ($RecoveryHostOnly) {
     return
 }
 
+if (-not $Archive) {
+    $probe = Join-Path $PSScriptRoot 'install-windows-completion.ps1'
+    foreach ($scenario in 'normal', 'release', 'management', 'delete-release') {
+        $result = Invoke-NativeProcess -Executable $recoveryHost -WorkingDirectory $Sandbox -Arguments @(
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe, $Installer, $scenario
+        )
+        $first = if ($scenario -eq 'delete-release') { 'delete:True' } else { 'record:succeeded:True' }
+        $expected = "$first,release,management,download"
+        $expectedCode = 1
+        if ($scenario -eq 'normal') {
+            $expected += ',SUCCESS'
+            $expectedCode = 0
+        }
+        if ($result.ExitCode -ne $expectedCode -or ($result.Stdout.Trim() -split '\r?\n' -join ',') -cne $expected) {
+            throw "Unexpected completion order or exit status: $scenario"
+        }
+        if (($expectedCode -eq 0) -ne [string]::IsNullOrWhiteSpace($result.Stderr) -or $result.Stderr.Contains('SUCCESS')) {
+            throw "Unexpected completion diagnostics: $scenario"
+        }
+    }
+}
+
 function Assert-Rejected([scriptblock] $Check, [string] $Description) {
     try { & $Check } catch [System.InvalidOperationException] { return }
     throw "Expected rejection: $Description"

@@ -2275,17 +2275,10 @@ function Complete-LockedSuccess {
         return 1
     }
     if ($script:CardDeleted -and $Code -eq 0) {
-        if ($null -ne $script:SuccessOutput) {
-            foreach ($line in $script:SuccessOutput) { Write-Host $line }
-        }
         return $Code
     }
     if (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {
         return 1
-    }
-    if ($null -ne $script:SuccessOutput) {
-        # 清理与固定记录都成功后，才输出成功文案（与 Unix 版同一顺序契约）。
-        foreach ($line in $script:SuccessOutput) { Write-Host $line }
     }
     return $Code
 }
@@ -2379,6 +2372,9 @@ function Invoke-Main {
     }
     if ($null -ne $failure) {
         throw [System.InvalidOperationException]::new($failure)
+    }
+    if ($code -eq 0 -and $null -ne $script:SuccessOutput) {
+        foreach ($line in $script:SuccessOutput) { Write-Host $line }
     }
     return $code
 }
