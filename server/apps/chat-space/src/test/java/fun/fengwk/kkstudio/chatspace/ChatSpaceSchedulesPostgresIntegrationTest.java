@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
+import static fun.fengwk.kkstudio.chatspace.ExecutionTestRequests.admitted;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -107,7 +108,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
@@ -121,6 +121,7 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
@@ -216,7 +217,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         HarnessTurnAuthorization.class,
         ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
-    context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(
@@ -338,23 +338,26 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
       var result =
           cli.scheduleList()
               .execute(
-                  execution(),
-                  initiallyAuthorized ? List.of() : List.of("--limit", "0"),
-                  "op",
-                  nextId(),
-                  null,
-                  () -> {
-                    if (first.getAndSet(false)) {
-                      assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
-                      assertEquals(
-                          TransactionDefinition.ISOLATION_REPEATABLE_READ,
-                          TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
-                      return initiallyAuthorized;
-                    }
-                    assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-                    assertFalse(checkedAfter.getAndSet(true));
-                    return !initiallyAuthorized;
-                  });
+                  new ExecutionRequest(
+                      execution(),
+                      nextId(),
+                      initiallyAuthorized ? List.of() : List.of("--limit", "0"),
+                      "op",
+                      null,
+                      () -> {
+                        if (first.getAndSet(false)) {
+                          assertTrue(
+                              TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                          assertEquals(
+                              TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                              TransactionSynchronizationManager
+                                  .getCurrentTransactionIsolationLevel());
+                          return initiallyAuthorized;
+                        }
+                        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+                        assertFalse(checkedAfter.getAndSet(true));
+                        return !initiallyAuthorized;
+                      }));
       assertTrue(checkedAfter.get());
       assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, result.getErrorCode());
       assertTrue(result.getResultJson().isEmpty());
@@ -385,15 +388,16 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             () ->
                 cli.scheduleModify()
                     .execute(
-                        execution(),
-                        args,
-                        "op",
-                        nextId(),
-                        null,
-                        () -> {
-                          assertTrue(first.getAndSet(false));
-                          return true;
-                        })));
+                        new ExecutionRequest(
+                            execution(),
+                            nextId(),
+                            args,
+                            "op",
+                            null,
+                            () -> {
+                              assertTrue(first.getAndSet(false));
+                              return true;
+                            }))));
     assertFalse(first.get());
     assertEquals(row, schedules.info(actor, space, row.id()));
   }
@@ -421,7 +425,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             "UTC",
             "--trigger",
             "{\"type\":\"ONCE\",\"localDate\":\"2099-01-01\",\"time\":\"12:00\"}");
-    var response = cli.scheduleCreate().execute(execution, create);
+    var response = cli.scheduleCreate().execute(admitted(execution, create));
     var row = schedules.list(actor, space).getFirst();
     String id = row.id().toString();
     var json = context.getBean(ObjectMapper.class);
@@ -432,59 +436,64 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(agent.toString(), created.path("agentId").stringValue());
     assertEquals(thread.toString(), created.path("target").path("threadId").stringValue());
     assertEquals(actor, row.ownerUserId());
-    assertEquals(response, cli.scheduleCreate().execute(execution, create));
+    assertEquals(response, cli.scheduleCreate().execute(admitted(execution, create)));
     assertEquals(List.of(row), schedules.list(actor, space));
-    assertEquals(response, cli.scheduleInfo().execute(execution, List.of(id)));
+    assertEquals(response, cli.scheduleInfo().execute(admitted(execution, List.of(id))));
     var other = create(once("2099-01-01"));
     var page =
         json.readTree(
-            cli.scheduleList().execute(execution, List.of("--limit", "1")).getResultJson());
+            cli.scheduleList()
+                .execute(admitted(execution, List.of("--limit", "1")))
+                .getResultJson());
     assertEquals(created, page.path("items").path(0));
     assertEquals(id, page.path("nextFrom").stringValue());
     var next =
-        json.readTree(cli.scheduleList().execute(execution, List.of("--from", id)).getResultJson());
+        json.readTree(
+            cli.scheduleList().execute(admitted(execution, List.of("--from", id))).getResultJson());
     assertEquals(other.id().toString(), next.path("items").path(0).path("id").stringValue());
     schedules.delete(actor, space, other.id(), other.version());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        cli.scheduleInfo().execute(execution, List.of("0" + id)).getErrorCode());
+        cli.scheduleInfo().execute(admitted(execution, List.of("0" + id))).getErrorCode());
     var change = List.of(id, "--expect-version", "1", "--title", "changed");
     var valid = new AtomicBoolean(true);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         cli.scheduleModify()
             .execute(
-                execution,
-                change,
-                "op",
-                nextId(),
-                null,
-                () -> {
-                  if (valid.getAndSet(false)) {
-                    return true;
-                  }
-                  // Source lookup requires a snapshot, even while the schedule write is pending.
-                  assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
-                  assertEquals(
-                      TransactionDefinition.ISOLATION_REPEATABLE_READ,
-                      TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
-                  assertEquals(row, schedules.info(actor, space, row.id()));
-                  return false;
-                })
+                new ExecutionRequest(
+                    execution,
+                    nextId(),
+                    change,
+                    "op",
+                    null,
+                    () -> {
+                      if (valid.getAndSet(false)) {
+                        return true;
+                      }
+                      // Source lookup requires a snapshot, even while the schedule write is
+                      // pending.
+                      assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                      assertEquals(
+                          TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                          TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+                      assertEquals(row, schedules.info(actor, space, row.id()));
+                      return false;
+                    }))
             .getErrorCode());
     assertEquals(row, schedules.info(actor, space, row.id()));
-    cli.scheduleModify().execute(execution, change);
+    cli.scheduleModify().execute(admitted(execution, change));
     assertEquals("changed", schedules.info(actor, space, row.id()).title());
     var stale =
         JsonValues.readTree(
             cli.scheduleRemove()
-                .execute(execution, List.of(id, "--expect-version", "1"))
+                .execute(admitted(execution, List.of(id, "--expect-version", "1")))
                 .getResultJson());
     assertEquals("VERSION_CONFLICT", stale.path("code").asString());
     assertEquals("NOT_STARTED", stale.path("outcome").asString());
-    cli.scheduleDisable().execute(execution, List.of(id, "--expect-version", "2"));
+    cli.scheduleDisable().execute(admitted(execution, List.of(id, "--expect-version", "2")));
     assertNull(workDue(row.id()));
-    cli.scheduleEnable().execute(execution, List.of(id, "--expect-version", "3"));
+    cli.scheduleEnable().execute(admitted(execution, List.of(id, "--expect-version", "3")));
     assertNotNull(workDue(row.id()));
     var member =
         new Execution(
@@ -500,11 +509,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var remove = List.of(id, "--expect-version", "4");
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        cli.scheduleRemove().execute(member, remove).getErrorCode());
-    cli.scheduleRemove().execute(execution, remove);
+        cli.scheduleRemove().execute(admitted(member, remove)).getErrorCode());
+    cli.scheduleRemove().execute(admitted(execution, remove));
     assertTrue(schedules.list(actor, space).isEmpty());
     var deleted =
-        JsonValues.readTree(cli.scheduleCreate().execute(execution, create).getResultJson());
+        JsonValues.readTree(
+            cli.scheduleCreate().execute(admitted(execution, create)).getResultJson());
     assertEquals("SCHEDULE_DELETED", deleted.path("code").asString());
     assertEquals("NOT_STARTED", deleted.path("outcome").asString());
   }

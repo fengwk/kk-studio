@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -14,9 +15,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.util.List;
 import java.util.Optional;
@@ -44,9 +50,34 @@ class DirectoryOperationsTest {
           null);
   private final DirectoryOperations operations =
       new DirectoryOperations(
-          new ExecutionTransactions(
-              manager, lookup, directory, sessions, mock(ChatSpaceSchedules.class)),
+          new ExecutionTransactions(manager, directory, sessions, mock(ChatSpaceSchedules.class)),
           json);
+  private final ExecutionOperations handler =
+      new ExecutionOperations(
+          lookup,
+          List.of(
+              operations.sessionMove(),
+              operations.groupMove(),
+              operations.trashList(),
+              operations.groupCreate(),
+              operations.groupRemove(),
+              operations.trashDelete()));
+  private final EnvironmentId source = EnvironmentId.of(execution.environment());
+
+  private ExecutionResult dispatch(String name, List<String> args) {
+    return handler.handle(
+        source,
+        "op",
+        ExecutionCall.newBuilder()
+            .setOperation(name)
+            .setExecution(
+                ExecutionIdentity.newBuilder()
+                    .setExecutionId(executionId)
+                    .setControlId(execution.controlId())
+                    .setCwd(execution.cwd()))
+            .addAllArgs(args)
+            .build());
+  }
 
   DirectoryOperationsTest() {
     when(manager.getTransaction(any())).thenReturn(status);
@@ -57,20 +88,16 @@ class DirectoryOperationsTest {
   void moveUsesExecutionIdentityAndExactDecimalIds() {
     Long anchor = ChatSpaceTestIds.nextId();
     var result =
-        operations
-            .sessionMove()
-            .execute(
-                execution,
-                executionId,
-                List.of(
-                    sessionId.toString(),
-                    "--after",
-                    anchor.toString(),
-                    "--expect-parent",
-                    "root",
-                    "--to",
-                    group.toString()),
-                "op");
+        dispatch(
+            "session.move",
+            List.of(
+                sessionId.toString(),
+                "--after",
+                anchor.toString(),
+                "--expect-parent",
+                "root",
+                "--to",
+                group.toString()));
     verify(directory)
         .moveSession(
             execution.actor(),
@@ -91,7 +118,7 @@ class DirectoryOperationsTest {
             List.of("1", "--to", "root", "--expect-parent", "root", "--to", "2"))) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          operations.groupMove().execute(execution, executionId, args, "op").getErrorCode());
+          dispatch("group.move", args).getErrorCode());
     }
     verifyNoInteractions(directory, sessions);
   }
@@ -100,12 +127,14 @@ class DirectoryOperationsTest {
   void missingExecutionPrecedesSyntaxAndRevokedSnapshotNeverReadsTrash() {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        operations.groupMove().execute(execution, List.of()).getErrorCode());
-    when(lookup.find(executionId)).thenReturn(Optional.empty());
+        handler
+            .handle(source, ExecutionCall.newBuilder().setOperation("group.move").build())
+            .getErrorCode());
+    verifyNoInteractions(lookup);
+    when(lookup.find(executionId)).thenReturn(Optional.of(execution)).thenReturn(Optional.empty());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        operations.trashList().execute(execution, executionId, List.of(), "op").getErrorCode());
-    verify(lookup).find(executionId);
+        ExecutionErrorCode.EXECUTION_FORBIDDEN, dispatch("trash.list", List.of()).getErrorCode());
+    verify(lookup, times(2)).find(executionId);
     verifyNoInteractions(directory, sessions);
   }
 
@@ -117,19 +146,19 @@ class DirectoryOperationsTest {
         failure,
         assertThrows(
             IllegalArgumentException.class,
-            () ->
-                operations
-                    .groupCreate()
-                    .execute(execution, executionId, List.of("--name", "group"), "op")));
+            () -> dispatch("group.create", List.of("--name", "group"))));
     verify(manager).rollback(status);
-    verify(lookup).find(executionId);
+    verify(lookup, times(2)).find(executionId);
   }
 
   @Test
   void lateRevocationRollsBackMutation() {
-    when(lookup.find(executionId)).thenReturn(Optional.of(execution)).thenReturn(Optional.empty());
-    var failed =
-        operations.groupRemove().execute(execution, executionId, List.of(group.toString()), "op");
+    when(lookup.find(executionId))
+        .thenReturn(Optional.of(execution))
+        .thenReturn(Optional.of(execution))
+        .thenReturn(Optional.empty());
+    var failed = dispatch("group.remove", List.of(group.toString()));
+    verify(lookup, times(3)).find(executionId);
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, failed.getErrorCode());
     verify(directory).deleteGroup(execution.actor(), execution.space(), group);
     assertTrue(status.isRollbackOnly());
@@ -139,10 +168,7 @@ class DirectoryOperationsTest {
   void noTokenOnlyInspectsAndCannotMintAConfirmation() {
     when(sessions.inspectDelete(execution.actor(), execution.space(), sessionId))
         .thenReturn(new ChatSpaceSessions.DeleteScope(List.of(), List.of()));
-    var reply =
-        operations
-            .trashDelete()
-            .execute(execution, executionId, List.of(sessionId.toString()), "op");
+    var reply = dispatch("trash.delete", List.of(sessionId.toString()));
     var node = json.readTree(reply.getResultJson());
     assertTrue(node.get("confirmationRequired").asBoolean());
     assertTrue(node.get("confirmation") == null);

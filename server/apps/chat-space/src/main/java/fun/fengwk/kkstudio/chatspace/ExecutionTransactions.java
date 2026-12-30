@@ -9,7 +9,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.util.List;
@@ -28,21 +27,18 @@ import java.util.function.Supplier;
 final class ExecutionTransactions {
   private final TransactionTemplate reads;
   private final TransactionTemplate writes;
-  private final ExecutionLookup executions;
   private final ChatSpaceDirectory directory;
   private final ChatSpaceSessions sessions;
   private final ChatSpaceSchedules schedules;
 
   ExecutionTransactions(
       PlatformTransactionManager manager,
-      ExecutionLookup executions,
       ChatSpaceDirectory directory,
       ChatSpaceSessions sessions,
       ChatSpaceSchedules schedules) {
     reads = snapshot(manager);
     writes = new TransactionTemplate(manager);
     writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-    this.executions = executions;
     this.directory = directory;
     this.sessions = sessions;
     this.schedules = schedules;
@@ -56,16 +52,11 @@ final class ExecutionTransactions {
     return snapshot;
   }
 
-  Optional<Directory> directory(Execution execution, @Nullable Long executionId) {
-    if (executionId == null
-        || executionId <= 0
-        || execution.space() == null
-        || execution.actor() == null) {
+  Optional<Directory> directory(Execution execution, BooleanSupplier authorized) {
+    if (execution.space() == null || execution.actor() == null) {
       return Optional.empty();
     }
-    return Optional.of(
-        new Directory(
-            execution, () -> executions.find(executionId).filter(execution::equals).isPresent()));
+    return Optional.of(new Directory(execution, authorized));
   }
 
   final class Directory {

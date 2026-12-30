@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.ExecutionTestRequests.admitted;
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -79,7 +80,7 @@ class ExecutionThreadStatusOperationTest {
               List.of(
                   new ThreadStatus(
                       thread, state, state == ThreadRuntimeStatus.WAITING ? null : active)));
-      var result = operation.execute(execution, List.of(ROOT.toString()));
+      var result = operation.execute(admitted(execution, List.of(ROOT.toString())));
 
       assertThat(result.hasResultJson()).isTrue();
       var node = JSON.readTree(result.getResultJson());
@@ -116,7 +117,7 @@ class ExecutionThreadStatusOperationTest {
     when(runtime.getThreadStatuses(List.of(ROOT)))
         .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null)));
 
-    var node = JSON.readTree(operation.execute(execution, List.of()).getResultJson());
+    var node = JSON.readTree(operation.execute(admitted(execution, List.of())).getResultJson());
 
     assertThat(node.path("threadId").asString()).isEqualTo(ROOT.toString());
     assertThat(node.path("status").asString()).isEqualTo("IDLE");
@@ -143,9 +144,9 @@ class ExecutionThreadStatusOperationTest {
     when(runtime.findThreadState(revoked))
         .thenReturn(Optional.of(thread(revoked, nextId(), null, ThreadKind.USER, nextId())));
     for (Long hidden : List.of(subId, foreign, revoked, nextId())) {
-      assertThat(operation.execute(execution, List.of(hidden.toString())).getErrorCode())
+      assertThat(operation.execute(admitted(execution, List.of(hidden.toString()))).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-      var response = history.execute(execution, List.of(hidden.toString()));
+      var response = history.execute(admitted(execution, List.of(hidden.toString())));
       assertThat(response.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       assertThat(response.hasResultJson()).isFalse();
     }
@@ -169,17 +170,17 @@ class ExecutionThreadStatusOperationTest {
     when(query.history(target, null, false, 20, 160))
         .thenReturn(new PublicThreadHistoryQuery.Rows(true, false, false, List.of()));
     var args = List.of(target.toString());
-    assertThat(operation.execute(execution, args).getErrorCode())
+    assertThat(operation.execute(admitted(execution, args)).getErrorCode())
         .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    assertThat(history.execute(execution, args).getErrorCode())
+    assertThat(history.execute(admitted(execution, args)).getErrorCode())
         .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     verify(runtime, never()).getThreadStatuses(any());
     verifyNoInteractions(query);
 
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
-    var status = JSON.readTree(operation.execute(execution, args).getResultJson());
+    var status = JSON.readTree(operation.execute(admitted(execution, args)).getResultJson());
     assertThat(status.path("threadId").asString()).isEqualTo(target.toString());
-    var page = JSON.readTree(history.execute(execution, args).getResultJson());
+    var page = JSON.readTree(history.execute(admitted(execution, args)).getResultJson());
     assertThat(page.path("items").isArray()).isTrue();
     assertThat(page.path("items").size()).isZero();
     assertThat(page.path("nextFrom").isNull()).isTrue();
@@ -197,7 +198,7 @@ class ExecutionThreadStatusOperationTest {
         .thenReturn(List.of())
         .thenReturn(List.of(new ThreadStatus(other, ThreadRuntimeStatus.IDLE, null)));
     for (var args : List.of(List.<String>of(), List.of(ROOT.toString()))) {
-      assertThat(operation.execute(execution, args).getErrorCode())
+      assertThat(operation.execute(admitted(execution, args)).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
   }
@@ -220,7 +221,7 @@ class ExecutionThreadStatusOperationTest {
               1L);
       when(runtime.getThreadStatuses(List.of(ROOT)))
           .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.WAITING, active)));
-      var status = JSON.readTree(operation.execute(execution, List.of()).getResultJson());
+      var status = JSON.readTree(operation.execute(admitted(execution, List.of())).getResultJson());
       assertThat(status.path("status").asString()).isEqualTo("WAITING");
       assertThat(status.path("activeControlId").isNull()).isTrue();
       assertThat(status.path("agent").isNull()).isTrue();
@@ -237,7 +238,7 @@ class ExecutionThreadStatusOperationTest {
     when(runtime.getThreadStatuses(List.of(ROOT)))
         .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null)));
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
-    assertThat(operation.execute(execution, List.of()).hasResultJson()).isTrue();
+    assertThat(operation.execute(admitted(execution, List.of())).hasResultJson()).isTrue();
     verify(access, times(1)).visiblePlacement(ACTOR, SESSION);
 
     for (List<String> bad :
@@ -250,7 +251,7 @@ class ExecutionThreadStatusOperationTest {
             List.of("--thread", ROOT.toString()),
             List.of("--cursor", nextId().toString()),
             List.of("--thread", ROOT.toString(), "--thread", ROOT.toString()))) {
-      assertThat(operation.execute(execution, bad).getErrorCode())
+      assertThat(operation.execute(admitted(execution, bad)).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
     verify(access, times(1)).visiblePlacement(ACTOR, SESSION);

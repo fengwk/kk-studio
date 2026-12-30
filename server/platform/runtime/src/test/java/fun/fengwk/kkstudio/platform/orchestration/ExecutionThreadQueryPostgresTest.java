@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedEnvironment;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
+import static fun.fengwk.kkstudio.platform.orchestration.ExecutionTestRequests.admitted;
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -101,7 +102,7 @@ class ExecutionThreadQueryPostgresTest {
       context.refresh();
       var status = context.getBean(ExecutionThreadStatusOperation.class);
       var history = context.getBean(ExecutionThreadHistoryOperation.class);
-      var empty = json.readTree(status.execute(execution, List.of()).getResultJson());
+      var empty = json.readTree(status.execute(admitted(execution, List.of())).getResultJson());
       assertThat(empty.path("activeControlId").asString()).isEqualTo(seed.controlId().toString());
       assertThat(empty.path("agent").path("id").asString())
           .isEqualTo(turn.agent().agentId().toString());
@@ -119,15 +120,16 @@ class ExecutionThreadQueryPostgresTest {
           seed.start(),
           env.value());
       var waiting =
-          json.readTree(status.execute(execution, List.of()).getResultJson()).path("waiting");
+          json.readTree(status.execute(admitted(execution, List.of())).getResultJson())
+              .path("waiting");
       assertThat(waiting.path("subagents").asLong()).isZero();
       assertThat(waiting.path("backgroundShells").asLong()).isEqualTo(1);
-      assertThat(history.execute(execution, List.of()).hasResultJson()).isTrue();
+      assertThat(history.execute(admitted(execution, List.of())).hasResultJson()).isTrue();
 
       jdbc.update("update studio_user set disabled_at = now() where id = ?", seed.actor());
-      assertThat(status.execute(execution, List.of()).getErrorCode())
+      assertThat(status.execute(admitted(execution, List.of())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-      assertThat(history.execute(execution, List.of()).getErrorCode())
+      assertThat(history.execute(admitted(execution, List.of())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
   }

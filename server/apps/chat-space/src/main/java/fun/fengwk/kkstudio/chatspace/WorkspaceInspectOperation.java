@@ -6,10 +6,8 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
-
-import java.util.List;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 /** workspace.inspect [THREAD_ID] */
 @Component
@@ -28,20 +26,16 @@ class WorkspaceInspectOperation implements ExecutionOperations.Operation {
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
-    return execute(execution, null, args, null);
-  }
-
-  @Override
-  public ExecutionResult execute(
-      Execution execution, Long executionId, List<String> args, String invocationId) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var execution = input.execution();
+    var args = input.args();
     Long threadId = WorkspaceOperationArgs.inspect(args, execution.rootThread());
     if (threadId == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
     try {
       return ExecutionOperations.success(
-          json, workspaces.inspect(execution, executionId, threadId));
+          json, workspaces.inspect(execution, input.executionId(), threadId));
     } catch (DomainException failure) {
       return ExecutionOperations.businessFailure(failure, args);
     }

@@ -8,12 +8,11 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceThreadSearch.Scope;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceThreadSearch.StandardScope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadPage;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Set;
 
 @Component
@@ -25,7 +24,8 @@ record ExecutionThreadSearchOperation(ChatSpaceThreadSearch search, ObjectMapper
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var args = input.args();
     if (args.isEmpty()) {
       return invalid();
     }
@@ -54,7 +54,7 @@ record ExecutionThreadSearchOperation(ChatSpaceThreadSearch search, ObjectMapper
       return invalid();
     }
     return search
-        .search(execution, scope, query, anchor, limit)
+        .search(input.execution(), scope, query, anchor, limit)
         .map(rows -> ExecutionThreadPage.render(json, rows, limit, false))
         .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
   }

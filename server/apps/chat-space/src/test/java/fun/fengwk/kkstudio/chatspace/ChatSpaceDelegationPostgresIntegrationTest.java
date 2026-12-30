@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
+import static fun.fengwk.kkstudio.chatspace.ExecutionTestRequests.admitted;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -109,6 +110,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 
 import java.sql.Connection;
@@ -314,12 +316,14 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     RootFixture t1 = targetRoot(denied.space(), denied.actor(), denied.env());
     long before = commandCount(t1.threadId());
 
-    assertForbidden(create.execute(denied.execution(), createArgs(denied, t1)));
+    assertForbidden(create.execute(admitted(denied.execution(), createArgs(denied, t1))));
     assertForbidden(
-        branch.execute(denied.execution(), branchArgs(denied, t1.threadId(), denied.head())));
-    assertForbidden(send.execute(denied.execution(), sendArgs(denied, t1.threadId())));
+        branch.execute(
+            admitted(denied.execution(), branchArgs(denied, t1.threadId(), denied.head()))));
+    assertForbidden(send.execute(admitted(denied.execution(), sendArgs(denied, t1.threadId()))));
     assertForbidden(
-        stop.execute(denied.execution(), stopArgs(UUID.randomUUID(), t1.threadId(), nextId())));
+        stop.execute(
+            admitted(denied.execution(), stopArgs(UUID.randomUUID(), t1.threadId(), nextId()))));
     assertEquals(0, ledger.listBySourceControl(denied.control()).size());
     assertEquals(before, commandCount(t1.threadId()), "Business target write must roll back");
 
@@ -329,21 +333,23 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     // The request is still out of scope when the Actor belongs to both spaces.
     addMember(foreignSpace, s.actor());
     RootFixture foreign = targetRoot(foreignSpace, otherOwner, environment(otherOwner));
-    assertForbidden(send.execute(s.execution(), sendArgs(s, foreign.threadId())));
-    assertForbidden(branch.execute(s.execution(), branchArgs(s, foreign.threadId(), nextId())));
+    assertForbidden(send.execute(admitted(s.execution(), sendArgs(s, foreign.threadId()))));
+    assertForbidden(
+        branch.execute(admitted(s.execution(), branchArgs(s, foreign.threadId(), nextId()))));
     Long subagent = seedSubagent(s);
     assertForbidden(
         send.execute(
-            s.execution(),
-            List.of(
-                subagent.toString(),
-                "--key",
-                UUID.randomUUID().toString(),
-                "--message",
-                "go",
-                "--control",
-                nextId().toString())));
-    assertForbidden(send.execute(s.execution(), sendArgs(s, s.thread())));
+            admitted(
+                s.execution(),
+                List.of(
+                    subagent.toString(),
+                    "--key",
+                    UUID.randomUUID().toString(),
+                    "--message",
+                    "go",
+                    "--control",
+                    nextId().toString()))));
+    assertForbidden(send.execute(admitted(s.execution(), sendArgs(s, s.thread()))));
     assertEquals(0, ledger.listBySourceControl(s.control()).size());
     verifyNoInteractions(sessionCreation, turnSubmissions, threadService);
   }
@@ -385,8 +391,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        op.execute(s.execution(), missingMode).getErrorCode());
-    var first = op.execute(s.execution(), args);
+        op.execute(admitted(s.execution(), missingMode)).getErrorCode());
+    var first = op.execute(admitted(s.execution(), args));
     assertSuccess(first);
     JsonNode body = JSON.readTree(first.getResultJson());
     assertFalse(body.has("commandSequence"));
@@ -395,31 +401,32 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertEquals(key.toString(), body.path("key").asString());
     assertEquals(0, commandCount(Long.valueOf(body.path("threadId").asString())));
 
-    var replay = op.execute(s.execution(), args);
+    var replay = op.execute(admitted(s.execution(), args));
     assertSuccess(replay);
     assertEquals(first.getResultJson(), replay.getResultJson());
     assertTrue(ledger.listBySourceControl(s.control()).isEmpty());
 
     List<String> differentTitle = new ArrayList<>(args);
     differentTitle.set(differentTitle.indexOf("--title") + 1, "Different title");
-    var rejected = op.execute(s.execution(), differentTitle);
+    var rejected = op.execute(admitted(s.execution(), differentTitle));
     assertConflict("IDEMPOTENCY_KEY_REUSED", rejected);
     assertEquals(key.toString(), JSON.readTree(rejected.getResultJson()).path("key").asString());
 
     var managed =
         op.execute(
-            s.execution(),
-            List.of(
-                "--key",
-                UUID.randomUUID().toString(),
-                "--agent",
-                targetAgent.toString(),
-                "--environment",
-                s.env().toString(),
-                "--title",
-                "Managed",
-                "--workspace-mode",
-                "MANAGED"));
+            admitted(
+                s.execution(),
+                List.of(
+                    "--key",
+                    UUID.randomUUID().toString(),
+                    "--agent",
+                    targetAgent.toString(),
+                    "--environment",
+                    s.env().toString(),
+                    "--title",
+                    "Managed",
+                    "--workspace-mode",
+                    "MANAGED")));
     assertSuccess(managed);
     ArgumentCaptor<ChatSpaceSessionCreateDTO> captor =
         ArgumentCaptor.forClass(ChatSpaceSessionCreateDTO.class);
@@ -497,7 +504,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     for (List<String> bad : invalidCwd) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          op.execute(s.execution(), bad).getErrorCode());
+          op.execute(admitted(s.execution(), bad)).getErrorCode());
     }
     assertTrue(
         ledger.listBySourceControl(s.control()).isEmpty(),
@@ -591,11 +598,13 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
           op.execute(
-                  s.execution(), concatList(args, List.of("--use-current-files", forbiddenValue)))
+                  admitted(
+                      s.execution(),
+                      concatList(args, List.of("--use-current-files", forbiddenValue))))
               .getErrorCode());
     }
     assertEquals(0, ledger.listBySourceControl(s.control()).size());
-    var first = op.execute(s.execution(), args);
+    var first = op.execute(admitted(s.execution(), args));
     assertSuccess(first);
     var body = JSON.readTree(first.getResultJson());
     var receipt =
@@ -606,13 +615,13 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertEquals(receipt.commandSequence(), body.path("commandSequence").asLong());
     assertEquals(receipt.controlId().toString(), body.path("controlId").asString());
 
-    var replay = op.execute(s.execution(), args);
+    var replay = op.execute(admitted(s.execution(), args));
     assertSuccess(replay);
     assertEquals(first.getResultJson(), replay.getResultJson());
     jdbc.sql("delete from chat_space_environment where space_id = ? and environment_id = ?")
         .params(s.space(), env)
         .update();
-    assertForbidden(op.execute(s.execution(), args));
+    assertForbidden(op.execute(admitted(s.execution(), args)));
     var target = ArgumentCaptor.forClass(HostWorkspace.Target.class);
     verify(workspace).fork(target.capture(), eq(commit));
     assertEquals(receipt.threadId(), target.getValue().threadId());
@@ -668,7 +677,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           .when(turnSubmissions)
           .submit(any(), any(), any(), any());
 
-      assertForbidden(send.execute(s.execution(), sendArgs(s, target.threadId())));
+      assertForbidden(send.execute(admitted(s.execution(), sendArgs(s, target.threadId()))));
       assertEquals(0, ledger.listBySourceControl(s.control()).size());
       assertEquals(targetBefore, commandCount(target.threadId()));
     }
@@ -707,14 +716,14 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                 .map(
                     t ->
                         (Callable<ExecutionResult>)
-                            () -> send.execute(s.execution(), sendArgs(s, t.threadId())))
+                            () -> send.execute(admitted(s.execution(), sendArgs(s, t.threadId()))))
                 .toList());
     assertOneAdmission(results, "DELEGATION_CONCURRENCY_EXCEEDED");
     assertEquals(4, ledger.listBySourceControl(s.control()).size());
     var another = targetRoot(s.space(), s.actor(), s.env());
     assertConflict(
         "DELEGATION_CONCURRENCY_EXCEEDED",
-        send.execute(s.execution(), sendArgs(s, another.threadId())));
+        send.execute(admitted(s.execution(), sendArgs(s, another.threadId()))));
     verify(turnSubmissions, times(4)).submit(any(), any(), any(), any());
 
     // Total: 7 rows for source control C1, 4 concurrent admissions compete for the 8th slot.
@@ -752,13 +761,14 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                 .map(
                     t ->
                         (Callable<ExecutionResult>)
-                            () -> send.execute(s2.execution(), sendArgs(s2, t.threadId())))
+                            () ->
+                                send.execute(admitted(s2.execution(), sendArgs(s2, t.threadId()))))
                 .toList());
     assertOneAdmission(totalResults, "DELEGATION_LIMIT_EXCEEDED");
     assertEquals(8, ledger.listBySourceControl(s2.control()).size());
     assertConflict(
         "DELEGATION_LIMIT_EXCEEDED",
-        branch.execute(s2.execution(), branchArgs(s2, s2.thread(), s2.head())));
+        branch.execute(admitted(s2.execution(), branchArgs(s2, s2.thread(), s2.head()))));
     verifyNoInteractions(sessionCreation);
 
     // A new control on the SAME source Thread has a fresh quota (not permanently capped by Thread).
@@ -775,7 +785,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             CWD,
             null);
     RootFixture freshTarget = targetRoot(s2.space(), s2.actor(), s2.env());
-    assertSuccess(send.execute(newExecution, sendArgsFor(newExecution, freshTarget.threadId())));
+    assertSuccess(
+        send.execute(admitted(newExecution, sendArgsFor(newExecution, freshTarget.threadId()))));
   }
 
   @Test
@@ -793,7 +804,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .submit(any(), any(), any(), any());
     assertForbidden(
         send.execute(
-            s.execution(), sendArgs(s, target.threadId()), "op", nextId(), null, active::get));
+            new ExecutionRequest(
+                s.execution(), nextId(), sendArgs(s, target.threadId()), "op", null, active::get)));
     verify(turnSubmissions).submit(any(), any(), any(), any());
     assertEquals(0, commandCount(target.threadId()));
     assertTrue(ledger.listBySourceControl(s.control()).isEmpty());
@@ -804,7 +816,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source source = source(true);
     RootFixture target = targetRoot(source.space(), source.actor(), source.env());
     List<String> args = sendArgs(source, target.threadId());
-    Callable<ExecutionResult> submit = () -> send.execute(source.execution(), args);
+    Callable<ExecutionResult> submit = () -> send.execute(admitted(source.execution(), args));
     var results = raceDispatches(List.of(submit, submit, submit, submit));
     for (var result : results) {
       assertSuccess(result);
@@ -915,7 +927,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     RootFixture victim = targetRoot(s.space(), s.actor(), s.env());
     assertForbidden(
         send.execute(
-            delegatedControlExecution, sendArgsFor(delegatedControlExecution, victim.threadId())));
+            admitted(
+                delegatedControlExecution,
+                sendArgsFor(delegatedControlExecution, victim.threadId()))));
     verifyNoInteractions(turnSubmissions);
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
 
@@ -933,7 +947,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.env(),
             CWD,
             null);
-    assertSuccess(send.execute(userExecution, sendArgsFor(userExecution, victim.threadId())));
+    assertSuccess(
+        send.execute(admitted(userExecution, sendArgsFor(userExecution, victim.threadId()))));
     assertEquals(1, ledger.listBySourceControl(freshControl).size());
   }
 
@@ -984,15 +999,16 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     // Append into an active control started by someone else.
     var appended =
         send.execute(
-            s.execution(),
-            List.of(
-                activeTarget.threadId().toString(),
-                "--key",
-                UUID.randomUUID().toString(),
-                "--message",
-                "steer",
-                "--control",
-                foreignControl.toString()));
+            admitted(
+                s.execution(),
+                List.of(
+                    activeTarget.threadId().toString(),
+                    "--key",
+                    UUID.randomUUID().toString(),
+                    "--message",
+                    "steer",
+                    "--control",
+                    foreignControl.toString())));
     assertSuccess(appended);
     ChatSpaceDelegationLedger.Entry appendRow =
         ledger.listBySourceControl(s.control()).stream()
@@ -1006,7 +1022,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .thenThrow(DomainException.forbidden("DENIED", "not owned"));
     assertForbidden(
         stop.execute(
-            s.execution(), stopArgs(UUID.randomUUID(), activeTarget.threadId(), foreignControl)));
+            admitted(
+                s.execution(),
+                stopArgs(UUID.randomUUID(), activeTarget.threadId(), foreignControl))));
     verify(threadService).stop(eq(new StudioPrincipal(s.actor(), StudioRole.USER)), any());
 
     // Pre-existing non-delegation command key cannot be claimed by --key.
@@ -1015,13 +1033,15 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     insertCommandInternal(t2.threadId(), 50L, existingKey, nextId(), s.actor());
     assertConflict(
         "IDEMPOTENCY_KEY_REUSED",
-        send.execute(s.execution(), sendArgsWithKey(s, t2.threadId(), existingKey)));
+        send.execute(admitted(s.execution(), sendArgsWithKey(s, t2.threadId(), existingKey))));
     assertTrue(
         ledger.findByKey(s.control(), existingKey).isEmpty(),
         "Foreign pre-existing key must not be recorded");
     assertForbidden(
         wait.execute(
-            s.execution(), List.of(t2.threadId().toString(), "--key", existingKey.toString())));
+            admitted(
+                s.execution(),
+                List.of(t2.threadId().toString(), "--key", existingKey.toString()))));
   }
 
   @Test
@@ -1029,7 +1049,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source s = source(true);
     RootFixture target1 = targetRoot(s.space(), s.actor(), s.env());
     UUID key = UUID.randomUUID();
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target1.threadId(), key)));
+    assertSuccess(
+        send.execute(admitted(s.execution(), sendArgsWithKey(s, target1.threadId(), key))));
     verify(turnSubmissions, times(1)).submit(any(), any(), any(), any());
 
     Long otherControl = switchOpenTurnControl(s.thread(), s.thread());
@@ -1045,7 +1066,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             CWD,
             null);
     RootFixture target2 = targetRoot(s.space(), s.actor(), s.env());
-    assertSuccess(send.execute(otherExecution, sendArgsWithKey(s, target2.threadId(), key)));
+    assertSuccess(
+        send.execute(admitted(otherExecution, sendArgsWithKey(s, target2.threadId(), key))));
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
     assertEquals(1, ledger.listBySourceControl(otherControl).size());
   }
@@ -1056,21 +1078,25 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source s = source(true);
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
     UUID key = UUID.randomUUID();
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
+    assertSuccess(
+        send.execute(admitted(s.execution(), sendArgsWithKey(s, target.threadId(), key))));
     ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
     List<String> waitArgs =
         List.of(target.threadId().toString(), "--key", key.toString(), "--timeout", "0");
 
-    var ok = wait.execute(s.execution(), waitArgs);
+    var ok = wait.execute(admitted(s.execution(), waitArgs));
     assertSuccess(ok);
     assertEquals("QUEUED", JSON.readTree(ok.getResultJson()).path("status").asString());
     assertEquals(
         row.commandKey().toString(), JSON.readTree(ok.getResultJson()).path("key").asString());
     assertForbidden(
-        wait.execute(s.execution(), List.of(s.thread().toString(), "--key", key.toString())));
+        wait.execute(
+            admitted(s.execution(), List.of(s.thread().toString(), "--key", key.toString()))));
 
     // authorized == false must forbid and return NO payload.
-    var unauthorized = wait.execute(s.execution(), waitArgs, "op", nextId(), null, () -> false);
+    var unauthorized =
+        wait.execute(
+            new ExecutionRequest(s.execution(), nextId(), waitArgs, "op", null, () -> false));
     assertForbidden(unauthorized);
     assertFalse(unauthorized.hasResultJson());
 
@@ -1087,15 +1113,15 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.env(),
             CWD,
             null);
-    assertForbidden(wait.execute(otherExec, waitArgs));
+    assertForbidden(wait.execute(admitted(otherExec, waitArgs)));
 
     // Removing membership blocks wait even when authorized() is true.
     jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :user")
         .param("space", s.space())
         .param("user", s.actor())
         .update();
-    assertForbidden(wait.execute(s.execution(), waitArgs));
-    assertFalse(wait.execute(s.execution(), waitArgs).hasResultJson());
+    assertForbidden(wait.execute(admitted(s.execution(), waitArgs)));
+    assertFalse(wait.execute(admitted(s.execution(), waitArgs)).hasResultJson());
   }
 
   @Test
@@ -1103,7 +1129,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source s = source(true);
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
     assertSuccess(
-        send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID())));
+        send.execute(
+            admitted(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID()))));
     ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
     Long anotherSpace = space(s.actor()); // Actor is a member, but not the execution's space.
     jdbc.sql(
@@ -1113,8 +1140,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .update();
     assertForbidden(
         wait.execute(
-            s.execution(),
-            List.of(target.threadId().toString(), "--key", String.valueOf(row.commandKey()))));
+            admitted(
+                s.execution(),
+                List.of(target.threadId().toString(), "--key", String.valueOf(row.commandKey())))));
   }
 
   @Test
@@ -1122,7 +1150,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source s = source(true);
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
     assertSuccess(
-        send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID())));
+        send.execute(
+            admitted(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID()))));
     ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
 
     AtomicBoolean sawTransaction = new AtomicBoolean(false);
@@ -1161,7 +1190,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             "--timeout",
             "10");
     CompletableFuture<ExecutionResult> pending =
-        CompletableFuture.supplyAsync(() -> op.execute(s.execution(), args));
+        CompletableFuture.supplyAsync(() -> op.execute(admitted(s.execution(), args)));
     Thread.sleep(350);
     Long appliedEntry =
         applyCommandWithTurnStart(target.threadId(), row.targetSequence(), row.targetControlId());
@@ -1205,7 +1234,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .when(turnSubmissions)
         .submit(any(), any(), any(), any());
 
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
+    assertSuccess(
+        send.execute(admitted(s.execution(), sendArgsWithKey(s, target.threadId(), key))));
     var dto = new HarnessThreadStopResultDTO();
     dto.setStatus(HarnessThreadStopResultDTO.Status.STOPPED);
     when(threadService.stop(any(), any()))
@@ -1218,10 +1248,12 @@ class ChatSpaceDelegationPostgresIntegrationTest {
               return dto;
             });
     UUID stopKey = UUID.randomUUID();
-    assertSuccess(stop.execute(s.execution(), stopArgs(stopKey, target.threadId(), targetControl)));
+    assertSuccess(
+        stop.execute(admitted(s.execution(), stopArgs(stopKey, target.threadId(), targetControl))));
 
     assertForbidden(
-        stop.execute(s.execution(), stopArgs(UUID.randomUUID(), target.threadId(), nextId())));
+        stop.execute(
+            admitted(s.execution(), stopArgs(UUID.randomUUID(), target.threadId(), nextId()))));
     Long otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherSource =
         new Execution(
@@ -1235,7 +1267,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             CWD,
             null);
     assertSuccess(
-        stop.execute(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl)));
+        stop.execute(
+            admitted(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl))));
 
     ArgumentCaptor<TurnStopCommand> captor = ArgumentCaptor.forClass(TurnStopCommand.class);
     verify(threadService, times(3))
@@ -1253,7 +1286,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("other", otherUser)
         .param("c", wrongActor.control())
         .update();
-    assertForbidden(send.execute(wrongActor.execution(), sendArgs(wrongActor, targetA.threadId())));
+    assertForbidden(
+        send.execute(admitted(wrongActor.execution(), sendArgs(wrongActor, targetA.threadId()))));
 
     Source wrongAgent = source(true);
     RootFixture targetB = targetRoot(wrongAgent.space(), wrongAgent.actor(), wrongAgent.env());
@@ -1262,7 +1296,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("agent", nonDelegateAgent)
         .param("c", wrongAgent.control())
         .update();
-    assertForbidden(send.execute(wrongAgent.execution(), sendArgs(wrongAgent, targetB.threadId())));
+    assertForbidden(
+        send.execute(admitted(wrongAgent.execution(), sendArgs(wrongAgent, targetB.threadId()))));
 
     Source deepSource = source(true);
     RootFixture deepRoot =
@@ -1286,7 +1321,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             CWD,
             null);
     RootFixture targetC = targetRoot(deepSource.space(), deepSource.actor(), deepSource.env());
-    assertForbidden(send.execute(deepExecution, sendArgs(deepSource, targetC.threadId())));
+    assertForbidden(
+        send.execute(admitted(deepExecution, sendArgs(deepSource, targetC.threadId()))));
 
     Source wrongAnchor = source(true);
     Long sibling = nextId();
@@ -1304,7 +1340,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .update();
     RootFixture targetD = targetRoot(wrongAnchor.space(), wrongAnchor.actor(), wrongAnchor.env());
     assertForbidden(
-        send.execute(wrongAnchor.execution(), sendArgs(wrongAnchor, targetD.threadId())));
+        send.execute(admitted(wrongAnchor.execution(), sendArgs(wrongAnchor, targetD.threadId()))));
     assertEquals(0, ledger.listBySourceControl(wrongActor.control()).size());
     assertEquals(0, ledger.listBySourceControl(wrongAgent.control()).size());
     assertEquals(0, ledger.listBySourceControl(deepRoot.control()).size());
@@ -1321,8 +1357,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     List<String> args1 = sendArgsWithKey(s, firstTarget.threadId(), key1);
     List<String> args2 = sendArgsWithKey(s, secondTarget.threadId(), key2);
 
-    var first = send.execute(s.execution(), args1);
-    var second = send.execute(s.execution(), args2);
+    var first = send.execute(admitted(s.execution(), args1));
+    var second = send.execute(admitted(s.execution(), args2));
     assertSuccess(first);
     assertSuccess(second);
     JsonNode body1 = JSON.readTree(first.getResultJson());
@@ -1333,8 +1369,10 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertEquals(1L, body2.path("commandSequence").asLong());
     assertFalse(body1.path("controlId").asString().equals(body2.path("controlId").asString()));
 
-    assertEquals(first.getResultJson(), send.execute(s.execution(), args1).getResultJson());
-    assertEquals(second.getResultJson(), send.execute(s.execution(), args2).getResultJson());
+    assertEquals(
+        first.getResultJson(), send.execute(admitted(s.execution(), args1)).getResultJson());
+    assertEquals(
+        second.getResultJson(), send.execute(admitted(s.execution(), args2)).getResultJson());
     verify(turnSubmissions, times(2)).submit(any(), any(), any(), any());
     assertEquals(1L, commandCount(firstTarget.threadId()));
     assertEquals(1L, commandCount(secondTarget.threadId()));
@@ -1354,8 +1392,14 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     var appliedWait =
         wait.execute(
-            s.execution(),
-            List.of(firstTarget.threadId().toString(), "--key", key1.toString(), "--timeout", "5"));
+            admitted(
+                s.execution(),
+                List.of(
+                    firstTarget.threadId().toString(),
+                    "--key",
+                    key1.toString(),
+                    "--timeout",
+                    "5")));
     assertSuccess(appliedWait);
     JsonNode appliedBody = JSON.readTree(appliedWait.getResultJson());
     assertEquals("APPLIED", appliedBody.path("status").asString());
@@ -1365,9 +1409,14 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     var queuedWait =
         wait.execute(
-            s.execution(),
-            List.of(
-                secondTarget.threadId().toString(), "--key", key2.toString(), "--timeout", "0"));
+            admitted(
+                s.execution(),
+                List.of(
+                    secondTarget.threadId().toString(),
+                    "--key",
+                    key2.toString(),
+                    "--timeout",
+                    "0")));
     assertSuccess(queuedWait);
     JsonNode queuedBody = JSON.readTree(queuedWait.getResultJson());
     assertEquals("QUEUED", queuedBody.path("status").asString());
@@ -1401,15 +1450,16 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     List<String> different = new ArrayList<>(first);
     different.set(4, "Hash\nextra");
     different.set(8, "body");
-    assertSuccess(branch.execute(s.execution(), first));
-    assertConflict("IDEMPOTENCY_KEY_REUSED", branch.execute(s.execution(), different));
+    assertSuccess(branch.execute(admitted(s.execution(), first)));
+    assertConflict("IDEMPOTENCY_KEY_REUSED", branch.execute(admitted(s.execution(), different)));
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
     verify(sessionCreation, times(1))
         .branch(any(), any(), any(), any(), any(), any(), any(), any());
     UUID sendKey = UUID.randomUUID();
 
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), sendKey)));
+    assertSuccess(
+        send.execute(admitted(s.execution(), sendArgsWithKey(s, target.threadId(), sendKey))));
     for (long badTimeout : List.of(-1L, 16L)) {
       DomainException failure =
           assertThrows(
@@ -1423,19 +1473,22 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
           wait.execute(
-                  s.execution(),
-                  List.of(
-                      target.threadId().toString(),
-                      "--key",
-                      sendKey.toString(),
-                      "--timeout",
-                      String.valueOf(badTimeout)))
+                  admitted(
+                      s.execution(),
+                      List.of(
+                          target.threadId().toString(),
+                          "--key",
+                          sendKey.toString(),
+                          "--timeout",
+                          String.valueOf(badTimeout))))
               .getErrorCode());
     }
     assertSuccess(
         wait.execute(
-            s.execution(),
-            List.of(target.threadId().toString(), "--key", sendKey.toString(), "--timeout", "0")));
+            admitted(
+                s.execution(),
+                List.of(
+                    target.threadId().toString(), "--key", sendKey.toString(), "--timeout", "0"))));
   }
 
   @Test
@@ -1446,11 +1499,13 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       RootFixture t = targetRoot(s.space(), s.actor(), s.env());
       targets.add(t);
       assertSuccess(
-          send.execute(s.execution(), sendArgsWithKey(s, t.threadId(), UUID.randomUUID())));
+          send.execute(
+              admitted(s.execution(), sendArgsWithKey(s, t.threadId(), UUID.randomUUID()))));
     }
     RootFixture gapTarget = targetRoot(s.space(), s.actor(), s.env());
     assertSuccess(
-        send.execute(s.execution(), sendArgsWithKey(s, gapTarget.threadId(), UUID.randomUUID())));
+        send.execute(
+            admitted(s.execution(), sendArgsWithKey(s, gapTarget.threadId(), UUID.randomUUID()))));
     ChatSpaceDelegationLedger.Entry gapRow =
         ledger.listBySourceControl(s.control()).stream()
             .filter(r -> r.targetThreadId().equals(gapTarget.threadId()))
@@ -1477,7 +1532,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     RootFixture fifth = targetRoot(s.space(), s.actor(), s.env());
     assertConflict(
         "DELEGATION_CONCURRENCY_EXCEEDED",
-        send.execute(s.execution(), sendArgs(s, fifth.threadId())));
+        send.execute(admitted(s.execution(), sendArgs(s, fifth.threadId()))));
     assertEquals(4, ledger.listBySourceControl(s.control()).size());
     assertEquals(0, commandCount(fifth.threadId()));
 
@@ -1516,7 +1571,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
               true));
     }
     RootFixture fifthFresh = targetRoot(fresh.space(), fresh.actor(), fresh.env());
-    assertSuccess(send.execute(fresh.execution(), sendArgs(fresh, fifthFresh.threadId())));
+    assertSuccess(
+        send.execute(admitted(fresh.execution(), sendArgs(fresh, fifthFresh.threadId()))));
   }
 
   private Long appendContinuationEnd(
@@ -1649,12 +1705,13 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         opId,
         ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
         List.of(active.threadId()));
-    assertConflict("THREAD_OPERATION_CONFLICT", sendOp.execute(s.execution(), appendArgs));
+    assertConflict(
+        "THREAD_OPERATION_CONFLICT", sendOp.execute(admitted(s.execution(), appendArgs)));
     assertEquals(0, ledger.listBySourceControl(s.control()).size());
     assertEquals(0, commandCount(active.threadId()));
 
     operations.release(opId);
-    var accepted = sendOp.execute(s.execution(), appendArgs);
+    var accepted = sendOp.execute(admitted(s.execution(), appendArgs));
     assertSuccess(accepted);
     assertEquals(1, commandCount(active.threadId()));
 
@@ -1665,7 +1722,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         opId2,
         ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
         List.of(active.threadId()));
-    var replayed = sendOp.execute(s.execution(), appendArgs);
+    var replayed = sendOp.execute(admitted(s.execution(), appendArgs));
     assertSuccess(replayed);
     assertEquals(accepted.getResultJson(), replayed.getResultJson());
     assertEquals(1, commandCount(active.threadId()));
@@ -1720,31 +1777,32 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       var result =
           new ExecutionSessionCreateOperation(svc, JSON)
               .execute(
-                  s.execution(),
-                  List.of(
-                      "--key",
-                      key.toString(),
-                      "--agent",
-                      targetAgent.toString(),
-                      "--environment",
-                      s.env().toString(),
-                      "--title",
-                      "Real",
-                      "--workspace-mode",
-                      "EXISTING",
-                      "--cwd",
-                      "/real/dir"),
-                  "op",
-                  nextId(),
-                  null,
-                  // Like HarnessExecutionLookup, the handle check must be able to open a Harness
-                  // snapshot.
-                  () ->
-                      harnessRuntime()
-                              .getThreadStatuses(List.of(s.thread()))
-                              .getFirst()
-                              .runtimeStatus()
-                          == ThreadRuntimeStatus.RUNNING);
+                  new ExecutionRequest(
+                      s.execution(),
+                      nextId(),
+                      List.of(
+                          "--key",
+                          key.toString(),
+                          "--agent",
+                          targetAgent.toString(),
+                          "--environment",
+                          s.env().toString(),
+                          "--title",
+                          "Real",
+                          "--workspace-mode",
+                          "EXISTING",
+                          "--cwd",
+                          "/real/dir"),
+                      "op",
+                      null, // Like HarnessExecutionLookup, the handle check must be able to open a
+                      // Harness
+                      // snapshot.
+                      () ->
+                          harnessRuntime()
+                                  .getThreadStatuses(List.of(s.thread()))
+                                  .getFirst()
+                                  .runtimeStatus()
+                              == ThreadRuntimeStatus.RUNNING));
       if (revoke) {
         assertForbidden(result);
         assertEquals(0, ledger.listBySourceControl(s.control()).size());

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.Endpoint;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -30,13 +31,10 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
-    return ExecutionOperations.invalid();
-  }
-
-  @Override
-  public ExecutionResult execute(
-      Execution execution, Long source, List<String> args, String invocationId) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var execution = input.execution();
+    var source = input.executionId();
+    var args = input.args();
     if (args.isEmpty()) {
       return ExecutionOperations.invalid();
     }

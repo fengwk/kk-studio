@@ -5,10 +5,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
-
-import java.util.List;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 @Component
 class WorkspaceRebuildOperation implements ExecutionOperations.Operation {
@@ -26,14 +24,10 @@ class WorkspaceRebuildOperation implements ExecutionOperations.Operation {
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
-    return execute(execution, null, args, null);
-  }
-
-  @Override
-  public ExecutionResult execute(
-      Execution execution, Long executionId, List<String> args, String invocationId) {
-    var command = WorkspaceOperationArgs.rebuild(args);
+  public ExecutionResult execute(ExecutionRequest input) {
+    var execution = input.execution();
+    var executionId = input.executionId();
+    var command = WorkspaceOperationArgs.rebuild(input.args());
     if (command == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }

@@ -5,9 +5,9 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.util.List;
 import java.util.Objects;
@@ -25,25 +25,12 @@ public abstract class ChatSpaceDelegationOperation implements ExecutionOperation
   }
 
   @Override
-  public final ExecutionResult execute(Execution execution, List<String> args) {
-    return run(execution, args, () -> true);
-  }
-
-  @Override
-  public final ExecutionResult execute(
-      Execution execution,
-      List<String> args,
-      String operationId,
-      Long executionId,
-      PluginTransfer transfer,
-      BooleanSupplier authorized) {
-    if (transfer != null) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
-    }
+  public final ExecutionResult execute(ExecutionRequest input) {
+    var authorized = input.authorized();
     if (!authorized.getAsBoolean()) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    return run(execution, args, authorized);
+    return run(input.execution(), input.args(), authorized);
   }
 
   protected abstract Object invoke(

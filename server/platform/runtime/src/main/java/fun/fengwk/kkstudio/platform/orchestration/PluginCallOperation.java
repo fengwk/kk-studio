@@ -14,9 +14,8 @@ import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Binding;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Decision;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.FileArgument;
@@ -29,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 
 @Component
 final class PluginCallOperation implements ExecutionOperations.Operation {
@@ -47,23 +45,10 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
-    return execute(execution, args, null);
-  }
-
-  @Override
-  public ExecutionResult execute(Execution execution, List<String> args, String operationId) {
-    return execute(execution, args, operationId, null, null, () -> true);
-  }
-
-  @Override
-  public ExecutionResult execute(
-      Execution execution,
-      List<String> args,
-      String invocationId,
-      Long executionId,
-      PluginTransfer transfer,
-      BooleanSupplier authorized) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var args = input.args();
+    var transfer = input.transfer();
+    var authorized = input.authorized();
     if (args.size() < 3
         || !"--tool".equals(args.get(1))
         || args.get(2).isBlank()
@@ -72,7 +57,10 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
     }
     var binding =
         new Binding(
-            executionId, execution, args.getFirst().substring(USER_PREFIX.length()), args.get(2));
+            input.executionId(),
+            input.execution(),
+            args.getFirst().substring(USER_PREFIX.length()),
+            args.get(2));
     var parameters = args.subList(3, args.size());
     var operation = transfer == null ? null : UUID.fromString(transfer.getOperationId());
     if (transfer == null || transfer.getPhase() == PluginTransferPhase.PLUGIN_TRANSFER_INVOKE) {
@@ -80,7 +68,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
           service.invoke(
               binding,
               operation,
-              invocationId,
+              input.invocationId(),
               authorized,
               schema -> parseArguments(parameters, schema),
               (contents, error) -> receipt(Map.of("contents", contents, "error", error))));

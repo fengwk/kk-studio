@@ -15,8 +15,8 @@ import fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryResult.Matches;
 import fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryResult.Rejected;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.List;
@@ -74,14 +74,14 @@ class ExecutionDiscoveryOperations {
       String name, boolean personal, Action action, ExecutionDiscovery discovery, ObjectMapper json)
       implements Operation {
     @Override
-    public ExecutionResult execute(Execution execution, List<String> args) {
+    public ExecutionResult execute(ExecutionRequest input) {
       Request request;
       try {
-        request = ExecutionDiscoveryArgs.request(action, personal, args);
+        request = ExecutionDiscoveryArgs.request(action, personal, input.args());
       } catch (IllegalArgumentException invalid) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
       }
-      var result = discovery.read(execution, personal, request);
+      var result = discovery.read(input.execution(), personal, request);
       return switch (result) {
         case Rejected.FORBIDDEN -> ExecutionOperations.failure(
             ExecutionErrorCode.EXECUTION_FORBIDDEN);

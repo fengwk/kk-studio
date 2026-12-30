@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -33,36 +34,29 @@ import java.util.function.BooleanSupplier;
 /** One admission boundary for execution-scoped CLI operations. Handlers receive trusted scope. */
 @Component
 public class ExecutionOperations implements ExecutionCallHandler {
+  /** Admitted execution and live authorization check for the exact same generation. */
+  public record ExecutionRequest(
+      Execution execution,
+      Long executionId,
+      List<String> args,
+      @Nullable String invocationId,
+      @Nullable PluginTransfer transfer,
+      BooleanSupplier authorized) {
+    public ExecutionRequest {
+      Objects.requireNonNull(execution);
+      if (executionId == null || executionId <= 0) {
+        throw new IllegalArgumentException("executionId must be positive");
+      }
+      Objects.requireNonNull(args);
+      Objects.requireNonNull(authorized);
+    }
+  }
+
   /** Register a Spring bean per operation. The handler validates its own argument contract. */
   public interface Operation {
     String name();
 
-    ExecutionResult execute(Execution execution, List<String> args);
-
-    default ExecutionResult execute(Execution execution, List<String> args, String operationId) {
-      return execute(execution, args);
-    }
-
-    default ExecutionResult execute(
-        Execution execution, Long executionId, List<String> args, String invocationId) {
-      return execute(execution, args, invocationId);
-    }
-
-    /**
-     * Full dispatch entry. Plugin file transfers are rejected unless the operation overrides this;
-     * other operations continue with the execution-scoped overload.
-     */
-    default ExecutionResult execute(
-        Execution execution,
-        List<String> args,
-        String operationId,
-        Long executionId,
-        PluginTransfer transfer,
-        BooleanSupplier authorized) {
-      return transfer == null
-          ? execute(execution, executionId, args, operationId)
-          : failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
-    }
+    ExecutionResult execute(ExecutionRequest request);
 
     /** Handles only receipt messages from an authenticated source daemon, without active lookup. */
     default ExecutionResult receipt(
@@ -110,7 +104,9 @@ public class ExecutionOperations implements ExecutionCallHandler {
     var args = call.getArgsList();
     if (("env.exec".equals(call.getOperation()) || "env.cp".equals(call.getOperation()))
         && isReceipt(args)) {
-      return operation.receipt(source, executionId, controlId, args);
+      return call.hasPluginTransfer()
+          ? invalid()
+          : operation.receipt(source, executionId, controlId, args);
     }
     var execution =
         executions
@@ -122,14 +118,18 @@ public class ExecutionOperations implements ExecutionCallHandler {
     if (execution == null) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
+    if (call.hasPluginTransfer() && !"mcp.call".equals(call.getOperation())) {
+      return invalid();
+    }
     try {
       return operation.execute(
-          execution,
-          args,
-          operationId,
-          executionId,
-          call.hasPluginTransfer() ? call.getPluginTransfer() : null,
-          () -> executions.find(executionId).filter(execution::equals).isPresent());
+          new ExecutionRequest(
+              execution,
+              executionId,
+              args,
+              operationId,
+              call.hasPluginTransfer() ? call.getPluginTransfer() : null,
+              () -> executions.find(executionId).filter(execution::equals).isPresent()));
     } catch (DomainException rejected) {
       return businessFailure(rejected, args);
     }

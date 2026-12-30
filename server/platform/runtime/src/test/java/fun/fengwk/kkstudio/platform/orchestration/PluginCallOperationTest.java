@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.ExecutionTestRequests.admitted;
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +52,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Binding;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -151,18 +153,22 @@ class PluginCallOperationTest {
     var result =
         operation(registry("my", "my.plugin"))
             .execute(
-                execution,
-                List.of(
-                    "user:my.plugin",
-                    "--tool",
-                    "section.run",
-                    "--count",
-                    "7",
-                    "--enabled",
-                    "true",
-                    "--title",
-                    "null"),
-                "control-invocation-id");
+                new ExecutionRequest(
+                    execution,
+                    nextId(),
+                    List.of(
+                        "user:my.plugin",
+                        "--tool",
+                        "section.run",
+                        "--count",
+                        "7",
+                        "--enabled",
+                        "true",
+                        "--title",
+                        "null"),
+                    "control-invocation-id",
+                    null,
+                    () -> true));
 
     assertTrue(result.hasResultJson());
     assertEquals(
@@ -185,7 +191,7 @@ class PluginCallOperationTest {
 
     var result =
         operation(registry("my.plugin", "other.plugin"))
-            .execute(execution(), List.of("user:other.plugin", "--tool", "run"));
+            .execute(admitted(execution(), List.of("user:other.plugin", "--tool", "run")));
 
     assertEquals(ExecutionErrorCode.EXECUTION_UNAVAILABLE, result.getErrorCode());
     verify(tool, never()).execute(any());
@@ -205,7 +211,8 @@ class PluginCallOperationTest {
 
     var result =
         operation(registry("my.plugin"))
-            .execute(execution(), List.of("user:my.plugin", "--tool", "run", "--args", "{}"));
+            .execute(
+                admitted(execution(), List.of("user:my.plugin", "--tool", "run", "--args", "{}")));
 
     assertEquals(
         json.readTree(
@@ -271,13 +278,16 @@ class PluginCallOperationTest {
 
     var invalid =
         operation.execute(
-            execution(), List.of("user:my.plugin", "--tool", "run", "--args", "{} trailing"));
+            admitted(
+                execution(), List.of("user:my.plugin", "--tool", "run", "--args", "{} trailing")));
     assertEquals(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, invalid.getErrorCode());
     verify(tool, never()).execute(any());
 
     var wrongType =
         operation.execute(
-            execution(), List.of("user:my.plugin", "--tool", "run", "--enabled", "enabled-ish"));
+            admitted(
+                execution(),
+                List.of("user:my.plugin", "--tool", "run", "--enabled", "enabled-ish")));
     assertEquals(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, wrongType.getErrorCode());
     verify(tool, never()).execute(any());
   }
@@ -296,7 +306,7 @@ class PluginCallOperationTest {
                 new PluginDiscoveryService(
                     runtime, registry("other.plugin", "chosen.plugin"), null, null),
                 json)
-            .execute(execution(), List.of("user:chosen.plugin"));
+            .execute(admitted(execution(), List.of("user:chosen.plugin")));
 
     assertTrue(result.getResultJson().contains("chosen.plugin"));
     verify(runtime).acquire(actor, "chosen.plugin");
@@ -326,20 +336,26 @@ class PluginCallOperationTest {
             new PluginDiscoveryService(runtime, registry(), environments, connections), json);
     assertEquals(
         "{\"servers\":[{\"name\":\"search\"}]}",
-        list.execute(execution, List.of()).getResultJson());
+        list.execute(admitted(execution, List.of())).getResultJson());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        list.execute(execution, List.of("hidden")).getErrorCode());
+        list.execute(admitted(execution, List.of("hidden"))).getErrorCode());
     var active = new AtomicBoolean(true);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         list.execute(
-                execution, List.of("search"), null, nextId(), null, () -> active.getAndSet(false))
+                new ExecutionRequest(
+                    execution,
+                    nextId(),
+                    List.of("search"),
+                    null,
+                    null,
+                    () -> active.getAndSet(false)))
             .getErrorCode());
     when(connection.enabledCapabilities()).thenReturn(List.of());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        list.execute(execution, List.of("search")).getErrorCode());
+        list.execute(admitted(execution, List.of("search"))).getErrorCode());
   }
 
   @Test
@@ -382,22 +398,24 @@ class PluginCallOperationTest {
 
     var reserved =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run", fileArgument()),
-            "reserve-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run", fileArgument()),
+                "reserve-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
+                () -> true));
     assertTrue(reserved.getResultJson().contains("https://storage.test/put"));
 
     var wrongExecution =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "invoke-wrong-execution",
-            nextId(),
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                nextId(),
+                List.of("user:my.plugin", "--tool", "run"),
+                "invoke-wrong-execution",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
     var otherActor =
         new ExecutionLookup.Execution(
             execution.controlId(),
@@ -411,20 +429,22 @@ class PluginCallOperationTest {
             execution.agent());
     var wrongActor =
         operation.execute(
-            otherActor,
-            List.of("user:my.plugin", "--tool", "run"),
-            "invoke-wrong-actor",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                otherActor,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "invoke-wrong-actor",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
     var wrongTarget =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "other"),
-            "invoke-wrong-target",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "other"),
+                "invoke-wrong-target",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
     assertTrue(wrongExecution.getResultJson().contains("unknown"));
     assertTrue(wrongActor.getResultJson().contains("unknown"));
     assertTrue(wrongTarget.getResultJson().contains("unknown"));
@@ -432,28 +452,31 @@ class PluginCallOperationTest {
 
     var invoked =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "invoke-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "invoke-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
     var duplicate =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "duplicate-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "duplicate-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
     var status =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "status-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "status-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS),
+                () -> true));
 
     assertEquals(invoked.getResultJson(), duplicate.getResultJson());
     assertEquals(invoked.getResultJson(), status.getResultJson());
@@ -526,29 +549,32 @@ class PluginCallOperationTest {
     Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
     operation.execute(
-        execution,
-        List.of("user:my.plugin", "--tool", "run", fileArgument()),
-        "reserve-message",
-        executionId,
-        transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
-        () -> true);
+        new ExecutionRequest(
+            execution,
+            executionId,
+            List.of("user:my.plugin", "--tool", "run", fileArgument()),
+            "reserve-message",
+            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
+            () -> true));
 
     var aborted =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "abort-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_ABORT),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "abort-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_ABORT),
+                () -> true));
     var invoke =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "invoke-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "invoke-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
 
     assertEquals("{}", aborted.getResultJson());
     assertTrue(invoke.getResultJson().contains("cancelled"));
@@ -567,20 +593,22 @@ class PluginCallOperationTest {
     Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
     operation.execute(
-        execution,
-        List.of("user:my.plugin", "--tool", "run", fileArgument()),
-        "reserve-message",
-        executionId,
-        transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
-        () -> true);
+        new ExecutionRequest(
+            execution,
+            executionId,
+            List.of("user:my.plugin", "--tool", "run", fileArgument()),
+            "reserve-message",
+            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
+            () -> true));
 
     operation.execute(
-        execution,
-        List.of("user:my.plugin", "--tool", "run"),
-        "invoke-message",
-        executionId,
-        transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-        () -> true);
+        new ExecutionRequest(
+            execution,
+            executionId,
+            List.of("user:my.plugin", "--tool", "run"),
+            "invoke-message",
+            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+            () -> true));
 
     InOrder order = inOrder(uploadService, tool);
     order.verify(uploadService).complete(INPUT_UPLOAD);
@@ -607,37 +635,41 @@ class PluginCallOperationTest {
     Long executionId = nextId();
     UUID operationId = UUID.randomUUID();
     operation.execute(
-        execution,
-        List.of("user:my.plugin", "--tool", "run", fileArgument()),
-        "reserve-message",
-        executionId,
-        transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
-        () -> true);
+        new ExecutionRequest(
+            execution,
+            executionId,
+            List.of("user:my.plugin", "--tool", "run", fileArgument()),
+            "reserve-message",
+            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
+            () -> true));
 
     var unknown =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "invoke-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "invoke-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
     var status =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "status-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "status-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS),
+                () -> true));
     var retry =
         operation.execute(
-            execution,
-            List.of("user:my.plugin", "--tool", "run"),
-            "retry-message",
-            executionId,
-            transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-            () -> true);
+            new ExecutionRequest(
+                execution,
+                executionId,
+                List.of("user:my.plugin", "--tool", "run"),
+                "retry-message",
+                transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                () -> true));
 
     assertTrue(unknown.getResultJson().contains("unknown"));
     assertEquals(unknown.getResultJson(), status.getResultJson());
@@ -771,17 +803,18 @@ class PluginCallOperationTest {
     try {
       var result =
           call.execute(
-              binding.execution(),
-              List.of(
-                  "user:" + binding.pluginId(),
-                  "--tool",
-                  binding.tool(),
-                  "--title",
-                  SENSITIVE_MARKER),
-              "invoke-message",
-              binding.executionId(),
-              transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
-              () -> true);
+              new ExecutionRequest(
+                  binding.execution(),
+                  binding.executionId(),
+                  List.of(
+                      "user:" + binding.pluginId(),
+                      "--tool",
+                      binding.tool(),
+                      "--title",
+                      SENSITIVE_MARKER),
+                  "invoke-message",
+                  transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+                  () -> true));
       assertEquals(UNKNOWN_RESULT, result.getResultJson());
       assertFalse(Thread.currentThread().isInterrupted());
     } finally {
@@ -803,9 +836,13 @@ class PluginCallOperationTest {
     try {
       var result =
           call.execute(
-              execution(),
-              List.of("user:my.plugin", "--tool", "run", "--title", SENSITIVE_MARKER),
-              "control-invocation-id");
+              new ExecutionRequest(
+                  execution(),
+                  nextId(),
+                  List.of("user:my.plugin", "--tool", "run", "--title", SENSITIVE_MARKER),
+                  "control-invocation-id",
+                  null,
+                  () -> true));
       assertEquals(UNKNOWN_RESULT, result.getResultJson());
     } finally {
       // Clear the flag so it cannot leak into later tests on this thread.
@@ -881,12 +918,13 @@ class PluginCallOperationTest {
             ? List.of("user:" + binding.pluginId(), "--tool", binding.tool(), fileArgument())
             : List.of("user:" + binding.pluginId(), "--tool", binding.tool());
     return call.execute(
-        binding.execution(),
-        args,
-        null,
-        binding.executionId(),
-        transfer(operationId, phase),
-        () -> true);
+        new ExecutionRequest(
+            binding.execution(),
+            binding.executionId(),
+            args,
+            null,
+            transfer(operationId, phase),
+            () -> true));
   }
 
   private PluginCallOperation operation(PluginRegistry plugins) {

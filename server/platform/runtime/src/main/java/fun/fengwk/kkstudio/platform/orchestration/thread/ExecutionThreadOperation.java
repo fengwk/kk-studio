@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess.Target;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -87,24 +88,16 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
   }
 
   @Override
-  public final ExecutionResult execute(Execution execution, List<String> args) {
-    // This path has no exact source execution generation to revalidate.
-    return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-  }
-
-  @Override
-  public final ExecutionResult execute(
-      Execution execution, Long executionId, List<String> args, String invocationId) {
+  public final ExecutionResult execute(ExecutionRequest request) {
+    var execution = request.execution();
+    var args = request.args();
     Arguments input;
     try {
       input = parse(execution, args);
     } catch (IllegalArgumentException invalid) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    if (executionId == null || executionId <= 0) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    Target target = access.target(execution, executionId, input.threadId());
+    Target target = access.target(execution, request.executionId(), input.threadId());
     try {
       var result = ExecutionOperations.success(json, invoke(target, input));
       if (options.isEmpty()) {

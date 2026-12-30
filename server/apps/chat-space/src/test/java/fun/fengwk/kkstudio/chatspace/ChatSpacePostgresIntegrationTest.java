@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
+import static fun.fengwk.kkstudio.chatspace.ExecutionTestRequests.admitted;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -2871,7 +2872,7 @@ class ChatSpacePostgresIntegrationTest {
             "/workspace/project",
             null);
     var json = new ObjectMapper();
-    var overview = json.readTree(show.execute(execution, List.of()).getResultJson());
+    var overview = json.readTree(show.execute(admitted(execution, List.of())).getResultJson());
     assertEquals(space.toString(), overview.path("space").path("id").asText());
     assertEquals("/workspace/project", overview.path("workspace").path("cwd").asText());
     var topics = overview.path("space").path("collections").path("topics");
@@ -2891,20 +2892,22 @@ class ChatSpacePostgresIntegrationTest {
 
     assertEquals(
         "{\"collections\":[\"topics\",\"agents\",\"environments\"]}",
-        list.execute(execution, List.of()).getResultJson());
+        list.execute(admitted(execution, List.of())).getResultJson());
     var first =
-        json.readTree(list.execute(execution, List.of("topics", "--limit", "100")).getResultJson());
+        json.readTree(
+            list.execute(admitted(execution, List.of("topics", "--limit", "100"))).getResultJson());
     assertEquals(100, first.path("items").size());
     assertEquals("Group 0", first.path("items").get(0).path("name").asText());
     String from = first.path("nextFrom").asString();
     assertEquals(first.path("items").get(99).path("id").asString(), from);
     var next =
-        json.readTree(list.execute(execution, List.of("topics", "--from", from)).getResultJson());
+        json.readTree(
+            list.execute(admitted(execution, List.of("topics", "--from", from))).getResultJson());
     assertEquals(1, next.path("items").size());
     assertEquals(group.toString(), next.path("items").get(0).path("id").asString());
     assertTrue(next.path("nextFrom").isNull());
     var groupPage =
-        json.readTree(list.execute(execution, List.of(group.toString())).getResultJson());
+        json.readTree(list.execute(admitted(execution, List.of(group.toString()))).getResultJson());
     assertEquals(1, groupPage.path("items").size());
     var sessionItem = groupPage.path("items").get(0);
     assertEquals("SESSION", sessionItem.path("type").asString());
@@ -2913,7 +2916,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(group.toString(), sessionItem.path("parent").path("id").asString());
 
     var expandThreads = List.of(sessionItem.path("id").asString());
-    var threads = json.readTree(list.execute(execution, expandThreads).getResultJson());
+    var threads = json.readTree(list.execute(admitted(execution, expandThreads)).getResultJson());
     assertEquals(
         List.of(root.toString(), alternative.toString()),
         threads
@@ -2929,21 +2932,25 @@ class ChatSpacePostgresIntegrationTest {
             .toList());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        list.execute(execution, List.of(group.toString(), "--from", root.toString()))
+        list.execute(admitted(execution, List.of(group.toString(), "--from", root.toString())))
             .getErrorCode());
     var scoped =
         json.readTree(
-            find.execute(execution, List.of("aLtEr", "--in", group.toString())).getResultJson());
+            find.execute(admitted(execution, List.of("aLtEr", "--in", group.toString())))
+                .getResultJson());
     assertEquals(alternative.toString(), scoped.path("items").get(0).path("id").asText());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         find.execute(
-                execution, List.of("aLtEr", "--in", group.toString(), "--from", root.toString()))
+                admitted(
+                    execution,
+                    List.of("aLtEr", "--in", group.toString(), "--from", root.toString())))
             .getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        info.execute(execution, List.of(child.toString())).getErrorCode());
-    var detail = json.readTree(info.execute(execution, List.of(root.toString())).getResultJson());
+        info.execute(admitted(execution, List.of(child.toString()))).getErrorCode());
+    var detail =
+        json.readTree(info.execute(admitted(execution, List.of(root.toString()))).getResultJson());
     assertEquals(session.toString(), detail.path("item").path("parent").path("id").asText());
     assertEquals(group.toString(), detail.path("group").path("id").asText());
     assertFalse(detail.has("environment"));
@@ -2964,7 +2971,7 @@ class ChatSpacePostgresIntegrationTest {
     spaces.removeMember(owner, space, member);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        list.execute(execution, expandThreads).getErrorCode());
+        list.execute(admitted(execution, expandThreads)).getErrorCode());
   }
 
   @Test
@@ -3098,7 +3105,7 @@ class ChatSpacePostgresIntegrationTest {
           cursor == null
               ? List.of("agents", "--limit", "100")
               : List.of("agents", "--from", cursor);
-      var result = agentList.execute(execution, args);
+      var result = agentList.execute(admitted(execution, args));
       assertTrue(result.hasResultJson());
       var page = json.readTree(result.getResultJson());
       assertEquals(pageNumber == 0 ? 100 : 2, page.path("items").size());
@@ -3117,7 +3124,7 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql("update agent set description = repeat('长', 256) where id in (:ids)")
         .param("ids", expected)
         .update();
-    var bounded = agentList.execute(execution, List.of("agents", "--limit", "100"));
+    var bounded = agentList.execute(admitted(execution, List.of("agents", "--limit", "100")));
     assertTrue(bounded.getResultJson().getBytes(StandardCharsets.UTF_8).length <= 64 * 1024);
     var page = json.readTree(bounded.getResultJson());
     assertTrue(page.path("budgetLimited").asBoolean());
@@ -3128,7 +3135,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(expected.size(), count + next.path("items").size());
     assertFalse(next.path("budgetLimited").asBoolean());
     assertTrue(next.path("nextFrom").isNull());
-    var result = agentInspect.execute(execution, List.of(shared.toString()));
+    var result = agentInspect.execute(admitted(execution, List.of(shared.toString())));
     assertTrue(result.hasResultJson());
     assertFalse(result.getResultJson().contains("systemPrompt"));
     var inspected = json.readTree(result.getResultJson());
@@ -3140,14 +3147,16 @@ class ChatSpacePostgresIntegrationTest {
     assertFalse(inspected.has("environmentReady"));
     var overview =
         json.readTree(
-            discoveryOperation("space.show").execute(execution, List.of()).getResultJson());
+            discoveryOperation("space.show")
+                .execute(admitted(execution, List.of()))
+                .getResultJson());
     var agentWindow = overview.path("space").path("collections").path("agents");
     assertEquals(10, agentWindow.path("items").size());
     assertEquals(92, agentWindow.path("earlier").asInt() + agentWindow.path("more").asInt());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         agentList
-            .execute(execution, List.of("agents", "--from", onlyOtherSpace.toString()))
+            .execute(admitted(execution, List.of("agents", "--from", onlyOtherSpace.toString())))
             .getErrorCode());
 
     assertEquals(
@@ -3161,30 +3170,34 @@ class ChatSpacePostgresIntegrationTest {
     for (Long hidden : List.of(privateOther, onlyOtherSpace, disabledAgent, otherSession)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-          agentInspect.execute(execution, List.of(hidden.toString())).getErrorCode());
+          agentInspect.execute(admitted(execution, List.of(hidden.toString()))).getErrorCode());
     }
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        personalInspect.execute(execution, List.of(shared.toString())).getErrorCode());
+        personalInspect.execute(admitted(execution, List.of(shared.toString()))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         personalList
-            .execute(execution, List.of("agents", "--from", shared.toString()))
+            .execute(admitted(execution, List.of("agents", "--from", shared.toString())))
             .getErrorCode());
     var mine =
         json.readTree(
-            personalFind.execute(execution, List.of("OwNeD", "--in", "agents")).getResultJson());
+            personalFind
+                .execute(admitted(execution, List.of("OwNeD", "--in", "agents")))
+                .getResultJson());
     assertEquals(1, mine.path("items").size());
     assertEquals(owned.toString(), mine.path("items").get(0).path("id").asText());
     assertFalse(mine.path("items").get(0).path("current").asBoolean());
-    var account = json.readTree(personalInfo.execute(execution, List.of()).getResultJson());
+    var account =
+        json.readTree(personalInfo.execute(admitted(execution, List.of())).getResultJson());
     assertEquals(member.toString(), account.path("user").path("id").asText());
     assertFalse(account.path("user").has("passwordHash"));
     assertEquals(
         "{\"collections\":[\"agents\",\"environments\"]}",
-        personalList.execute(execution, List.of()).getResultJson());
+        personalList.execute(admitted(execution, List.of())).getResultJson());
     var personalEnvs =
-        json.readTree(personalList.execute(execution, List.of("environments")).getResultJson());
+        json.readTree(
+            personalList.execute(admitted(execution, List.of("environments"))).getResultJson());
     assertEquals(2, personalEnvs.path("items").size());
     assertTrue(
         personalEnvs
@@ -3193,16 +3206,21 @@ class ChatSpacePostgresIntegrationTest {
             .anyMatch(i -> i.path("id").asText().equals(ownEnvironment.toString())));
     var environmentItem =
         json.readTree(
-            agentInspect.execute(execution, List.of(environment.toString())).getResultJson());
+            agentInspect
+                .execute(admitted(execution, List.of(environment.toString())))
+                .getResultJson());
     assertTrue(environmentItem.path("item").path("online").asBoolean());
     assertTrue(environmentItem.path("item").path("current").asBoolean());
     assertEquals(owner.toString(), environmentItem.path("ownerId").asText());
     assertTrue(environmentItem.path("shared").asBoolean());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        personalInspect.execute(execution, List.of(environment.toString())).getErrorCode());
+        personalInspect
+            .execute(admitted(execution, List.of(environment.toString())))
+            .getErrorCode());
 
-    var status = json.readTree(threadStatus.execute(execution, List.of()).getResultJson());
+    var status =
+        json.readTree(threadStatus.execute(admitted(execution, List.of())).getResultJson());
     assertEquals(root.toString(), status.path("threadId").asString());
     assertEquals(head.toString(), status.path("headEntryId").asString());
     assertTrue(
@@ -3211,33 +3229,33 @@ class ChatSpacePostgresIntegrationTest {
     for (Long hidden : List.of(otherRoot, subThread)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
-          threadStatus.execute(execution, List.of(hidden.toString())).getErrorCode());
+          threadStatus.execute(admitted(execution, List.of(hidden.toString()))).getErrorCode());
     }
 
     spaces.removeMember(owner, space, member);
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalList.execute(execution, List.of("topics")).getErrorCode());
+        personalList.execute(admitted(execution, List.of("topics"))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         personalFind
-            .execute(execution, List.of("owned", "--in", session.toString()))
+            .execute(admitted(execution, List.of("owned", "--in", session.toString())))
             .getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalInfo.execute(execution, List.of(member.toString())).getErrorCode());
+        personalInfo.execute(admitted(execution, List.of(member.toString()))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalFind.execute(execution, List.of()).getErrorCode());
+        personalFind.execute(admitted(execution, List.of())).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        agentList.execute(execution, List.of("agents")).getErrorCode());
+        agentList.execute(admitted(execution, List.of("agents"))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        agentInspect.execute(execution, List.of(owned.toString())).getErrorCode());
+        agentInspect.execute(admitted(execution, List.of(owned.toString()))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        threadStatus.execute(execution, List.of()).getErrorCode());
+        threadStatus.execute(admitted(execution, List.of())).getErrorCode());
   }
 
   @Test
@@ -3309,10 +3327,10 @@ class ChatSpacePostgresIntegrationTest {
     var search = discoveryOperation("thread.search");
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        search.execute(execution, List.of("长".repeat(342))).getErrorCode());
+        search.execute(admitted(execution, List.of("长".repeat(342)))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        search.execute(execution, List.of("退款", "--in", "root")).getErrorCode());
+        search.execute(admitted(execution, List.of("退款", "--in", "root"))).getErrorCode());
 
     var recent = queryPage(history, execution, "--limit", "2");
     assertEquals(List.of(nativeInput.toString(), main.toString()), queryIds(recent));
@@ -3327,11 +3345,13 @@ class ChatSpacePostgresIntegrationTest {
     for (Long hidden : List.of(branchEntry, privateEntry, launch, system)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
-          history.execute(execution, List.of("--around", hidden.toString())).getErrorCode());
+          history
+              .execute(admitted(execution, List.of("--around", hidden.toString())))
+              .getErrorCode());
     }
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        history.execute(execution, List.of("--detail", "false")).getErrorCode());
+        history.execute(admitted(execution, List.of("--detail", "false"))).getErrorCode());
 
     assertEquals(
         List.of(main.toString(), nativeInput.toString(), shared.toString()),
@@ -3354,14 +3374,20 @@ class ChatSpacePostgresIntegrationTest {
         List.of(privateThread, foreignRoot, foreignSession, ChatSpaceTestIds.nextId())) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
-          search.execute(execution, List.of("退款", "--in", hidden.toString())).getErrorCode());
+          search
+              .execute(admitted(execution, List.of("退款", "--in", hidden.toString())))
+              .getErrorCode());
     }
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        search.execute(execution, List.of("退款", "--from", branchEntry.toString())).getErrorCode());
+        search
+            .execute(admitted(execution, List.of("退款", "--from", branchEntry.toString())))
+            .getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        search.execute(execution, List.of("no match", "--from", shared.toString())).getErrorCode());
+        search
+            .execute(admitted(execution, List.of("no match", "--from", shared.toString())))
+            .getErrorCode());
 
     jdbc.sql(
             """
@@ -3389,7 +3415,7 @@ class ChatSpacePostgresIntegrationTest {
         .param("head", head)
         .param("id", root)
         .update();
-    var result = history.execute(execution, List.of("--detail", "true"));
+    var result = history.execute(admitted(execution, List.of("--detail", "true")));
     assertTrue(result.getResultJson().getBytes(StandardCharsets.UTF_8).length <= 32 * 1024);
     var bounded = context.getBean(ObjectMapper.class).readTree(result.getResultJson());
     assertEquals("BYTE_LIMIT", bounded.path("omitted").asString());
@@ -3449,37 +3475,38 @@ class ChatSpacePostgresIntegrationTest {
     var status = context.getBean(ExecutionThreadStatusOperation.class);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        status.execute(live, List.of(root.toString())).getErrorCode());
+        status.execute(admitted(live, List.of(root.toString()))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         history
-            .execute(live, List.of(branch.toString(), "--around", shared.toString()))
+            .execute(admitted(live, List.of(branch.toString(), "--around", shared.toString())))
             .getErrorCode());
     for (Long hidden : List.of(root, branch, session, trash)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
-          search.execute(live, List.of("退款", "--in", hidden.toString())).getErrorCode());
+          search.execute(admitted(live, List.of("退款", "--in", hidden.toString()))).getErrorCode());
     }
     var topics = queryPage(search, live, "退款", "--in", "topics");
     assertTrue(queryIds(topics).isEmpty());
     assertTrue(topics.path("omitted").isNull());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        search.execute(execution, List.of("退款", "--in", "topics")).getErrorCode());
+        search.execute(admitted(execution, List.of("退款", "--in", "topics"))).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        history.execute(execution, List.of()).getErrorCode());
+        history.execute(admitted(execution, List.of())).getErrorCode());
 
     spaces.removeMember(owner, space, member);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        search.execute(live, List.of("退款", "--in", "topics")).getErrorCode());
+        search.execute(admitted(live, List.of("退款", "--in", "topics"))).getErrorCode());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_FORBIDDEN, history.execute(live, List.of()).getErrorCode());
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        history.execute(admitted(live, List.of())).getErrorCode());
   }
 
   private JsonNode queryPage(Operation operation, Execution execution, String... args) {
-    var result = operation.execute(execution, List.of(args));
+    var result = operation.execute(admitted(execution, List.of(args)));
     assertTrue(result.hasResultJson(), result::toString);
     return context.getBean(ObjectMapper.class).readTree(result.getResultJson());
   }
