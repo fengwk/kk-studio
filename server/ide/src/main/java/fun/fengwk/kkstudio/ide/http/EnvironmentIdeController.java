@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -41,6 +43,14 @@ public class EnvironmentIdeController {
 
   private final IdeOwnerRouter ideOwnerRouter;
   private final IdeGatewayOrigins ideGatewayOrigins;
+
+  @PostMapping("/recovery")
+  public IdeRecoveryResponseDTO recovery(
+      @PathVariable String environmentId,
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
+      @RequestBody IdeRecoveryRequestDTO request) {
+    return ideOwnerRouter.recovery(parseEnvironmentId(environmentId), request, principal);
+  }
 
   @PutMapping("/views/{viewId}")
   public EnvironmentIdeViewDTO openView(

@@ -32,6 +32,7 @@ const (
 	IdeAction_COLLAPSE_MOBILE        IdeAction = 8
 	IdeAction_RELEASE_CONNECTION     IdeAction = 10
 	IdeAction_REVOKE_VIEW_ACCESS     IdeAction = 11
+	IdeAction_RECOVERY               IdeAction = 12
 )
 
 // Enum value maps for IdeAction.
@@ -45,6 +46,7 @@ var (
 		8:  "COLLAPSE_MOBILE",
 		10: "RELEASE_CONNECTION",
 		11: "REVOKE_VIEW_ACCESS",
+		12: "RECOVERY",
 	}
 	IdeAction_value = map[string]int32{
 		"IDE_ACTION_UNSPECIFIED": 0,
@@ -55,6 +57,7 @@ var (
 		"COLLAPSE_MOBILE":        8,
 		"RELEASE_CONNECTION":     10,
 		"REVOKE_VIEW_ACCESS":     11,
+		"RECOVERY":               12,
 	}
 )
 
@@ -253,7 +256,10 @@ type IdeCommand struct {
 	// OPEN_VIEW 及绑定操作必须核对的 Daemon 进程代次。
 	ExpectedDaemonInstanceId *string `protobuf:"bytes,12,opt,name=expected_daemon_instance_id,json=expectedDaemonInstanceId,proto3,oneof" json:"expected_daemon_instance_id,omitempty"`
 	// Studio-authorized scope of OPEN_VIEW; absent means personal use.
-	ChatSpaceId   *int64 `protobuf:"varint,16,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
+	ChatSpaceId *int64 `protobuf:"varint,16,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
+	// Derived by Studio from the authenticated principal, never from the browser payload.
+	ActorId       *int64              `protobuf:"varint,17,opt,name=actor_id,json=actorId,proto3,oneof" json:"actor_id,omitempty"`
+	Recovery      *IdeRecoveryRequest `protobuf:"bytes,18,opt,name=recovery,proto3" json:"recovery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -379,6 +385,20 @@ func (x *IdeCommand) GetChatSpaceId() int64 {
 	return 0
 }
 
+func (x *IdeCommand) GetActorId() int64 {
+	if x != nil && x.ActorId != nil {
+		return *x.ActorId
+	}
+	return 0
+}
+
+func (x *IdeCommand) GetRecovery() *IdeRecoveryRequest {
+	if x != nil {
+		return x.Recovery
+	}
+	return nil
+}
+
 type IdeResult struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Ok               *bool                  `protobuf:"varint,1,opt,name=ok,proto3,oneof" json:"ok,omitempty"`
@@ -394,7 +414,8 @@ type IdeResult struct {
 	WorkspacePath    *string                `protobuf:"bytes,11,opt,name=workspace_path,json=workspacePath,proto3,oneof" json:"workspace_path,omitempty"`
 	Views            []*IdeViewSummary      `protobuf:"bytes,12,rep,name=views,proto3" json:"views,omitempty"`
 	// 与 views 同一提交点冻结的完整可见快照代次；不存在 view 时也可为 0。
-	Revision      *int64 `protobuf:"varint,14,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
+	Revision      *int64               `protobuf:"varint,14,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
+	Recovery      *IdeRecoveryResponse `protobuf:"bytes,15,opt,name=recovery,proto3" json:"recovery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -520,6 +541,250 @@ func (x *IdeResult) GetRevision() int64 {
 	return 0
 }
 
+func (x *IdeResult) GetRecovery() *IdeRecoveryResponse {
+	if x != nil {
+		return x.Recovery
+	}
+	return nil
+}
+
+// Empty key lists after cursor. Otherwise key + version select a single immutable copy.
+type IdeRecoveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cursor        string                 `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Key           string                 `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	Version       string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	Document      int32                  `protobuf:"varint,4,opt,name=document,proto3" json:"document,omitempty"`
+	Offset        int32                  `protobuf:"varint,5,opt,name=offset,proto3" json:"offset,omitempty"`
+	Delete        bool                   `protobuf:"varint,6,opt,name=delete,proto3" json:"delete,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IdeRecoveryRequest) Reset() {
+	*x = IdeRecoveryRequest{}
+	mi := &file_ide_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IdeRecoveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IdeRecoveryRequest) ProtoMessage() {}
+
+func (x *IdeRecoveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ide_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IdeRecoveryRequest.ProtoReflect.Descriptor instead.
+func (*IdeRecoveryRequest) Descriptor() ([]byte, []int) {
+	return file_ide_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *IdeRecoveryRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *IdeRecoveryRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *IdeRecoveryRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *IdeRecoveryRequest) GetDocument() int32 {
+	if x != nil {
+		return x.Document
+	}
+	return 0
+}
+
+func (x *IdeRecoveryRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *IdeRecoveryRequest) GetDelete() bool {
+	if x != nil {
+		return x.Delete
+	}
+	return false
+}
+
+type IdeRecoveryEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Complete      bool                   `protobuf:"varint,4,opt,name=complete,proto3" json:"complete,omitempty"`
+	Documents     int32                  `protobuf:"varint,5,opt,name=documents,proto3" json:"documents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IdeRecoveryEntry) Reset() {
+	*x = IdeRecoveryEntry{}
+	mi := &file_ide_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IdeRecoveryEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IdeRecoveryEntry) ProtoMessage() {}
+
+func (x *IdeRecoveryEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_ide_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IdeRecoveryEntry.ProtoReflect.Descriptor instead.
+func (*IdeRecoveryEntry) Descriptor() ([]byte, []int) {
+	return file_ide_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *IdeRecoveryEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *IdeRecoveryEntry) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *IdeRecoveryEntry) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *IdeRecoveryEntry) GetComplete() bool {
+	if x != nil {
+		return x.Complete
+	}
+	return false
+}
+
+func (x *IdeRecoveryEntry) GetDocuments() int32 {
+	if x != nil {
+		return x.Documents
+	}
+	return 0
+}
+
+type IdeRecoveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*IdeRecoveryEntry    `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Cursor        string                 `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Content       []byte                 `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
+	More          bool                   `protobuf:"varint,5,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IdeRecoveryResponse) Reset() {
+	*x = IdeRecoveryResponse{}
+	mi := &file_ide_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IdeRecoveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IdeRecoveryResponse) ProtoMessage() {}
+
+func (x *IdeRecoveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ide_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IdeRecoveryResponse.ProtoReflect.Descriptor instead.
+func (*IdeRecoveryResponse) Descriptor() ([]byte, []int) {
+	return file_ide_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *IdeRecoveryResponse) GetEntries() []*IdeRecoveryEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *IdeRecoveryResponse) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *IdeRecoveryResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *IdeRecoveryResponse) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *IdeRecoveryResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
 type IdeViewSummary struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ViewId           *string                `protobuf:"bytes,1,opt,name=view_id,json=viewId,proto3,oneof" json:"view_id,omitempty"`
@@ -541,7 +806,7 @@ type IdeViewSummary struct {
 
 func (x *IdeViewSummary) Reset() {
 	*x = IdeViewSummary{}
-	mi := &file_ide_proto_msgTypes[3]
+	mi := &file_ide_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -553,7 +818,7 @@ func (x *IdeViewSummary) String() string {
 func (*IdeViewSummary) ProtoMessage() {}
 
 func (x *IdeViewSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_ide_proto_msgTypes[3]
+	mi := &file_ide_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -566,7 +831,7 @@ func (x *IdeViewSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeViewSummary.ProtoReflect.Descriptor instead.
 func (*IdeViewSummary) Descriptor() ([]byte, []int) {
-	return file_ide_proto_rawDescGZIP(), []int{3}
+	return file_ide_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *IdeViewSummary) GetViewId() string {
@@ -672,7 +937,7 @@ type IdeStreamOpen struct {
 
 func (x *IdeStreamOpen) Reset() {
 	*x = IdeStreamOpen{}
-	mi := &file_ide_proto_msgTypes[4]
+	mi := &file_ide_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -684,7 +949,7 @@ func (x *IdeStreamOpen) String() string {
 func (*IdeStreamOpen) ProtoMessage() {}
 
 func (x *IdeStreamOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_ide_proto_msgTypes[4]
+	mi := &file_ide_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -697,7 +962,7 @@ func (x *IdeStreamOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeStreamOpen.ProtoReflect.Descriptor instead.
 func (*IdeStreamOpen) Descriptor() ([]byte, []int) {
-	return file_ide_proto_rawDescGZIP(), []int{4}
+	return file_ide_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *IdeStreamOpen) GetViewId() string {
@@ -766,7 +1031,7 @@ type IdeStreamHeader struct {
 
 func (x *IdeStreamHeader) Reset() {
 	*x = IdeStreamHeader{}
-	mi := &file_ide_proto_msgTypes[5]
+	mi := &file_ide_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -778,7 +1043,7 @@ func (x *IdeStreamHeader) String() string {
 func (*IdeStreamHeader) ProtoMessage() {}
 
 func (x *IdeStreamHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_ide_proto_msgTypes[5]
+	mi := &file_ide_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -791,7 +1056,7 @@ func (x *IdeStreamHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeStreamHeader.ProtoReflect.Descriptor instead.
 func (*IdeStreamHeader) Descriptor() ([]byte, []int) {
-	return file_ide_proto_rawDescGZIP(), []int{5}
+	return file_ide_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *IdeStreamHeader) GetName() string {
@@ -820,7 +1085,7 @@ type IdeStreamResponse struct {
 
 func (x *IdeStreamResponse) Reset() {
 	*x = IdeStreamResponse{}
-	mi := &file_ide_proto_msgTypes[6]
+	mi := &file_ide_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +1097,7 @@ func (x *IdeStreamResponse) String() string {
 func (*IdeStreamResponse) ProtoMessage() {}
 
 func (x *IdeStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ide_proto_msgTypes[6]
+	mi := &file_ide_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +1110,7 @@ func (x *IdeStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeStreamResponse.ProtoReflect.Descriptor instead.
 func (*IdeStreamResponse) Descriptor() ([]byte, []int) {
-	return file_ide_proto_rawDescGZIP(), []int{6}
+	return file_ide_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *IdeStreamResponse) GetStatus() uint32 {
@@ -869,7 +1134,7 @@ const file_ide_proto_rawDesc = "" +
 	"\tide.proto\x12\x1ckkstudio.environment.control\"Z\n" +
 	"\vIdeDataOpen\x12-\n" +
 	"\x12reconnection_token\x18\x01 \x01(\tR\x11reconnectionToken\x12\x1c\n" +
-	"\treconnect\x18\x02 \x01(\bR\treconnect\"\xc3\x06\n" +
+	"\treconnect\x18\x02 \x01(\bR\treconnect\"\xbe\a\n" +
 	"\n" +
 	"IdeCommand\x12?\n" +
 	"\x06action\x18\x01 \x01(\x0e2'.kkstudio.environment.control.IdeActionR\x06action\x12\x1c\n" +
@@ -886,7 +1151,9 @@ const file_ide_proto_rawDesc = "" +
 	"\x16expected_binding_epoch\x18\v \x01(\x03H\bR\x14expectedBindingEpoch\x88\x01\x01\x12B\n" +
 	"\x1bexpected_daemon_instance_id\x18\f \x01(\tH\tR\x18expectedDaemonInstanceId\x88\x01\x01\x12'\n" +
 	"\rchat_space_id\x18\x10 \x01(\x03H\n" +
-	"R\vchatSpaceId\x88\x01\x01B\n" +
+	"R\vchatSpaceId\x88\x01\x01\x12\x1e\n" +
+	"\bactor_id\x18\x11 \x01(\x03H\vR\aactorId\x88\x01\x01\x12L\n" +
+	"\brecovery\x18\x12 \x01(\v20.kkstudio.environment.control.IdeRecoveryRequestR\brecoveryB\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -900,7 +1167,8 @@ const file_ide_proto_rawDesc = "" +
 	"\b_discardB\x19\n" +
 	"\x17_expected_binding_epochB\x1e\n" +
 	"\x1c_expected_daemon_instance_idB\x10\n" +
-	"\x0e_chat_space_idJ\x04\b\x0f\x10\x10J\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0f\"\xc3\x05\n" +
+	"\x0e_chat_space_idB\v\n" +
+	"\t_actor_idJ\x04\b\x0f\x10\x10J\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0f\"\x92\x06\n" +
 	"\tIdeResult\x12\x13\n" +
 	"\x02ok\x18\x01 \x01(\bH\x00R\x02ok\x88\x01\x01\x12\x17\n" +
 	"\x04code\x18\x02 \x01(\tH\x01R\x04code\x88\x01\x01\x12\x1d\n" +
@@ -916,7 +1184,8 @@ const file_ide_proto_rawDesc = "" +
 	"\x0eworkspace_path\x18\v \x01(\tH\n" +
 	"R\rworkspacePath\x88\x01\x01\x12B\n" +
 	"\x05views\x18\f \x03(\v2,.kkstudio.environment.control.IdeViewSummaryR\x05views\x12\x1f\n" +
-	"\brevision\x18\x0e \x01(\x03H\vR\brevision\x88\x01\x01B\x05\n" +
+	"\brevision\x18\x0e \x01(\x03H\vR\brevision\x88\x01\x01\x12M\n" +
+	"\brecovery\x18\x0f \x01(\v21.kkstudio.environment.control.IdeRecoveryResponseR\brecoveryB\x05\n" +
 	"\x03_okB\a\n" +
 	"\x05_codeB\n" +
 	"\n" +
@@ -931,7 +1200,27 @@ const file_ide_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\v\n" +
-	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xe1\x05\n" +
+	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xa4\x01\n" +
+	"\x12IdeRecoveryRequest\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\tR\x06cursor\x12\x10\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12\x1a\n" +
+	"\bdocument\x18\x04 \x01(\x05R\bdocument\x12\x16\n" +
+	"\x06offset\x18\x05 \x01(\x05R\x06offset\x12\x16\n" +
+	"\x06delete\x18\x06 \x01(\bR\x06delete\"\x97\x01\n" +
+	"\x10IdeRecoveryEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x03 \x01(\tR\tcreatedAt\x12\x1a\n" +
+	"\bcomplete\x18\x04 \x01(\bR\bcomplete\x12\x1c\n" +
+	"\tdocuments\x18\x05 \x01(\x05R\tdocuments\"\xb9\x01\n" +
+	"\x13IdeRecoveryResponse\x12H\n" +
+	"\aentries\x18\x01 \x03(\v2..kkstudio.environment.control.IdeRecoveryEntryR\aentries\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x04 \x01(\fR\acontent\x12\x12\n" +
+	"\x04more\x18\x05 \x01(\bR\x04more\"\xe1\x05\n" +
 	"\x0eIdeViewSummary\x12\x1c\n" +
 	"\aview_id\x18\x01 \x01(\tH\x00R\x06viewId\x88\x01\x01\x121\n" +
 	"\x12browser_session_id\x18\x02 \x01(\tH\x01R\x10browserSessionId\x88\x01\x01\x12'\n" +
@@ -978,7 +1267,7 @@ const file_ide_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\tR\x06values\"\x8e\x01\n" +
 	"\x11IdeStreamResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x12G\n" +
-	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted*\xf8\x01\n" +
+	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted*\x86\x02\n" +
 	"\tIdeAction\x12\x1a\n" +
 	"\x16IDE_ACTION_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tOPEN_VIEW\x10\x01\x12\x14\n" +
@@ -990,7 +1279,8 @@ const file_ide_proto_rawDesc = "" +
 	"\x0fCOLLAPSE_MOBILE\x10\b\x12\x16\n" +
 	"\x12RELEASE_CONNECTION\x10\n" +
 	"\x12\x16\n" +
-	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x03\x10\x03\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a\"\x04\b\t\x10\t*\x0eFOCUS_TERMINAL*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
+	"\x12REVOKE_VIEW_ACCESS\x10\v\x12\f\n" +
+	"\bRECOVERY\x10\f\"\x04\b\x03\x10\x03\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a\"\x04\b\t\x10\t*\x0eFOCUS_TERMINAL*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
 	"\vIdeOpenMode\x12\x1d\n" +
 	"\x19IDE_OPEN_MODE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
@@ -1016,31 +1306,37 @@ func file_ide_proto_rawDescGZIP() []byte {
 }
 
 var file_ide_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_ide_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_ide_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_ide_proto_goTypes = []any{
-	(IdeAction)(0),            // 0: kkstudio.environment.control.IdeAction
-	(IdeOpenMode)(0),          // 1: kkstudio.environment.control.IdeOpenMode
-	(IdeViewState)(0),         // 2: kkstudio.environment.control.IdeViewState
-	(*IdeDataOpen)(nil),       // 3: kkstudio.environment.control.IdeDataOpen
-	(*IdeCommand)(nil),        // 4: kkstudio.environment.control.IdeCommand
-	(*IdeResult)(nil),         // 5: kkstudio.environment.control.IdeResult
-	(*IdeViewSummary)(nil),    // 6: kkstudio.environment.control.IdeViewSummary
-	(*IdeStreamOpen)(nil),     // 7: kkstudio.environment.control.IdeStreamOpen
-	(*IdeStreamHeader)(nil),   // 8: kkstudio.environment.control.IdeStreamHeader
-	(*IdeStreamResponse)(nil), // 9: kkstudio.environment.control.IdeStreamResponse
+	(IdeAction)(0),              // 0: kkstudio.environment.control.IdeAction
+	(IdeOpenMode)(0),            // 1: kkstudio.environment.control.IdeOpenMode
+	(IdeViewState)(0),           // 2: kkstudio.environment.control.IdeViewState
+	(*IdeDataOpen)(nil),         // 3: kkstudio.environment.control.IdeDataOpen
+	(*IdeCommand)(nil),          // 4: kkstudio.environment.control.IdeCommand
+	(*IdeResult)(nil),           // 5: kkstudio.environment.control.IdeResult
+	(*IdeRecoveryRequest)(nil),  // 6: kkstudio.environment.control.IdeRecoveryRequest
+	(*IdeRecoveryEntry)(nil),    // 7: kkstudio.environment.control.IdeRecoveryEntry
+	(*IdeRecoveryResponse)(nil), // 8: kkstudio.environment.control.IdeRecoveryResponse
+	(*IdeViewSummary)(nil),      // 9: kkstudio.environment.control.IdeViewSummary
+	(*IdeStreamOpen)(nil),       // 10: kkstudio.environment.control.IdeStreamOpen
+	(*IdeStreamHeader)(nil),     // 11: kkstudio.environment.control.IdeStreamHeader
+	(*IdeStreamResponse)(nil),   // 12: kkstudio.environment.control.IdeStreamResponse
 }
 var file_ide_proto_depIdxs = []int32{
-	0, // 0: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
-	1, // 1: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
-	6, // 2: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
-	2, // 3: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
-	8, // 4: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
-	8, // 5: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	0,  // 0: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
+	1,  // 1: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
+	6,  // 2: kkstudio.environment.control.IdeCommand.recovery:type_name -> kkstudio.environment.control.IdeRecoveryRequest
+	9,  // 3: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
+	8,  // 4: kkstudio.environment.control.IdeResult.recovery:type_name -> kkstudio.environment.control.IdeRecoveryResponse
+	7,  // 5: kkstudio.environment.control.IdeRecoveryResponse.entries:type_name -> kkstudio.environment.control.IdeRecoveryEntry
+	2,  // 6: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
+	11, // 7: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	11, // 8: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	9,  // [9:9] is the sub-list for method output_type
+	9,  // [9:9] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_ide_proto_init() }
@@ -1050,15 +1346,15 @@ func file_ide_proto_init() {
 	}
 	file_ide_proto_msgTypes[1].OneofWrappers = []any{}
 	file_ide_proto_msgTypes[2].OneofWrappers = []any{}
-	file_ide_proto_msgTypes[3].OneofWrappers = []any{}
-	file_ide_proto_msgTypes[4].OneofWrappers = []any{}
+	file_ide_proto_msgTypes[6].OneofWrappers = []any{}
+	file_ide_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ide_proto_rawDesc), len(file_ide_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   7,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

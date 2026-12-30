@@ -16,6 +16,9 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryEntryDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO;
 import fun.fengwk.kkstudio.ide.view.IdeBindings.Binding;
 import fun.fengwk.kkstudio.ide.view.IdeBindings.OwnerEvidence;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -24,10 +27,12 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeRecoveryRequest;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -256,6 +261,7 @@ public class IdeViewService {
     IdeCommand.Builder commandBuilder =
         IdeCommand.newBuilder()
             .setAction(IdeAction.OPEN_VIEW)
+            .setActorId(admission.userId())
             .setViewId(admission.viewId().toString())
             .setBrowserSessionId(admission.browserSessionId().toString())
             .setEventNodeId(admission.identity().eventNodeId().toString())
@@ -580,6 +586,92 @@ public class IdeViewService {
         snapshotBoundary.refresh(identity.environmentId(), identity);
     snapshotBoundary.requireCurrentGeneration(identity);
     return snapshot;
+  }
+
+  private static boolean validRecoveryKey(String key) {
+    return key != null
+        && (key.isEmpty() || key.matches("(?:[0-9a-f-]{36}\\.json|\\.[0-9a-f-]{36}\\.prior)"));
+  }
+
+  public IdeRecoveryResponseDTO recovery(
+      EnvironmentId id, IdeRecoveryRequestDTO request, StudioPrincipal principal) {
+    long actor = principal.userId();
+    long space;
+    try {
+      space = DecimalLongs.parsePositive(request.chatSpaceId(), "chatSpaceId");
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation("chatSpaceId", error.getMessage());
+    }
+    requireEnvironmentUse(actor, id, space);
+    if (!validRecoveryKey(request.cursor())
+        || !validRecoveryKey(request.key())
+        || request.version() == null
+        || !request.version().isEmpty() && !request.version().matches("[0-9a-f-]{36}")
+        || request.document() < 0
+        || request.document() >= 256
+        || request.offset() < 0
+        || (request.key().isEmpty()
+            ? request.delete()
+                || !request.version().isEmpty()
+                || request.document() != 0
+                || request.offset() != 0
+            : !request.cursor().isEmpty()
+                || request.version().isEmpty()
+                || request.delete() && (request.offset() != 0 || request.document() != 0))) {
+      throw DomainException.validation("recovery", "Invalid recovery request");
+    }
+    var query =
+        IdeRecoveryRequest.newBuilder()
+            .setCursor(request.cursor())
+            .setKey(request.key())
+            .setVersion(request.version())
+            .setDocument(request.document())
+            .setOffset(request.offset())
+            .setDelete(request.delete());
+    var command =
+        IdeCommand.newBuilder()
+            .setAction(IdeAction.RECOVERY)
+            .setActorId(actor)
+            .setRecovery(query)
+            .build();
+    var reply = caller.callConfirmed(id, command).reply();
+    if (!reply.getOk()) {
+      throw IdeProtocol.rejection(reply);
+    }
+    if (!reply.hasRecovery()) {
+      throw DomainException.unavailable("IDE_UNAVAILABLE", "Missing recovery result");
+    }
+    requireEnvironmentUse(actor, id, space);
+    var data = reply.getRecovery();
+    if (!validRecoveryKey(data.getCursor())
+        || data.getMore() && data.getContent().isEmpty()
+        || data.getEntriesList().stream()
+            .anyMatch(
+                entry ->
+                    entry.getDocuments() < 0
+                        || entry.getDocuments() > 256
+                        || entry.getKey().isEmpty()
+                        || !validRecoveryKey(entry.getKey())
+                        || !entry.getVersion().matches("[0-9a-f-]{36}"))) {
+      throw DomainException.unavailable("IDE_UNAVAILABLE", "Invalid recovery result");
+    }
+    var entries =
+        data.getEntriesList().stream()
+            .map(
+                e ->
+                    new IdeRecoveryEntryDTO(
+                        e.getKey(),
+                        e.getVersion(),
+                        e.getCreatedAt(),
+                        e.getComplete(),
+                        e.getDocuments()))
+            .toList();
+    return new IdeRecoveryResponseDTO(
+        entries,
+        data.getCursor(),
+        data.getPath(),
+        Base64.getEncoder().encodeToString(data.getContent().toByteArray()),
+        data.getMore());
   }
 
   private void requireEnvironmentUse(Long userId, EnvironmentId environmentId, Long chatSpaceId) {

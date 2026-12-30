@@ -282,7 +282,7 @@ func (s *Service) snapshotRecovery(ctx context.Context, view *viewRecord, requir
 	if err != nil {
 		return false, err
 	}
-	backup := RecoveryBackup{ViewID: view.viewID, BindingEpoch: strconv.FormatInt(view.bindingEpoch, 10), Directory: view.directory, CreatedAt: s.scheduler.Now().UTC().Format(time.RFC3339Nano), Complete: complete, Documents: documents}
+	backup := RecoveryBackup{ActorID: view.actorID, ViewID: view.viewID, BindingEpoch: strconv.FormatInt(view.bindingEpoch, 10), Directory: view.directory, CreatedAt: s.scheduler.Now().UTC().Format(time.RFC3339Nano), Complete: complete, Documents: documents}
 	s.recoveryMu.Lock()
 	defer s.recoveryMu.Unlock()
 	if requireComplete {

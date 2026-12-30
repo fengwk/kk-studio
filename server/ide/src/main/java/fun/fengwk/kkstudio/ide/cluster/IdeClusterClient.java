@@ -11,6 +11,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryResponseDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -30,6 +32,15 @@ public class IdeClusterClient {
 
   public IdeClusterClient(NodeRpc rpc) {
     this.rpc = Objects.requireNonNull(rpc, "rpc");
+  }
+
+  public IdeRecoveryResponseDTO recovery(
+      EnvironmentId id,
+      ClusterOwnerRoute owner,
+      IdeRecoveryRequestDTO request,
+      StudioPrincipal principal) {
+    return call(
+        owner, IdeNodeRpc.RECOVERY, new IdeNodeRpc.Recovery(id.value(), request, principal));
   }
 
   public EnvironmentIdeViewDTO openView(

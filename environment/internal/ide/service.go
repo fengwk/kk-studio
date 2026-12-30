@@ -241,6 +241,8 @@ func (s *Service) HandleCommand(ctx context.Context, command *protocol.IdeComman
 		result, err = s.releaseConnection(command)
 	case protocol.IdeAction_REVOKE_VIEW_ACCESS:
 		result, err = s.revokeViewAccess(ctx, command)
+	case protocol.IdeAction_RECOVERY:
+		result, err = s.recovery(ctx, command.GetActorId(), command.GetRecovery())
 	case protocol.IdeAction_LIST_VIEWS:
 		return successSnapshot(s.snapshot())
 	case protocol.IdeAction_COLLAPSE_MOBILE:

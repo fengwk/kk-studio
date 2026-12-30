@@ -10,6 +10,12 @@ func validateIDECommand(c *IdeCommand) error {
 	if c == nil {
 		return invalid("ideCommand.action is required")
 	}
+	if (c.Action == IdeAction_RECOVERY) != (c.Recovery != nil) || c.ActorId != nil && (c.GetActorId() <= 0 || c.Action != IdeAction_OPEN_VIEW && c.Action != IdeAction_RECOVERY) {
+		return invalid("unexpected IDE recovery fields")
+	}
+	if c.Action == IdeAction_RECOVERY && (c.GetActorId() <= 0 || c.Recovery.Document < 0 || c.Recovery.Offset < 0 || len(c.Recovery.Key) > 64 || len(c.Recovery.Cursor) > 64 || len(c.Recovery.Version) > 36) {
+		return invalid("invalid recovery request")
+	}
 	if c.ChatSpaceId != nil && c.Action != IdeAction_OPEN_VIEW {
 		return invalid("chatSpaceId is only valid for OPEN_VIEW")
 	}
@@ -20,7 +26,7 @@ func validateIDECommand(c *IdeCommand) error {
 		return validateOpenViewCommand(c)
 	case IdeAction_CHANGE_DIRECTORY, IdeAction_CLOSE_VIEW, IdeAction_COLLAPSE_MOBILE, IdeAction_REVOKE_VIEW_ACCESS:
 		return validateBoundViewCommand(c)
-	case IdeAction_LIST_VIEWS:
+	case IdeAction_LIST_VIEWS, IdeAction_RECOVERY:
 		return validateListViewCommand(c)
 	default:
 		return invalid("ideCommand.action is required")
@@ -210,11 +216,17 @@ func validateIDEResult(r *IdeResult) error {
 	if r.Ok == nil {
 		return invalid("ideResult.ok is required")
 	}
+	if r.Recovery != nil && (!r.GetOk() || r.Revision != nil || hasIDEViewState(r) || len(r.Views) > 0 || len(r.Recovery.Content) > 256<<10 || len(r.Recovery.Entries) > 64) {
+		return invalid("invalid recovery response")
+	}
 	if !r.GetOk() {
 		return validateFailedIDEResult(r)
 	}
 	if r.Code != nil || r.Message != nil {
 		return invalid("successful IDE result must not declare code or message")
+	}
+	if r.Recovery != nil {
+		return nil
 	}
 	return validateSuccessfulIDEResult(r)
 }

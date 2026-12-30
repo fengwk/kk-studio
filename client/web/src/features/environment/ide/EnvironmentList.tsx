@@ -4,6 +4,7 @@ import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { useI18n } from '@/shared/i18n'
 import { ENVIRONMENT_STATUS_LABEL_KEY } from '@/features/environment/environment-utils'
+import { IdeRecovery } from './IdeRecovery'
 import { IdeOpenButton } from './IdeOpenButton'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { ConnectionRouteLabel } from '@/platform/mux/ConnectionRouteLabel'
@@ -50,6 +51,7 @@ export function EnvironmentList({ environments, userId, spaceId, open, actions }
             </div>
             <div className="environment-list__actions">
               {open && status === 'READY' && <IdeOpenButton environmentId={environment.id} spaceId={spaceId} open={open} />}
+              <IdeRecovery key={`${userId}:${spaceId}`} environmentId={environment.id} spaceId={spaceId} ready={status === 'READY'} />
               {actions?.(environment)}
             </div>
           </li>

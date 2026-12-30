@@ -162,12 +162,13 @@ func openShape(command parsedOpen) string {
 		BrowserSessionID     string `json:"browserSessionId"`
 		EventNodeID          string `json:"eventNodeId"`
 		ConnectionID         string `json:"connectionId"`
+		ActorID              int64  `json:"actorId,omitempty,string"`
 		ChatSpaceID          int64  `json:"chatSpaceId,omitempty,string"`
 		ClaimID              string `json:"claimId"`
 		Mode                 string `json:"mode"`
 		Directory            any    `json:"directory"`
 		ExpectedBindingEpoch string `json:"expectedBindingEpoch"`
-	}{"OPEN_VIEW", command.viewID, command.browserSession, command.eventNode, command.connectionID, command.chatSpaceID, command.claimID, mode, directory, strconv.FormatInt(command.expectedEpoch, 10)}
+	}{"OPEN_VIEW", command.viewID, command.browserSession, command.eventNode, command.connectionID, command.actorID, command.chatSpaceID, command.claimID, mode, directory, strconv.FormatInt(command.expectedEpoch, 10)}
 	encoded, _ := json.Marshal(shape)
 	return string(encoded)
 }
@@ -233,7 +234,7 @@ func (s *Service) parseOpen(command *protocol.IdeCommand) (parsedOpen, error) {
 	if command.ChatSpaceId != nil && chatSpaceID <= 0 {
 		return parsedOpen{}, NewError("chatSpaceId is invalid", "UNAVAILABLE")
 	}
-	parsed := parsedOpen{viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, chatSpaceID: chatSpaceID, mode: command.GetMode(), expectedEpoch: expected}
+	parsed := parsedOpen{actorID: command.GetActorId(), viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, chatSpaceID: chatSpaceID, mode: command.GetMode(), expectedEpoch: expected}
 	if command.Directory != nil {
 		directory := command.GetDirectory()
 		if strings.TrimSpace(directory) == "" || len([]rune(directory)) > maxCommandTextCharacters || hasControl(directory) {
