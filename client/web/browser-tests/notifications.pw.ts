@@ -7,7 +7,8 @@ test('notification preference, permission, cross-tab claim and click', async ({ 
     Object.assign(window, { sent })
     class DisplayNotification {
       static get permission() { return localStorage.getItem('fixture-permission') === 'granted' ? 'granted' : 'default' }
-      static async requestPermission() { localStorage.setItem('fixture-permission', 'granted'); return 'granted' }
+      static requests = 0
+      static async requestPermission() { this.requests++; localStorage.setItem('fixture-permission', 'granted'); return 'granted' }
       onclick?: () => void
       close() {}
       constructor(public title: string, options: NotificationOptions) {
@@ -24,11 +25,28 @@ test('notification preference, permission, cross-tab claim and click', async ({ 
   await page.goto('/browser-tests/notifications-harness.html')
   const toggle = page.getByRole('switch')
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-checked', 'true')
   const other = await context.newPage()
   await other.goto('/browser-tests/notifications-harness.html')
-  await expect(other.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  const peer = other.getByRole('switch')
+  await expect(peer).toHaveAttribute('aria-checked', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await expect(peer).toHaveAttribute('aria-checked', 'true')
+  const requests = () => (Notification as typeof Notification & { requests: number }).requests
+  expect(await other.evaluate(requests)).toBe(0)
+  await peer.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await page.getByText('触发审批').click()
+  await page.evaluate(() => navigator.locks.request('kk-studio:abc00000-0000-4000-8000-000000000001:notifications:1', () => {}))
+  expect(await page.evaluate(() => (window as unknown as TestWindow).sent.length)).toBe(0)
+  expect(await page.evaluate(requests)).toBe(1)
+  await peer.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(await page.evaluate(requests)).toBe(1)
+  expect(await other.evaluate(requests)).toBe(1)
+  await other.reload()
+  await expect(peer).toHaveAttribute('aria-checked', 'true')
+  expect(await other.evaluate(requests)).toBe(0)
   await Promise.all([page.getByText('触发审批').evaluate((button: HTMLButtonElement) => button.click()), other.getByText('触发审批').evaluate((button: HTMLButtonElement) => button.click())])
   type TestWindow = Window & { sent: { onclick: () => void }[] }
   await expect.poll(async () => (await page.evaluate(() => (window as unknown as TestWindow).sent.length)) + (await other.evaluate(() => (window as unknown as TestWindow).sent.length))).toBe(1)
@@ -44,11 +62,12 @@ test('notification preference, permission, cross-tab claim and click', async ({ 
     await expect(winner.getByRole('status').last()).toHaveText(`Fixture conversation: ${outcome === 'FAILED' ? '执行失败' : '执行完成'}`)
     const loser = winner === page ? other : page
     await loser.getByText(outcome, { exact: true }).evaluate((button: HTMLButtonElement) => button.click())
-    await loser.evaluate(() => navigator.locks.request('kk-studio:abc00000-0000-4000-8000-000000000001:notifications:fixture', () => {}))
+    await loser.evaluate(() => navigator.locks.request('kk-studio:abc00000-0000-4000-8000-000000000001:notifications:1', () => {}))
     expect(await loser.evaluate(() => (window as unknown as TestWindow).sent.length)).toBe(0)
     await winner.screenshot({ path: test.info().outputPath(`execution-${outcome.toLowerCase()}.png`) })
   }
   await winner.getByRole('switch').click()
   await expect(winner.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+  await expect((winner === page ? other : page).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
   await winner.screenshot({ path: test.info().outputPath('notification-disabled.png') })
 })

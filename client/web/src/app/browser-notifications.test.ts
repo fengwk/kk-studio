@@ -14,7 +14,13 @@ function browser(permission = 'granted') {
   vi.spyOn(window, 'focus').mockImplementation(() => {})
   return create
 }
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+const locks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  if (locks) Object.defineProperty(navigator, 'locks', locks)
+  else Reflect.deleteProperty(navigator, 'locks')
+})
 describe('notification eligibility', () => {
   it('requires a fresh root interaction belonging to the current actor', () => {
     const select = (items = [item], threads = [thread], since = 10, seen = new Set<string>()) => newNotificationInteractions(seen, items, threads, 'me', since)
@@ -81,10 +87,19 @@ describe('notification eligibility', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
     await send()
     expect(create).toHaveBeenCalledOnce()
-    for (const permission of ['denied', 'default']) {
-      Object.assign(create, { permission })
-      await send()
-    }
+  })
+  it.each(['denied', 'default'])('does not claim a fresh event while permission is %s', async permission => {
+    const create = browser(permission)
+    setNotificationEnabled('1', true)
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    const id = permission === 'denied' ? 'invocation:2' : 'invocation:3'
+    const send = () => showBrowserNotification('1', id, 'Title', 'Body', vi.fn())
+    await send()
+    expect(create).not.toHaveBeenCalled()
+    Object.assign(create, { permission: 'granted' })
+    await send()
+    expect(create).toHaveBeenCalledOnce()
+    await send()
     expect(create).toHaveBeenCalledOnce()
   })
 })

@@ -2,14 +2,10 @@ import { useApplicationContributions } from '@/platform/extensions/ApplicationCo
 
 export function OverlayHost() {
   const { dialogs, overlays } = useApplicationContributions()
-  const contributions = [...dialogs, ...overlays]
-
   return (
     <>
-      {contributions.map((contribution) => {
-        const Component = contribution.component
-        return <Component key={contribution.id} />
-      })}
+      {dialogs.map(({ id, component: Dialog }) => <Dialog key={id} />)}
+      {overlays.map(({ id, component: Overlay }) => <Overlay key={id} />)}
     </>
   )
 }

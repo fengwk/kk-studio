@@ -1,13 +1,21 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NotificationPreference } from './NotificationPreference'
-vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user: { id: 'me' } }) }))
+vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user: { id: '1' } }) }))
 vi.mock('@/shared/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+const locks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+beforeEach(() => {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {} })
+})
+afterEach(() => {
+  if (locks) Object.defineProperty(navigator, 'locks', locks)
+  else Reflect.deleteProperty(navigator, 'locks')
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 it.each(['granted', 'denied', 'default'])('requests permission only on enable: %s', async permission => {
   const requestPermission = vi.fn().mockResolvedValue(permission)
   vi.stubGlobal('Notification', { permission: 'default', requestPermission })
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: {} })
   render(<NotificationPreference />)
   expect(requestPermission).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('switch'))
@@ -21,7 +29,6 @@ it.each(['granted', 'denied', 'default'])('requests permission only on enable: %
 })
 it('keeps disabled when requesting permission fails', async () => {
   vi.stubGlobal('Notification', { permission: 'default', requestPermission: vi.fn().mockRejectedValue(Error('blocked')) })
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: {} })
   render(<NotificationPreference />)
   fireEvent.click(screen.getByRole('switch'))
   await waitFor(() => expect(screen.getByText('settings.notifications.requestFailed')).toBeVisible())
@@ -29,20 +36,22 @@ it('keeps disabled when requesting permission fails', async () => {
 })
 it('explains unavailable storage', async () => {
   vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn().mockResolvedValue('granted') })
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: {} })
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw Error('blocked') })
   render(<NotificationPreference />)
   fireEvent.click(screen.getByRole('switch'))
   await waitFor(() => expect(screen.getByText('settings.notifications.storage')).toBeVisible())
   expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
 })
-it('explains unsupported and denied states', () => {
-  vi.stubGlobal('Notification', undefined)
-  const view = render(<NotificationPreference />)
+it.each(['Notification', 'locks'])('explains unsupported when only %s is missing', missing => {
+  vi.stubGlobal('Notification', missing === 'Notification' ? undefined : { permission: 'granted' })
+  if (missing === 'locks') Object.defineProperty(navigator, 'locks', { value: undefined })
+  render(<NotificationPreference />)
   expect(screen.getByRole('switch')).toBeDisabled()
   expect(screen.getByText('settings.notifications.unsupported')).toBeVisible()
+})
+it('explains denied with Web Locks available', () => {
   vi.stubGlobal('Notification', { permission: 'denied' })
-  view.unmount()
   render(<NotificationPreference />)
+  expect(screen.getByRole('switch')).toBeDisabled()
   expect(screen.getByText('settings.notifications.denied')).toBeVisible()
 })
