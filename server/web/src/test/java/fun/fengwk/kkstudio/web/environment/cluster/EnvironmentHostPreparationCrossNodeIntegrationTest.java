@@ -185,7 +185,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     URI owner = startNodes();
     DaemonHost host = provisionDaemon(owner, "turn-replay");
     startDaemon(host);
-    createSpace(secondOrigin());
+    String spaceId = createSpace(secondOrigin());
     var peerGateway = secondContext.getBean(GatewayConfiguration.class);
     int before = ownerGateway.runs.get() + peerGateway.runs.get();
     try (var scenario = new CrossNodeTurnReplay(jdbc, owner, secondOrigin(), trustSslContext())) {
@@ -193,7 +193,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       var gate =
           new SimpleDriverDataSource(
               new Driver(), sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
-      var turn = scenario.submitConcurrently(host.environmentId(), fixture.resolve("home"), gate);
+      var turn =
+          scenario.submitConcurrently(spaceId, host.environmentId(), fixture.resolve("home"), gate);
       ownerWorkers.start();
       ownerWorkersStarted = true;
       workersStart();
