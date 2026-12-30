@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
+import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -101,6 +102,47 @@ class SystemContextTest {
             entry(2, delta));
     assertEquals("Stable", SystemContext.collapseSystemInstruction(history));
     assertEquals(after, SystemContext.reduce(history));
+  }
+
+  @Test
+  void providerAndHostedToolsChangeIndependently() {
+    var read = new ProviderToolDefinition("read", "Read", "{}");
+    var write = new ProviderToolDefinition("write", "Write", "{}");
+    var search = new SystemHostedTool("search", "{\"name\":\"search\"}");
+    var fetch = new SystemHostedTool("fetch", "{\"name\":\"fetch\"}");
+    var base = new SystemContext(Map.of("agent", "Stable"), List.of(read), List.of(search));
+    var moreTools = new SystemContext(base.sections(), List.of(read, write), base.hostedTools());
+    var moreHosted = new SystemContext(base.sections(), base.tools(), List.of(search, fetch));
+    assertTrue(
+        base.changesTo(new SystemContext(base.sections(), List.of(read), List.of(search)))
+            .isEmpty());
+    assertToolDelta(base, moreTools, List.of(write), List.of(), List.of(), List.of());
+    assertToolDelta(moreTools, base, List.of(), List.of("write"), List.of(), List.of());
+    assertToolDelta(base, moreHosted, List.of(), List.of(), List.of(fetch), List.of());
+    assertToolDelta(moreHosted, base, List.of(), List.of(), List.of(), List.of("fetch"));
+  }
+
+  private static void assertToolDelta(
+      SystemContext before,
+      SystemContext after,
+      List<ProviderToolDefinition> added,
+      List<String> removed,
+      List<SystemHostedTool> addedHosted,
+      List<String> removedHosted) {
+    var delta = before.changesTo(after).orElseThrow();
+    assertEquals(
+        new SystemPayload(Map.of(), List.of(), added, removed, addedHosted, removedHosted, false),
+        delta);
+    var baseline =
+        new SystemPayload(
+            before.sections(),
+            List.of(),
+            before.tools(),
+            List.of(),
+            before.hostedTools(),
+            List.of(),
+            true);
+    assertEquals(after, SystemContext.reduce(List.of(entry(1, baseline), entry(2, delta))));
   }
 
   @Test

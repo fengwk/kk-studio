@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -24,6 +26,9 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -290,8 +295,9 @@ class TurnPlanTest {
     assertEquals(AgentMessage.user("runtime reminder"), frozen.message());
   }
 
-  @Test
-  void notificationOnlyTurnInheritsHistoryAndConsumesAllNotifications() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void notificationOnlyTurnInheritsHistoryAndConsumesAllNotifications(boolean nativeHistory) {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
@@ -323,6 +329,34 @@ class TurnPlanTest {
             new TurnEndPayload(
                 previousStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             NOW));
+    var expected = original;
+    if (nativeHistory) {
+      var settings = source.baseSettings();
+      var session = source.root().sessionId();
+      expected =
+          new TurnIdentity(
+              TestIds.id(114),
+              TestIds.id(104),
+              TestIds.id(999L),
+              agent,
+              original.placement(),
+              List.of(),
+              7);
+      int sequence = 115;
+      for (var launch :
+          List.of(
+              NativeLaunchPayload.execution(expected, settings, baseline.threadId(), List.of()),
+              new NativeLaunchPayload(null, settings, baseline.threadId(), List.of()),
+              NativeLaunchPayload.execution(original, settings, TestIds.id(121), List.of()))) {
+        history.add(
+            new Entry(TestIds.id(sequence++), session, history.getLast().id(), launch, NOW));
+        var terminal =
+            new NativeTerminalPayload(
+                launch.identity(), launch.ownerThreadId(), NativeTerminalStatus.CANCELLED, null);
+        history.add(
+            new Entry(TestIds.id(sequence++), session, history.getLast().id(), terminal, NOW));
+      }
+    }
     source = new EntryPath(history);
     var first = notification(store, baseline.threadId(), 108);
     var sibling = notification(store, baseline.threadId(), 109);
@@ -346,7 +380,7 @@ class TurnPlanTest {
     assertEquals(later.sequence(), plan.cutoffSequence());
     assertFalse(plan.hasDeferredUserMessages());
     var start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
-    assertEquals(original, start.identity());
+    assertEquals(expected, start.identity());
   }
 
   @Test

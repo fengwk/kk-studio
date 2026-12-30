@@ -235,7 +235,11 @@ class LocalJobStopPostgresqlTest {
                 "missing",
                 identity.actorId(),
                 identity.controlId()));
-    long initialVersion = runtime.getThreadSnapshot(seed.threadId()).thread().version();
+    var initial = runtime.getThreadSnapshot(seed.threadId());
+    var sibling =
+        initial.jobs().stream().filter(j -> j.jobId().equals("two")).findFirst().orElseThrow();
+    assertTrue(sibling.stoppable());
+    long initialVersion = initial.thread().version();
     runtime.cancelJob(
         seed.threadId(), JobSource.NATIVE, "one", identity.actorId(), identity.controlId());
     long stoppingVersion = runtime.getThreadSnapshot(seed.threadId()).thread().version();
@@ -244,12 +248,12 @@ class LocalJobStopPostgresqlTest {
         seed.threadId(), JobSource.NATIVE, "one", identity.actorId(), identity.controlId());
     assertEquals(stoppingVersion, runtime.getThreadSnapshot(seed.threadId()).thread().version());
     var jobs = runtime.getThreadSnapshot(seed.threadId()).jobs();
+    var target = jobs.stream().filter(j -> j.jobId().equals("one")).findFirst().orElseThrow();
+    assertEquals(JobStatus.STOPPING, target.status());
+    assertFalse(target.stoppable());
+    assertEquals(JobStatus.RUNNING, sibling.status());
     assertEquals(
-        JobStatus.STOPPING,
-        jobs.stream().filter(j -> j.jobId().equals("one")).findFirst().orElseThrow().status());
-    assertEquals(
-        JobStatus.RUNNING,
-        jobs.stream().filter(j -> j.jobId().equals("two")).findFirst().orElseThrow().status());
+        sibling, jobs.stream().filter(j -> j.jobId().equals("two")).findFirst().orElseThrow());
     try (var executor = Executors.newFixedThreadPool(2)) {
       var start = new CountDownLatch(1);
       var stopAll =

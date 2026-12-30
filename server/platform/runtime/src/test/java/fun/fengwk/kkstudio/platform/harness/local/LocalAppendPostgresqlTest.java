@@ -1615,6 +1615,61 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
+  void startPreparationCutsHistoryBeforeLaunchEvenAfterHeadAdvances() {
+    completeTurn();
+    Long oldHead = head();
+    submitStart(2, binding().preparation());
+    var next = advanceThread();
+    assertEquals(List.of("append-2"), launchTexts(next.launchEntryId()));
+    var prepared =
+        store.transaction(
+            tx -> {
+              var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+              var local = privateStore(tx);
+              var turn = local.lock(next.id()).orElseThrow();
+              var opened =
+                  new LocalHistoryWriter()
+                      .write(
+                          tx,
+                          turn,
+                          thread,
+                          List.of(
+                              new LocalStepAction.OpenStep(
+                                  new LocalStepAction.Opening.InitialInput())),
+                          ignored -> {
+                            throw new AssertionError();
+                          },
+                          null,
+                          null,
+                          HarnessJson.STRICT_DECIMAL.createObjectNode())
+                      .thread();
+              var injected =
+                  new Entry(
+                      nextTestId(),
+                      opened.sessionId(),
+                      opened.headEntryId(),
+                      new CustomMessagePayload(AgentMessage.user("private reminder")),
+                      tx.now());
+              tx.entries().insert(injected);
+              var advanced = opened.advanceHead(injected.id(), tx.now());
+              tx.threads().update(advanced);
+              return new LocalTurnWork(
+                      tx,
+                      store,
+                      local,
+                      turn,
+                      advanced,
+                      List.of(),
+                      () -> new DriverRegistry(new FakeAgentDriver("local")))
+                  .startPreparation(LocalAgentDriver.decodePlan(turn.plan()));
+            });
+    assertEquals(oldHead, prepared.cut());
+    assertTrue(prepared.summary().contains("done"));
+    assertFalse(prepared.summary().contains("append-2"));
+    assertFalse(prepared.summary().contains("private reminder"));
+  }
+
+  @Test
   void changedHistoryHeadRejectsIdleCompaction() {
     completeTurn();
     var binding = binding();

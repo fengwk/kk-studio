@@ -339,6 +339,21 @@ func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 }
 
 // pi-base docs/tools/shell.zh-CN.md: foreground timeout is bounded; KK caps it at 24h.
+func TestProcessAcceptsTimeoutAtMaximum(t *testing.T) {
+	dir := t.TempDir()
+	process := &fakeProcess{
+		stdout: io.NopCloser(strings.NewReader("finished")),
+		stderr: io.NopCloser(strings.NewReader("")),
+		wait:   func(context.Context) (native.ProcessExit, error) { return testProcessExit(0), nil },
+	}
+	result, err := testProvider(t).executeProcess(context.Background(),
+		runtime.CapabilityCall{InvocationID: "at-limit", TimeoutMillis: 86400000},
+		runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dir}, Processes: fakeSupervisor{process}}, "true", dir)
+	if err != nil || result.Error || len(result.Contents) == 0 || !strings.Contains(result.Contents[0].Text, "finished") {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
 func TestProcessRejectsTimeoutAboveMaximum(t *testing.T) {
 	confirmed := 0
 	result, err := testProvider(t).executeProcess(context.Background(),
