@@ -376,11 +376,17 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     UUID leaseToken = ((LeaseBindResult.Acquired) result).leaseToken();
 
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
+    assertTrue(registry1.onlineIds(List.of(DEV.value()), Instant.now()).isEmpty());
     assertTrue(registry1.markReady(DEV, leaseToken, CAPABILITIES, LEASE_DURATION));
     EnvironmentReadyRoute route = registry1.findReadyRoute(DEV).orElseThrow();
     assertEquals(DAEMON_INSTANCE_ID, route.daemonInstanceId());
     assertArrayEquals(DAEMON_PUBLIC_KEY, route.daemonPublicKey());
 
+    assertEquals(
+        Set.of(DEV.value()),
+        registry1.onlineIds(List.of(DEV.value(), UUID.randomUUID()), Instant.now()));
+    assertTrue(
+        registry1.onlineIds(List.of(DEV.value()), Instant.now().plus(LEASE_DURATION)).isEmpty());
     assertTrue(registry1.release(DEV, leaseToken));
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
   }

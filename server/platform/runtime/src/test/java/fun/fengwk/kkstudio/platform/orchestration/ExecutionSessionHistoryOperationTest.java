@@ -155,7 +155,8 @@ class ExecutionSessionHistoryOperationTest {
         threadId,
         UUID.randomUUID(),
         UUID.randomUUID(),
-        "/work");
+        "/work",
+        null);
   }
 
   private static BranchSettings settings() {

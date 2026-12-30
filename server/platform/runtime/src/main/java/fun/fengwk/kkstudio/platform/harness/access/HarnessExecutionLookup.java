@@ -80,6 +80,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
             active.rootThreadId(),
             current.spaceId(),
             environment,
-            directory.cwd()));
+            directory.cwd(),
+            turn.agent().agentId()));
   }
 }

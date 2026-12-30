@@ -136,7 +136,8 @@ class ExecutionSessionExportOperationTest {
             threadId,
             UUID.randomUUID(),
             UUID.randomUUID(),
-            "/work");
+            "/work",
+            null);
     var histories = mock(ExecutionSessionHistory.class);
     when(histories.fixedSessionHistories(execution, session))
         .thenReturn(

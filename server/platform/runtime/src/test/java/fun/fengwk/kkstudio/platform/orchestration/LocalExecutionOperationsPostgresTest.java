@@ -119,7 +119,8 @@ class LocalExecutionOperationsPostgresTest {
                                         active.rootThreadId(),
                                         UUID.randomUUID(),
                                         environment.value(),
-                                        "/fixture"));
+                                        "/fixture",
+                                        null));
                       }),
               List.of(
                   new ExecutionOperations.Operation() {

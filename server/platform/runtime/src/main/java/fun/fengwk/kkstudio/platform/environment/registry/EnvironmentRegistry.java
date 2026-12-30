@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * 基于 PostgreSQL 路由租约表 {@code environment_connection} 的多节点 Environment 连接注册表：Environment server core
@@ -547,6 +549,28 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             .param("capability", capability)
             .query(Boolean.class)
             .single());
+  }
+
+  /**
+   * Online IDs only, without reading daemon routes or metadata. Call after visibility filtering.
+   */
+  public Set<UUID> onlineIds(List<UUID> ids, Instant now) {
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    return jdbcClient
+        .sql(
+            """
+          select environment_id from environment_connection
+          where environment_id in (:ids) and status = 'READY' and lease_until > :now and %s
+          """
+                .formatted(OWNER_ELIGIBLE))
+        .param("ids", ids)
+        .param("now", Timestamp.from(now))
+        .query(UUID.class)
+        .list()
+        .stream()
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /** 查询数据库中指定环境的当前路由快照。 */

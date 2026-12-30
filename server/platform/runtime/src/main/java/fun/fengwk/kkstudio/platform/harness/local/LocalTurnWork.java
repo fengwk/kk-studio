@@ -119,7 +119,8 @@ final class LocalTurnWork {
         thread.rootThreadId(),
         identity.spaceId(),
         placement.environmentId(),
-        placement.cwd());
+        placement.cwd(),
+        identity.agent().agentId());
   }
 
   LocalTurnPlan decodePlan() {

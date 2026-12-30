@@ -165,7 +165,8 @@ class PluginCliDaemonPeerInteropTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             ENVIRONMENT.value(),
-            cwd);
+            cwd,
+            null);
     byte[] uploadContent = "uploaded input\n".getBytes(StandardCharsets.UTF_8);
     byte[] downloadContent = "downloaded artifact\n".getBytes(StandardCharsets.UTF_8);
     var uploadedContent = new AtomicReference<byte[]>();

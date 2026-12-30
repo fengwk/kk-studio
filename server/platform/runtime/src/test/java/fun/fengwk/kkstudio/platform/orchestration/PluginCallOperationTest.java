@@ -789,6 +789,7 @@ class PluginCallOperationTest {
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
-        "/tmp");
+        "/tmp",
+        null);
   }
 }

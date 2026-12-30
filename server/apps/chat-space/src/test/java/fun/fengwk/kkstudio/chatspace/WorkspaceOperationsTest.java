@@ -47,7 +47,8 @@ class WorkspaceOperationsTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
-          "/cwd");
+          "/cwd",
+          null);
   private final ChatSpaceWorkspaces.Resolved resolved =
       new ChatSpaceWorkspaces.Resolved(
           THREAD, UUID.randomUUID(), UUID.randomUUID(), WorkspaceMode.MANAGED, "/managed");

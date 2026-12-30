@@ -43,6 +43,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Owner-scoped Environment management and one-time Daemon binding. */
@@ -109,6 +110,11 @@ public class EnvironmentService {
   /** Shared status projection for environment summaries and other narrow environment views. */
   public EnvironmentSummaryStatus summaryStatus(EnvironmentId id) {
     return registry.find(id).map(this::summaryStatus).orElseGet(EnvironmentSummaryStatus::offline);
+  }
+
+  /** Batch equivalent of summaryStatus(id) == READY for already visible IDs. */
+  public Set<UUID> onlineIds(List<UUID> ids) {
+    return registry.onlineIds(ids, clock.instant());
   }
 
   /**

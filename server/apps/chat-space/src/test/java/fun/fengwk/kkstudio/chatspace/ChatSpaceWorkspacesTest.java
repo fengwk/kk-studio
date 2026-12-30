@@ -429,7 +429,7 @@ class ChatSpaceWorkspacesTest {
   @Test
   void executionScopeAllowsInternalSubagentsAndChecksRevocations() {
     Execution execution =
-        new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD);
+        new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
     assertFalse(service.validExecutionScope(execution, null));
     assertFalse(service.validExecutionScope(execution, executionId));
 

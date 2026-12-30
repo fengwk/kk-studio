@@ -898,7 +898,8 @@ class RelayGrantsTest {
         UUID.randomUUID(),
         SPACE,
         SOURCE_ENV,
-        "/work");
+        "/work",
+        null);
   }
 
   private static Daemon daemon(UUID environment, UUID generation) {

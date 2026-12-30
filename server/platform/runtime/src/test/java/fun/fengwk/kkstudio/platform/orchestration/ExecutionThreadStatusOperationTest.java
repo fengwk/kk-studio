@@ -46,7 +46,7 @@ class ExecutionThreadStatusOperationTest {
       new ExecutionThreadStatusOperation(
           new ExecutionSessionHistory(runtimes, access), runtimes, JSON);
   private final Execution execution =
-      new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work");
+      new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work", null);
   private final Placement placement = new Placement(SPACE, ENV, "/work");
 
   @Test

@@ -46,7 +46,8 @@ class ChatSpaceDelegationOperationTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
-          "/work");
+          "/work",
+          null);
 
   @Test
   void exposesTheFiveContractOperationNames() {
