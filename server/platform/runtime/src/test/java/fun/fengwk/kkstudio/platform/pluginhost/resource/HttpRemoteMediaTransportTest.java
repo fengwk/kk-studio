@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
@@ -26,9 +28,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
+import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.testfixtures.LocalConnectProxy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIHostName;
@@ -39,13 +44,17 @@ import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.TrustManagerFactory;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.ServerSocket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -62,10 +71,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -816,6 +828,77 @@ class HttpRemoteMediaTransportTest {
     assertDoesNotThrow(transport::close);
   }
 
+  @Test
+  void deadlineCancelsGetWhileHeadersKeepArriving() throws Exception {
+    SSLContext tls = createTestTlsContext();
+    InetAddress loopback = InetAddress.getByName(LOOPBACK);
+    SequencedHostResolver resolver = new SequencedHostResolver();
+    resolver.enqueue(MEDIA_HOST, List.of(loopback));
+    StorageUploadService uploads = mock(StorageUploadService.class);
+    PluginProperties properties = new PluginProperties();
+    properties.getResource().setRequestTimeout(Duration.ofSeconds(2));
+    Path stagingDir = Files.createDirectory(tempDir.resolve("staging"));
+    try (var server = tls.getServerSocketFactory().createServerSocket(0, 1, loopback);
+        var transport =
+            new HttpRemoteMediaTransport(
+                TIMEOUT,
+                testResolver(resolver, true),
+                new DefaultClientTlsStrategy(tls),
+                ProxySelector.of(null))) {
+      server.setSoTimeout(5000);
+      URI uri = URI.create("https://" + MEDIA_HOST + ":" + server.getLocalPort() + "/media");
+      var staging = new PluginRemoteMediaStaging(uploads, properties, transport, stagingDir);
+      var result =
+          new FutureTask<>(
+              () ->
+                  assertThrows(
+                      PluginResourceUnavailableException.class,
+                      () -> staging.stage(uri, PluginMediaFamily.IMAGE, "image.png", () -> {})));
+      long started = System.nanoTime();
+      Thread.startVirtualThread(result);
+      try (var socket = server.accept()) {
+        socket.setSoTimeout(5000);
+        var input =
+            new BufferedReader(
+                new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+        assertTrue(input.readLine().startsWith("GET "));
+        while (!input.readLine().isEmpty()) {
+          // 消耗请求头。
+        }
+        var output = socket.getOutputStream();
+        output.write("HTTP/1.1 200 OK\r\n".getBytes(StandardCharsets.US_ASCII));
+        socket.setSoTimeout(100);
+        boolean disconnected = false;
+        for (int i = 0; i < 40; i++) {
+          try {
+            output.write("X-Progress: 1\r\n".getBytes(StandardCharsets.US_ASCII));
+            output.flush();
+            assertEquals(-1, input.read());
+          } catch (SocketTimeoutException waiting) {
+            // 持续送响应头，避免触发空闲超时。
+            continue;
+          } catch (SocketException reset) {
+            // 硬取消可能重置连接，而不是返回 EOF。
+          }
+          disconnected = true;
+          break;
+        }
+        assertTrue(disconnected, "deadline must close the connection before headers finish");
+        assertTrue(
+            System.nanoTime() - started >= properties.getResource().getRequestTimeout().toNanos());
+        assertTrue(
+            result
+                .get(1, TimeUnit.SECONDS)
+                .getMessage()
+                .contains("exceeded the response deadline"));
+      }
+      verifyNoInteractions(uploads);
+      try (var files = Files.list(stagingDir)) {
+        assertEquals(0, files.count());
+      }
+    }
+  }
+
   /**
    * 关闭响应体必须立刻中止仍在阻塞的读取：网关的流式复制看门狗在超过整体期限后只做「关闭响应体 + 中断读线程」， 客户端自身的 responseTimeout
    * 只是空闲超时，不能代替该总体期限（这里的服务器会一直停滞到测试自己放行为止）。
@@ -846,34 +929,21 @@ class HttpRemoteMediaTransportTest {
               TIMEOUT);
       assertTrue(bodyStalled.await(5, TimeUnit.SECONDS), "server must stall the response body");
 
-      AtomicReference<String> readerOutcome = new AtomicReference<>("blocked");
-      CountDownLatch readerDone = new CountDownLatch(1);
-      Thread reader =
-          new Thread(
+      InputStream body = response.body();
+      assertArrayEquals(PNG, body.readNBytes(PNG.length));
+      CountDownLatch reading = new CountDownLatch(1);
+      FutureTask<Integer> reader =
+          new FutureTask<>(
               () -> {
-                try (InputStream body = response.body()) {
-                  byte[] buffer = new byte[64];
-                  while (body.read(buffer) != -1) {
-                    // 读到停滞处后会一直阻塞，直到响应体被关闭
-                  }
-                  readerOutcome.set("eof");
-                } catch (IOException error) {
-                  readerOutcome.set("aborted");
-                } finally {
-                  readerDone.countDown();
-                }
+                reading.countDown();
+                return body.read();
               });
-      reader.setDaemon(true);
-      reader.start();
-      Thread.sleep(300);
-
-      response.body().close();
-
-      assertTrue(
-          readerDone.await(5, TimeUnit.SECONDS),
-          () ->
-              "closing the response body must abort the blocked read, outcome="
-                  + readerOutcome.get());
+      Thread.ofPlatform().daemon().start(reader);
+      assertTrue(reading.await(5, TimeUnit.SECONDS));
+      assertThrows(TimeoutException.class, () -> reader.get(200, TimeUnit.MILLISECONDS));
+      body.close();
+      var aborted = assertThrows(ExecutionException.class, () -> reader.get(5, TimeUnit.SECONDS));
+      assertInstanceOf(IOException.class, aborted.getCause());
     } finally {
       releaseBody.countDown();
       transport.close();

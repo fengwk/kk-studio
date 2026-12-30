@@ -39,7 +39,7 @@ class MediaTypeSnifferTest {
   @ParameterizedTest
   @CsvSource({
     "video/sample.mp4.fake, video/mp4",
-    "video/sample.mov.fake, video/mp4",
+    "video/sample.mov.fake, video/quicktime",
     "audio/sample.wav.fake, audio/wav",
     "audio/sample-id3.mp3.fake, audio/mpeg",
     "audio/sample-frame.mp3.fake, audio/mpeg",
