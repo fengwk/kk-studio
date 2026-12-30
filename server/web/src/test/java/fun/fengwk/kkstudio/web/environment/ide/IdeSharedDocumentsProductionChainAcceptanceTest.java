@@ -36,7 +36,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
   @Autowired private IdeGatewayOrigins origins;
 
   @Test
-  void sharesDirtyTextAndSavesFromTheOtherWorkbenchWithoutLosingTheBom() throws Exception {
+  void sharesSavesAndRecoversDirtyTextAcrossDaemonRestart() throws Exception {
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
     assertPackagedDiffAssetServed();
@@ -46,7 +46,9 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     String environmentId = startEnvironmentAndDaemon();
     Path workspace = daemon.workspaceDirectory();
     Path file = workspace.resolve("shared-draft.txt");
+    Path state = daemon.ideDocumentStoreState();
     byte[] original = "\ufeffbase\nlast\n".getBytes(StandardCharsets.UTF_8);
+    byte[] firstSave = "\ufeffAbase\nlast\n".getBytes(StandardCharsets.UTF_8);
     Files.write(file, original);
     daemon.writeUserSettings(
         """
@@ -54,10 +56,13 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
         """);
 
     String eventUrl = webSocketUrl(ClientWebSocketHandler.PATH);
+    Workbench first;
+    Workbench second;
+    byte[] retainedState;
     try (EventChannel firstEvents = connectEventChannel(eventUrl);
         EventChannel secondEvents = connectEventChannel(eventUrl)) {
-      Workbench first = openWorkbench(firstEvents, environmentId, workspace, playwright);
-      Workbench second = openWorkbench(secondEvents, environmentId, workspace, playwright);
+      first = openWorkbench(firstEvents, environmentId, workspace, playwright);
+      second = openWorkbench(secondEvents, environmentId, workspace, playwright);
       assertFalse(first.workspacePath().isBlank(), "first managed workspace is required");
       assertFalse(second.workspacePath().isBlank(), "second managed workspace is required");
       assertNotEquals(
@@ -69,7 +74,6 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
       browserDriver.send(second.configuration());
       browserDriver.await("shared-editors-ready");
       // Opening and editing must use the Daemon's document store, not native VS Code backup.
-      Path state = daemon.ideDocumentStoreState();
       byte[] cleanState = Files.readAllBytes(state);
       browserDriver.proceed();
       browserDriver.await("shared-draft-dirty");
@@ -81,9 +85,40 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
       browserDriver.proceed();
       browserDriver.await("shared-document-saved");
       assertArrayEquals(
-          "\ufeffAbase\nlast\n".getBytes(StandardCharsets.UTF_8),
+          firstSave,
           Files.readAllBytes(file),
           "explicit peer save must write the shared text with the original BOM and newlines");
+      byte[] savedState = Files.readAllBytes(state);
+      browserDriver.proceed();
+      browserDriver.await("shared-recovery-draft-dirty");
+      retainedState = Files.readAllBytes(state);
+      assertFalse(Arrays.equals(savedState, retainedState), "the second edit must be persisted");
+      assertArrayEquals(firstSave, Files.readAllBytes(file), "the second edit must not reach disk");
+      browserDriver.proceed();
+      browserDriver.await("shared-old-workbenches-closed");
+    }
+
+    assertArrayEquals(
+        retainedState, Files.readAllBytes(state), "closing views must keep the draft");
+    daemon.restartPreservingData();
+    awaitReady(environmentId, null, 0);
+    assertEquals(0, daemon.codeServerProcesses().size(), "recovery must start without code-server");
+    assertArrayEquals(retainedState, Files.readAllBytes(state), "restart must use the same store");
+    try (EventChannel recoveredEvents = connectEventChannel(eventUrl)) {
+      Workbench recovered = openWorkbench(recoveredEvents, environmentId, workspace, playwright);
+      assertNotEquals(
+          first.daemonInstanceId(), recovered.daemonInstanceId(), "expected new Daemon");
+      assertNotEquals(first.workspacePath(), recovered.workspacePath());
+      assertNotEquals(second.workspacePath(), recovered.workspacePath());
+      browserDriver.send(recovered.configuration());
+      browserDriver.await("shared-recovered-dirty");
+      assertArrayEquals(firstSave, Files.readAllBytes(file), "reopening must not save the draft");
+      browserDriver.proceed();
+      browserDriver.await("shared-recovered-saved");
+      assertArrayEquals(
+          "\ufeffBAbase\nlast\n".getBytes(StandardCharsets.UTF_8),
+          Files.readAllBytes(file),
+          "saving the recovered draft must preserve BOM and newlines");
       browserDriver.await("done");
       browserDriver.finish();
     }
@@ -119,6 +154,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     JsonNode opened = openView(environmentId, view, browserSession, identity, claim);
     return new Workbench(
         opened.path("workspacePath").asText(),
+        opened.path("daemonInstanceId").asText(),
         browserConfiguration(
             playwright,
             environmentId,
@@ -131,5 +167,6 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
             Map.of("scenario", "shared-documents")));
   }
 
-  private record Workbench(String workspacePath, Map<String, Object> configuration) {}
+  private record Workbench(
+      String workspacePath, String daemonInstanceId, Map<String, Object> configuration) {}
 }
