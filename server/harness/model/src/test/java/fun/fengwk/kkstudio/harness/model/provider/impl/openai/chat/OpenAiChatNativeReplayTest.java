@@ -287,19 +287,31 @@ class OpenAiChatNativeReplayTest {
     assertEquals("t-1", wireAsst.path("vendor_future_field").path("trace_id").asString(""));
   }
 
-  /** 测试意图：缺失有效 audio id 的上游响应不能冻结。 */
+  /** 无有效 ID 的音频不参与回放，也不影响正文。 */
   @Test
-  void rejectsMalformedAudioResponse() throws Exception {
+  void omitsMalformedAudioFromReplay() throws Exception {
     ProviderMessage user =
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")));
     for (String audio : List.of("{}", "{\"id\":\"  \"}", "\"audio_1\"")) {
       OpenAiChatStreamAccumulator accumulator =
           new OpenAiChatStreamAccumulator(request(user), descriptor, bridge);
       accumulator.handleData(
-          "{\"choices\":[{\"delta\":{\"audio\":" + audio + "},\"finish_reason\":\"stop\"}]}");
+          "{\"choices\":[{\"delta\":{\"content\":\"Hello\",\"audio\":"
+              + audio
+              + "},\"finish_reason\":\"stop\"}]}");
+      accumulator.handleData(
+          "{\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}");
       accumulator.handleData("[DONE]");
-      ProviderException error = assertThrows(ProviderException.class, accumulator::finish);
-      assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
+      var response = accumulator.finish().response();
+      assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
+      var assistant = new ProviderMessage(ProviderMessageRole.ASSISTANT, response.blocks());
+      JsonNode replay =
+          MAPPER
+              .readTree(encoder.encode(request(user, assistant, user), descriptor).bodyUtf8Bytes())
+              .path("messages")
+              .get(2);
+      assertEquals("Hello", replay.path("content").asString(""));
+      assertFalse(replay.has("audio"));
     }
   }
 

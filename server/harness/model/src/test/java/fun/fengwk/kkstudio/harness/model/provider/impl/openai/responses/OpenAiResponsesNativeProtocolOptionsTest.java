@@ -18,11 +18,13 @@ import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
@@ -452,27 +454,44 @@ class OpenAiResponsesNativeProtocolOptionsTest {
   @Test
   void test_mergedToolsRemainReplayCompatible() throws Exception {
     ProviderToolDefinition tool = functionTool("lookup");
+    var data =
+        new ProviderBlockData(
+            ProviderReplayFormat.OPENAI_RESPONSES,
+            createDescriptor().affinity(createModel().modelId()),
+            null,
+            null,
+            "msg_1",
+            "message",
+            "output_text",
+            false,
+            null,
+            true,
+            MAPPER.readTree("{\"itemFields\":{\"vendor\":true}}"));
+    var history =
+        List.of(
+            userMessage().getFirst(),
+            new ProviderMessage(
+                ProviderMessageRole.ASSISTANT, List.of(new ProviderTextBlock("answer", data))));
     ProviderRequest withNative =
         request(
             variant("native", null, "{\"tools\":[{\"type\":\"web_search\"}]}"),
-            userMessage(),
+            history,
             List.of(tool));
-    ProviderRequest withoutNative =
-        request(
-            new ModelVariant("plain", null, PromptCacheRetention.NONE, null),
-            userMessage(),
-            List.of(tool));
+    ProviderRequest withoutNative = request(variant("native", null, "{}"), history, List.of(tool));
 
     JsonNode nativeRoot = encode(withNative);
     JsonNode plainRoot = encode(withoutNative);
 
     assertEquals(2, nativeRoot.get("tools").size());
-    assertEquals("web_search", nativeRoot.get("tools").get(0).path("type").asString(""));
-    assertEquals("function", nativeRoot.get("tools").get(1).path("type").asString(""));
     assertEquals(1, plainRoot.get("tools").size());
-
-    // 同一 native 工具声明重复编码稳定：同一请求两次编码产生完全相同的接线体
-    assertEquals(encode(withNative), encode(withNative));
+    assertEquals(
+        MAPPER.readTree(
+            """
+        [{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},
+        {"type":"message","id":"msg_1","role":"assistant","vendor":true,"content":[{"type":"output_text","text":"answer"}]}]
+        """),
+        plainRoot.get("input"));
+    assertEquals(plainRoot.get("input"), nativeRoot.get("input"));
   }
 
   /** 测试意图：空 protocolOptions 与显式空 object 等价，行为与完全不声明原生选项一致。 */

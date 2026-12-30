@@ -39,9 +39,7 @@ import java.util.Set;
  * protocolOptions 为合并基座：运行时所有权字段（model、messages、stream、输出预算、prompt cache、已声明的 reasoning）优先并在 native
  * 声明时冲突，其余官方字段原样保留。
  *
- * <p>assistant replay 只按 format 与 affinity 判断：同 format 时先严格校验 payload 结构与 durable 一致性（损坏或与 durable
- * 矛盾必须 INVALID_REQUEST），affinity 匹配即原样回放 opaque 字段；affinity 失配（不同 provider/model/连接代次）或不兼容 format
- * 时退回语义编码，绝不因为存在 replay 就拒绝请求。
+ * <p>assistant replay 先按 format 与 affinity 筛选，失配时退回语义编码。成功重建原生消息后才校验与 durable 的一致性，矛盾时拒绝请求。
  */
 final class OpenAiChatRequestEncoder {
 

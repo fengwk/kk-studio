@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
@@ -356,6 +357,45 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertTrue(
         resp.toolCalls().isEmpty(), "truncated tool call must not be synthesized into toolCalls");
     assertTrue(resp.blocks().isEmpty());
+  }
+
+  @Test
+  void lengthKeepsCompleteCallAlongsideDiagnostic() throws Exception {
+    var accumulator = newAccumulator();
+    accumulator.handleEvent(
+        null, """
+        {"type":"response.created","response":{"id":"resp_1"}}
+        """);
+    accumulator.handleEvent(
+        null,
+        """
+        {"type":"response.output_item.done","output_index":0,"item":{"id":"item_1","type":"function_call","call_id":"call_ok","name":"search","arguments":"{\\"n\\":1}"}}
+        """);
+    accumulator.handleEvent(
+        null,
+        """
+        {"type":"response.output_item.added","output_index":1,"item":{"id":"item_2","type":"function_call","call_id":"call_cut","name":"search"}}
+        """);
+    accumulator.handleEvent(
+        null,
+        """
+        {"type":"response.function_call_arguments.delta","output_index":1,"item_id":"item_2","delta":"{\\"n\\":"}
+        """);
+    accumulator.handleEvent(
+        null,
+        """
+        {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":10,"output_tokens":20,"total_tokens":30}}}
+        """);
+    var response = accumulator.finish().response();
+    assertEquals(GenerationStopReason.LENGTH, response.stopReason());
+    var call = new ProviderToolCall("call_ok", "search", "{\"n\":1}");
+    assertEquals(List.of(call), response.toolCalls());
+    assertEquals(List.of(new ProviderToolCallBlock(call)), response.blocks());
+    assertEquals(1, response.toolCallDiagnostics().size());
+    var diagnostic = response.toolCallDiagnostics().getFirst();
+    assertEquals(1, diagnostic.callIndex());
+    assertEquals("call_cut", diagnostic.id());
+    assertEquals("{\"n\":", diagnostic.partialArguments());
   }
 
   /** 意图：验证 incomplete_details 包含 content_filter 时映射为 FILTERED，并清空工具与 response blocks。 */

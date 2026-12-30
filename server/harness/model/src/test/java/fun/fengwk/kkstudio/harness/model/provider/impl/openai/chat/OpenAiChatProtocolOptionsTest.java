@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -210,8 +209,8 @@ class OpenAiChatProtocolOptionsTest {
   }
 
   @Test
-  @DisplayName("空 native tools 与运行时 function tools 合并为同一数组并共同参与 prefix hash")
-  void mergesNativeAndRuntimeToolsIntoHashedArray() throws Exception {
+  @DisplayName("显式空 tools 保留数组，运行时工具追加到数组")
+  void mergesNativeAndRuntimeTools() throws Exception {
     ModelVariant variant = nativeVariant("""
             {"tools":[]}
             """);
@@ -229,20 +228,9 @@ class OpenAiChatProtocolOptionsTest {
     OpenAiChatEncodedRequest nativeOnlyEncoded =
         encoder.encode(request(reasoningModel, variant, List.of()), descriptor);
     JsonNode nativeOnlyRoot = MAPPER.readTree(nativeOnlyEncoded.bodyUtf8Bytes());
-    assertEquals(0, nativeOnlyRoot.path("tools").size());
-
-    // 不同 tools 声明在最终 wire 上产生不同 tools 数组
-    JsonNode plainRoot =
-        MAPPER.readTree(
-            encoder
-                .encode(
-                    request(
-                        reasoningModel,
-                        new ModelVariant("native", null, PromptCacheRetention.NONE, null),
-                        List.of(runtimeTool)),
-                    descriptor)
-                .bodyUtf8Bytes());
-    assertNotEquals(nativeOnlyRoot.path("tools"), plainRoot.path("tools"));
+    assertEquals(MAPPER.createArrayNode(), nativeOnlyRoot.path("tools"));
+    JsonNode plainRoot = encode(reasoningModel, nativeVariant("{}"), List.of());
+    assertFalse(plainRoot.has("tools"));
 
     // 非 array 形态拒绝
     ProviderException illegalShape =

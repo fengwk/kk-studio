@@ -85,6 +85,8 @@ class OpenAiResponsesModelProviderTest {
   private static final class RecordingHandler implements ProviderStreamHandler {
     final List<ProviderStreamEvent> events = new ArrayList<>();
 
+    int completions;
+    int errors;
     ProviderCompletion completion;
     ProviderException error;
 
@@ -95,11 +97,13 @@ class OpenAiResponsesModelProviderTest {
 
     @Override
     public void onComplete(ProviderCompletion completion) {
+      completions++;
       this.completion = completion;
     }
 
     @Override
     public void onError(ProviderException error) {
+      errors++;
       this.error = error;
     }
   }
@@ -459,15 +463,25 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void test_malformedFrameEmitsInvalidResponseError() {
     HttpSseTransport transport =
-        stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent(null, "this-is-not-valid-json")));
+        stubTransport(
+            (req, cb) -> {
+              if (cb.sink().test(new ServerSentEvent(null, "this-is-not-valid-json"))) {
+                cb.onEvent(
+                    new ServerSentEvent(
+                        null,
+                        """
+                {"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":2,"output_tokens":1}}}
+                """));
+                throw new AssertionError("decoder continued after malformed frame");
+              }
+            });
 
     ModelProvider provider = createProvider(transport, createDescriptor(), "key");
     RecordingHandler handler = new RecordingHandler();
 
     provider.stream(createRequest(), handler);
 
-    assertNotNull(handler.error);
-    assertEquals(ProviderErrorKind.INVALID_RESPONSE, handler.error.kind());
+    assertSingleStreamFailure(handler, "SSE event data is not valid JSON");
   }
 
   /** 验证底座传输层异常被安全映射并投递给 handler 的 onError。 */
@@ -488,18 +502,21 @@ class OpenAiResponsesModelProviderTest {
     assertEquals(ProviderErrorKind.TRANSIENT, handler.error.kind());
   }
 
-  /** 验证流关闭等生命周期路径。 */
   @Test
-  void test_streamLifecycleBranches() {
-    HttpSseTransport transport =
-        stubTransport(
-            (req, cb) -> {
-              cb.onComplete();
-            });
+  void emptyStreamReportsPrematureEof() {
+    ModelProvider provider =
+        createProvider(stubTransport((req, cb) -> {}), createDescriptor(), "key");
+    RecordingHandler handler = new RecordingHandler();
+    provider.stream(createRequest(), handler);
+    assertSingleStreamFailure(handler, "premature EOF");
+  }
 
-    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
-    assertNotNull(provider);
-    provider.stream(createRequest(), new RecordingHandler());
+  private static void assertSingleStreamFailure(RecordingHandler handler, String reason) {
+    assertTrue(handler.events.isEmpty());
+    assertEquals(0, handler.completions);
+    assertEquals(1, handler.errors);
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, handler.error.kind());
+    assertTrue(handler.error.getMessage().contains(reason));
   }
 
   /** 验证 ModelProvider.stream 方法对 request 与 handler 的 null 参数边界校验。 */
@@ -555,20 +572,6 @@ class OpenAiResponsesModelProviderTest {
     assertEquals(ProviderErrorKind.INVALID_REQUEST, handler.error.kind());
     assertFalse(handler.error.getMessage().contains("sk-secret-key"));
     assertFalse(handler.error.getMessage().contains("malicious"));
-  }
-
-  /** 验证 SSE 流事件解析失败（如非法 JSON 数据）时，错误经 onEvent 异常捕获并转发给 handler.onError。 */
-  @Test
-  void test_sseDecoderFailureInOnEvent() {
-    HttpSseTransport transport =
-        stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent(null, "this-is-not-valid-json")));
-
-    ModelProvider provider = createProvider(transport, createDescriptor(), "key");
-    RecordingHandler handler = new RecordingHandler();
-
-    provider.stream(createRequest(), handler);
-    assertNotNull(handler.error);
-    assertEquals(ProviderErrorKind.INVALID_RESPONSE, handler.error.kind());
   }
 
   /** 验证在流未收到 terminal completed 事件即触发 onComplete 时，finish 累积失败安全转入 handler.onError。 */

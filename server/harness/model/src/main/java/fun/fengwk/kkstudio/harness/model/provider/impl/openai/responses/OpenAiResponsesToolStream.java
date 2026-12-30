@@ -300,7 +300,7 @@ final class OpenAiResponsesToolStream {
     return Objects.equals(tool.callId, callId) && Objects.equals(tool.name, name);
   }
 
-  /** 终态解析结果：可执行的调用与 LENGTH 截断诊断互斥出现。 */
+  /** 每个槽只能产生调用或 LENGTH 截断诊断之一，不同槽的两类结果可同时返回。 */
   record ToolCalls(List<ProviderToolCall> calls, List<ProviderToolCallDiagnostic> diagnostics) {}
 
   private static final class WireToolCall {
