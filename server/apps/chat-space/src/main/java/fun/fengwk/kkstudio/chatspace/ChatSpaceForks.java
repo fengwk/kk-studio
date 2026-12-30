@@ -6,8 +6,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Reservation;
@@ -112,8 +110,8 @@ public class ChatSpaceForks {
 
   private record Prepared(HostStamp stamp, @Nullable Checkout checkout) {}
 
-  @Transactional(propagation = Propagation.NEVER)
   public Created create(Long actor, Long target, UUID key, Request request) {
+    ChatSpaceCreations.requireOutsideTransaction();
     if (request == null
         || key == null
         || actor == null
@@ -186,8 +184,11 @@ public class ChatSpaceForks {
     Reservation reservation = admission.reservation();
     Long session = reservation.sessionId();
     Long thread = reservation.threadId();
-    if (reservation.newlyReserved()) {
-      Prepared prepared = prepare(reservation, request);
+    if (!reservation.newlyReserved()) {
+      return new Created(session, thread);
+    }
+    Prepared prepared = prepare(reservation, request);
+    try {
       write.executeWithoutResult(
           status -> {
             access.lockFork(
@@ -231,6 +232,11 @@ public class ChatSpaceForks {
                   jdbc, session, thread, checkout.directory(), checkout.commit());
             }
           });
+    } catch (DomainException failure) {
+      if (request.workspaceMode() == WorkspaceMode.EXISTING) {
+        abort(reservation, failure);
+      }
+      throw failure;
     }
     return new Created(session, thread);
   }
@@ -272,13 +278,14 @@ public class ChatSpaceForks {
         throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
       }
     } catch (RuntimeException failure) {
-      write.executeWithoutResult(status -> creations.markAborted(reservation));
+      abort(reservation, failure);
       throw failure;
     }
-    // Once preparation starts, an uncertain outcome must be reconciled, never retried here.
     Checkout checkout =
-        workspace.prepare(
-            new HostWorkspace.Target(stamp, reservation.sessionId(), reservation.threadId()));
+        ChatSpaceSessionCreation.prepareCheckout(
+            workspace,
+            new HostWorkspace.Target(stamp, reservation.sessionId(), reservation.threadId()),
+            null);
     if (checkout.directory() == null
         || checkout.directory().isBlank()
         || checkout.commit() == null
@@ -286,5 +293,13 @@ public class ChatSpaceForks {
       throw EnvironmentHostQueries.unavailable("Workspace preparation was incomplete");
     }
     return new Prepared(stamp, checkout);
+  }
+
+  private void abort(Reservation reservation, RuntimeException failure) {
+    try {
+      write.executeWithoutResult(status -> creations.markAborted(reservation));
+    } catch (RuntimeException abortFailure) {
+      failure.addSuppressed(abortFailure);
+    }
   }
 }

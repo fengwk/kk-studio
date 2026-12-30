@@ -154,6 +154,7 @@ public class ChatSpaceSessionCreation {
       ChatSpaceSessionCreateDTO request,
       @Nullable Consumer<Long> beforeAccept,
       @Nullable Consumer<Long> afterAccept) {
+    ChatSpaceCreations.requireOutsideTransaction();
     if (request == null || key == null) {
       throw DomainException.validation("session", "Session request and key are required");
     }
@@ -231,7 +232,8 @@ public class ChatSpaceSessionCreation {
         HostWorkspace hostWorkspace = requireHostWorkspace(cwdStamp);
         hostWriteStarted = true;
         HostWorkspace.Checkout checkout =
-            hostWorkspace.prepare(new HostWorkspace.Target(cwdStamp, sessionId, threadId));
+            prepareCheckout(
+                hostWorkspace, new HostWorkspace.Target(cwdStamp, sessionId, threadId), null);
         actualCwd = checkoutDirectory(checkout);
         initialCommit = checkoutCommit(checkout);
       }
@@ -342,6 +344,7 @@ public class ChatSpaceSessionCreation {
       ChatSpaceBranchCreateDTO request,
       @Nullable Consumer<Long> beforeAccept,
       @Nullable Consumer<Long> afterAccept) {
+    ChatSpaceCreations.requireOutsideTransaction();
     if (request == null
         || key == null
         || request.agentId() == null
@@ -470,7 +473,7 @@ public class ChatSpaceSessionCreation {
           if (historical != null) {
             try {
               hostWriteStarted = true;
-              checkout = hostWorkspace.fork(target, historical);
+              checkout = prepareCheckout(hostWorkspace, target, historical);
             } catch (DomainException failure) {
               if (!request.useCurrentFiles()
                   || !WORKSPACE_COMMIT_UNAVAILABLE.equals(failure.reason())) {
@@ -490,7 +493,7 @@ public class ChatSpaceSessionCreation {
                   hostWorkspace,
                   new HostWorkspace.Target(stamp, sessionId, source),
                   UUID.randomUUID());
-          checkout = hostWorkspace.fork(target, currentCommit);
+          checkout = prepareCheckout(hostWorkspace, target, currentCommit);
           stableHead = true;
         }
         files = new BranchFiles(checkoutDirectory(checkout), checkoutCommit(checkout), stamp);
@@ -657,6 +660,39 @@ public class ChatSpaceSessionCreation {
       throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
     }
     return workspace;
+  }
+
+  static HostWorkspace.Checkout prepareCheckout(
+      HostWorkspace workspace, HostWorkspace.Target target, @Nullable String fromCommit) {
+    try {
+      return fromCommit == null ? workspace.prepare(target) : workspace.fork(target, fromCommit);
+    } catch (DomainException failure) {
+      if (Thread.currentThread().isInterrupted()
+          || (!EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE.equals(failure.reason())
+              && !HostWorkspace.WORKSPACE_UNAVAILABLE.equals(failure.reason()))) {
+        throw failure;
+      }
+      HostWorkspace.Status observed;
+      try {
+        // Only the original preparer has the exact host stamp and selected commit here.
+        // INSPECT verifies the managed target under the Daemon's session lock. A miss does not
+        // fence a late write, so only a positive result can be used, never another write.
+        observed = workspace.inspect(target);
+      } catch (DomainException unavailable) {
+        failure.addSuppressed(unavailable);
+        throw failure;
+      }
+      if (observed == null
+          || observed.unavailableReason() != null
+          || observed.directory() == null
+          || observed.directory().isBlank()
+          || observed.commit() == null
+          || !COMMIT_SHA.matcher(observed.commit()).matches()
+          || (fromCommit != null && !fromCommit.equals(observed.commit()))) {
+        throw failure;
+      }
+      return new HostWorkspace.Checkout(observed.directory(), observed.commit());
+    }
   }
 
   static String checkoutDirectory(HostWorkspace.Checkout checkout) {
