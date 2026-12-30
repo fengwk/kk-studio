@@ -97,10 +97,39 @@ describe('Select', () => {
       <Select aria-label="Choose" value="a" options={OPTIONS} onChange={onChange} />,
     )
     const trigger = screen.getByLabelText('Choose')
-    await user.click(trigger)
+    trigger.focus()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Alpha' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: 'Bravo' })).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(onChange).toHaveBeenCalledWith('b')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('b')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('ignores disabled hover during keyboard navigation', async () => {
+    const user = userEvent.setup()
+    render(<Select aria-label="Choose" value="a" options={OPTIONS} onChange={vi.fn()} />)
+    await user.click(screen.getByLabelText('Choose'))
+    await user.hover(screen.getByRole('option', { name: 'Charlie' }))
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: 'Bravo' })).toHaveFocus()
+  })
+
+  it('allows Escape without activating any all-disabled option', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Select aria-label="Choose" value="c" options={OPTIONS.slice(2)} onChange={onChange} />)
+    const trigger = screen.getByLabelText('Choose')
+    await user.click(trigger)
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(screen.getByRole('option')).not.toHaveClass('is-active')
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('renders a disabled control when disabled', () => {

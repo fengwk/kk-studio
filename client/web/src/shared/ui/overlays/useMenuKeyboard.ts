@@ -14,7 +14,7 @@ export function useMenuKeyboard(open: boolean, close: (key: 'Escape' | 'Tab', me
   }, [open])
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()

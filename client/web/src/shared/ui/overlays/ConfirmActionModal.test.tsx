@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
@@ -28,9 +28,8 @@ function renderDeleteModal(modal: Partial<ConfirmModalState> = {}) {
 
 // 把元素挂到 body 上并聚焦，作为"弹窗打开前的活动元素"。
 function appendBodyButton() {
-  const trigger = document.createElement('button')
-  trigger.textContent = '打开'
-  document.body.append(trigger)
+  const { getByRole } = render(<button type="button">打开</button>)
+  const trigger = getByRole('button', { name: '打开' })
   trigger.focus()
   return trigger
 }
@@ -74,6 +73,8 @@ describe('ConfirmActionModal', () => {
     // 父组件收到 onClose 后置空 modal，弹窗卸载并把焦点归还给打开前的元素。
     rerender(<ConfirmActionModal modal={null} pending={false} onClose={onClose} />)
     expect(trigger).toHaveFocus()
+    cleanup()
+    expect(trigger).not.toBeInTheDocument()
   })
 
   it('ignores Escape that was defaultPrevented, composing, or a 229 keyCode IME event', async () => {
@@ -155,6 +156,8 @@ describe('ConfirmActionModal', () => {
     // 卸载弹窗（等同关闭），焦点归还给打开前的元素。
     unmount()
     expect(trigger).toHaveFocus()
+    cleanup()
+    expect(trigger).not.toBeInTheDocument()
   })
 
   it('shows the trash icon by default and the refresh icon when configured', () => {

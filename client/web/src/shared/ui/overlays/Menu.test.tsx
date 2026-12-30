@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Menu } from './Menu'
@@ -16,6 +16,12 @@ describe('Menu', () => {
     expect(screen.getByRole('menuitem', { name: 'Beta' })).toHaveFocus()
     await user.keyboard('{Home}')
     expect(screen.getByRole('menuitem', { name: 'Alpha' })).toHaveFocus()
+    const current = screen.getByRole('menuitem', { name: 'Alpha' })
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(current, { key: 'Escape', ...ime })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(current).toHaveFocus()
+    }
     await user.keyboard('{Escape}')
     expect(onClose).toHaveBeenCalledOnce()
     expect(trigger).toHaveFocus()

@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { FieldError } from './FieldError'
 import { useI18n } from '@/shared/i18n'
-import type { RefObject } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 
 interface TagInputFieldProps {
   containerClassName: string
@@ -66,6 +66,17 @@ export function TagInputField({
   inputAriaAutocomplete,
 }: TagInputFieldProps) {
   const { t } = useI18n()
+  const movedButton = useRef<HTMLButtonElement | null>(null)
+  useLayoutEffect(() => {
+    const button = movedButton.current
+    movedButton.current = null
+    if (!button) return
+    // 移至首尾后原方向禁用，焦点转给同一标签的反向按钮。
+    const target = button.disabled
+      ? button.parentElement?.querySelector<HTMLButtonElement>('.ui-tag-move:enabled')
+      : button
+    target?.focus()
+  }, [committed])
   return (
     <div className="ui-tag-input-container">
       <div
@@ -76,7 +87,7 @@ export function TagInputField({
       >
         {committed.map((item, index) => (
           <span
-            key={`${item}-${index}`}
+            key={onMove ? item : `${item}-${index}`}
             className={['ui-tag-item', invalidItems?.[index] && 'is-invalid'].filter(Boolean).join(' ')}
           >
             <span>{String(item)}</span>
@@ -89,6 +100,7 @@ export function TagInputField({
                   disabled={index === 0}
                   onClick={(event) => {
                     event.stopPropagation()
+                    movedButton.current = event.currentTarget
                     onMove(index, index - 1)
                   }}
                 >
@@ -101,6 +113,7 @@ export function TagInputField({
                   disabled={index === committed.length - 1}
                   onClick={(event) => {
                     event.stopPropagation()
+                    movedButton.current = event.currentTarget
                     onMove(index, index + 1)
                   }}
                 >

@@ -47,6 +47,7 @@ describe('Tabs', () => {
     // 面板必须由当前选中 tab 命名，且与 tab 的 aria-controls 对应。
     expect(panel).toHaveAttribute('aria-labelledby', selected.id)
     expect(selected).toHaveAttribute('aria-controls', panel.id)
+    for (const tab of tabs.filter(tab => tab !== selected)) expect(tab).not.toHaveAttribute('aria-controls')
   })
 
   it('selects a tab on click and swaps the visible panel', async () => {
@@ -57,7 +58,11 @@ describe('Tabs', () => {
     await user.click(screen.getByRole('tab', { name: '工作流' }))
     expect(onChange).toHaveBeenCalledWith('workflow')
     expect(screen.getByRole('tab', { name: '工作流' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('面板：workflow')
+    const panel = screen.getByRole('tabpanel', { name: '工作流' })
+    expect(panel).toHaveTextContent('面板：workflow')
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(tab.getAttribute('aria-controls')).toBe(tab.id === panel.getAttribute('aria-labelledby') ? panel.id : null)
+    }
   })
 
   it('never pretends another pane when activeId is disabled or unknown', () => {
@@ -70,6 +75,7 @@ describe('Tabs', () => {
     const tabs = within(screen.getByRole('tablist')).getAllByRole('tab')
     // 没有任何 tab 冒充选中。
     expect(tabs.every((tab) => tab.getAttribute('aria-selected') === 'false')).toBe(true)
+    for (const tab of tabs) expect(tab).not.toHaveAttribute('aria-controls')
     // 内容不伪装成某个 tab 的面板。
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     const region = screen.getByText('真实内容').parentElement as HTMLElement
