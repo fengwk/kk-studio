@@ -148,6 +148,8 @@ public class StorageBlobContentService {
       readError = e;
       throw e;
     } finally {
+      // 读取取消不能打断归还引用所需的连接借用；清理结束后仍把中断交还调用方。
+      boolean interrupted = Thread.interrupted();
       try {
         newTransactionTemplate()
             .execute(
@@ -162,6 +164,10 @@ public class StorageBlobContentService {
           readError.addSuppressed(releaseError);
         } else {
           throw releaseError;
+        }
+      } finally {
+        if (interrupted) {
+          Thread.currentThread().interrupt();
         }
       }
     }

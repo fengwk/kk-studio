@@ -117,6 +117,28 @@ class ProviderInlineBlobReaderTest {
   }
 
   @Test
+  void loadedBytesStillRequireBothInlineLimitsAndTheDeclaredLength() {
+    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
+    ProviderInlineBlobReader smallReader =
+        reader(limits(builder().maxBlobBytes(BYTES.length - 1)), Ticker.systemTicker());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            smallReader.encodeLoadedDataUri(
+                BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length(), BYTES));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            reader.encodeLoadedDataUri(
+                BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length() - 1, BYTES));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            reader.encodeLoadedDataUri(
+                BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length(), new byte[1]));
+  }
+
+  @Test
   void weightBudgetBoundsRetainedEntries() {
     Long otherBlobId = 2L;
     stub(BLOB_ID, BYTES);
@@ -171,6 +193,57 @@ class ProviderInlineBlobReaderTest {
       executor.shutdownNow();
     }
     assertEquals(1, reads.get(), "同一 Blob 的并发 miss 必须合并为一次读取");
+  }
+
+  @Test
+  void interruptedSameKeyWaitDoesNotCancelInFlightRead() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch finish = new CountDownLatch(1);
+    AtomicInteger reads = new AtomicInteger();
+    ProviderInlineBlobReader reader =
+        new ProviderInlineBlobReader(
+            service(
+                (id, maximum) -> {
+                  reads.incrementAndGet();
+                  started.countDown();
+                  awaitQuietly(finish);
+                  return new StorageBlobContent(id, BYTES, MEDIA_TYPE, BYTES.length);
+                }),
+            testLimits(),
+            Ticker.systemTicker());
+    FutureTask<String> load =
+        new FutureTask<>(
+            () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+    Thread loader = Thread.ofVirtual().start(load);
+    FutureTask<Boolean> wait =
+        new FutureTask<>(
+            () -> {
+              assertThrows(
+                  IllegalStateException.class,
+                  () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+              return Thread.currentThread().isInterrupted();
+            });
+    Thread waiter = Thread.ofVirtual().unstarted(wait);
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS));
+      waiter.start();
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+      while (waiter.getState() == Thread.State.NEW || waiter.getState() == Thread.State.RUNNABLE) {
+        assertTrue(System.nanoTime() < deadline, "same-key read did not reach the wait point");
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+      }
+      waiter.interrupt();
+      assertTrue(wait.get(2, TimeUnit.SECONDS), "a cancelled waiter must preserve its interrupt");
+      assertFalse(load.isDone(), "interrupting a waiter does not end the owner's read");
+      finish.countDown();
+      assertEquals(DATA_URI, load.get(5, TimeUnit.SECONDS));
+      assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+      assertEquals(1, reads.get());
+    } finally {
+      finish.countDown();
+      loader.join(5_000L);
+      waiter.join(5_000L);
+    }
   }
 
   @Test
@@ -280,7 +353,7 @@ class ProviderInlineBlobReaderTest {
         new ProviderInlineBlobReader(
             blockingService, limits(builder().maxConcurrentDownloads(1)), Ticker.systemTicker());
 
-    ExecutorService executor = Executors.newSingleThreadExecutor();
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     AtomicBoolean waiterInterrupted = new AtomicBoolean();
     Thread waiterThread;
     try {
@@ -290,21 +363,24 @@ class ProviderInlineBlobReaderTest {
 
       AtomicBoolean waiterFailed = new AtomicBoolean();
       waiterThread =
-          new Thread(
-              () -> {
-                try {
-                  reader.readDataUri(Long.valueOf(99L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
-                } catch (IllegalStateException expected) {
-                  waiterFailed.set(true);
-                  waiterInterrupted.set(Thread.currentThread().isInterrupted());
-                }
-              });
+          Thread.ofVirtual()
+              .unstarted(
+                  () -> {
+                    try {
+                      reader.readDataUri(
+                          Long.valueOf(99L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
+                    } catch (IllegalStateException expected) {
+                      waiterFailed.set(true);
+                      waiterInterrupted.set(Thread.currentThread().isInterrupted());
+                    }
+                  });
       waiterThread.start();
       // 等待被阻塞在许可获取上后再中断，确保覆盖的是等待路径而非读取路径。
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
       while (waiterThread.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
         Thread.sleep(5L);
       }
+      assertEquals(Thread.State.WAITING, waiterThread.getState());
       waiterThread.interrupt();
       waiterThread.join(TimeUnit.SECONDS.toMillis(5));
 
