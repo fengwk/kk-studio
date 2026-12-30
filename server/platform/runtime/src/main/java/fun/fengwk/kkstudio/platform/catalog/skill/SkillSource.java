@@ -36,7 +36,9 @@ public interface SkillSource {
    * 一个技能。
    *
    * @param path 仓库内的技能目录；{@code .} 表示仓库根目录
-   * @param archive 相对技能根目录的 ZIP；内容相同则字节相同，可执行文件的条目注释为 {@code x}
+   * @param files 已校验的普通文件，路径相对技能根目录
    */
-  record Candidate(String path, String name, String description, byte[] archive) {}
+  record Candidate(String path, String name, String description, List<SourceFile> files) {}
+
+  record SourceFile(String path, boolean executable, byte[] content) {}
 }
