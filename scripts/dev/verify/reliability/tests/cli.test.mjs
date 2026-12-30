@@ -69,6 +69,15 @@ test('CLI parses repeated --only and runner options deterministically', () => {
   )
 })
 
+test('CLI accepts only an HTTP(S) origin as --base-url', () => {
+  const origin = 'https://studio.invalid'
+  assert.equal(parseArgs(['--base-url', origin]).baseUrl, origin)
+  for (const suffix of ['/prefix', '?query=value', '#fragment', '?', '#']) {
+    assert.throws(() => parseArgs(['--base-url', origin + suffix]), /--base-url/, suffix)
+  }
+  assert.throws(() => parseArgs(['--base-url', 'https://user@studio.invalid']), /--base-url/)
+})
+
 test('CLI rejects model override, unknown cases, and cost above the USD 5 hard cap', () => {
   assert.throws(() => parseArgs(['--model', 'openai/gpt-x']), /unknown argument/)
   assert.throws(() => parseArgs(['--only', 'not-a-case']), /unknown case id/)

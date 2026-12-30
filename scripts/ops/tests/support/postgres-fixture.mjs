@@ -213,20 +213,13 @@ export class ResetTestContext {
     return this.container.clientEnv
   }
 
-  /** Register a cleanup to run (in reverse order) when the test ends. */
+  /** Run cleanups in reverse order after dropping databases and snapshots they may own. */
   addCleanup(fn) {
     this.cleanups.push(fn)
   }
 
   /** Drop every database the test created, including snapshots made by reset. */
   cleanup() {
-    for (const fn of this.cleanups.reverse()) {
-      try {
-        fn()
-      } catch {
-        // Cleanup must not mask the test result.
-      }
-    }
     for (const name of new Set(this.createdDatabases)) {
       try {
         if (this.psql('postgres', `SELECT datistemplate FROM pg_database WHERE datname = '${name}'`) === 't') {
@@ -241,6 +234,13 @@ export class ResetTestContext {
         for (const snapshot of snapshots.map((line) => line.trim()).filter(Boolean)) {
           this.psql('postgres', `DROP DATABASE IF EXISTS "${snapshot}" WITH (FORCE)`)
         }
+      } catch {
+        // Cleanup must not mask the test result.
+      }
+    }
+    for (const fn of this.cleanups.reverse()) {
+      try {
+        fn()
       } catch {
         // Cleanup must not mask the test result.
       }

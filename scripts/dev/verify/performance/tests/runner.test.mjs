@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import {
+import { syncBuiltinESMExports } from 'node:module'
+import fs, {
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,7 @@ import {
   evaluateScenario,
   nearestRankPercentile,
   parseArgs,
+  renderReport,
   runBenchmark,
   runPhase,
   summarizeSamples,
@@ -283,7 +285,7 @@ test('CLI rejects illegal duration, threshold overrides, unsafe roots, and symli
   }
 })
 
-test('report writer creates timestamped and latest summary/report files', () => {
+test('report writer creates timestamped and latest summary/report files', (t) => {
   const reportRoot = mkdtempSync(path.join(tmpdir(), 'performance-report-'))
   const summary = {
     runId: '20260825T000000Z-test',
@@ -356,6 +358,28 @@ test('report writer creates timestamped and latest summary/report files', () => 
     assert.match(reportText, /persist until isolated test database\/volume cleanup/)
     assert.match(reportText, /empty-array serialization, not non-empty model serialization/)
     assert.match(reportText, /\| group \| 1\.00 \| 1\.25 \|/)
+
+    const next = { ...summary, runId: '20260825T000001Z-test' }
+    const archive = path.join(reportRoot, next.runId)
+    const copy = t.mock.method(fs, 'cpSync', (src, dest) => {
+      fs.mkdirSync(dest, { recursive: true })
+      fs.copyFileSync(path.join(src, 'summary.json'), path.join(dest, 'summary.json'))
+      throw new Error('interrupted report copy')
+    })
+    try {
+      syncBuiltinESMExports()
+      assert.throws(() => writePerformanceReports({ reportRoot, summary: next }), /interrupted report copy/)
+    } finally {
+      copy.mock.restore()
+      syncBuiltinESMExports()
+    }
+    assert.deepEqual(JSON.parse(readFileSync(path.join(archive, 'summary.json'), 'utf8')), next)
+    assert.equal(readFileSync(path.join(archive, 'report.md'), 'utf8'), renderReport(next))
+    for (const file of ['summary.json', 'report.md']) {
+      assert.deepEqual(readFileSync(path.join(report.latestDir, file)), readFileSync(path.join(report.runDir, file)))
+    }
+    assert.equal(readFileSync(path.join(reportRoot, 'LATEST_RUN.txt'), 'utf8'), `${summary.runId}\n`)
+    assert.deepEqual(fs.readdirSync(reportRoot).sort(), [summary.runId, next.runId, 'LATEST_RUN.txt', 'latest'].sort())
   } finally {
     rmSync(reportRoot, { recursive: true, force: true })
   }

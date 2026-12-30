@@ -25,6 +25,24 @@ describe('reset-database.sh snapshot cleanup', { skip: !dockerAvailable() && 'Do
   })
   afterEach(() => ctx.cleanup())
 
+  it('context cleanup drops the owned database and snapshot before the role', () => {
+    const fixture = new ResetTestContext(container)
+    const suffix = uniqueSuffix()
+    const role = `probe_owner_${suffix}`
+    const target = fixture.registerDb(`probe_owned_${suffix}`)
+    const snapshot = `${target}_pre_20260102T030405Z`
+    try {
+      fixture.psql('postgres', `CREATE ROLE "${role}" CREATEDB`)
+      fixture.addCleanup(() => fixture.psql('postgres', `DROP ROLE "${role}"`))
+      fixture.psql('postgres', `CREATE DATABASE "${target}" OWNER "${role}"`)
+      fixture.psql('postgres', `CREATE DATABASE "${snapshot}" OWNER "${role}" ALLOW_CONNECTIONS false`)
+    } finally {
+      fixture.cleanup()
+    }
+    assert.equal(ctx.psql('postgres', `SELECT datname FROM pg_database WHERE datname IN ('${target}', '${snapshot}')`), '')
+    assert.equal(ctx.psql('postgres', `SELECT rolname FROM pg_roles WHERE rolname = '${role}'`), '')
+  })
+
   it('matches only exact frozen snapshots', () => {
     const target = `Probe_clean_${uniqueSuffix()}`
     ctx.createEmptyDb(target)

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
@@ -535,10 +535,15 @@ export function writePerformanceReports({ reportRoot, summary }) {
 
   const latestDir = path.join(safeReportRoot, 'latest')
   assertNoSymlinkInPath(latestDir)
-  if (existsSync(latestDir)) {
+  const staging = mkdtempSync(path.join(safeReportRoot, '.latest-'))
+  try {
+    cpSync(runDir, staging, { recursive: true })
     rmSync(latestDir, { recursive: true, force: true })
+    renameSync(staging, latestDir)
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true })
+    throw error
   }
-  cpSync(runDir, latestDir, { recursive: true })
   writeFileSync(path.join(safeReportRoot, 'LATEST_RUN.txt'), `${summary.runId}\n`, 'utf8')
   return { runDir, latestDir }
 }
