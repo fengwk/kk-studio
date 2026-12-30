@@ -689,8 +689,8 @@ public class ChatSpaceSessionCreation {
             jdbc.sql(
                     """
             insert into chat_space_session (space_id, group_id, position, session_id,
-              environment_id, cwd, workspace_mode, created_by_user_id, request_hash)
-            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash)
+              environment_id, cwd, workspace_mode, created_by_user_id)
+            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor)
             """)
                 .param("space", space)
                 .param("group", targetGroup)
@@ -700,7 +700,6 @@ public class ChatSpaceSessionCreation {
                 .param("cwd", mode == WorkspaceMode.MANAGED ? null : placement.cwd())
                 .param("mode", mode.name())
                 .param("actor", actor)
-                .param("hash", hash)
                 .update(),
         imageLimit,
         space);

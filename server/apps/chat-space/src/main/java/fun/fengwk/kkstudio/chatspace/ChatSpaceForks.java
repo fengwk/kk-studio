@@ -192,9 +192,9 @@ public class ChatSpaceForks {
                       jdbc.sql(
                               """
               insert into chat_space_session (space_id, group_id, position, session_id,
-                  environment_id, cwd, workspace_mode, created_by_user_id, request_hash)
+                  environment_id, cwd, workspace_mode, created_by_user_id)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
-                  :cwd, :mode, :actor, :hash
+                  :cwd, :mode, :actor
               from chat_space_session where space_id = :space and group_id = :group
               """)
                           .param("space", target)
@@ -204,7 +204,6 @@ public class ChatSpaceForks {
                           .param("cwd", request.cwd())
                           .param("mode", request.workspaceMode().name())
                           .param("actor", actor)
-                          .param("hash", hash)
                           .update());
               if (request.workspaceMode() == WorkspaceMode.MANAGED) {
                 HostWorkspace.Checkout checkout =
