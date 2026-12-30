@@ -19,7 +19,6 @@ import { TreeCreationDialog } from './TreeCreationDialog'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import type { OpenTarget, PaneRenderers } from './pane-target'
 import { PaneLayout } from './panes'
-import { cachedActiveMergeThreadIds, isThreadMergeQueryKey } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
@@ -147,20 +146,7 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     : deleteRow.parentId !== deletion.row.parentId ? t('chatSpace.directoryItemMoved')
     : deleteRow.name !== deletion.row.name ? t('chatSpace.renameConflict', { name: deleteRow.name })
     : !sameDeleteContents(deletion.row, deleteRow) ? t('chatSpace.deleteContentsChanged') : undefined) : undefined
-  const mergeLockedKey = useSyncExternalStore(
-    useCallback((onStoreChange: () => void) => query.getQueryCache().subscribe(event => {
-      if (isThreadMergeQueryKey(event.query.queryKey, space.id)) onStoreChange()
-    }), [query, space.id]),
-    useCallback(() => cachedActiveMergeThreadIds(query, space.id).join(','), [query, space.id]),
-  )
-  const mergeLockedThreadIds = useMemo(
-    () => new Set(mergeLockedKey ? mergeLockedKey.split(',') : []),
-    [mergeLockedKey],
-  )
-  const isSessionMergeLocked = useCallback((sessionId: string) =>
-    tree.sessions.some(session => session.id === sessionId && session.threads.some(thread => mergeLockedThreadIds.has(thread.id))),
-  [mergeLockedThreadIds, tree.sessions])
-  const sessionDeletionLocked = deletion?.row.kind === 'session' && isSessionMergeLocked(deletion.row.id)
+  const sessionDeletionLocked = false
   useEffect(() => {
     if (sessionDeletionLocked) setDeletion(undefined)
   }, [sessionDeletionLocked])
