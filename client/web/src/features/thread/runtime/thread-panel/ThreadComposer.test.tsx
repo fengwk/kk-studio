@@ -33,7 +33,6 @@ import {
   type ThreadCommand,
 } from '@/features/thread/runtime/thread-panel/thread-commands'
 import type { ComposerHistoryMessage } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
-import { ArchivedSpaceContext } from '../archived-space-context'
 import { ThreadCommandPalette } from '@/features/thread/runtime/thread-panel/ThreadCommandPalette'
 import { ThreadWidgetStack } from '@/features/thread/runtime/thread-panel/ThreadWidgetStack'
 import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
@@ -1028,12 +1027,13 @@ describe('ThreadComposer interactions', () => {
     expect(screen.getByLabelText('给 AI 发送消息')).not.toHaveFocus()
   })
 
-  it('tracks slash palette focus after restoring an archived space', async () => {
+  it('tracks slash palette focus after reactivating a pane', async () => {
     const user = userEvent.setup()
-    const view = (archived: boolean) => (
-      <ArchivedSpaceContext.Provider value={archived}>
+    const view = (inactive: boolean) => (
+      <>
         <button>outside</button>
         <ThreadComposer
+          active={!inactive}
           parts={[createTextPart('/stop')]}
           pending={false}
           disabled={false}
@@ -1042,11 +1042,10 @@ describe('ThreadComposer interactions', () => {
           onSubmit={vi.fn()}
           onCommand={vi.fn()}
         />
-      </ArchivedSpaceContext.Provider>
+      </>
     )
     const { rerender } = render(view(false))
     rerender(view(true))
-    expect(screen.queryByLabelText('给 AI 发送消息')).not.toBeInTheDocument()
     rerender(view(false))
     const editor = screen.getByLabelText('给 AI 发送消息')
     expect(editor).toHaveTextContent('/stop')

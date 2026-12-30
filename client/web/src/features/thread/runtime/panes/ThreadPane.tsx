@@ -1,7 +1,6 @@
 import { cancelJob } from '@/shared/api/job-service'
 import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
 import { useContext, type ReactNode } from 'react'
-import { ArchivedSpaceContext } from '../archived-space-context'
 import { AccountContext } from '@/features/account/account-context'
 import {
   ThreadPanel,
@@ -89,9 +88,7 @@ export function ThreadPane({
 }) {
   const { t } = useI18n()
   const account = useContext(AccountContext)
-  const archived = useContext(ArchivedSpaceContext)
   const isActor = Boolean(account?.user?.id) && projection.snapshotQuery.data?.currentActorId === account?.user?.id
-  const canAppend = isActor && !archived
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -121,10 +118,10 @@ export function ThreadPane({
       : t(unconfirmedExecutions.some(({ kind }) => kind === 'LOCAL_EXECUTION')
         ? 'ai.runtime.thread.localExitPending' : 'ai.runtime.thread.exitPending'),
     'async-result': projection.jobs.length > 0
-      ? t(canAppend
+      ? t(isActor
         ? projection.jobs.length === 1 ? 'ai.runtime.job.waitingOwn.one' : 'ai.runtime.job.waitingOwn.other'
         : projection.jobs.length === 1 ? 'ai.runtime.job.waiting.one' : 'ai.runtime.job.waiting.other', { count: projection.jobs.length })
-      : t(canAppend ? 'ai.runtime.job.waitingReceiptOwn' : 'ai.runtime.job.waitingReceipt'),
+      : t(isActor ? 'ai.runtime.job.waitingReceiptOwn' : 'ai.runtime.job.waitingReceipt'),
   }
   const phaseLabel = workPhase.kind === 'waiting'
     ? waitingLabels[workPhase.reason]

@@ -136,7 +136,7 @@ describe('WorkspacePanel', () => {
     const { posts, reads, state, rerender } = setup()
     state.preview = async scope => { await preview.promise; return Response.json(scope) }
     rerender({
-      placement: { id: SESSION, environmentId: ENVIRONMENT, title: 'Project', threads: [{ id: THREAD, title: 'Main', cwd: INVALIDATED.cwd }] },
+      placement: { id: SESSION, environmentId: ENVIRONMENT, title: 'Project', threads: [{ id: THREAD, title: 'Main', headEntryId: '1', canCompare: false, cwd: INVALIDATED.cwd }] },
       ide: { environmentId: ENVIRONMENT, environmentName: 'Dev host', open: vi.fn(), openBeside: vi.fn() },
     })
     const dialog = await openReview()

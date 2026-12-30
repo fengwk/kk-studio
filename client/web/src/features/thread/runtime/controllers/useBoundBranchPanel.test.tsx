@@ -154,13 +154,12 @@ const agents: AgentDTO[] = [
   description: null,
   driver: 'builtin',
   tools: [],
-  skillIds: [], useProjectSkills: false, allowDelegation: false,
+  cliPermissions: ['READ'],
   subagentIds: [],
   launchArgs: [],
   version: '0',
   createdAt: 0,
   updatedAt: 0,
-  sharedSpaceCount: 0,
   defaultModelId: null,
   variant: null,
   systemPrompt: null,
@@ -248,7 +247,7 @@ describe('useBoundBranchPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url !== '/api/chat-spaces/space-1/agents') throw new Error(`Unexpected request: ${url}`)
+      if (url !== '/api/workbench/agents') throw new Error(`Unexpected request: ${url}`)
       return Response.json([])
     }))
     vi.mocked(agentService.listAgents).mockResolvedValue(agents)
@@ -1084,7 +1083,7 @@ describe('useBoundBranchPanel', () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([])
     vi.mocked(fetch).mockResolvedValueOnce(Response.json([
       { id: 'agent-assistant', name: 'assistant', driver: 'builtin', ownerId: TEST_ACCOUNT.user.id, sharedInSpace: false },
-      { id: 'agent-peer', name: 'peer', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+      { id: 'agent-peer', name: 'peer', driver: 'builtin', ownerId: 'other' },
     ]))
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
@@ -1180,7 +1179,7 @@ describe('useBoundBranchPanel', () => {
   it('drops a persisted override for a shared Agent once ownership is known and sends no override', async () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([])
     vi.mocked(fetch).mockImplementation(async () => Response.json([
-      { id: 'agent-shared', name: 'shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+      { id: 'agent-shared', name: 'shared', driver: 'builtin', ownerId: 'other' },
     ]))
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
       branchSettings: branchSettings({

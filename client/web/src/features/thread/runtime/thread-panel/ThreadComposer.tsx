@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -40,7 +39,6 @@ import { useComposerOverlays } from '@/features/thread/runtime/thread-panel/useC
 import { useComposerPalette } from '@/features/thread/runtime/thread-panel/useComposerPalette'
 import { useComposerSubmissionSettle } from '@/features/thread/runtime/thread-panel/useComposerSubmissionSettle'
 import { useComposerToast } from '@/features/thread/runtime/thread-panel/useComposerToast'
-import { ArchivedSpaceContext } from '../archived-space-context'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import './thread-composer.css'
@@ -65,7 +63,7 @@ export function ThreadComposer({
   ref,
   parts,
   pending,
-  disabled: inputDisabled,
+  disabled,
   sendDisabled,
   attachmentsDisabled = false,
   attachmentsUnavailableShared = false,
@@ -78,15 +76,12 @@ export function ThreadComposer({
   queuedUserMessages = EMPTY_USER_MESSAGES,
   tempUpload,
   focusOnEscape = false,
-  active: paneActive = true,
+  active = true,
   restoreOnActivate = true,
   settings,
   scope,
 }: ThreadComposerProps) {
   const { t } = useI18n()
-  const archived = useContext(ArchivedSpaceContext)
-  const active = paneActive && !archived
-  const disabled = inputDisabled || archived
   const containerRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const editorApiRef = useRef<ComposerEditorHandle>(null)
@@ -301,7 +296,6 @@ export function ThreadComposer({
   }
 
   // 草稿附件通过 localId 引用上传注册表；归档时只卸载编辑器与菜单。
-  if (archived) return null
 
   return (
     <div

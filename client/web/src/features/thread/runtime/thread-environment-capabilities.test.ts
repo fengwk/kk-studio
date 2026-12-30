@@ -7,7 +7,7 @@ function environment(overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpac
     id: 'environment-1',
     name: 'Space environment',
     ownerId: 'owner-1',
-    sharedInSpace: true,
+
     status: 'READY',
     statusExpiresAt: null,
     capabilities: [],

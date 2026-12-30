@@ -10,7 +10,7 @@ import { setLocale } from '@/shared/i18n'
 import { ForkSessionDialog } from './ForkSessionDialog'
 
 const userId = '1'
-const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1' }
+const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', ownerUserId: 'u-test', version: '1' }
 const parentGroupId = '16'
 const nestedGroupId = '17'
 const spaceTree: ChatSpaceTreeDTO = {
@@ -60,7 +60,7 @@ function renderDialog(cwd = '/work/source', environmentId = offlineEnvironment.i
     if (url.pathname === '/api/chat-spaces/source/environments/available/directories') {
       return Response.json({ path: '/work/fork', parent: '/work', roots: ['/'], directories: [], hasMore: false })
     }
-    if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/environments`) {
+    if (url.pathname === '/api/workbench/environments') {
       return Response.json([offlineEnvironment, readyEnvironment])
     }
     if (url.pathname.endsWith('/workspace-capability')) return Response.json({ available: true })

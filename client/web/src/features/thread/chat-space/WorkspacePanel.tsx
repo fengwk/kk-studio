@@ -195,7 +195,7 @@ export function WorkspacePanel({ spaceId, threadId, placement, fallbackCwd, canR
       <span className="thread-workspace-cwd" title={cwd}>{cwd}</span>
       <span>{t(status.mode === 'MANAGED' ? 'chatSpace.workspaceManagedShort' : 'chatSpace.workspaceExistingShort')}</span>
       <span>{versionText}</span>
-      {ide && statusFresh && status.cwd && <IdeOpenButton spaceId={spaceId} directory={status.cwd} {...ide} />}
+      {ide && statusFresh && status.cwd && <IdeOpenButton directory={status.cwd} {...ide} />}
       {canShowRebuild && !failure?.check && <Button size="compact" variant="secondary" disabled={pending != null || !!review || !canPreview}
         onClick={previewRebuild}>{t('chatSpace.workspacePreviewRebuild')}</Button>}
     </div>}

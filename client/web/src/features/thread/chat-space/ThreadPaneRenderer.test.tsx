@@ -8,7 +8,7 @@ import { fakeTempUpload, fileOf } from '@/test-support/composer-fixtures'
 import { AccountContext } from '@/features/account/account-context'
 import { createResourcePart, createTextPart } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
-import { clearBoundPendingMessage, loadBoundPendingMessage, retryBoundPendingMessage, saveBoundPendingMessage } from '../runtime/state/pending-request-store'
+import { clearBoundPendingMessage, loadBoundPendingMessage, saveBoundPendingMessage } from '../runtime/state/pending-request-store'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import type { PaneFocusIntent, PaneOpenTarget } from '@/features/chat-space/pane-target'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
@@ -163,7 +163,7 @@ function renderThreadPane({
   if (queryClient.getQueryData(queryKeys.threads.tree(threadId)) == null) {
     queryClient.setQueryData(queryKeys.threads.tree(threadId), [treeNode(threadId)])
   }
-  const pane = (archivedAt?: number) => (
+  const pane = () => (
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{
         user: { id: 'u-test', username: 'tester', role: 'USER' },
@@ -173,7 +173,7 @@ function renderThreadPane({
         <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
-              space={{ id: 'space', title: 'Space', version: '1', archivedAt }}
+              space={{ id: 'space', title: 'Space', ownerUserId: 'u-test', version: '1' }}
               target={{ kind: 'thread', threadId }}
               active={active}
               replace={replace}
@@ -190,7 +190,7 @@ function renderThreadPane({
     </QueryClientProvider>
   )
   const utils = render(pane())
-  return { ...utils, replace, onUnsentChange, setArchived: (archived: boolean) => utils.rerender(pane(archived ? 1 : undefined)) }
+  return { ...utils, replace, onUnsentChange }
 }
 
 function placeCaretAtStart(editor: HTMLElement) {
@@ -202,7 +202,7 @@ function placeCaretAtStart(editor: HTMLElement) {
 }
 
 describe('ThreadPaneRenderer', () => {
-  it('removes merge preparation when the target has an unsent draft', async () => {
+  it.each(['typed', 'restored'])('protects a %s draft from merge preparation', async origin => {
     const user = userEvent.setup()
     queryClient.setQueryData(chatSpaceKeys.agents('space'), [{
       id: 'agent-assistant', name: 'agent', driver: 'builtin', ownerId: 'other', cliAvailable: true, cliPermissions: ['READ'],
@@ -215,12 +215,15 @@ describe('ThreadPaneRenderer', () => {
         ],
       }],
     })
+    if (origin === 'restored') await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep my draft')], [])
     renderThreadPane()
-    const merge = await screen.findByRole('button', { name: /准备合并请求|Prepare merge request/ })
-    const editor = screen.getByRole('textbox')
-    await user.type(editor, 'keep my draft')
-    expect(merge).not.toBeInTheDocument()
-    expect(editor).toHaveTextContent('keep my draft')
+    const merge = { name: /准备合并请求|Prepare merge request/ }
+    if (origin === 'typed') {
+      expect(await screen.findByRole('button', merge)).toBeEnabled()
+      await user.type(screen.getByRole('textbox'), 'keep my draft')
+    }
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep my draft'))
+    expect(screen.queryByRole('button', merge)).not.toBeInTheDocument()
   })
 
   // Both lists can contain the same name. Only the placed ID's status in this space is authoritative.
@@ -231,7 +234,7 @@ describe('ThreadPaneRenderer', () => {
     { scenario: 'a placed environment no longer in the space list', ownerId: 'other-user', ready: false, sameName: true, missing: true },
   ])('shows $scenario in the footer', async ({ ownerId, ready, sameName, missing }) => {
     const placed = testChatSpaceEnvironment({
-      id: 'placed', name: 'Workshop', ownerId, sharedInSpace: ownerId !== 'u-test',
+      id: 'placed', name: 'Workshop', ownerId,
       status: ready ? 'READY' : 'OFFLINE',
     })
     const personal = testChatSpaceEnvironment({
@@ -244,7 +247,7 @@ describe('ThreadPaneRenderer', () => {
     } satisfies ChatSpaceTreeDTO)
     vi.mocked(fetch).mockImplementation(async (url) => {
       const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
-      if (url === '/api/chat-spaces/space/environments') return json(missing ? [personal] : [personal, placed])
+      if (url === '/api/workbench/environments') return json(missing ? [personal] : [personal, placed])
       throw new Error(`Unexpected request: ${String(url)}`)
     })
 
@@ -254,29 +257,25 @@ describe('ThreadPaneRenderer', () => {
     expect(await within(footer).findByText(status, { exact: true })).toBeVisible()
   })
 
-  it.each(['从此处分支', '复制会话'])('closes %s on archive without losing the draft or history', async name => {
+  it.each(['从此处分支', '复制会话'])('closes %s on Escape without losing the draft or history', async name => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep this draft')], [])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'Session', threads: [],
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
-    const { setArchived, onUnsentChange } = renderThreadPane()
+    const { onUnsentChange } = renderThreadPane()
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep this draft'))
     await user.click(screen.getByRole('button', { name }))
     expect(await screen.findByRole('dialog')).toBeVisible()
-    setArchived(true)
+    await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.queryByRole('button', { name })).toBeNull()
-    expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.getByText('sent earlier')).toBeVisible()
     expect(onUnsentChange).toHaveBeenLastCalledWith(true)
-    setArchived(false)
-    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('textbox')).toHaveTextContent('keep this draft')
   })
 
-  it.each(['RUNNING', 'WAITING'] as const)('allows stopping a %s turn without offering input in an archived space', async status => {
+  it.each(['RUNNING', 'WAITING'] as const)('allows stopping a %s turn', async status => {
     const snapshot = idleThreadWithSentMessage()
     snapshot.thread.status = status
     snapshot.currentActorId = 'u-test'
@@ -284,11 +283,14 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot)
     const stop = vi.spyOn(harnessService, 'stopThread').mockRejectedValue(new Error('network drop'))
-    renderThreadPane({ seedSnapshot: false }).setArchived(true)
-    expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
-    if (status === 'WAITING') expect(screen.getByText('等待后台任务回执')).toBeVisible()
-    await userEvent.click(screen.getByRole('button', { name: '停止全部' }))
+    renderThreadPane({ seedSnapshot: false })
+    if (status === 'WAITING') {
+      await userEvent.click(screen.getByRole('button', { name: '停止全部' }))
+    } else {
+      const editor = screen.getByRole('textbox')
+      await waitFor(() => expect(editor).toHaveAttribute('contenteditable', 'true'))
+      await userEvent.type(editor, '/stop{Enter}')
+    }
     await waitFor(() => expect(stop).toHaveBeenCalledOnce())
   })
 
@@ -298,7 +300,7 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       groups: [], sessions: [{
         workspaceMode: 'MANAGED', id: SESSION, position: 0, title: 'Managed',
-        threads: [{ id: THREAD, title: 'Main', cwd: '/managed/branch-cwd' }],
+        threads: [{ id: THREAD, title: 'Main', headEntryId: '1', canCompare: false, cwd: '/managed/branch-cwd' }],
         environmentId: 'env', cwd: null, createdByUserId: 'u-test',
       }],
     } satisfies ChatSpaceTreeDTO)
@@ -308,7 +310,7 @@ describe('ThreadPaneRenderer', () => {
     ))
   })
 
-  it('keeps draft attachment retry identity through archive and restore', async () => {
+  it('keeps draft attachment retry identity on retry', async () => {
     const user = userEvent.setup()
     const { tempUpload } = fakeTempUpload({ failTimes: 1 })
     const bindSpy = vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
@@ -316,31 +318,28 @@ describe('ThreadPaneRenderer', () => {
       groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'Session', threads: [],
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
-    const { setArchived } = renderThreadPane()
+    renderThreadPane()
     await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, fileOf('draft.txt', 'text/plain'))
     expect(bindSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sessionId: SESSION, threadId: THREAD }))
     const retry = { name: '重试上传 draft.txt' }
     expect(await screen.findByRole('button', retry)).toBeEnabled()
-    setArchived(true)
-    expect(screen.queryByRole('button', retry)).toBeNull()
     expect(tempUpload).toHaveBeenCalledOnce()
-    setArchived(false)
     await user.click(screen.getByRole('button', retry))
     expect(tempUpload).toHaveBeenCalledTimes(2)
     expect(tempUpload.mock.calls[1]?.[0]).toBe(tempUpload.mock.calls[0]?.[0])
   })
 
-  it('does not offer to stop another actor’s archived turn', () => {
+  it('does not offer to stop another actor’s waiting turn', () => {
     const snapshot = idleThreadWithSentMessage()
-    snapshot.thread.status = 'RUNNING'
+    snapshot.thread.status = 'WAITING'
     snapshot.currentActorId = 'other'
     snapshot.activeControlId = 'running'
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
-    renderThreadPane({ seedSnapshot: false }).setArchived(true)
+    renderThreadPane({ seedSnapshot: false })
     expect(screen.queryByRole('button', { name: '停止全部' })).toBeNull()
   })
 
-  it('preserves an unknown submission without offering replay while archived', async () => {
+  it('preserves an unknown submission until explicit retry', async () => {
     const pending = {
       threadId: THREAD, idempotencyKey: 'unknown-turn', unknownOutcome: true,
       turnRequest: { expectedHeadEntryId: MESSAGE_ENTRY, agentId: 'agent-assistant', contents: [{ type: 'TEXT' as const, text: 'draft' }] },
@@ -348,12 +347,9 @@ describe('ThreadPaneRenderer', () => {
     }
     await saveBoundPendingMessage('u-test', THREAD, pending)
     try {
-      const { setArchived, onUnsentChange } = renderThreadPane()
-      setArchived(true)
+      const { onUnsentChange } = renderThreadPane()
       await waitFor(() => expect(onUnsentChange).toHaveBeenLastCalledWith(true))
-      expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
       expect((await loadBoundPendingMessage('u-test', THREAD)).pending).toEqual(pending)
-      setArchived(false)
       expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
     } finally {
       await clearBoundPendingMessage('u-test', THREAD, pending.idempotencyKey)
@@ -496,13 +492,13 @@ describe('ThreadPaneRenderer', () => {
         }],
       }
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability') return { available: true }
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
-        testChatSpaceEnvironment({ id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true }),
+      if (endpoint === 'GET /api/workbench/environments') return [
+        testChatSpaceEnvironment({ id: 'env-current', name: 'Current environment', ownerId: 'u-test' }),
       ]
       if (endpoint === 'GET /api/harness/builtin/threads/{threadId}/request-summary') return {
         messages: [{ role: 'USER', contentCount: 1 }],
       }
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
+      if (endpoint === 'GET /api/workbench/agents') return []
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {
         forkCallCount += 1
         if (forkCallCount === 1) throw new Error('fork outcome unknown')
@@ -666,12 +662,12 @@ describe('ThreadPaneRenderer', () => {
   it('/agent selects a shared Local runtime without side effects and sends with its id, restoring text on 409', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
-        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell', ownerId: 'other', sharedInSpace: true },
+      if (endpoint === 'GET /api/workbench/agents') return [
+        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell', ownerId: 'other' },
       ]
       return []
     }) as unknown as typeof apiClient.request)
@@ -689,8 +685,8 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     const requestCount = reqSpy.mock.calls.length
     expect(requestCount).toBeGreaterThan(0)
-    expect(reqSpy).toHaveBeenCalledWith('GET /api/chat-spaces/{spaceId}/agents',
-      { path: { spaceId: 'space' } }, expect.anything())
+    expect(reqSpy).toHaveBeenCalledWith('GET /api/workbench/agents',
+      {}, expect.anything())
 
     await user.click(await screen.findByRole('button', { name: '打开命令表' }))
     const agentCommand = await screen.findByRole('option', { name: /^agent/i })
@@ -719,17 +715,17 @@ describe('ThreadPaneRenderer', () => {
   })
 
   it.each([
-    { ownerId: 'u-test', sharedInSpace: false, label: 'owner', message: '此环境需要升级 Daemon 才能使用本地 Agent。', uploadMessage: '此环境需要升级 Daemon 才能上传附件' },
-    { ownerId: 'other-user', sharedInSpace: true, label: 'shared user', message: '请联系 Environment 所有者升级 Daemon 以使用本地 Agent。', uploadMessage: '请联系 Environment 所有者升级 Daemon 以上传附件' },
-  ])('gates attachments and Local Agent sends for $label on explicit capability absence', async ({ ownerId, sharedInSpace, message, uploadMessage }) => {
+    { ownerId: 'u-test', label: 'owner', message: '此环境需要升级 Daemon 才能使用本地 Agent。', uploadMessage: '此环境需要升级 Daemon 才能上传附件' },
+    { ownerId: 'other-user', label: 'shared user', message: '请联系 Environment 所有者升级 Daemon 以使用本地 Agent。', uploadMessage: '请联系 Environment 所有者升级 Daemon 以上传附件' },
+  ])('gates attachments and Local Agent sends for $label on explicit capability absence', async ({ ownerId, message, uploadMessage }) => {
     const user = userEvent.setup()
     const localAgent = {
-      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }
     vi.mocked(agentService.listAgents).mockResolvedValue([localAgent])
     const ownerEnvironment: ChatSpaceEnvironmentDTO = {
-      id: 'owner-env', name: 'Owner environment', ownerId, sharedInSpace,
+      id: 'owner-env', name: 'Owner environment', ownerId,
       status: 'READY', statusExpiresAt: null,
       capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
     }
@@ -739,8 +735,8 @@ describe('ThreadPaneRenderer', () => {
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability') return { available: true }
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [ownerEnvironment]
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
+      if (endpoint === 'GET /api/workbench/environments') return [ownerEnvironment]
+      if (endpoint === 'GET /api/workbench/agents') return []
       return []
     }) as unknown as typeof apiClient.request)
 
@@ -766,11 +762,11 @@ describe('ThreadPaneRenderer', () => {
   it('leaves shared Environment composer capabilities unknown when the capability list is empty', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }])
     const sharedEnvironment: ChatSpaceEnvironmentDTO = {
-      id: 'shared-env', name: 'Shared environment', ownerId: 'other-user', sharedInSpace: true,
+      id: 'shared-env', name: 'Shared environment', ownerId: 'other-user',
       status: 'READY', statusExpiresAt: null, capabilities: [],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
@@ -779,8 +775,8 @@ describe('ThreadPaneRenderer', () => {
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability') return { available: true }
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [sharedEnvironment]
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
+      if (endpoint === 'GET /api/workbench/environments') return [sharedEnvironment]
+      if (endpoint === 'GET /api/workbench/agents') return []
       return []
     }) as unknown as typeof apiClient.request)
 
@@ -813,7 +809,7 @@ describe('ThreadPaneRenderer', () => {
     }
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), idleLocal)
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(idleLocal)
-    const common = { tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
+    const common = { tools: [], cliPermissions: ['READ'], subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
     vi.mocked(agentService.listAgents).mockResolvedValue([
       { ...common, id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'claude' },
       { ...common, id: 'personal-builtin', name: 'Personal', driver: 'builtin' },
@@ -848,8 +844,8 @@ describe('ThreadPaneRenderer', () => {
   it('disables /agent and an open picker when a turn starts, showing the running Agent instead of the draft', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'agent-assistant', name: 'agent', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: 'agent-assistant', name: 'agent', driver: 'builtin', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])
     renderThreadPane()
@@ -918,12 +914,12 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), running)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(running)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
-        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell', ownerId: 'other', sharedInSpace: true },
+      if (endpoint === 'GET /api/workbench/agents') return [
+        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell', ownerId: 'other' },
       ]
       return []
     }) as unknown as typeof apiClient.request)
@@ -949,17 +945,13 @@ describe('ThreadPaneRenderer', () => {
     })
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
 
-    const { setArchived } = renderThreadPane({ seedSnapshot: false })
+    renderThreadPane({ seedSnapshot: false })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryAllByRole('button', { name: '权限模式' })).toHaveLength(supported === false ? 0 : 1)
     expect(screen.getByRole('button', { name: /模型与推理强度/ })).toBeDisabled()
     if (supported) {
       expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()
       expect(screen.getByRole('button', { name: '拒绝回答' })).toBeVisible()
-      setArchived(true)
-      expect(screen.queryByRole('button', { name: '提交回答' })).toBeNull()
-      expect(screen.queryByRole('button', { name: '拒绝回答' })).toBeNull()
-      setArchived(false)
     } else {
       expect(screen.queryByRole('button', { name: '拒绝回答' })).toBeNull()
     }
@@ -968,8 +960,8 @@ describe('ThreadPaneRenderer', () => {
     await user.type(editor, '/compact')
     expect(screen.queryByRole('option', { name: /^compact\b/iu })).toBeNull()
     expect(compactAvailability).not.toHaveBeenCalled()
-    expect(reqSpy).toHaveBeenCalledWith('GET /api/chat-spaces/{spaceId}/agents',
-      { path: { spaceId: 'space' } }, expect.anything())
+    expect(reqSpy).toHaveBeenCalledWith('GET /api/workbench/agents',
+      {}, expect.anything())
     await user.clear(editor)
     await user.type(editor, 'queue this next turn')
     await user.click(screen.getByRole('button', { name: '发送消息' }))
@@ -1017,8 +1009,8 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(snapshot)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session', threads: [],
@@ -1222,8 +1214,8 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), deleted)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(deleted)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'other-agent', name: 'Other', driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
-      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      id: 'other-agent', name: 'Other', driver: 'builtin', tools: [], cliPermissions: ['READ'], subagentIds: [],
+      launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
@@ -1266,8 +1258,8 @@ describe('ThreadPaneRenderer', () => {
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(shared)
     vi.mocked(agentService.listAgents).mockResolvedValue([])
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') {
-        return [{ id: 'shared-agent', name: 'Shared Agent', driver: 'builtin', ownerId: 'other', sharedInSpace: true }]
+      if (endpoint === 'GET /api/workbench/agents') {
+        return [{ id: 'shared-agent', name: 'Shared Agent', driver: 'builtin', ownerId: 'other' }]
       }
       return []
     }) as unknown as typeof apiClient.request)
@@ -1276,6 +1268,4 @@ describe('ThreadPaneRenderer', () => {
     const model = await screen.findByRole('button', { name: '模型与预设: Agent 默认值' })
     expect(model).toBeDisabled()
   })
-
-  const OTHER_ROOT = '536870912000000013'
 })
