@@ -22,18 +22,28 @@ const apiRequest = vi.mocked(request)
 afterEach(() => apiRequest.mockReset())
 
 describe('environmentService', () => {
+  it('loads personal MCP servers and skill packages with cancellation', async () => {
+    const { signal } = new AbortController()
+    apiRequest.mockResolvedValue([])
+    await service.listMcpServers(signal)
+    await service.listSkillPackages(signal)
+    expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/mcp-servers', {}, { signal })
+    expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/skill-packages', {}, { signal })
+  })
+
   /** 测试意图：创建请求一次提交完整卡片属性。 */
   it('creates a full environment card', async () => {
     const card = testEnvironment({ name: 'dev' })
     apiRequest.mockResolvedValue(card)
     const daemonConfig = testDaemonConfig({ proxyUrl: 'http://127.0.0.1:7890' })
     const result = await service.createEnvironment({
+      mcpServerIds: ['1'], skillPackageIds: [],
       name: 'dev',
       note: 'note',
       daemonConfig,
     })
     expect(apiRequest).toHaveBeenCalledWith('POST /api/platform/environments', {
-      body: { name: 'dev', note: 'note', daemonConfig },
+      body: { mcpServerIds: ['1'], skillPackageIds: [], name: 'dev', note: 'note', daemonConfig },
     })
     expect(result).toEqual(card)
   })
@@ -44,6 +54,7 @@ describe('environmentService', () => {
     const daemonConfig = testDaemonConfig()
     expect(
       await service.updateEnvironment('9007199254740993', {
+        mcpServerIds: [], skillPackageIds: ['2'],
         expectedVersion: '8',
         note: 'new note',
         relayOnly: false,
@@ -52,7 +63,7 @@ describe('environmentService', () => {
     ).toEqual(testEnvironment({ version: '9' }))
     expect(apiRequest).toHaveBeenCalledWith('PUT /api/platform/environments/{environmentId}', {
       path: { environmentId: '9007199254740993' },
-      body: { expectedVersion: '8', note: 'new note', relayOnly: false, daemonConfig },
+      body: { mcpServerIds: [], skillPackageIds: ['2'], expectedVersion: '8', note: 'new note', relayOnly: false, daemonConfig },
     })
   })
 

@@ -57,6 +57,8 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
       agents.push(agent)
       return route.fulfill({ json: agent })
     }
+    if (path === '/api/platform/mcp-servers') return route.fulfill({ json: [{ id: '5', name: 'search' }] })
+    if (path === '/api/platform/skill-packages') return route.fulfill({ json: [{ id: '6', name: 'docs' }] })
     if (path === '/api/platform/environments') {
       if (req.method() === 'GET') return route.fulfill({ json: environments })
       const body = req.postDataJSON() as EnvironmentCreateDTO
@@ -248,12 +250,13 @@ for (const width of [1440, 390]) {
     await category('环境')
     await page.getByRole('button', { name: '新建环境' }).click()
     await dialog.getByRole('textbox', { name: '环境名称', exact: true }).fill('demo-host')
-    await dialog.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
-    const mcpServer = dialog.getByRole('group', { name: 'MCP 服务器 1', exact: true })
-    await mcpServer.getByRole('button', { name: '添加环境变量', exact: true }).click()
-    await mcpServer.getByLabel('新凭据值').scrollIntoViewIfNeeded()
+    await dialog.getByRole('button', { name: '添加环境变量', exact: true }).click()
+    await dialog.getByText('search', { exact: true }).click()
+    await dialog.getByText('docs', { exact: true }).click()
+    await expect(dialog.getByRole('checkbox', { name: 'search' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'docs' })).toBeChecked()
     await capture('environment-mcp')
-    await mcpServer.getByRole('button', { name: '删除 MCP 服务器 1', exact: true }).click()
+    await dialog.getByRole('button', { name: '移除', exact: true }).click()
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
     // Creating the card opens its install dialog; copying issues the code into one command.
     await dialog.getByRole('button', { name: '复制安装命令', exact: true }).click()

@@ -26,6 +26,8 @@ vi.mock('@/features/environment/environment-service', () => ({
     getEnvironment: vi.fn(),
     getEnvironmentRuntime: vi.fn(),
     startEnvironmentUpdate: vi.fn(),
+    listMcpServers: vi.fn(async () => [{ id: '8', name: 'local' }]),
+    listSkillPackages: vi.fn(async () => []),
     createEnvironment: vi.fn(),
     createBindCode: vi.fn(),
     updateEnvironment: vi.fn(),
@@ -419,37 +421,24 @@ describe('EnvironmentsPage', () => {
     const form = await screen.findByRole('dialog', { name: '新建环境' })
     await user.type(within(form).getByRole('textbox', { name: /环境名称/ }), 'new-env')
     await user.type(within(form).getByRole('textbox', { name: '备注' }), 'fresh card')
-    await user.click(within(form).getByRole('button', { name: '添加 MCP 服务器' }))
-    const server = within(form).getByRole('group', { name: 'MCP 服务器 1' })
-    await user.type(within(server).getByLabelText('名称'), 'local')
-    await user.type(within(server).getByLabelText('启动命令'), 'npx server')
-    await user.click(within(server).getByRole('button', { name: '添加环境变量' }))
-    await user.type(within(server).getByLabelText('键名'), 'TOKEN')
-    await user.type(within(server).getByLabelText('新凭据值'), 'secret-token-12345')
+    await user.click(await within(form).findByRole('checkbox', { name: 'local' }))
+    await user.click(within(form).getByRole('button', { name: '添加环境变量' }))
+    await user.type(within(form).getByLabelText('变量名'), 'TOKEN')
+    await user.type(within(form).getByLabelText('变量值'), 'secret-token-12345')
     await user.click(within(form).getByRole('button', { name: '创建' }))
 
     expect(environmentService.createEnvironment).toHaveBeenCalledWith({
       name: 'new-env',
       note: 'fresh card',
+      mcpServerIds: ['8'],
+      skillPackageIds: [],
+      variables: { TOKEN: { operation: 'SET', value: 'secret-token-12345' } },
       daemonConfig: {
+        localAgent: null,
         bashExecutable: null,
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         proxyUrl: null,
-        mcpServers: {
-          local: {
-            type: 'stdio',
-            command: 'npx',
-            args: ['server'],
-            cwd: null,
-            enabled: true,
-            description: null,
-            timeoutSeconds: null,
-            includeTools: [],
-            excludeTools: [],
-          },
-        },
       },
-      mcpSecretPatch: { local: { env: { TOKEN: { operation: 'SET', value: 'secret-token-12345' } } } },
     })
     const installDialog = await screen.findByRole('dialog', { name: '安装 / 覆盖' })
     expect(screen.queryByRole('dialog', { name: '新建环境' })).toBeNull()
@@ -506,8 +495,11 @@ describe('EnvironmentsPage', () => {
     expect(environmentService.updateEnvironment).toHaveBeenCalledWith('30', {
       expectedVersion: '3',
       note: 'after',
+      mcpServerIds: [],
+      skillPackageIds: [],
       relayOnly: false,
       daemonConfig: {
+        localAgent: null,
         bashExecutable: '/bin/bash',
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         proxyUrl: 'http://127.0.0.1:7890',

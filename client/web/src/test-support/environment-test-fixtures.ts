@@ -1,6 +1,6 @@
 import type {
   ChatSpaceEnvironmentDTO,
-  DaemonConfigDTO,
+  EnvironmentDefinitionDTO,
   EnvironmentDTO,
   EnvironmentRuntimeConfigurationDTO,
   EnvironmentRuntimeStatusDTO,
@@ -8,8 +8,9 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 /** 完整卡片默认配置：可选字段可空；proxy null 表示直连。 */
-export function testDaemonConfig(overrides: Partial<DaemonConfigDTO> = {}): DaemonConfigDTO {
+export function testDaemonConfig(overrides: Partial<EnvironmentDefinitionDTO> = {}): EnvironmentDefinitionDTO {
   return {
+    localAgent: null,
     bashExecutable: null,
     builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     proxyUrl: null,
@@ -38,6 +39,9 @@ export function testEnvironment(overrides: Partial<EnvironmentDTO> = {}): Enviro
     name: 'env',
     note: null,
     relayOnly: false,
+    variables: {},
+    mcpServerIds: [],
+    skillPackageIds: [],
     daemonConfig: testDaemonConfig(),
     status: 'READY',
     statusExpiresAt: null,

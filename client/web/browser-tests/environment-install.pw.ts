@@ -225,12 +225,15 @@ async function api(
     statusExpiresAt: configurationProblems.length > 0 ? Date.now() + 60_000 : null,
     daemonVersion: '1.0.0',
     daemonConfig,
+    mcpServerIds: configurationProblems.length ? ['9'] : [],
     configurationProblems,
   })
   let conflict = false
   const calls: string[] = []
   const updateBodies: Record<string, unknown>[] = []
   const createBodies: Record<string, unknown>[] = []
+  await page.route('**/api/platform/mcp-servers', route => route.fulfill({ json: [{ id: '9', name: 'search' }] }))
+  await page.route('**/api/platform/skill-packages', route => route.fulfill({ json: [] }))
   await page.route('**/api/platform/environments**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -239,7 +242,7 @@ async function api(
     if (method === 'PUT') {
       const body = request.postDataJSON()
       updateBodies.push(body)
-      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'expectedVersion', 'note', 'relayOnly'])
+      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'expectedVersion', 'mcpServerIds', 'note', 'relayOnly', 'skillPackageIds'])
       if (conflict || body.expectedVersion !== card.version) {
         conflict = false
         card = { ...card, version: String(BigInt(card.version) + 1n) }
@@ -272,7 +275,7 @@ async function api(
     if (method === 'POST') {
       const body = request.postDataJSON()
       createBodies.push(body)
-      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'name', 'note'])
+      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'mcpServerIds', 'name', 'note', 'skillPackageIds'])
       card = testEnvironment({
         id: '31',
         name: body.name,
@@ -322,7 +325,6 @@ for (const viewport of [
     ]
     await api(page, problems, testDaemonConfig({
       localAgent: { maxConcurrentSessions: 4 },
-      mcpServers: { search: { type: 'http', url: 'https://mcp.example.com/mcp', enabled: true, includeTools: [], excludeTools: [] } },
     }))
     await page.goto(`${HARNESS_URL}?locale=${viewport.locale}`)
 
@@ -344,8 +346,7 @@ for (const viewport of [
       await expect(notice).toContainText(retained)
     }
     await expect(dialog.getByRole('textbox', { name: viewport.locale === 'en-US' ? 'Local Agent concurrency limit' : '本地 Agent 并发上限' })).toHaveValue('4')
-    const mcp = dialog.getByRole('group', { name: viewport.locale === 'en-US' ? 'MCP servers search' : 'MCP 服务器 search', exact: true })
-    await expect(mcp.getByRole('textbox', { name: 'URL' })).toHaveValue('https://mcp.example.com/mcp')
+    await expect(dialog.getByRole('checkbox', { name: 'search', exact: true })).toBeChecked()
     await page.screenshot({ path: testInfo.outputPath(`configuration-problems-modal-${viewport.width}x${viewport.height}.png`) })
     await expectNoHorizontalOverflow(page, viewport.width)
   })
@@ -469,6 +470,7 @@ for (const width of [1440, 390, 320]) {
     expect(mock.updateBodies[1]!.note).toBe("draft 汉字 '$`")
     expect(mock.updateBodies[1]!.relayOnly).toBe(false)
     expect(mock.updateBodies[1]!.daemonConfig).toEqual({
+      localAgent: null,
       bashExecutable: '/bin/bash',
       builtinAgentsMdPaths: width === 320 ? ['~/.agents/AGENTS.md', longAgentsPath] : ['~/.agents/AGENTS.md'],
       proxyUrl: 'http://127.0.0.1:7890',
@@ -549,7 +551,10 @@ for (const width of [1280, 390]) {
     expect(mock.createBodies[0]).toEqual({
       name: `fresh-${width}`,
       note: '我的工作站',
+      mcpServerIds: [],
+      skillPackageIds: [],
       daemonConfig: {
+        localAgent: null,
         bashExecutable: null,
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         proxyUrl: null,

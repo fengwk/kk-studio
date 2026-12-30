@@ -1,0 +1,12 @@
+.env-asset-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.env-asset-row > .ui-checkbox,
+.env-asset-row > .ui-text-input {
+  flex: 1;
+  min-width: 0;
+}

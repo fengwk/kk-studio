@@ -5,8 +5,8 @@ import {
   DEFAULT_BUILTIN_AGENTS_MD_PATH,
   EnvironmentConfigValidationError,
   builtinAgentsMdPathIssue,
-  changesExistingMcpServer,
-  mcpSecretPatch,
+  variablePatch,
+  type VariableDraft,
   validateDaemonConfig,
   validateEnvironmentName,
   validateEnvironmentNote,
@@ -22,9 +22,7 @@ import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { EnvironmentTextField } from './EnvironmentTextField'
 import { StringTagInput } from '@/shared/ui/controls/StringTagInput'
 import { TextInput } from '@/shared/ui/controls/TextInput'
-import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
-import { EnvironmentServerFields } from './EnvironmentServerFields'
-import { refreshServerCredentials, serverConfig, serverDrafts } from './environment-server-drafts'
+import { EnvironmentAssets } from './EnvironmentAssets'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -46,13 +44,8 @@ function fieldMessage(t: Translate, field: string): string {
   if (field === 'daemonConfig') return t('ai.environment.form.invalidConfig')
   if (field === 'daemonConfig.bashExecutable') return t('ai.environment.form.invalidBash')
   if (field === 'daemonConfig.proxyUrl') return t('ai.environment.form.invalidProxy')
-  if (field.startsWith('daemonConfig.mcpServers')) {
-    if (/^daemonConfig\.mcpServers\..+\.url$/.test(field)) return t('ai.environment.mcp.invalidUrl')
-    return t('ai.environment.mcp.invalidServers')
-  }
   if (isAgentsPathsError(field)) return t('ai.environment.form.invalidAgentsPath')
   if (field === 'daemonConfig.localAgent') return t('ai.environment.form.invalidConcurrency')
-  if (field.startsWith('mcpSecretPatch')) return t('ai.environment.mcp.invalidSecrets')
   return t('ai.environment.form.invalidField', { field })
 }
 
@@ -90,7 +83,10 @@ export function EnvironmentConfigModal({
     environment?.daemonConfig.bashExecutable ?? '',
   )
   const [proxyUrl, setProxyUrl] = useState(environment?.daemonConfig.proxyUrl ?? '')
-  const [servers, setServers] = useState(() => serverDrafts(environment?.daemonConfig))
+  const [mcpServerIds, setMcpServerIds] = useState(environment?.mcpServerIds ?? [])
+  const [skillPackageIds, setSkillPackageIds] = useState(environment?.skillPackageIds ?? [])
+  const [variables, setVariables] = useState<VariableDraft[]>(() =>
+    Object.keys(environment?.variables ?? {}).map(name => ({ name, value: null, saved: true })))
   const [builtinAgentsMdPaths, setBuiltinAgentsMdPaths] = useState(
     () => environment?.daemonConfig.builtinAgentsMdPaths ?? [DEFAULT_BUILTIN_AGENTS_MD_PATH],
   )
@@ -101,7 +97,6 @@ export function EnvironmentConfigModal({
   const [reviewFields, setReviewFields] = useState<string[]>([])
   const [reviewed, setReviewed] = useState(false)
   const needsReview = reviewFields.length > 0 && !reviewed
-  const [confirmMcpChange, setConfirmMcpChange] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [failure, setFailure] = useState<{ field: string } | null>(null)
   const errorField = failure?.field ?? null
@@ -129,24 +124,21 @@ export function EnvironmentConfigModal({
     ))
 
   function readDaemonConfig() {
-    const { mcpServers, secretRows } = serverConfig(servers, baseline?.daemonConfig)
-    const daemonConfig = validateDaemonConfig({
+    return validateDaemonConfig({
       bashExecutable: optionalText(bashExecutable),
       proxyUrl: proxyUrl.trim() ? proxyUrl.trim() : null,
       builtinAgentsMdPaths,
-      localAgent: concurrency.trim() ? { maxConcurrentSessions: Number(concurrency) } : baseline?.daemonConfig.localAgent != null ? null : undefined,
-      mcpServers,
+      localAgent: concurrency.trim() ? { maxConcurrentSessions: Number(concurrency) } : null,
     })
-    const patch = mcpSecretPatch(secretRows, daemonConfig.mcpServers)
-    return { daemonConfig, patch, secretRows }
   }
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       const canonicalName = baseline ? null : validateEnvironmentName(name.trim())
       const canonicalNote = validateEnvironmentNote(note)
-      const { daemonConfig, patch } = readDaemonConfig()
-      const data = { note: canonicalNote, daemonConfig, ...(patch && { mcpSecretPatch: patch }) }
+      const daemonConfig = readDaemonConfig()
+      const patch = variablePatch(baseline?.variables ?? {}, variables)
+      const data = { note: canonicalNote, daemonConfig, mcpServerIds, skillPackageIds, ...(patch && { variables: patch }) }
       if (baseline) {
         const update: EnvironmentUpdateDTO = {
           ...data,
@@ -204,28 +196,18 @@ export function EnvironmentConfigModal({
       setConcurrency(merge(t('ai.environment.form.localConcurrency'), old.localAgent?.maxConcurrentSessions.toString() ?? '',
         concurrency, next.localAgent?.maxConcurrentSessions.toString() ?? ''))
 
-      // Keep a server's command/endpoint and credential edits together. Row IDs are UI-only.
-      function byName(rows: typeof servers) {
-        return new Map(rows.mcp.map(({ name, ...row }) => [name, { ...row, uid: 0, name }]))
+      setMcpServerIds(merge(t('ai.environment.form.mcp'), baseline.mcpServerIds, mcpServerIds, fresh.mcpServerIds))
+      setSkillPackageIds(merge(t('ai.environment.form.packages'), baseline.skillPackageIds, skillPackageIds, fresh.skillPackageIds))
+      // Values are write-only, so even an unchanged key set cannot rule out a concurrent edit.
+      const names = new Set(variables.map(row => row.name))
+      if (variables.some(row => row.value !== null) || Object.keys(baseline.variables).some(key => !names.has(key))) {
+        conflicts.push(t('ai.environment.form.variables'))
       }
-      const previous = byName(serverDrafts(old))
-      const current = byName(servers)
-      const incoming = byName(serverDrafts(next))
-      const names = new Set([...current.keys(), ...incoming.keys()])
-      const mcp = [...names].flatMap((name, uid) => {
-        const latest = incoming.get(name)
-        const draft = current.get(name)
-        const serverLabel = `${t('ai.environment.mcp.servers')} ${name}`
-        const label = latest?.savedKeys.length && draft?.type !== latest.type
-          ? t('ai.environment.mcp.reviewRemovedKeys', { server: serverLabel, count: latest.savedKeys.length })
-          : serverLabel
-        const original = previous.get(name)
-        const row = merge(label, original, draft, latest)
-        if (!row) return []
-        const server = row === latest ? row : refreshServerCredentials(original, row, latest)
-        return [{ ...server, uid }]
-      })
-      setServers({ mcp })
+      setVariables([
+        ...variables.filter(row => row.value !== null || Object.hasOwn(fresh.variables, row.name)),
+        ...Object.keys(fresh.variables).filter(key => !Object.hasOwn(baseline.variables, key) && !names.has(key))
+          .map(name => ({ name, value: null, saved: true })),
+      ])
       setReviewFields(conflicts)
       setReviewed(false)
       setBaseline(fresh)
@@ -243,20 +225,6 @@ export function EnvironmentConfigModal({
     if (saveMutation.isPending || needsReview || conflict) return
     setError(null)
     setFailure(null)
-    if (baseline) {
-      try {
-        validateEnvironmentNote(note)
-        const { daemonConfig: { mcpServers: next }, secretRows } = readDaemonConfig()
-        if (secretRows.some((row) => row.clear) || changesExistingMcpServer(baseline.daemonConfig.mcpServers, next)) {
-          setConfirmMcpChange(true)
-          return
-        }
-      } catch (err) {
-        if (!(err instanceof EnvironmentConfigValidationError)) throw err
-        setFailure({ field: err.field })
-        return
-      }
-    }
     saveMutation.mutate()
   }
 
@@ -342,10 +310,11 @@ export function EnvironmentConfigModal({
             )}
           </div>
           {configurationProblemNotices('local-agent')}
-          {errorField === 'daemonConfig.mcpServers' && <div data-environment-form-error tabIndex={-1}><FieldError role="alert">{message}</FieldError></div>}
-          <EnvironmentServerFields drafts={servers} onChange={(drafts) => { setServers(drafts); setFailure(null) }} errorField={errorField} errorMessage={message}>
+          <EnvironmentAssets variables={variables} onVariables={rows => { setVariables(rows); setFailure(null) }}
+            errorField={errorField} mcpServerIds={mcpServerIds} onServers={setMcpServerIds}
+            skillPackageIds={skillPackageIds} onPackages={setSkillPackageIds}>
             {configurationProblemNotices('mcp')}
-          </EnvironmentServerFields>
+          </EnvironmentAssets>
 
           {reviewFields.length > 0 && (
             <Checkbox checked={reviewed} onChange={setReviewed}
@@ -367,21 +336,6 @@ export function EnvironmentConfigModal({
           </Button>
         </div>
       </form>
-      <ConfirmActionModal
-        modal={confirmMcpChange ? {
-          title: t('ai.environment.mcp.confirmTitle'),
-          description: t('ai.environment.mcp.confirmDescription'),
-          confirmLabel: t('ai.environment.form.save'),
-          tone: 'danger',
-          onConfirm: () => {
-            setConfirmMcpChange(false)
-            saveMutation.mutate()
-          },
-        } : null}
-        className="modal-touch-target"
-        pending={saveMutation.isPending}
-        onClose={() => setConfirmMcpChange(false)}
-      />
       <ConflictPresenter
         className="modal-touch-target"
         conflict={conflict}
