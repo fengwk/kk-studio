@@ -107,8 +107,8 @@ class ExecutionCallDispatchTest {
 
   private static List<ExecutionCall> optionalCalls() {
     return List.of(
-        call("space.list", "topics --from 2 --limit 5"),
-        call("space.find", "name --in agents --from 2 --limit 5"),
+        call("space.list", "1 --space 3 --from 2 --limit 5"),
+        call("space.list", "--space 2 --limit 5"),
         call("group.create", "--name group --parent 2"),
         call("group.move", "1 --to 2 --expect-parent root --before 3"),
         call("group.move", "1 --to 2 --expect-parent root --after 3"),
@@ -123,12 +123,12 @@ class ExecutionCallDispatchTest {
             "1 --at 2 --title T --environment 3 --workspace-mode EXISTING --cwd /work --parent 4 --key "
                 + KEY),
         call("session.export", "1"),
-        call("trash.list", "--from 2 --limit 5"),
-        call("trash.delete", "1 --confirmation confirm"),
+        call("schedule.history", "1 --from 2 --limit 5"),
+        call("thread.delete", "1 --confirmation " + KEY),
         call("thread.status", "1"),
         call("thread.history", "1 --from 2 --limit 5 --detail true"),
         call("thread.search", "query --in topics --from 2 --limit 5"),
-        call("thread.settings", "1"),
+        call("thread.execution", "1"),
         call("thread.jobs", "1"),
         call("thread.interactions", "1 --cursor 0:2"),
         call("thread.send", "1 --control 2 --message M --key " + KEY),

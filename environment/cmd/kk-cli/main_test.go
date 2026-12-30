@@ -102,13 +102,13 @@ func TestExecutionCommands(t *testing.T) {
 		args []string
 		want executionipc.Request
 	}{
-		{[]string{"--json", "space", "list"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{}}},
-		{[]string{"--json", "user", "show"}, executionipc.Request{Operation: "user.show", Args: []string{}}},
-		{[]string{"--json", "space", "show"}, executionipc.Request{Operation: executionipc.SpaceShow, Args: []string{}}},
-		{[]string{"--json", "space", "list", "agents", "--from=3"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{"agents", "--from", "3", "--limit", "20"}}},
-		{[]string{"--json", "thread", "status"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{}}},
-		{[]string{"--json", "thread", "history", "33", "--limit", "1", "--detail"}, executionipc.Request{Operation: executionipc.ThreadHistory, Args: []string{"33", "--detail", "true", "--limit", "1"}}},
-		{[]string{"--json", "session", "export", "9223372036854775807"}, executionipc.Request{Operation: executionipc.SessionExport, Args: []string{"9223372036854775807"}}},
+		{[]string{"--json", "space", "tree", "list"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{"--limit", "20"}}},
+		{[]string{"--json", "user", "profile", "show"}, executionipc.Request{Operation: "user.show", Args: []string{}}},
+		{[]string{"--json", "space", "profile", "show"}, executionipc.Request{Operation: executionipc.SpaceShow, Args: []string{}}},
+		{[]string{"--json", "space", "tree", "list", "7", "--from=3"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{"7", "--from", "3", "--limit", "20"}}},
+		{[]string{"--json", "thread", "branch", "show"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{}}},
+		{[]string{"--json", "thread", "history", "list", "33", "--limit", "1", "--detail"}, executionipc.Request{Operation: executionipc.ThreadHistory, Args: []string{"33", "--detail", "true", "--limit", "1"}}},
+		{[]string{"--json", "thread", "history", "export", "9223372036854775807"}, executionipc.Request{Operation: executionipc.SessionExport, Args: []string{"9223372036854775807"}}},
 	} {
 		var out bytes.Buffer
 		if err := run(ctx, tc.args, &out, nil); err != nil {
@@ -123,7 +123,7 @@ func TestExecutionCommands(t *testing.T) {
 			t.Fatalf("%v: error = %v, want unknown subcommand", args, err)
 		}
 	}
-	for _, args := range [][]string{{"space", "list", "--limit", "20"}, {"user", "show", "3"}, {"user", "show", "--from", "3"}, {"space", "list", "root"}, {"space", "show", "3"}, {"space", "show", "--execution-id", "3"}, {"session", "export", "-3"}, {"session", "export", "3", "4"}, {"thread", "status", "t"}, {"thread", "status", "--thread", "3"}, {"thread", "history", "--detail=true"}, {"thread", "history", "--from", "4", "--around", "3"}, {"thread", "history", "--limit", "101"}} {
+	for _, args := range [][]string{{"space", "tree", "list", "--limit", "0"}, {"user", "profile", "show", "3"}, {"user", "profile", "show", "--from", "3"}, {"space", "tree", "list", "root"}, {"space", "profile", "show", "0"}, {"space", "profile", "show", "--execution-id", "3"}, {"thread", "history", "export", "-3"}, {"thread", "history", "export", "3", "4"}, {"thread", "branch", "show", "t"}, {"thread", "branch", "show", "--thread", "3"}, {"thread", "history", "list", "--detail=true"}, {"thread", "history", "list", "--from", "4", "--around", "3"}, {"thread", "history", "list", "--limit", "101"}} {
 		if err := run(ctx, args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
 			t.Fatalf("%v: error = %v, want usage", args, err)
 		}
@@ -143,7 +143,7 @@ func TestExecutionCommands(t *testing.T) {
 		}
 	}
 	t.Setenv(executionipc.HandleEnv, "")
-	if err := run(ctx, []string{"space", "show"}, io.Discard, nil); !errors.Is(err, executionipc.ErrExecutionRequired) {
+	if err := run(ctx, []string{"space", "profile", "show"}, io.Discard, nil); !errors.Is(err, executionipc.ErrExecutionRequired) {
 		t.Fatalf("outside an execution: %v", err)
 	}
 }

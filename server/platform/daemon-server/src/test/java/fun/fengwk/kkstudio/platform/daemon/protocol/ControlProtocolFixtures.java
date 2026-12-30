@@ -101,7 +101,7 @@ final class ControlProtocolFixtures {
                             .setControlId(CONTROL_ID)
                             .setCwd(CWD))
                     .setOperation("space.list")
-                    .addArgs("environments")
+                    .addArgs("123456789012")
                     .addArgs("--limit")
                     .addArgs("20")));
   }

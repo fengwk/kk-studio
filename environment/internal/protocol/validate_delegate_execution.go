@@ -22,8 +22,6 @@ func ValidExecutionValue(kind, value string) bool {
 		return ok && nonNegativeInt64(millis) && id.Valid(interaction)
 	case "VERSION":
 		return nonNegativeInt64(value)
-	case "SPACE_TARGET":
-		return value == "topics" || value == "agents" || value == "environments" || id.Valid(value)
 	case "THREAD_SCOPE":
 		return value == "topics" || id.Valid(value)
 	case "PARENT":
@@ -80,7 +78,7 @@ func validateStudioArguments(operation string, spec executionipc.ExecutionSyntax
 				return bad
 			}
 			args = args[1:]
-		} else if !optional || (operation == "space.list" && len(args) > 0) {
+		} else if !optional {
 			return bad
 		}
 	}
@@ -126,10 +124,6 @@ func validateStudioArguments(operation string, spec executionipc.ExecutionSyntax
 				return bad
 			}
 		} else if flags["head"] == "" || flags["agent"] == "" {
-			return bad
-		}
-	case "thread.merge":
-		if flags["from"] == flags["to"] {
 			return bad
 		}
 	case "schedule.create", "schedule.modify":

@@ -44,7 +44,7 @@ func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		command := exec.CommandContext(ctx, binary, "--json", "space", "show")
+		command := exec.CommandContext(ctx, binary, "--json", "space", "profile", "show")
 		command.Env = append(os.Environ(), executionipc.AddressEnv+"="+server.Addr(), executionipc.HandleEnv+"="+bearer)
 		var stderr bytes.Buffer
 		command.Stderr = &stderr
@@ -147,8 +147,8 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 		name string
 		args []string
 	}{
-		{name: "exec", args: []string{"env", "exec", "444", "--cwd", "/workspace", "--", "command"}},
-		{name: "copy", args: []string{"env", "cp", "--from", "333", "--to", "444", "--src", "/source", "--dst", "/destination"}},
+		{name: "exec", args: []string{"environment", "exec", "444", "--cwd", "/workspace", "--", "command"}},
+		{name: "copy", args: []string{"environment", "copy", "--from", "333", "--to", "444", "--src", "/source", "--dst", "/destination"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			output, err := runCLI(test.args...)
