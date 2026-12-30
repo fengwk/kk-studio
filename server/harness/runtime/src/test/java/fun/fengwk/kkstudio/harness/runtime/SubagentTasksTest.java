@@ -101,6 +101,35 @@ class SubagentTasksTest {
   }
 
   @Test
+  void taskStartRequiresPositiveParentHeadAndAgentIds() {
+    SubagentTaskRequest request = newRequest(TestIds.id(101), parent.threadId(), "task");
+    SubagentTaskStart valid = start(request);
+    for (long invalid : new long[] {0L, -1L}) {
+      IllegalArgumentException headError =
+          assertThrows(IllegalArgumentException.class, () -> start(request, invalid, 5, 5, 5));
+      assertEquals("parentHeadEntryId must be positive", headError.getMessage());
+      IllegalArgumentException agentError =
+          assertThrows(
+              IllegalArgumentException.class,
+              () ->
+                  new SubagentTaskStart(
+                      request, valid.parentHeadEntryId(), invalid, 5, 5, 5, valid.input()));
+      assertEquals("agentId must be positive", agentError.getMessage());
+    }
+
+    NullPointerException missingHead =
+        assertThrows(NullPointerException.class, () -> start(request, null, 5, 5, 5));
+    assertEquals("parentHeadEntryId", missingHead.getMessage());
+    NullPointerException missingAgent =
+        assertThrows(
+            NullPointerException.class,
+            () ->
+                new SubagentTaskStart(
+                    request, valid.parentHeadEntryId(), null, 5, 5, 5, valid.input()));
+    assertEquals("agentId", missingAgent.getMessage());
+  }
+
+  @Test
   void joinReplayReturnsOriginalReceiptWithoutInputOrParentActivity() {
     Long invocation = TestIds.id(100);
     SubagentTaskRequest request = newRequest(invocation, parent.threadId(), "first");
