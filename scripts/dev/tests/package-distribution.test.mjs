@@ -60,8 +60,10 @@ writeFileSync(path.join(out, 'manifest.json'), '{"ok":true}\\n')
 process.stdout.write('STAGED_IDE_STATIC\\n')
 `,
     )
-    writeFileSync(path.join(jdk, 'bin/java'), '#!/usr/bin/env bash\nexit 0\n')
-    chmodSync(path.join(jdk, 'bin/java'), 0o755)
+    const java = path.join(jdk, 'bin/java')
+    const javac = path.join(jdk, 'bin/javac')
+    const setVersion = (major) => writeFileSync(java,
+      `#!/usr/bin/env bash\necho 'openjdk version "${major}.0.1"' >&2\n`, { mode: 0o755 })
     writeFileSync(
       path.join(bin, 'npm'),
       `#!/usr/bin/env bash
@@ -121,6 +123,18 @@ done
     assert.equal(existsSync(log), false, 'must not invoke npm or Maven')
     assert.equal(existsSync(path.join(repo, 'runtime')), false, 'must not stage IDE assets')
 
+    setVersion(21)
+    const runtimeOnly = runOnce()
+    writeFileSync(javac, '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 })
+    setVersion(17)
+    const oldVersion = runOnce()
+    assert.deepEqual([runtimeOnly.status, oldVersion.status], [1, 1])
+    for (const result of [runtimeOnly, oldVersion]) {
+      assert.match(result.stderr, /JDK 21/u)
+    }
+    assert.equal(existsSync(log), false, 'invalid JDK must fail before npm or Maven')
+
+    setVersion(21)
     const first = runOnce(['--all-modules'])
     assert.equal(first.status, 0, first.stdout + first.stderr)
     assert.match(first.stdout, /STAGED_IDE_STATIC/u)

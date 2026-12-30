@@ -63,10 +63,7 @@ test('test intent: the backend is rebuilt when the stamp is stale', () => {
   assert.ok(revisionFn.includes('|| true'))
 })
 
-test('test intent: frontend dependencies are reinstalled only when the lock changed', () => {
-  // `npm install` is only correct for a missing tree; an upgraded `package-lock.json` needs `npm ci`,
-  // otherwise a restarted preview keeps dependency versions the current lock file no longer allows.
-  // Each case runs the real function against a recorder `npm`, so the assertions are about issued commands.
+function withAppFixture(run) {
   withTempDir((root) => {
     const appHome = path.join(root, 'app')
     mkdirSync(path.join(appHome, 'scripts/dev'), { recursive: true })
@@ -83,6 +80,45 @@ test('test intent: frontend dependencies are reinstalled only when the lock chan
     for (const name of ['repo-root.sh', 'http-wait.sh', 'toolchain.sh', 'backend-jar.sh', 'port-cleanup.sh', 'e2e-credentials.sh']) {
       copyFileSync(path.join(path.dirname(DEV_SCRIPT), 'lib', name), path.join(appHome, 'scripts/dev/lib', name))
     }
+    run(root, appHome)
+  })
+}
+
+test('test intent: dirty sources at the stamped HEAD rebuild unless explicitly skipped', () => {
+  withAppFixture((root, appHome) => {
+    const env = { PATH: process.env.PATH, HOME: root, TMPDIR: root, GIT_CONFIG_NOSYSTEM: '1' }
+    const setup = runBash(`set -e
+      git init -q
+      git add server/pom.xml
+      git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+      echo '<!-- dirty -->' >> server/pom.xml
+      git diff --name-only
+      git rev-parse HEAD`, { cwd: appHome, env })
+    assert.equal(setup.status, 0, output(setup))
+    const [dirty, revision] = setup.stdout.trim().split('\n')
+    assert.equal(dirty, 'server/pom.xml')
+    const target = path.join(appHome, 'server/web/target')
+    mkdirSync(target, { recursive: true })
+    const stamp = path.join(target, '.kk-studio-revision')
+    writeFileSync(stamp, `${revision}\n`)
+    writeFileSync(path.join(target, 'kk-studio-web-1.0.0.jar'), 'jar')
+    executable(path.join(root, 'mvn'), '#!/bin/sh\necho "$@" >> calls\n')
+    const run = (overrides) => {
+      const result = runBash('source scripts/dev/app.sh\npackage_backend /synthetic/jdk', {
+        cwd: appHome, env: { ...env, PATH: `${root}:${process.env.PATH}`, ...overrides },
+      })
+      assert.equal(result.status, 0, output(result))
+    }
+    run({ DEV_SKIP_PACKAGE: 'true' })
+    assert.equal(existsSync(path.join(appHome, 'calls')), false)
+    run()
+    assert.equal(readText(path.join(appHome, 'calls')), `-f ${appHome}/server/pom.xml -pl web -am -DskipTests clean package\n`)
+    assert.equal(readText(stamp), `${revision}\n`)
+  })
+})
+
+test('test intent: frontend dependencies are reinstalled only when the lock changed', () => {
+  withAppFixture((root, appHome) => {
     const frontend = path.join(appHome, 'client/web')
     mkdirSync(frontend, { recursive: true })
     const lock = path.join(frontend, 'package-lock.json')
@@ -218,7 +254,7 @@ test('test intent: credential sync failure stops Backend and preserves its exit 
     const frontendStarts = path.join(temporary, 'frontend-starts')
     const result = sourceDevScript(
       `require_cmd() { :; }\n` +
-        `resolve_java_home() { printf '/synthetic/jdk\\n'; }\n` +
+        `resolve_build_jdk() { printf '/synthetic/jdk\\n'; }\n` +
         `assert_port_free() { :; }\n` +
         `package_backend() { :; }\n` +
         `ensure_frontend_deps() { :; }\n` +

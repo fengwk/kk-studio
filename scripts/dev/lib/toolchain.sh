@@ -15,3 +15,13 @@ resolve_java_home() {
   fi
   printf '%s\n' "$java_home"
 }
+
+resolve_build_jdk() {
+  local java_home version
+  java_home=$(resolve_java_home) || return $?
+  if [ ! -x "$java_home/bin/javac" ] || ! version=$("$java_home/bin/java" -version 2>&1) ||
+    ! grep -Eq '^(openjdk|java) version "21([."+-])' <<< "$version"; then
+    die "JAVA_HOME_21 or JAVA_HOME must point to JDK 21"
+  fi
+  printf '%s\n' "$java_home"
+}

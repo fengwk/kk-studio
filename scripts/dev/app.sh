@@ -401,7 +401,7 @@ start_all() {
   require_cmd npm
 
   local java_home
-  java_home=$(resolve_java_home)
+  java_home=$(resolve_build_jdk)
 
   mkdir -p "$WORK_DIR"
   stop_all
