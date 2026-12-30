@@ -6,6 +6,50 @@ test.describe('Composer Focus Menu Real React Browser Regression', () => {
     await page.waitForSelector('[data-testid="pane-1"]')
   })
 
+  test('keeps the draft unsent and preserves model navigation across in-flight updates', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    const pane = page.getByTestId('pane-1')
+    const editor = pane.getByRole('textbox', { name: '给 AI 发送消息' })
+    const send = pane.getByRole('button', { name: '发送消息' })
+    const togglePending = page.locator('#btn-toggle-pane1-pending')
+    const submitCount = page.locator('#submit-count-val')
+
+    // 模拟请求状态更新，不把键盘焦点交给测试夹具的控制按钮。
+    await togglePending.dispatchEvent('click')
+    await editor.fill('next draft')
+    await page.keyboard.press('Enter')
+    await expect(send).toBeDisabled()
+    await expect(editor).toHaveText('next draft')
+    await expect(editor).toBeFocused()
+    await expect(submitCount).toHaveText('0')
+
+    await pane.getByRole('button', { name: /模型与预设/ }).click()
+    const search = pane.getByRole('searchbox')
+    await expect(search).toBeFocused()
+    await page.keyboard.press('End')
+    const navigated = pane.getByRole('option', { name: 'gpt-4o' })
+    await expect(navigated).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Tab')
+    const focused = pane.getByRole('option', { name: 'MiniMax-M2.7' })
+    await expect(focused).toBeFocused()
+
+    await page.evaluate(() => window.dispatchEvent(new Event('command-revision')))
+    await expect(page.locator('.harness-container')).toHaveAttribute('data-command-revision', '1')
+    await expect(navigated).toHaveAttribute('aria-selected', 'true')
+    await expect(focused).toBeFocused()
+    await togglePending.dispatchEvent('click')
+    await expect(send).toBeEnabled()
+    await expect(focused).toBeFocused()
+    await expect(navigated).toHaveAttribute('aria-selected', 'true')
+    await expect(submitCount).toHaveText('0')
+
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeFocused()
+    await expect(editor).toHaveText('next draft')
+    await page.keyboard.press('Enter')
+    await expect(submitCount).toHaveText('1')
+  })
+
   test('连续 2 次 Esc：第 1 次 blur 收起菜单且保留草稿，第 2 次 focusOnEscape 聚焦并自动重开 /th 菜单', async ({
     page,
   }) => {
