@@ -59,7 +59,7 @@ public record LocalStepCheckpoint(
     pendingReceipts = List.copyOf(pendingReceipts);
   }
 
-  /** One original content fragment or the first occurrence of a tool. */
+  /** A content fragment (possibly compacted for storage) or the first occurrence of a tool. */
   public record Part(String kind, String value) {}
 
   /** Persistent reverse list: append copies exactly one node, never the previous fragments. */
@@ -125,6 +125,28 @@ public record LocalStepCheckpoint(
     return new LocalStepCheckpoint(
         null, 0, false, 0, List.of(), false, false, null, null, null, List.of(), List.of(), null,
         false, false, false, false, false);
+  }
+
+  LocalStepCheckpoint withOpenContents(Parts contents) {
+    return new LocalStepCheckpoint(
+        streamEpoch,
+        lastSeq,
+        gapSeen,
+        lastClosedStep,
+        pendingInputs,
+        receiptSinceClose,
+        waiting,
+        pendingClose,
+        question,
+        new OpenStep(openStep.number(), contents, openStep.tools(), openStep.gapBefore()),
+        liveJobs,
+        pendingReceipts,
+        nativeSession,
+        ended,
+        lastContinues,
+        realigning,
+        allowStepJump,
+        uncertainInputs);
   }
 
   /** Flat wire representation avoids recursive JSON depth proportional to fragment count. */
