@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
 class WorkspaceRebuildOperation implements ExecutionOperations.Operation {
@@ -72,14 +73,26 @@ class WorkspaceRebuildOperation implements ExecutionOperations.Operation {
               "threads",
               scope.roots().stream().map(Object::toString).toList()));
     }
-    var result =
-        workspaces.rebuild(
-            execution.actor(),
-            execution.space(),
-            command.thread(),
-            authorize,
-            scope -> consume(scope, command.confirmation()));
-    return ExecutionOperations.success(json, result);
+    var confirmed = new AtomicBoolean();
+    try {
+      var result =
+          workspaces.rebuild(
+              execution.actor(),
+              execution.space(),
+              command.thread(),
+              authorize,
+              scope -> {
+                consume(scope, command.confirmation());
+                confirmed.set(true);
+              });
+      return ExecutionOperations.success(json, result);
+    } catch (DomainException failure) {
+      // The host may have rebuilt before a failure or the final authorization check.
+      if (confirmed.get()) {
+        return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FAILED);
+      }
+      throw failure;
+    }
   }
 
   private synchronized UUID issue(RebuildScope scope) {

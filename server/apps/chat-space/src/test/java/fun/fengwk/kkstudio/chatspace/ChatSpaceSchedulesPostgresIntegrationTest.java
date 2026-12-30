@@ -60,6 +60,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -383,11 +384,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(row, schedules.info(actor, space, row.id()));
     cli.scheduleModify().execute(execution, change);
     assertEquals("changed", schedules.info(actor, space, row.id()).title());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        cli.scheduleRemove()
-            .execute(execution, List.of(id, "--expect-version", "1"))
-            .getErrorCode());
+    var stale =
+        JsonValues.readTree(
+            cli.scheduleRemove()
+                .execute(execution, List.of(id, "--expect-version", "1"))
+                .getResultJson());
+    assertEquals("VERSION_CONFLICT", stale.path("code").asString());
+    assertEquals("NOT_STARTED", stale.path("outcome").asString());
     cli.scheduleDisable().execute(execution, List.of(id, "--expect-version", "2"));
     assertNull(workDue(row.id()));
     cli.scheduleEnable().execute(execution, List.of(id, "--expect-version", "3"));
@@ -409,9 +412,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         cli.scheduleRemove().execute(member, remove).getErrorCode());
     cli.scheduleRemove().execute(execution, remove);
     assertTrue(schedules.list(actor, space).isEmpty());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        cli.scheduleCreate().execute(execution, create).getErrorCode());
+    var deleted =
+        JsonValues.readTree(cli.scheduleCreate().execute(execution, create).getResultJson());
+    assertEquals("SCHEDULE_DELETED", deleted.path("code").asString());
+    assertEquals("NOT_STARTED", deleted.path("outcome").asString());
   }
 
   @Test

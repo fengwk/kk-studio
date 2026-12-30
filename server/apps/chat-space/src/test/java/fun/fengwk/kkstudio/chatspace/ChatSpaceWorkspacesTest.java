@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -453,8 +454,9 @@ class ChatSpaceWorkspacesTest {
     verify(rebuildRecovery, never()).register(any());
     when(admission.requireFreeSession(SESSION)).thenReturn(List.of(THREAD));
     when(hostWorkspace.rebuild(any(), any())).thenThrow(new IllegalStateException("unknown"));
-    assertThrows(
-        DomainException.class, () -> operation.execute(execution, executionId, args, "first"));
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        operation.execute(execution, executionId, args, "first").getErrorCode());
     assertEquals(
         "WORKSPACE_CONFIRMATION_REQUIRED",
         assertThrows(
