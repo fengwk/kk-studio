@@ -103,8 +103,6 @@ func runCommand(ctx context.Context, args []string, jsonMode bool, out, stderr i
 	switch op {
 	case "daemon.bind", "daemon.start", "daemon.check":
 		return runDaemonCommand(ctx, op, a, out, readCode)
-	case "daemon.ide-recovery":
-		return runIDERecovery(a, out, invalid)
 	case executionipc.EnvExec:
 		return streamEnvExec(ctx, executionipc.ExecRequest{Target: a.subject, Workdir: a.options["cwd"], Argv: argv}, out, stderr)
 	case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
