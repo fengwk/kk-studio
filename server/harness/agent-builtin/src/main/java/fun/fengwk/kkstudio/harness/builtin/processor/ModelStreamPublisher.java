@@ -60,8 +60,8 @@ final class ModelStreamPublisher {
   private final ModelStreamAccumulator accumulator = new ModelStreamAccumulator();
   private final List<Publish> pushBuffer = new ArrayList<>();
   private long pushBufferBytes;
-  private ScheduledFuture<?> tick;
-  private boolean finished;
+  private volatile ScheduledFuture<?> tick;
+  private volatile boolean finished;
   private long lastAcceptedSequence;
   private long lastSafeSequence;
   private long lastCheckpointSequence;
@@ -149,7 +149,7 @@ final class ModelStreamPublisher {
 
   /** 首个增量到达时武装单个定时 tick；之后每个推送窗口检查一次推送与 checkpoint。lock 内调用。 */
   private void armTickLocked() {
-    if (tick != null) {
+    if (tick != null || abandoned.getAsBoolean()) {
       return;
     }
     lastCheckpointNanos = System.nanoTime();
@@ -157,6 +157,10 @@ final class ModelStreamPublisher {
     try {
       tick =
           scheduler.scheduleWithFixedDelay(this::submitTick, window, window, TimeUnit.MILLISECONDS);
+      // Abandon may have found no timer while scheduling was in flight.
+      if (abandoned.getAsBoolean()) {
+        cancelTick();
+      }
     } catch (RejectedExecutionException rejected) {
       log.warn(
           "model flush tick scheduling rejected for {}: {}",
@@ -212,16 +216,8 @@ final class ModelStreamPublisher {
    * attempt 不匹配返回 {@code false}。
    */
   boolean requestCheckpoint(int requestedAttempt) {
-    if (requestedAttempt != attempt || abandoned.getAsBoolean()) {
+    if (requestedAttempt != attempt || abandoned.getAsBoolean() || finished) {
       return false;
-    }
-    lock.lock();
-    try {
-      if (finished) {
-        return false;
-      }
-    } finally {
-      lock.unlock();
     }
     if (!catchUpInFlight.compareAndSet(false, true)) {
       return true;

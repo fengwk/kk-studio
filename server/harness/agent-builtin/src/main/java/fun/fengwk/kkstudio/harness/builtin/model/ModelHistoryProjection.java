@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.model;
 
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
@@ -47,8 +48,8 @@ import java.util.Optional;
  * 继续投影。COMPACTION_START…COMPACTION_END 协调区间内部、TURN 边界、MODEL_ATTEMPT_FAILURE 与 ASSISTANT_ERROR 不进入
  * Provider messages。
  *
- * <p>增量 system 变更紧跟下一条用户侧消息之后插入（{@code USER -> SYSTEM -> ASSISTANT}），避免前置到 USER 之前或把工具/系统变更切进
- * assistant 与 tool 结果之间。
+ * <p>增量 system 变更紧跟下一条用户侧消息之后插入（{@code USER -> SYSTEM -> ASSISTANT}）；无用户侧输入的续写在回合开始时排空变更，
+ * 保留原请求前缀而不打断 assistant 与 tool 结果。
  */
 final class ModelHistoryProjection {
 
@@ -142,9 +143,13 @@ final class ModelHistoryProjection {
       inCompactionSpan = false;
       return;
     }
-    if (inCompactionSpan
-        || payload instanceof TurnStartPayload
-        || payload instanceof TurnEndPayload) {
+    if (inCompactionSpan || payload instanceof TurnEndPayload) {
+      return;
+    }
+    if (payload instanceof TurnStartPayload start) {
+      if (start.reason() == TurnStartReason.CONTINUATION) {
+        flushDeferredSystemMessages();
+      }
       return;
     }
     if (isIncrementalSystemChange(payload, index)) {

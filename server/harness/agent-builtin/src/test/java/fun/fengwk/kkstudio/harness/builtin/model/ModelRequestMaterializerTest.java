@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
@@ -92,6 +93,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
@@ -1464,6 +1466,88 @@ class ModelRequestMaterializerTest {
     JsonNode wire =
         HarnessJson.STRICT_DECIMAL.readTree(ScriptedProvider.requestBody(provider, request));
     assertTrue(wire.path("messages").size() >= 8);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void laterReplayKeepsContinuationSystemBeforeItsResponse(boolean aborted) {
+    ToolBinding tool = bashBinding();
+    ModelRequestSpec spec = anthropicSpec(tool);
+    List<Entry> entries = new ArrayList<>();
+    appendHistory(entries, new RootPayload(SETTINGS));
+    appendHistory(
+        entries,
+        new SystemPayload(
+            Map.of("agent", "initial"), List.of(definitionOf(tool)), List.of(), true));
+    appendHistory(entries, resolvedStart(TurnStartReason.INPUT, null));
+    Long input = entries.getLast().id();
+    ModelUsage usage = new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L);
+    appendHistory(entries, user("Check the project"));
+    appendHistory(
+        entries,
+        new MessagePayload(
+            assistant("Checking").message(),
+            new AssistantMessageMetadata(GenerationStopReason.CONTINUE, usage),
+            null));
+    appendHistory(entries, new TurnEndPayload(input, TurnEndOutcome.COMPLETED, true, null));
+    appendHistory(
+        entries, new SystemPayload(Map.of("agent", "updated"), List.of(), List.of(), false));
+    appendHistory(entries, resolvedStart(TurnStartReason.CONTINUATION, null));
+    Long continuation = entries.getLast().id();
+    List<ProviderMessage> prefix =
+        MATERIALIZER.materialize(new EntryPath(entries), spec).messages();
+    assertEquals(ProviderMessageRole.SYSTEM, prefix.getLast().role());
+
+    if (aborted) {
+      appendHistory(entries, new AssistantAbortedPayload(assistant("Partial reply").message()));
+      appendHistory(
+          entries,
+          new TurnEndPayload(continuation, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP));
+      appendHistory(entries, resolvedStart(TurnStartReason.INPUT, null));
+      appendHistory(entries, user("Next question"));
+    } else {
+      appendHistory(
+          entries,
+          new MessagePayload(
+              new AgentMessage(
+                  AgentMessageRole.ASSISTANT,
+                  List.of(new ToolCallMessageContent("check-1", "bash", "bash", "{}"))),
+              new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage),
+              null));
+      Long assistantId = entries.getLast().id();
+      appendHistory(
+          entries,
+          new MessagePayload(
+              new AgentMessage(
+                  AgentMessageRole.TOOL,
+                  List.of(
+                      new ToolResultMessageContent(
+                          "check-1",
+                          "bash",
+                          "bash",
+                          List.of(new TextMessageContent("ok")),
+                          false,
+                          "{}"))),
+              null,
+              new ToolResultMetadata(
+                  id(1001), assistantId, 0, ToolResultStatus.SUCCEEDED, null, null)));
+      appendHistory(
+          entries, new TurnEndPayload(continuation, TurnEndOutcome.COMPLETED, true, null));
+      appendHistory(entries, resolvedStart(TurnStartReason.CONTINUATION, null));
+    }
+
+    List<ProviderMessage> replay =
+        MATERIALIZER.materialize(new EntryPath(entries), spec).messages();
+    assertEquals(prefix, replay.subList(0, prefix.size()));
+    assertEquals(ProviderMessageRole.ASSISTANT, replay.get(prefix.size()).role());
+    if (aborted) {
+      assertEquals("Next question", textOf(replay.getLast()));
+    } else {
+      ProviderToolResultBlock result =
+          assertInstanceOf(ProviderToolResultBlock.class, replay.getLast().contents().getFirst());
+      assertEquals("check-1", result.toolCallId());
+      assertFalse(result.error());
+    }
   }
 
   private static String textOf(ProviderMessage message) {
