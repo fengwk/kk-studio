@@ -240,37 +240,63 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   @Test
   void cancelNativeJobRequiresSourceAndCanonicalControlId() throws Exception {
     String controlId = "9007199254740993";
-    String path = "/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel";
+    String path = "/api/harness/threads/" + idText(1) + "/jobs/cancel";
     for (String invalid :
         List.of("null", controlId, "\"not-a-number\"", "\"0" + controlId + "\"")) {
       mockMvc
           .perform(
               post(path)
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content("{\"source\":\"NATIVE\",\"controlId\":" + invalid + "}"))
+                  .content("{\"source\":\"NATIVE\",\"jobId\":\".\",\"controlId\":" + invalid + "}"))
           .andExpect(status().isBadRequest());
     }
     mockMvc
         .perform(
             post(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"controlId\":\"" + controlId + "\"}"))
+                .content("{\"jobId\":\".\",\"controlId\":\"" + controlId + "\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.detail").value("source must not be null"));
-    verifyNoInteractions(runtime, visibility);
-
+    String target = "{\"source\":\"NATIVE\",\"controlId\":\"" + controlId + "\"";
+    for (String invalid :
+        List.of(
+            "null",
+            "123",
+            "\" \"",
+            "\"a\\u0000b\"",
+            "\"a\\u0085b\"",
+            "\"" + "界".repeat(86) + "\"")) {
+      mockMvc
+          .perform(
+              post(path)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(target + ",\"jobId\":" + invalid + "}"))
+          .andExpect(status().isBadRequest());
+    }
+    mockMvc
+        .perform(post(path).contentType(MediaType.APPLICATION_JSON).content(target + "}"))
+        .andExpect(status().isBadRequest());
     mockMvc
         .perform(
-            post(path)
+            post("/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"source\":\"NATIVE\",\"controlId\":\"" + controlId + "\"}"))
-        .andExpect(status().isNoContent());
+                .content(target + ",\"jobId\":\"job-1\"}"))
+        .andExpect(status().isNotFound());
+    verifyNoInteractions(runtime, visibility);
 
     var order = inOrder(visibility, runtime);
-    order.verify(visibility).requireThread(PRINCIPAL, id(1));
-    order
-        .verify(runtime)
-        .cancelJob(id(1), JobSource.NATIVE, "job-1", PRINCIPAL.userId(), Long.valueOf(controlId));
+    for (String jobId : List.of(".", "..", " job/1 ")) {
+      mockMvc
+          .perform(
+              post(path)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(target + ",\"jobId\":\"" + jobId + "\"}"))
+          .andExpect(status().isNoContent());
+      order.verify(visibility).requireThread(PRINCIPAL, id(1));
+      order
+          .verify(runtime)
+          .cancelJob(id(1), JobSource.NATIVE, jobId, PRINCIPAL.userId(), Long.valueOf(controlId));
+    }
   }
 
   /** Thread control writes require the active turn's current Chat Space authorization. */
@@ -341,9 +367,9 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
           .andExpect(status().isBadRequest());
       mockMvc
           .perform(
-              post("/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel")
+              post("/api/harness/threads/" + idText(1) + "/jobs/cancel")
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(prefix + ",\"source\":\"NATIVE\"}"))
+                  .content(prefix + ",\"source\":\"NATIVE\",\"jobId\":\"job-1\"}"))
           .andExpect(status().isBadRequest());
       mockMvc
           .perform(

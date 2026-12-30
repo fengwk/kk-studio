@@ -184,20 +184,15 @@ public class HarnessThreadController {
     return threadService.updateYolo(principal, command, controlId);
   }
 
-  @PostMapping("/{threadId}/jobs/{jobId}/cancel")
+  @PostMapping("/{threadId}/jobs/cancel")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void cancelJob(
       @PathVariable("threadId") String threadIdText,
-      @PathVariable String jobId,
       @RequestBody HarnessJobCancelDTO request,
       StudioPrincipal principal) {
-    Long threadId = parseId(threadIdText, "threadId");
+    var target = HarnessRuntimeRequestMapper.toJobCancelTarget(threadIdText, request);
     threadService.cancelJob(
-        principal,
-        threadId,
-        HarnessRuntimeRequestMapper.toJobCancelSource(request),
-        jobId,
-        HarnessRuntimeRequestMapper.toJobCancelControlId(request));
+        principal, target.threadId(), target.source(), target.jobId(), target.controlId());
   }
 
   /** 停止当前 Thread 与完整后代，返回聚合回执（stopRequestId + version CAS 幂等）。 */

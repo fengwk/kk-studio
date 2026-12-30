@@ -1,6 +1,6 @@
 import { expect, test } from './fixture'
 
-const CANCEL = '**/api/harness/threads/101/jobs/301/cancel'
+const CANCEL = '**/api/harness/threads/101/jobs/cancel'
 for (const width of [1440, 390]) {
   test(`job card truncates title and preserves keyboard controls at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
@@ -18,7 +18,7 @@ for (const width of [1440, 390]) {
     await stop.focus()
     const request = page.waitForRequest(CANCEL)
     await page.keyboard.press('Enter')
-    expect((await request).postDataJSON()).toEqual({ controlId: '201', source: 'KK' })
+    expect((await request).postDataJSON()).toEqual({ controlId: '201', source: 'KK', jobId: '301' })
     await card.getByRole('button', { name: '展开详情' }).click()
     await expect(card).toContainText('检查任务卡片')
     await page.screenshot({ path: testInfo.outputPath(`job-card-${width}.png`) })
@@ -38,11 +38,11 @@ test('equal job IDs cancel independently and access loss is shown only on the re
   const native = page.locator('.thread-job-card').filter({ hasText: 'Native Agent' })
   const nativeRequest = page.waitForRequest(CANCEL)
   await native.getByRole('button', { name: '停止', exact: true }).click()
-  expect((await nativeRequest).postDataJSON()).toEqual({ controlId: '201', source: 'NATIVE' })
+  expect((await nativeRequest).postDataJSON()).toEqual({ controlId: '201', source: 'NATIVE', jobId: '301' })
   await expect(native.getByRole('alert')).toHaveText('Job access revoked')
   await expect(kk.getByRole('alert')).toHaveCount(0)
   const kkRequest = page.waitForRequest(CANCEL)
   await kk.getByRole('button', { name: '停止', exact: true }).click()
-  expect((await kkRequest).postDataJSON()).toEqual({ controlId: '201', source: 'KK' })
+  expect((await kkRequest).postDataJSON()).toEqual({ controlId: '201', source: 'KK', jobId: '301' })
   await expect(native.getByRole('alert')).toHaveText('Job access revoked')
 })
