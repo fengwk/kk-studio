@@ -5,7 +5,7 @@ const isEvents = url => new URL(url).pathname === '/ws/client'
 
 // Plaintext Mux: a two-byte record length, a 12-byte frame header, then stream data.
 // Follow the actual events OPEN; the four-byte message prefix and JSON may span DATA frames.
-function observeDirectory(socket, space, group, observed) {
+function observeDirectory(socket, space, folder, observed) {
   const state = { socket }
   let streamId
   let pending = Buffer.alloc(0)
@@ -26,7 +26,7 @@ function observeDirectory(socket, space, group, observed) {
       if (frame.type !== 'event') continue
       if (frame.resource.kind === 'spaces' && frame.name === 'changed') observed.listHints++
       if (frame.resource.kind !== 'space-tree' || frame.resource.id !== space) continue
-      const changed = frame.data.folders.find(item => item.id === group)
+      const changed = frame.data.folders.find(item => item.id === folder)
       if (changed) {
         observed.names.add(changed.name)
         state.change = { kind: frame.name, name: changed.name, subscription: frame.subscriptionId }
@@ -37,7 +37,7 @@ function observeDirectory(socket, space, group, observed) {
 }
 
 await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
-  const { a, b, space, title, group } = config
+  const { a, b, space, title, folder } = config
 
   async function open(account, node, origin = node.origin) {
     const spaceApi = `${origin}/api/spaces/${space}`
@@ -47,11 +47,11 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     expect(me.status()).toBe(200)
     expect((await me.json()).id === account.id).toBe(true)
     const page = await context.newPage()
-    const row = page.locator(`[role="treeitem"][data-tree-row="${group}"]`)
+    const row = page.locator(`[role="treeitem"][data-tree-row="${folder}"]`)
     const observed = { listHints: 0, names: new Set() }
     const user = { context, page, row, origin, spaceApi, observed, treeReads: 0, navigations: 0 }
     page.on('websocket', socket => {
-      if (isEvents(socket.url())) user.events = observeDirectory(socket, space, group, observed)
+      if (isEvents(socket.url())) user.events = observeDirectory(socket, space, folder, observed)
     })
     page.on('request', request => { if (request.url() === `${spaceApi}/tree`) user.treeReads++ })
     await page.goto(`${origin}/spaces/${space}`)
@@ -93,7 +93,7 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     const { dialog, save } = await edit(user, current, name)
     const [response] = await Promise.all([
       user.page.waitForResponse(response =>
-        response.url() === `${user.spaceApi}/folders/${group}` && response.request().method() === 'PATCH'),
+        response.url() === `${user.spaceApi}/folders/${folder}` && response.request().method() === 'PATCH'),
       save.click(),
     ])
     expect(response.status()).toBe(204)
@@ -113,7 +113,7 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     await expect(draft.save).toBeDisabled()
 
     at('stale-write')
-    const stale = await member.context.request.patch(`${member.spaceApi}/folders/${group}`, {
+    const stale = await member.context.request.patch(`${member.spaceApi}/folders/${folder}`, {
       headers: { Origin: member.origin, 'X-Studio-Account': config.member.id },
       data: { name: 'Member draft', expectedName: 'Original' },
     })
@@ -175,7 +175,7 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     at('write-on-a-receive-on-b')
     const onB = member.events
     // The browser context's own cookie jar spans loopback ports. Only the HTTP target changes.
-    const saved = await member.context.request.patch(`${a.origin}/api/spaces/${space}/folders/${group}`, {
+    const saved = await member.context.request.patch(`${a.origin}/api/spaces/${space}/folders/${folder}`, {
       headers: { Origin: a.origin, 'X-Studio-Account': config.member.id },
       data: { expectedName: 'After recovery', name: 'Cross-node write' },
       maxRedirects: 0,
