@@ -230,7 +230,7 @@ public class TempRelayAuthorization {
             publication.sha256(),
             publication.expiresAt());
     if (!registration.expiresAt().isAfter(clock.instant())
-        || !registration.reference().relativePath().equals(publication.relativePath())) {
+        || !receipts.reference(registration).relativePath().equals(publication.relativePath())) {
       throw denied();
     }
     Long receipt =
