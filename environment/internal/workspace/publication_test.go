@@ -289,6 +289,27 @@ func TestSnapshotPendingRecovery(t *testing.T) {
 	}
 }
 
+func TestSnapshotReplayLeavesRefLocksAlone(t *testing.T) {
+	m, _ := testManager(t)
+	wt := prepareThread(t, m, sessionA, threadA).Directory
+	writeFile(t, filepath.Join(wt, "file"), "new")
+	first := mustSnapshot(t, m, sessionA, threadA, "done")
+	for _, ref := range []string{snapshotRef(threadA, "done"), pendingIndexRef(threadA)} {
+		lock := filepath.Join(m.repoDir(sessionA), ref+".lock")
+		writeFile(t, lock, "held")
+		got, err := m.Snapshot(context.Background(), sessionA, threadA, "done")
+		if err != nil || !got.ReusedOperation || got.Commit != first.Commit {
+			t.Errorf("read-only replay blocked by %s.lock: %v", ref, err)
+		}
+		if readFile(t, lock) != "held" {
+			t.Fatal("foreign lock changed")
+		}
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSnapshotReplayDuringRollback(t *testing.T) {
 	m, root := testManager(t)
 	ctx := context.Background()

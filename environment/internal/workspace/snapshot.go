@@ -462,13 +462,16 @@ func (m *Manager) snapshotReplay(ctx context.Context, sessionID, threadID int64,
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	if !found {
-		return SnapshotResult{}, m.requireIndexComplete(ctx, sessionID, threadID)
+	if err := m.requireIndexComplete(ctx, sessionID, threadID); err != nil || !found {
+		return SnapshotResult{}, err
 	}
-	// Verify both under Git's ref locks: a concurrent rollback removes both refs.
-	input := fmt.Sprintf("verify %s %s\nverify %s\n", opRef, mapped, pendingIndexRef(threadID))
-	if _, err := m.runGit(ctx, m.root, nil, strings.NewReader(input), 4096, m.bareArgs(sessionID, "update-ref", "--no-deref", "--stdin")...); err != nil {
-		return SnapshotResult{}, fmt.Errorf("%w: snapshot completion unverified for %s; recovery required: %w", ErrWorkspaceUnhealthy, mapped, err)
+	// A rollback removes both refs. Recheck the mapping without taking Git write locks.
+	current, _, err := m.optionalRef(ctx, sessionID, opRef)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	if current != mapped {
+		return SnapshotResult{}, fmt.Errorf("%w: snapshot mapping changed during replay", ErrWorkspaceUnhealthy)
 	}
 	commit, err := m.resolveCommit(ctx, sessionID, mapped)
 	if err != nil {
