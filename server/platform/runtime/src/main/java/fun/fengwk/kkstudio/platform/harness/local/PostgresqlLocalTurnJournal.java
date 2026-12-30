@@ -65,14 +65,14 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     Prepared<PreparedPlan> prepare(
         Execution execution,
         LocalTurnPlan plan,
-        UUID cut,
+        Long cut,
         String summary,
         List<LocalTurnPlan.Input> history);
 
     Prepared<Input> input(Execution execution, List<LocalTurnPlan.Input> inputs);
 
     /** Locks the original grant and returns whether its space is archived. */
-    default boolean lockAuthorization(TurnIdentity identity, UUID rootThreadId) {
+    default boolean lockAuthorization(TurnIdentity identity, Long rootThreadId) {
       return false;
     }
 

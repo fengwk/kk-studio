@@ -128,13 +128,13 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       IntStream.range(0, 4096).mapToObj(i -> new ReentrantLock()).toArray(ReentrantLock[]::new);
 
   /** 本节点当前活跃的 Thread 订阅；value 记录同 Thread 的 Hub 状态引用计数与 resync 回调。 */
-  private final Map<UUID, LocalThread> localThreads = new ConcurrentHashMap<>();
+  private final Map<Long, LocalThread> localThreads = new ConcurrentHashMap<>();
 
   /** 按 Thread 的远端订阅快照，访问顺序 LRU 且容量有界；只在 {@link #cacheLock} 内读写。 */
-  private final LinkedHashMap<UUID, RemotePresence> remoteCache =
+  private final LinkedHashMap<Long, RemotePresence> remoteCache =
       new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<UUID, RemotePresence> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Long, RemotePresence> eldest) {
           return size() > MAX_CACHE_ENTRIES;
         }
       };
@@ -173,7 +173,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
    *
    * <p>登记失败仍保留本地跟踪，使后续心跳可以重新 upsert；异常交给 Hub 记录并触发该 Thread 的 resync，本机投递不受影响。
    */
-  public void register(UUID threadId, Runnable onResync) {
+  public void register(Long threadId, Runnable onResync) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(onResync, "onResync");
     if (!enabled) {
@@ -209,7 +209,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   /**
    * Stop renewal immediately; remote cleanup can run off the notification and heartbeat threads.
    */
-  public void unregister(UUID threadId, Executor leaseCleanup) {
+  public void unregister(Long threadId, Executor leaseCleanup) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(leaseCleanup, "leaseCleanup");
     boolean removed;
@@ -231,7 +231,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     }
   }
 
-  private boolean releaseReference(UUID threadId) {
+  private boolean releaseReference(Long threadId) {
     if (!enabled || released) {
       return false;
     }
@@ -243,7 +243,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     return true;
   }
 
-  private void deleteReleasedLease(UUID threadId) {
+  private void deleteReleasedLease(Long threadId) {
     ReentrantLock lock = stripes[stripe(threadId)];
     lock.lock();
     try {
@@ -277,7 +277,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       return false;
     }
     List<Runnable> resyncs = new ArrayList<>();
-    List<Map.Entry<UUID, LocalThread>> deferred = new ArrayList<>();
+    List<Map.Entry<Long, LocalThread>> deferred = new ArrayList<>();
     boolean complete = true;
     var snapshot = new ArrayList<>(localThreads.entrySet());
     // 先跑完全部批次的免等待批量续租，避免单行补登等待行锁时拖住后续批次导致无关租约过期。
@@ -322,11 +322,11 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   }
 
   private boolean renewBatch(
-      List<Map.Entry<UUID, LocalThread>> batch,
-      List<Map.Entry<UUID, LocalThread>> deferred,
+      List<Map.Entry<Long, LocalThread>> batch,
+      List<Map.Entry<Long, LocalThread>> deferred,
       List<Runnable> resyncs) {
     long start = nanoClock.getAsLong();
-    Set<UUID> renewed;
+    Set<Long> renewed;
     try {
       renewed = renewExisting(batch.stream().map(Map.Entry::getKey).toList());
     } catch (RuntimeException error) {
@@ -348,7 +348,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     return true;
   }
 
-  private boolean renewMissingRow(Map.Entry<UUID, LocalThread> entry, List<Runnable> resyncs) {
+  private boolean renewMissingRow(Map.Entry<Long, LocalThread> entry, List<Runnable> resyncs) {
     long start = nanoClock.getAsLong();
     try {
       upsert(entry.getKey());
@@ -366,7 +366,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   }
 
   private static void markInterrupted(
-      Map.Entry<UUID, LocalThread> entry, List<Runnable> resyncs, RuntimeException error) {
+      Map.Entry<Long, LocalThread> entry, List<Runnable> resyncs, RuntimeException error) {
     LocalThread local = entry.getValue();
     if (!local.interrupted) {
       local.interrupted = true;
@@ -426,7 +426,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
    *
    * <p>结果按 Thread 缓存一秒且容量有界；缓存只保存“当前是否应跨节点发布”的布尔快照，不改变租约事实。数据库查询失败直接向上抛出，且不缓存失败结果。
    */
-  public boolean hasRemoteSubscription(UUID threadId) {
+  public boolean hasRemoteSubscription(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     if (!enabled) {
       return false;
@@ -462,22 +462,22 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     }
   }
 
-  private int stripe(UUID id) {
+  private int stripe(Long id) {
     return Math.floorMod(id.hashCode(), stripes.length);
   }
 
-  private Set<UUID> renewExisting(List<UUID> threadIds) {
+  private Set<Long> renewExisting(List<Long> threadIds) {
     return new HashSet<>(
         jdbcClient
             .sql(RENEW_SQL)
             .param("threadIds", threadIds)
             .param("nodeInstanceId", localNodeId)
             .param("leaseMillis", lease.toMillis())
-            .query(UUID.class)
+            .query(Long.class)
             .list());
   }
 
-  private void upsert(UUID threadId) {
+  private void upsert(Long threadId) {
     jdbcClient
         .sql(UPSERT_SQL)
         .param("threadId", threadId)
@@ -486,7 +486,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
         .update();
   }
 
-  private void delete(UUID threadId) {
+  private void delete(Long threadId) {
     jdbcClient
         .sql(DELETE_SQL)
         .param("threadId", threadId)

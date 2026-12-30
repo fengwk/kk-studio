@@ -73,8 +73,7 @@ final class ProviderInlineMediaReader {
     // 先按完整 Base64 长度记账再读取；读取器校验实际长度，任一失败都会终止整个 attempt 物化。
     budget.reserve(required);
     String source =
-        blobReader.readDataUri(
-            resource.blobId(), blob.getMediaType(), blob.getSizeBytes(), required);
+        blobReader.readDataUri(blob.getId(), blob.getMediaType(), blob.getSizeBytes(), required);
     return switch (modality) {
       case AUDIO -> new ProviderAudioBlock(blob.getMediaType(), source);
       case VIDEO -> new ProviderVideoBlock(blob.getMediaType(), source);
@@ -90,8 +89,7 @@ final class ProviderInlineMediaReader {
           ProviderInlineBlobReader.estimatedDataUriChars(blob.getMediaType(), blob.getSizeBytes());
       budget.reserve(required);
       String source =
-          blobReader.readDataUri(
-              resource.blobId(), blob.getMediaType(), blob.getSizeBytes(), required);
+          blobReader.readDataUri(blob.getId(), blob.getMediaType(), blob.getSizeBytes(), required);
       return new Projection(
           new ProviderImageBlock(blob.getMediaType(), source),
           new ProviderInlineBlobReader.ImageDimensions(
@@ -106,8 +104,7 @@ final class ProviderInlineMediaReader {
     ImageInputTier tier =
         resource.imageTier() == null ? defaultImageTier.get() : resource.imageTier();
     ProviderImageModelViewService.ModelView view =
-        imageModelViewService.resolve(
-            resource.blobId(), blob.getMediaType(), blob.getSizeBytes(), tier);
+        imageModelViewService.resolve(blob.getId(), blob.getMediaType(), blob.getSizeBytes(), tier);
     long required =
         ProviderInlineBlobReader.estimatedDataUriChars(view.mediaType(), view.sizeBytes());
     budget.reserve(required);

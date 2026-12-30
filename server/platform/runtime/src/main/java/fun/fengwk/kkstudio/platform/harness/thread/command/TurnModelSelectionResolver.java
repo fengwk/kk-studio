@@ -21,7 +21,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /** Resolves the current Catalog Model row and group members into runtime selection facts. */
 final class TurnModelSelectionResolver {
@@ -39,15 +38,14 @@ final class TurnModelSelectionResolver {
     this.access = Objects.requireNonNull(access, "access");
   }
 
-  SelectionSnapshot resolve(UUID ownerUserId, Model model, String effectiveVariant) {
+  SelectionSnapshot resolve(Long ownerUserId, Model model, String effectiveVariant) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(model, "model");
     if (!ownerUserId.equals(model.ownerUserId())) {
       throw TurnRejection.of("current model owner does not match Agent owner");
     }
-    String modelIdentity = model.id().toString();
     if (model.kind() == ModelKind.GROUP) {
-      return resolveGroup(ownerUserId, model, modelIdentity);
+      return resolveGroup(ownerUserId, model);
     }
     if (model.providerId() == null) {
       throw TurnRejection.of("model provider is unavailable: " + model.name());
@@ -67,7 +65,7 @@ final class TurnModelSelectionResolver {
         member.descriptor(), TurnModelBudget.contextWindow(member.parsed()), List.of(member), null);
   }
 
-  private SelectionSnapshot resolveGroup(UUID ownerUserId, Model groupModel, String groupIdentity) {
+  private SelectionSnapshot resolveGroup(Long ownerUserId, Model groupModel) {
     List<GroupMemberReference> references =
         access.groupMemberReferences(ownerUserId, groupModel.id());
     if (references.isEmpty()) {
@@ -122,7 +120,7 @@ final class TurnModelSelectionResolver {
     ModelDescriptor descriptor =
         new ModelDescriptor(
             first.providerRef(),
-            groupIdentity,
+            groupModel.id(),
             first.modelId(),
             modalities,
             tools,
@@ -131,7 +129,7 @@ final class TurnModelSelectionResolver {
             messageLevelEffort);
     ModelGroupExecution execution =
         new ModelGroupExecution(
-            groupIdentity,
+            groupModel.id(),
             Objects.requireNonNull(groupModel.version(), "group version"),
             executions,
             new LinkedHashSet<>(group.getFallbackStatusCodes()),
@@ -139,7 +137,7 @@ final class TurnModelSelectionResolver {
     return new SelectionSnapshot(descriptor, contextWindow, members, execution);
   }
 
-  private MemberRuntime member(UUID ownerUserId, GroupMemberReference reference) {
+  private MemberRuntime member(Long ownerUserId, GroupMemberReference reference) {
     ProviderType providerType = providerType(reference.providerType());
     ParsedAgentModelConfig parsed = parseModel(reference.config());
     String variantName = reference.variant();
@@ -148,15 +146,13 @@ final class TurnModelSelectionResolver {
       throw TurnRejection.of(
           "model variant not found: " + reference.modelName() + " variant=" + variantName);
     }
-    String providerRef = reference.providerId().toString();
-    String modelRef = reference.modelId().toString();
     if (reference.wireModelId() == null || reference.wireModelId().isBlank()) {
       throw TurnRejection.of("invalid model wire ID: " + reference.modelName());
     }
     ModelDescriptor descriptor =
         new ModelDescriptor(
-            providerRef,
-            modelRef,
+            reference.providerId(),
+            reference.modelId(),
             reference.wireModelId(),
             parsed.inputModalities(),
             parsed.tools(),

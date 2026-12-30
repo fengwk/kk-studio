@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.thread.query;
 
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -26,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Read-time cost projection: current pricing is calculated from durable usage metadata and the
@@ -45,7 +43,7 @@ public class UsageCostProjectionService {
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
   }
 
-  public Map<UUID, HarnessUsageCostDTO> project(EntrySlice slice, EntryCurrentState state) {
+  public Map<Long, HarnessUsageCostDTO> project(EntrySlice slice, EntryCurrentState state) {
     List<Entry> entries = slice.entries();
     if (slice.baseEntryId() != null && !entries.isEmpty()) {
       Entry turnStart = state.openTurnStart().orElse(state.referencedTurnStartEntry());
@@ -60,19 +58,19 @@ public class UsageCostProjectionService {
     return project(entries);
   }
 
-  Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
+  Map<Long, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
-    Set<UUID> modelIds = new LinkedHashSet<>();
+    Set<Long> modelIds = new LinkedHashSet<>();
     for (Entry entry : entries) {
       AssistantMessageMetadata metadata = recordedMetadata(entry);
       if (metadata != null
           && metadata.nativeStep() == null
           && metadata.usage() != null
           && metadata.model() != null) {
-        modelIds.add(Uuids.parseCanonical(metadata.model().modelRef(), "modelRef"));
+        modelIds.add(metadata.model().modelRef());
       }
     }
-    Map<UUID, ModelPricing> pricingByModel = new HashMap<>();
+    Map<Long, ModelPricing> pricingByModel = new HashMap<>();
     if (!modelIds.isEmpty()) {
       for (Model model : modelRepository.listByIds(modelIds)) {
         if (model.kind() == ModelKind.MODEL) {
@@ -81,7 +79,7 @@ public class UsageCostProjectionService {
       }
     }
 
-    Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
+    Map<Long, HarnessUsageCostDTO> costs = new HashMap<>();
     // The driver only distinguishes Local usage without a catalog model from corrupted Builtin
     // metadata; pricing itself depends solely on each reply's recorded model asset reference.
     String driver = null;
@@ -108,7 +106,7 @@ public class UsageCostProjectionService {
         }
         continue;
       }
-      UUID modelId = Uuids.parseCanonical(metadata.model().modelRef(), "modelRef");
+      Long modelId = metadata.model().modelRef();
       ModelPricing pricing = pricingByModel.get(modelId);
       if (pricing == null) {
         continue;
@@ -124,7 +122,7 @@ public class UsageCostProjectionService {
   }
 
   private static void priceNative(
-      AssistantMessageMetadata metadata, UUID entryId, Map<UUID, HarnessUsageCostDTO> costs) {
+      AssistantMessageMetadata metadata, Long entryId, Map<Long, HarnessUsageCostDTO> costs) {
     var nativeStep = metadata.nativeStep();
     if (nativeStep == null || nativeStep.costAmount() == null) {
       return;

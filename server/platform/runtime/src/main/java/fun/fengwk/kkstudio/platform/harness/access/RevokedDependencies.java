@@ -6,26 +6,25 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** The grants invalidated by one product mutation, independent of execution kind. */
 public record RevokedDependencies(
-    @Nullable UUID account,
-    @Nullable UUID space,
-    @Nullable UUID member,
-    List<UUID> agentAssets,
-    List<UUID> environmentAssets,
-    @Nullable UUID shareOwner,
-    List<UUID> agentShares,
-    List<UUID> environmentShares,
+    @Nullable Long account,
+    @Nullable Long space,
+    @Nullable Long member,
+    List<Long> agentAssets,
+    List<Long> environmentAssets,
+    @Nullable Long shareOwner,
+    List<Long> agentShares,
+    List<Long> environmentShares,
     List<SpaceAccess.Delegation> edges) {
 
-  public static RevokedDependencies account(UUID user, List<UUID> environments) {
+  public static RevokedDependencies account(Long user, List<Long> environments) {
     return new RevokedDependencies(
         user, null, null, List.of(), environments, null, List.of(), List.of(), List.of());
   }
 
-  public static RevokedDependencies asset(boolean environment, UUID asset) {
+  public static RevokedDependencies asset(boolean environment, Long asset) {
     return new RevokedDependencies(
         null,
         null,
@@ -39,16 +38,16 @@ public record RevokedDependencies(
   }
 
   public static RevokedDependencies space(
-      UUID space,
-      @Nullable UUID member,
-      UUID shareOwner,
-      List<UUID> agents,
-      List<UUID> environments) {
+      Long space,
+      @Nullable Long member,
+      Long shareOwner,
+      List<Long> agents,
+      List<Long> environments) {
     return new RevokedDependencies(
         null, space, member, List.of(), List.of(), shareOwner, agents, environments, List.of());
   }
 
-  public static RevokedDependencies delegation(UUID owner, UUID parent, List<UUID> children) {
+  public static RevokedDependencies delegation(Long owner, Long parent, List<Long> children) {
     return new RevokedDependencies(
         null,
         null,
@@ -61,7 +60,7 @@ public record RevokedDependencies(
         children.stream().map(child -> new SpaceAccess.Delegation(owner, parent, child)).toList());
   }
 
-  public @Nullable UUID actor() {
+  public @Nullable Long actor() {
     return account != null ? account : member;
   }
 
@@ -94,7 +93,7 @@ public record RevokedDependencies(
   }
 
   /** The share mutation supplies the immutable asset owner, not necessarily the frozen Actor. */
-  public boolean matchesRemoteEnvironment(TurnIdentity identity, UUID environmentId) {
+  public boolean matchesRemoteEnvironment(TurnIdentity identity, Long environmentId) {
     return environmentAssets.contains(environmentId)
         || (environmentShares.contains(environmentId)
             && !identity.actorId().equals(shareOwner)
@@ -102,7 +101,7 @@ public record RevokedDependencies(
             && space.equals(identity.spaceId()));
   }
 
-  private boolean matchesShare(UUID assetId, UUID ownerId, UUID actorId, List<UUID> ids) {
+  private boolean matchesShare(Long assetId, Long ownerId, Long actorId, List<Long> ids) {
     return !ids.isEmpty()
         && shareOwner != null
         && ownerId.equals(shareOwner)
@@ -120,8 +119,8 @@ public record RevokedDependencies(
             environmentShares);
   }
 
-  private static List<UUID> chainAgentIds(TurnIdentity identity) {
-    var chain = new ArrayList<UUID>(identity.delegationPath().size() + 1);
+  private static List<Long> chainAgentIds(TurnIdentity identity) {
+    var chain = new ArrayList<Long>(identity.delegationPath().size() + 1);
     chain.addAll(identity.delegationPath());
     chain.add(identity.agent().agentId());
     return chain;
