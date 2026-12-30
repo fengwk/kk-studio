@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewRequestDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
@@ -122,6 +124,36 @@ final class PersonalOperations {
   @Bean
   Operation personalAgentDelete() {
     return command("agent.delete", PersonalOperations::confirmation);
+  }
+
+  @Bean
+  Operation personalAgentShare(AgentShareService shares) {
+    return command(
+        "agent.share",
+        i -> {
+          shares.share(i.owner(), i.id(), i.user());
+          return Map.of("shared", true);
+        });
+  }
+
+  @Bean
+  Operation personalAgentUnshare(AgentShareService shares) {
+    return command(
+        "agent.unshare",
+        i -> {
+          shares.unshare(i.owner(), i.id(), i.user());
+          return Map.of("shared", false);
+        });
+  }
+
+  @Bean
+  Operation personalEnvironmentUnshare(EnvironmentShareService shares) {
+    return command(
+        "environment.unshare",
+        i -> {
+          shares.unshare(i.owner(), i.id(), i.user());
+          return Map.of("shared", false);
+        });
   }
 
   @Bean

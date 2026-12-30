@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
@@ -36,6 +37,7 @@ import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewDTO;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.environment.dto.McpServerDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -59,6 +61,8 @@ class PersonalOperationsTest {
   private final EnvironmentHostQueries hosts = mock();
   private final EnvironmentSkillSync sync = mock();
   private final PlatformTransactionManager transactions = mock();
+  private final AgentShareService agentShares = mock();
+  private final EnvironmentShareService environmentShares = mock();
   private final AgentService agents = mock();
   private final ProviderService providers = mock();
   private final ModelService models = mock();
@@ -72,6 +76,8 @@ class PersonalOperationsTest {
   void register() {
     var factory = context.getBeanFactory();
     factory.registerSingleton("agents", agents);
+    factory.registerSingleton("agentShares", agentShares);
+    factory.registerSingleton("environmentShares", environmentShares);
     factory.registerSingleton("mcp", mcp);
     factory.registerSingleton("packages", packages);
     factory.registerSingleton("hosts", hosts);
@@ -103,7 +109,7 @@ class PersonalOperationsTest {
 
   @Test
   void registersOnlySupportedCommandsAndRejectsMalformedRequests() {
-    assertThat(operations).hasSize(43);
+    assertThat(operations).hasSize(46);
     for (String resource :
         List.of(
             "agent", "environment", "provider", "model", "model-group", "skill-package", "mcp")) {
@@ -147,6 +153,7 @@ class PersonalOperationsTest {
       confirmation(resource + ".delete", "7", "--expect-version", "1");
     }
     confirmation("environment.share", "7", "--user", "5");
+    verifyNoInteractions(environmentShares);
     invalid("environment.share", "7", "--user", "05");
     confirmation(
         "agent.edit", "8", "--data", "{\"cliPermissions\":[\"SHARE\"]}", "--expect-version", "1");
@@ -156,6 +163,19 @@ class PersonalOperationsTest {
     invalid("skill-package.create", "--data", "{\"packageId\":3}");
     invalid("mcp.create", "--data", "{\"secretPatch\":{}}");
     verifyNoInteractions(agents, environments, providers, models, mcp, packages);
+  }
+
+  @Test
+  void sharesOnlyWithExplicitRecipientAsActingOwner() {
+    invalid("agent.share", "3", "--owner", "5");
+    invalid("environment.unshare", "3", "--user", "0");
+    call("agent.share", "3", "--user", "5");
+    call("agent.unshare", "3", "--user", "5");
+    call("environment.unshare", "7", "--user", "5");
+    verify(agentShares).share(42L, 3L, 5L);
+    verify(agentShares).unshare(42L, 3L, 5L);
+    verify(environmentShares).unshare(42L, 7L, 5L);
+    verifyNoMoreInteractions(agentShares, environmentShares);
   }
 
   private void confirmation(String name, String... args) {
