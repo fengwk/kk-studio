@@ -134,6 +134,140 @@ class ControlProtocolLocalTurnTest {
   }
 
   @Test
+  void validatesApprovalShapeAndUtf8Limits() {
+    var approval =
+        LocalTurnApprove.newBuilder()
+            .setExecutionId(9112L)
+            .setApprovalId("界".repeat(85) + "a")
+            .setDecision(LocalTurnApprove.Decision.ALLOW)
+            .build();
+    var deny =
+        approval.toBuilder()
+            .setDecision(LocalTurnApprove.Decision.DENY)
+            .setReason("界".repeat(1365) + "a")
+            .build();
+    var request = LocalTurnControl.newBuilder().setRunId(9111L).setRequestId("decision");
+    for (var valid : List.of(approval, deny)) {
+      assertDoesNotThrow(
+          () -> ControlProtocolCodec.encodeBinary(control(request.setApprove(valid).build())));
+    }
+    for (var invalid :
+        List.of(
+            approval.toBuilder().clearApprovalId(),
+            approval.toBuilder().setApprovalId(approval.getApprovalId() + "a"),
+            approval.toBuilder().clearDecision(),
+            approval.toBuilder().setDecisionValue(99),
+            deny.toBuilder().setReason(deny.getReason() + "a"))) {
+      assertThrows(
+          ControlProtocolException.class,
+          () -> ControlProtocolCodec.encodeBinary(control(request.setApprove(invalid).build())));
+    }
+  }
+
+  @Test
+  void permitsReceiptOnlyForAnswerAndSteerButNotApprovalOrProbe() {
+    var request =
+        LocalTurnControl.newBuilder().setRunId(9111L).setRequestId("request").setReceiptOnly(true);
+    var answer =
+        LocalTurnAnswer.newBuilder()
+            .setExecutionId(9112L)
+            .setQuestionId("question")
+            .setAnswerJson("{\"kind\":\"declined\"}");
+    assertDoesNotThrow(
+        () -> ControlProtocolCodec.encodeBinary(control(request.setAnswer(answer).build())));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    request
+                        .setSteer(
+                            LocalTurnSteer.newBuilder().setExecutionId(9112L).setInput("more"))
+                        .build())));
+    var approve =
+        LocalTurnApprove.newBuilder()
+            .setExecutionId(9112L)
+            .setApprovalId("approval")
+            .setDecision(LocalTurnApprove.Decision.DENY);
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.encodeBinary(control(request.setApprove(approve).build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    request
+                        .clearRunId()
+                        .setProbe(LocalRuntimeProbe.getDefaultInstance())
+                        .build())));
+  }
+
+  @Test
+  void validatesNoStartEvidenceWithoutRejectingLegitimateFailureResults() {
+    var failure = LocalTurnResult.newBuilder().setRequestId("request").setErrorCode("UNAVAILABLE");
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(result(failure.build())));
+    failure.setRunId(9111L);
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(result(failure.build())));
+    var notStarted =
+        failure.setExecutionId(9112L).setState(LocalTurnState.LOCAL_TURN_NOT_STARTED).build();
+    for (var evidence :
+        List.of(
+            LocalNoStartEvidence.LOCAL_NO_START_SEALED,
+            LocalNoStartEvidence.LOCAL_NO_START_DEFINITIVE_REJECTION)) {
+      var proof = notStarted.toBuilder().setNoStartEvidence(evidence).build();
+      assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(result(proof)));
+      assertThrows(
+          ControlProtocolException.class,
+          () ->
+              ControlProtocolCodec.encodeBinary(
+                  result(proof.toBuilder().setStreamEpoch("epoch").build())));
+    }
+    var preProcessFailure =
+        notStarted.toBuilder()
+            .setNoStartEvidence(LocalNoStartEvidence.LOCAL_NO_START_PRE_PROCESS_FAILURE)
+            .setStreamEpoch("epoch")
+            .setAckedCursor(1)
+            .setLastCursor(2)
+            .setTerminal(LocalTurnTerminal.newBuilder().setEventJson("{\"type\":\"ended\"}"))
+            .build();
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(result(preProcessFailure)));
+    for (var invalid :
+        List.of(
+            notStarted.toBuilder().clearRunId().clearExecutionId(),
+            notStarted.toBuilder().setNoStartEvidenceValue(99),
+            preProcessFailure.toBuilder().clearTerminal(),
+            preProcessFailure.toBuilder().setExit(LocalTurnExit.getDefaultInstance()),
+            preProcessFailure.toBuilder().setState(LocalTurnState.LOCAL_TURN_RUNNING))) {
+      assertThrows(
+          ControlProtocolException.class,
+          () -> ControlProtocolCodec.encodeBinary(result(invalid.build())));
+    }
+  }
+
+  @Test
+  void comparesCursorsAsUint64() {
+    var snapshot =
+        LocalTurnResult.newBuilder().setRunId(9111L).setRequestId("attach").setStreamEpoch("epoch");
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                result(
+                    snapshot
+                        .setAckedCursor(Long.MAX_VALUE)
+                        .setLastCursor(Long.MIN_VALUE)
+                        .build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                result(
+                    snapshot
+                        .setAckedCursor(Long.MIN_VALUE)
+                        .setLastCursor(Long.MAX_VALUE)
+                        .build())));
+  }
+
+  @Test
   void validatesStopJobByteLimit() {
     var builder =
         LocalTurnControl.newBuilder()

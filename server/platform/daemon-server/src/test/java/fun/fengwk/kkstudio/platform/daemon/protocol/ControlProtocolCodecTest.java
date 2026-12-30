@@ -123,7 +123,7 @@ class ControlProtocolCodecTest {
                     .build()));
   }
 
-  /** v4 冻结 OPEN 的 expected 条件与 IDE 快照修订/排序，失败回执只能在状态已改变时携带快照。 */
+  /** v4 冻结 OPEN 的 expected 条件与 IDE 快照修订/排序，失败回执可附只读快照。 */
   @Test
   void validatesIdeV4BindingAndSnapshotContract() {
     Envelope command =
@@ -231,6 +231,32 @@ class ControlProtocolCodecTest {
                             .setMessage("gone")
                             .setRevision(2)
                             .setBrowserSessionId(open.getBrowserSessionId()))
+                    .build()));
+  }
+
+  @Test
+  void validatesIdeFailureSnapshotWithoutRequiringViewState() {
+    Envelope envelope =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolFixtures.goldenUnchecked("ide-result.bin"));
+    IdeViewSummary view = envelope.getIdeResult().getViews(0);
+    IdeResult failure =
+        IdeResult.newBuilder().setOk(false).setCode("VIEW_GONE").setMessage("gone").build();
+    for (var valid : List.of(failure, failure.toBuilder().setRevision(0).build())) {
+      var reply = envelope.toBuilder().setIdeResult(valid).build();
+      assertEquals(
+          reply, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(reply)));
+    }
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                envelope.toBuilder()
+                    .setIdeResult(
+                        failure.toBuilder()
+                            .setRevision(view.getBindingEpoch())
+                            .addViews(view)
+                            .addViews(view))
                     .build()));
   }
 
