@@ -210,7 +210,7 @@ final class PersonalOperations {
                   .ready(id)
                   .orElseThrow(
                       () -> EnvironmentHostQueries.unavailable("Environment is not READY"));
-          return skills.sync(host, List.of(), true);
+          return skills.sync(host);
         });
   }
 

@@ -254,7 +254,7 @@ class PersonalOperationsTest {
     when(hosts.ready(stamp.environmentId())).thenReturn(Optional.of(stamp));
     call("environment.sync", "4");
     verify(environments).get(42L, stamp.environmentId());
-    verify(sync).sync(stamp, List.of(), true);
+    verify(sync).sync(stamp);
   }
 
   private void invalid(String name, String... args) {
