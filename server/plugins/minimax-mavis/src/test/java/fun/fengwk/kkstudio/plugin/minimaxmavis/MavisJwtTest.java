@@ -31,6 +31,13 @@ class MavisJwtTest {
     assertTrue(MavisJwt.numericExpiresAt(MavisTestTokens.withPayload("[1,2]")).isEmpty());
     // 超出 Instant 范围的 exp 与无法 base64url 解出的 payload 都退化为「没有本地时限」。
     assertTrue(MavisJwt.numericExpiresAt(MavisTestTokens.withPayload("{\"exp\":1e18}")).isEmpty());
+    // ±2^64 不能转为 long；不应抛出转换异常或回绕到 Unix 纪元。
+    for (String seconds : new String[] {"18446744073709551616", "-18446744073709551616"}) {
+      assertTrue(
+          MavisJwt.numericExpiresAt(MavisTestTokens.withPayload("{\"exp\":" + seconds + "}"))
+              .isEmpty(),
+          seconds);
+    }
     assertTrue(MavisJwt.numericExpiresAt("h.a.s").isEmpty());
     assertTrue(
         MavisJwt.numericExpiresAt(MavisTestTokens.withPayload("{\"exp\":\"soon\"}")).isEmpty());

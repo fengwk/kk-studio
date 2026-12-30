@@ -13,6 +13,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 
 import java.io.IOException;
@@ -44,6 +45,53 @@ class MavisGatewaySchemaContractTest {
     JsonNode gateway = loadGatewaySchema(capability.endpoint());
 
     compareObject("$", ours, gateway);
+  }
+
+  /** 本地枚举合并了多个模型的取值；模型专属限制通过说明传达，不要求本地执行条件校验。 */
+  @Test
+  void submitVideoDescribesH3Limits() throws IOException {
+    var schema = MavisToolDefinitions.load(MavisCapability.SUBMIT_VIDEO).inputSchema();
+    JsonNode properties = CODEC.encodeNode(schema).get("properties");
+    JsonNode gateway = loadGatewaySchema(MavisCapability.SUBMIT_VIDEO.endpoint());
+    JsonNode h3 =
+        gateway
+            .get("allOf")
+            .valueStream()
+            .filter(rule -> "MiniMax-H3".equals(rule.at("/if/properties/model/const").textValue()))
+            .findFirst()
+            .orElseThrow()
+            .at("/then/properties");
+    assertEquals(4, h3.at("/duration/minimum").intValue());
+    assertEquals(15, h3.at("/duration/maximum").intValue());
+    assertEquals(Set.of("768P", "2K"), gatewayEnumValues(h3.at("/resolution/enum")));
+    assertTrue(gatewayEnumValues(properties.at("/resolution/enum")).contains("480P"));
+    assertTrue(
+        properties
+            .at("/model/description")
+            .textValue()
+            .contains("MiniMax-H3: 4-15 seconds, 768P or 2K,"));
+    assertTrue(
+        properties
+            .at("/resolution/description")
+            .textValue()
+            .contains("MiniMax-H3 supports 768P and 2K;"));
+    assertTrue(
+        properties.at("/duration/description").textValue().contains("MiniMax-H3 accepts 4-15;"));
+    for (String field : Set.of("reference_images", "reference_videos", "reference_audios")) {
+      assertTrue(
+          properties
+              .get(field)
+              .get("description")
+              .textValue()
+              .contains("Reference sets are mutually exclusive with keyframe inputs."),
+          field);
+    }
+    String sample =
+        """
+        {"model":"MiniMax-H3","prompt":"sunset","ratio":"16:9","duration":%d,"resolution":"%s"}
+        """;
+    InputValidator.validate(sample.formatted(4, "768P"), schema);
+    InputValidator.validate(sample.formatted(15, "2K"), schema);
   }
 
   /** 契约资源逐项存在，防止某个目录端点悄悄缺少基准。 */

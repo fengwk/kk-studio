@@ -27,6 +27,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 
@@ -144,6 +145,9 @@ class MiniMaxMavisToolExecutionTest {
     assertEquals(capability.toolName(), exposedDefinition.name());
     assertEquals(definition.description(), exposedDefinition.description());
     assertEquals(definition.inputSchema(), exposedDefinition.inputSchema());
+    assertEquals(
+        capability == MavisCapability.REVERSE_IMAGE ? Set.of("image_url") : Set.of(),
+        exposedDefinition.fileParameters());
     assertFalse(result.error(), () -> "Tool failed for " + capability + ": " + result);
     assertFalse(result.contents().isEmpty());
     if (outputsMedia(capability)) {

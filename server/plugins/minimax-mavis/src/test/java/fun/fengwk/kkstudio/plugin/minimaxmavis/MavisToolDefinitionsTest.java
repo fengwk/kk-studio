@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -13,10 +14,11 @@ import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
@@ -95,23 +97,34 @@ class MavisToolDefinitionsTest {
 
   /** 资源目录与能力枚举一一对应：没有多余文件，也没有缺失文件。 */
   @Test
-  void resourceDirectoryMatchesCapabilitySet() throws IOException {
-    Path directory = resourceDirectory();
-    List<String> resources = new ArrayList<>();
-    try (var stream = Files.list(directory)) {
-      stream
-          .filter(Files::isRegularFile)
-          .map(file -> file.getFileName().toString())
-          .sorted()
-          .forEach(resources::add);
+  void resourceDirectoryMatchesCapabilitySet(@TempDir Path temp)
+      throws IOException, URISyntaxException {
+    var url = MavisToolDefinitionsTest.class.getClassLoader().getResource(RESOURCE_DIRECTORY);
+    if (url == null) {
+      throw new IllegalStateException("missing tool resource directory: " + RESOURCE_DIRECTORY);
     }
-
     List<String> expected =
         Arrays.stream(MavisCapability.values())
             .map(capability -> capability.id() + ".json")
             .sorted()
             .toList();
-    assertEquals(expected, resources);
+    assertEquals(expected, resourceNames(url));
+
+    Path spaced = Files.createDirectory(temp.resolve("tool resources"));
+    for (String name : expected) {
+      Files.createFile(spaced.resolve(name));
+    }
+    assertEquals(expected, resourceNames(spaced.toUri().toURL()));
+  }
+
+  private static List<String> resourceNames(URL url) throws IOException, URISyntaxException {
+    try (var stream = Files.list(Path.of(url.toURI()))) {
+      return stream
+          .filter(Files::isRegularFile)
+          .map(file -> file.getFileName().toString())
+          .sorted()
+          .toList();
+    }
   }
 
   /** 资源文件本身是严格 JSON，只声明 description 与 inputSchema。 */
@@ -172,13 +185,5 @@ class MavisToolDefinitionsTest {
                 "{\"description\":\"d\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},"
                     + "\"required\":[\"missing\"],\"additionalProperties\":false}}",
                 "ctx"));
-  }
-
-  private static Path resourceDirectory() throws IOException {
-    var url = MavisToolDefinitionsTest.class.getClassLoader().getResource(RESOURCE_DIRECTORY);
-    if (url == null) {
-      throw new IllegalStateException("missing tool resource directory: " + RESOURCE_DIRECTORY);
-    }
-    return Path.of(url.getPath());
   }
 }
