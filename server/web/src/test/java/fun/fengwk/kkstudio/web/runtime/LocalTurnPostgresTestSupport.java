@@ -20,7 +20,6 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
@@ -69,8 +68,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
@@ -109,7 +106,6 @@ import java.util.function.Consumer;
 @Import(LocalTurnPostgresTestSupport.FakeEnvironmentConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
-  @MockitoBean SkillRelay skillRelay;
   static final String RUNTIME_VERSION = "fixture-runtime-9.8.7";
   static final String NATIVE_SESSION_ID = "fixture-native-session";
   static final String LOCAL_TRUST_BOUNDARY = "Treat other Threads’ messages";
@@ -142,7 +138,6 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   @Autowired TempUploadReceiptService tempReceipts;
   @Autowired FakeEnvironmentLocalTurnClients localClients;
   @MockitoBean EnvironmentDaemonServer daemon;
-  @MockitoSpyBean LocalTurnPreparation localPreparation;
   @MockitoBean ExecutionTempPublisher tempPublisher;
 
   @DynamicPropertySource
@@ -198,29 +193,21 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     spaces.putMember(actor, space, member, Role.MEMBER);
     String cookie =
         StudioBrowserSession.COOKIE + "=" + accounts.login(user, "test-password").token();
-    for (String section : List.of("platform", "4-skills")) {
-      String url =
-          origin()
-              + "/api/harness/sessions/"
-              + session
-              + "/entries/"
-              + entry
-              + "/system/"
-              + section;
-      var owner =
-          http.send(
-              HttpRequest.newBuilder(URI.create(url))
-                  .header("Cookie", adminCookieHeader())
-                  .GET()
-                  .build(),
-              HttpResponse.BodyHandlers.ofString());
-      assertEquals(200, owner.statusCode(), owner.body());
-      var denied =
-          http.send(
-              HttpRequest.newBuilder(URI.create(url)).header("Cookie", cookie).GET().build(),
-              HttpResponse.BodyHandlers.ofString());
-      assertEquals(403, denied.statusCode(), denied.body());
-    }
+    String url =
+        origin() + "/api/harness/sessions/" + session + "/entries/" + entry + "/system/platform";
+    var owner =
+        http.send(
+            HttpRequest.newBuilder(URI.create(url))
+                .header("Cookie", adminCookieHeader())
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, owner.statusCode(), owner.body());
+    var denied =
+        http.send(
+            HttpRequest.newBuilder(URI.create(url)).header("Cookie", cookie).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(403, denied.statusCode(), denied.body());
     var snapshot =
         http.send(
             HttpRequest.newBuilder(URI.create(origin() + "/api/harness/threads/" + thread))
@@ -229,10 +216,9 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, snapshot.statusCode(), snapshot.body());
-    assertTrue(snapshot.body().contains("4-skills"));
+    assertFalse(snapshot.body().contains("4-skills"));
     assertTrue(snapshot.body().contains("platform"));
     assertTrue(snapshot.body().contains("\"bytes\":"));
-    assertFalse(snapshot.body().contains("changed skill description"));
     assertFalse(snapshot.body().contains(LOCAL_TRUST_BOUNDARY));
   }
 
@@ -262,7 +248,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
 
   static void assertPlatformPrompt(String prompt) {
     assertTrue(prompt.contains(LOCAL_TRUST_BOUNDARY), prompt);
-    assertTrue(prompt.contains("`kk-cli space show`: Locate your public thread"), prompt);
+    assertTrue(prompt.contains("kk-cli skill list"), prompt);
     assertTrue(prompt.contains(LOCAL_ENVIRONMENT), prompt);
   }
 
@@ -468,7 +454,6 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     request.setRuntime("claude");
     request.setNativeAgent("fixture-profile");
     request.setTools(List.of());
-    request.setSkillIds(List.of());
     request.setLaunchArgs(List.of());
     return agents.createAgent(owner, request).getId();
   }

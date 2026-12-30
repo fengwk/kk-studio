@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -18,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
-import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
@@ -86,33 +83,6 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       awaitConfirmedExit(changed);
       assertEquals("", localClients.plans.get(changed).getNativeSessionId());
       assertBaseline(created.threadId(), 2);
-      // Host skill metadata can change without changing the Agent version.
-      doReturn(
-              List.of(
-                  new HostAgentContext.Skill(
-                      "fixture-skill", "first skill description", "/skills/fixture/SKILL.md")))
-          .when(localPreparation)
-          .skills(any(), anyString(), any(), eq(false));
-      Long skilled = submitIdle(created.threadId(), agent, "host skill added");
-      awaitConfirmedExit(skilled);
-      assertEquals("", localClients.plans.get(skilled).getNativeSessionId());
-      assertTrue(
-          localClients
-              .plans
-              .get(skilled)
-              .getAppendSystemPrompt()
-              .contains("first skill description"));
-      assertBaseline(created.threadId(), 3);
-      doReturn(
-              List.of(
-                  new HostAgentContext.Skill(
-                      "fixture-skill", "changed skill description", "/skills/fixture/SKILL.md")))
-          .when(localPreparation)
-          .skills(any(), anyString(), any(), eq(false));
-      Long skillChanged = submitIdle(created.threadId(), agent, "host skill changed");
-      awaitConfirmedExit(skillChanged);
-      assertEquals("", localClients.plans.get(skillChanged).getNativeSessionId());
-      assertBaseline(created.threadId(), 4);
       assertPrivateSections(actor, space, created.sessionId(), created.threadId());
     }
   }
@@ -162,14 +132,6 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
     when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
         .thenReturn(
             new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
-    doReturn(
-            List.of(
-                new HostAgentContext.Skill(
-                    "local-private-skill",
-                    "private local skill description",
-                    "/skills/private/SKILL.md")))
-        .when(localPreparation)
-        .skills(any(), anyString(), any(), eq(false));
     var cloudRequest = new AgentCreateDTO();
     cloudRequest.setName("cloud-switch");
     cloudRequest.setDriver("builtin");
@@ -205,13 +167,9 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       }
       for (String context : gateway.systemInstructions()) {
         assertFalse(context.contains(LOCAL_TRUST_BOUNDARY));
-        assertFalse(context.contains("private local skill description"));
-        assertFalse(context.contains("/skills/private/SKILL.md"));
       }
       for (String context : gateway.contexts()) {
         assertFalse(context.contains(LOCAL_TRUST_BOUNDARY));
-        assertFalse(context.contains("private local skill description"));
-        assertFalse(context.contains("/skills/private/SKILL.md"));
       }
       Long returned = submitIdle(created.threadId(), agent, "local after switch");
       awaitConfirmedExit(returned);

@@ -111,7 +111,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     var current = settings.get();
     var update = new SystemSettingsUpdateDTO();

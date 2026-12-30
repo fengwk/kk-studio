@@ -1698,7 +1698,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","tools":[],"skillIds":[],"useProjectSkills":false,"allowDelegation":false,"subagentIds":[],"launchArgs":[]}
+        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","tools":[],"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(environment),
                 null,
@@ -1849,7 +1849,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return request(
         "/api/platform/agents",
         """
-        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":["task"],"skillIds":[],"useProjectSkills":false,"allowDelegation":false,"subagentIds":["%s"],"launchArgs":[]}
+        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":["task"],"subagentIds":["%s"],"launchArgs":[]}
         """
             .formatted(model, localAgent),
         null,

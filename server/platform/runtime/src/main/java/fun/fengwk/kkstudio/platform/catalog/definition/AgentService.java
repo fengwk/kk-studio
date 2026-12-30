@@ -24,8 +24,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
-import fun.fengwk.kkstudio.platform.catalog.skill.AgentSkillNames;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -98,8 +96,7 @@ public class AgentService {
     if (dto == null) {
       throw DomainException.validation(RESOURCE, "Agent body is required");
     }
-    AgentConfig config = configValidator.from(owner, dto, hasSkills(dto.getSkillIds()));
-    List<Long> skillIds = skillIds(dto.getSkillIds());
+    AgentConfig config = configValidator.from(owner, dto);
     List<Long> subagentIds = subagentIds(dto.getSubagentIds());
     Long modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
     if (!references.lockAndValidateReferences(owner, modelId, subagentIds)) {
@@ -113,14 +110,11 @@ public class AgentService {
             dto.getName(),
             dto.getDescription(),
             config,
-            skillIds,
+            dto.getCliPermissions(),
             subagentIds,
-            dto.isUseProjectSkills(),
-            dto.isAllowDelegation(),
             null,
             null);
     validateEnvironmentBinding(owner, null, agent);
-    references.lockSkills(owner, agent.skillIds());
     try {
       repository.create(agent);
     } catch (DuplicateKeyException ex) {
@@ -136,8 +130,7 @@ public class AgentService {
     }
     Agent current = references.requireAgent(owner, agentId);
     ensureVersion(current, dto.getExpectedVersion());
-    AgentConfig config = configValidator.from(owner, dto, hasSkills(dto.getSkillIds()));
-    List<Long> skillIds = skillIds(dto.getSkillIds());
+    AgentConfig config = configValidator.from(owner, dto);
     List<Long> subagentIds = subagentIds(dto.getSubagentIds());
     Long modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
     if (!references.lockMutationReferences(owner, current.id(), modelId, subagentIds)) {
@@ -158,14 +151,11 @@ public class AgentService {
             locked.name(),
             dto.getDescription(),
             config,
-            skillIds,
+            dto.getCliPermissions(),
             subagentIds,
-            dto.isUseProjectSkills(),
-            dto.isAllowDelegation(),
             locked.createdAt(),
             locked);
     validateEnvironmentBinding(owner, locked, updated);
-    references.lockSkills(owner, updated.skillIds());
     List<Long> addedSubagentIds =
         updated.subagentIds().stream().filter(id -> !locked.subagentIds().contains(id)).toList();
     try {
@@ -180,10 +170,6 @@ public class AgentService {
       events.publishEvent(
           new PlatformAccessRevokedEvent.AgentDelegationRemoved(
               owner, locked.id(), removedSubagentIds));
-    }
-    Set<Long> updatedSkills = Set.copyOf(updated.skillIds());
-    if (locked.skillIds().stream().anyMatch(skill -> !updatedSkills.contains(skill))) {
-      events.publishEvent(new SkillLibraryChanged(owner, false));
     }
     return toDto(repository.getById(owner, updated.id()));
   }
@@ -398,21 +384,12 @@ public class AgentService {
         .toList();
   }
 
-  /**
-   * Statically validates a portable Agent, whose skills are names until the import resolves them.
-   */
-  public void validateImport(
-      String name, AgentEditablePropertiesDTO properties, List<String> skillNames) {
+  public void validateImport(String name, AgentEditablePropertiesDTO properties) {
     validateName(name);
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent properties are required");
     }
-    configValidator.fromImport(properties, skillNames != null && !skillNames.isEmpty());
-    try {
-      AgentSkillNames.validateAll(skillNames);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage(), error);
-    }
+    configValidator.fromImport(properties);
     subagentIds(properties.getSubagentIds());
   }
 
@@ -454,9 +431,7 @@ public class AgentService {
             environmentRegistry.findReadyRoute(EnvironmentId.of(environment.getId())).isPresent());
       }
     }
-    dto.setSkillIds(agent.skillIds());
-    dto.setUseProjectSkills(agent.useProjectSkills());
-    dto.setAllowDelegation(agent.allowDelegation());
+    dto.setCliPermissions(agent.cliPermissions());
     dto.setSubagentIds(agent.subagentIds());
     if (!agent.deleted()) {
       dto.setSharedSpaceCount(
@@ -474,10 +449,8 @@ public class AgentService {
       String name,
       String description,
       AgentConfig config,
-      List<Long> skillIds,
+      List<String> cliPermissions,
       List<Long> subagents,
-      boolean useProjectSkills,
-      boolean allowDelegation,
       Instant createdAt,
       Agent old) {
     name = validateName(name);
@@ -494,9 +467,7 @@ public class AgentService {
         .name(name)
         .description(trim(description))
         .config(config)
-        .skillIds(skillIds)
-        .useProjectSkills(useProjectSkills)
-        .allowDelegation(allowDelegation)
+        .cliPermissions(cliPermissions)
         .subagentIds(subagents)
         .version(old == null ? 0L : old.version())
         .createdAt(createdAt)
@@ -590,31 +561,6 @@ public class AgentService {
     if (environments.findOwned(owner, environmentId, false) == null) {
       throw DomainException.validation(RESOURCE, "environmentId is unavailable");
     }
-  }
-
-  private static boolean hasSkills(List<Long> skillIds) {
-    return skillIds != null && !skillIds.isEmpty();
-  }
-
-  /** The selection order is significant and kept as submitted. */
-  private static List<Long> skillIds(List<Long> values) {
-    if (values == null) {
-      return List.of();
-    }
-    if (values.size() > AgentSkillNames.MAX_NAMES) {
-      throw DomainException.validation(
-          RESOURCE, "skillIds must contain at most " + AgentSkillNames.MAX_NAMES + " items");
-    }
-    Set<Long> unique = new HashSet<>();
-    for (Long value : values) {
-      if (value == null || value <= 0) {
-        throw DomainException.validation(RESOURCE, "skillIds must contain positive IDs");
-      }
-      if (!unique.add(value)) {
-        throw DomainException.validation(RESOURCE, "skillIds must not contain duplicates");
-      }
-    }
-    return List.copyOf(values);
   }
 
   private static String validateName(String name) {

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
@@ -33,13 +34,11 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
-import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.time.Instant;
 import java.util.List;
@@ -55,7 +54,6 @@ class TurnPreparationTest {
   private static final Long SESSION = 13421772L;
   private static final Long THREAD = 14540253L;
   private static final Long ENVIRONMENT = 15658734L;
-  private static final Long SKILL = 10066329L;
 
   @AfterEach
   void clearTransactionFlag() {
@@ -67,15 +65,14 @@ class TurnPreparationTest {
     TurnPreparation.requireBoundEnvironment(
         localAgent(), new Placement(ENVIRONMENT, Long.valueOf(998L), "/work"));
 
-    AgentRuntime builtin =
-        runtime(nextTestId(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
+    AgentRuntime builtin = runtime(nextTestId(), BuiltinExecution.DRIVER, null, null, null, null);
     TurnPreparation.requireBoundEnvironment(builtin, null);
   }
 
   @Test
   void requireBoundEnvironmentRejectsMissingAndWrongLocalBinding() {
     AgentRuntime missingBinding =
-        runtime(nextTestId(), LocalAgentDriver.ID, null, "node", null, null, List.of());
+        runtime(nextTestId(), LocalAgentDriver.ID, null, "node", null, null);
     DomainException missing =
         assertThrows(
             DomainException.class,
@@ -85,14 +82,7 @@ class TurnPreparationTest {
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", missing.reason());
 
     AgentRuntime wrongBinding =
-        runtime(
-            nextTestId(),
-            LocalAgentDriver.ID,
-            Long.valueOf(16777215L),
-            "node",
-            null,
-            null,
-            List.of());
+        runtime(nextTestId(), LocalAgentDriver.ID, Long.valueOf(16777215L), "node", null, null);
     DomainException wrong =
         assertThrows(
             DomainException.class,
@@ -103,7 +93,7 @@ class TurnPreparationTest {
   }
 
   @Test
-  void freezesLocalSkillsPromptAndReusesItForCompactionWithoutReadingSkillsAgain() {
+  void localTurnsUseOnlyCliGuidanceAndLeaveSkillsToTheRuntime() {
     var environments = mock(EnvironmentRepository.class);
     var connections = mock(EnvironmentRegistry.class);
     Environment environment = new Environment();
@@ -152,14 +142,9 @@ class TurnPreparationTest {
         new HostStamp(environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
     when(hostQueries.ready(environmentId)).thenReturn(Optional.of(stamp));
     var local = new LocalTurnPreparation(hostQueries);
-    var skills = mock(SkillRelay.class);
     when(hostQueries.runtime(stamp, "node"))
         .thenReturn(new RuntimeProbe.Available("22.1.0", true, true, true, true, "turn"));
-    var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
-    when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
-        .thenReturn(new HostAgentContext(List.of(skill), List.of()));
-    var preparation =
-        new TurnPreparation(spaces(), environments, connections, hostQueries, skills, local);
+    var preparation = new TurnPreparation(spaces(), environments, connections, hostQueries, local);
 
     TurnPreparation.Selection selection;
     TransactionSynchronizationManager.setActualTransactionActive(true);
@@ -175,25 +160,8 @@ class TurnPreparationTest {
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
     }
-    var unsupportedSelection =
-        new TurnPreparation.Selection(
-            TurnPreparation.Purpose.MESSAGE,
-            selection.actorId(),
-            selection.target(),
-            selection.spaceId(),
-            selection.placement(),
-            localAgent("codebuddy"),
-            selection.spaceTitle(),
-            selection.environment());
-    DomainException unsupported =
-        assertThrows(DomainException.class, () -> preparation.prepare(unsupportedSelection));
-    assertEquals("LOCAL_SKILLS_UNSUPPORTED", unsupported.reason());
-
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
     assertEquals(stamp, prepared.hostStamp());
-    verify(skills).sync(stamp, List.of(SKILL), false);
-    verify(hostQueries, times(1))
-        .agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true);
     String frozen;
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {
@@ -221,9 +189,9 @@ class TurnPreparationTest {
     assertTrue(localNode.required("runtimeCapabilities").required("approvals").asBoolean());
     String reminder = localNode.required("platformPrompt").asString();
     assertTrue(reminder.contains("<job_result>"), reminder);
-    assertTrue(reminder.contains("kk-cli mcp list"));
-    assertTrue(reminder.contains("kk-cli mcp call SERVER --tool TOOL"));
-    assertTrue(reminder.contains("kk-cli space show"));
+    assertTrue(reminder.contains("kk-cli skill list"));
+    assertTrue(reminder.contains("$KK_CLI_SKILL"));
+    assertTrue(reminder.contains("kk-cli --help"));
     assertTrue(
         reminder.endsWith(
             "<environment os=\"linux\" arch=\"x86_64\" cwd=\"/work/&amp;&lt;project&gt;\"/>"));
@@ -240,11 +208,7 @@ class TurnPreparationTest {
             "host_rules")) {
       assertTrue(!reminder.contains(absent), reminder);
     }
-    String appendPrompt = localNode.required("skillsPrompt").asString();
-    assertTrue(
-        appendPrompt.contains(
-            "<skill name=\"review\" location=\"/skills/review/SKILL.md\">Review changes</skill>"),
-        appendPrompt);
+    assertTrue(!localNode.has("skillsPrompt"));
 
     var compactionSelection =
         new TurnPreparation.Selection(
@@ -257,29 +221,11 @@ class TurnPreparationTest {
             selection.spaceTitle(),
             selection.environment());
     TurnPreparation.Prepared compactionPrepared = preparation.prepare(compactionSelection);
-    assertEquals(appendPrompt, compactionPrepared.localSkillsPrompt());
-    verify(hostQueries, times(2))
-        .agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true);
-
-    var nulSkill =
-        new HostAgentContext.Skill("review", "Review\u0000changes", "/skills/review/SKILL.md");
-    when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
-        .thenReturn(new HostAgentContext(List.of(nulSkill), List.of()));
-    TurnPreparation.Prepared replaced = preparation.prepare(selection);
-    String replacedFrozen;
-    TransactionSynchronizationManager.setActualTransactionActive(true);
-    try {
-      replacedFrozen = preparation.freeze(replaced, selection);
-    } finally {
-      TransactionSynchronizationManager.setActualTransactionActive(false);
-    }
-    var replacedLocal = HarnessJson.STRICT_DECIMAL.readTree(replacedFrozen).required("local");
-    assertEquals(
-        SkillsPrompt.render(
-            List.of(
-                new HostAgentContext.Skill(
-                    "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),
-        replacedLocal.required("skillsPrompt").asString());
+    assertEquals(stamp, compactionPrepared.hostStamp());
+    verify(hostQueries, times(2)).runtime(stamp, "node");
+    verify(hostQueries, times(2)).ready(environmentId);
+    verify(hostQueries).requireCurrent(stamp);
+    verifyNoMoreInteractions(hostQueries);
   }
 
   private static SpaceRelations spaces() {
@@ -293,14 +239,7 @@ class TurnPreparationTest {
   }
 
   private static AgentRuntime localAgent(String runtime) {
-    return runtime(
-        nextTestId(),
-        LocalAgentDriver.ID,
-        ENVIRONMENT,
-        runtime,
-        "fixture-model",
-        null,
-        List.of(SKILL));
+    return runtime(nextTestId(), LocalAgentDriver.ID, ENVIRONMENT, runtime, "fixture-model", null);
   }
 
   private static AgentRuntime runtime(
@@ -309,8 +248,7 @@ class TurnPreparationTest {
       Long environmentId,
       String runtime,
       String model,
-      String effort,
-      List<Long> skillIds) {
+      String effort) {
     Agent agent =
         Agent.builder()
             .id(agentId)
@@ -320,8 +258,6 @@ class TurnPreparationTest {
                 driver.equals(LocalAgentDriver.ID)
                     ? new AgentConfig.Local(environmentId, runtime, model, effort, null, List.of())
                     : new AgentConfig.Builtin(null, null, null, List.of()))
-            .skillIds(skillIds)
-            .useProjectSkills(true)
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);

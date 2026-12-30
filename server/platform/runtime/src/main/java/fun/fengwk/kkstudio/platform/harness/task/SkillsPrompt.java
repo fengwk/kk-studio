@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Projects host-discovered skills into stable prompt sections for Builtin and Local turns. */
+/** Projects host-discovered skills into stable prompt sections for Builtin turns. */
 final class SkillsPrompt {
   private static final String TEMPLATE = "fun/fengwk/kkstudio/harness/prompts/system/4-skills.md";
 

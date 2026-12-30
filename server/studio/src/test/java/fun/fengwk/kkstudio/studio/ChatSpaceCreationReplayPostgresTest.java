@@ -643,7 +643,7 @@ class ChatSpaceCreationReplayPostgresTest {
     doAnswer(
             call -> {
               assertOutsideTransaction();
-              jdbc.sql("update agent set allow_delegation = false where id = :agent")
+              jdbc.sql("update agent set cli_permissions = '{READ}' where id = :agent")
                   .param("agent", agent)
                   .update();
               return checkout(call.getArgument(0), COMMIT);
@@ -665,7 +665,7 @@ class ChatSpaceCreationReplayPostgresTest {
   }
 
   private Execution activeExecution() {
-    jdbc.sql("update agent set allow_delegation = true where id = :agent")
+    jdbc.sql("update agent set cli_permissions = '{READ,COLLABORATE}' where id = :agent")
         .param("agent", agent)
         .update();
     var created =

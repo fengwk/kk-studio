@@ -145,25 +145,17 @@ class LocalNativeBindingTest {
   }
 
   @Test
-  void bindingFingerprintAllowsReuseForSameSkillsPrompt() {
-    Binding previous = binding("append prompt", "reminder");
-    Binding next = binding("append prompt", "reminder");
+  void bindingFingerprintAllowsReuseForSamePlatformPrompt() {
+    Binding previous = binding("reminder");
+    Binding next = binding("reminder");
 
     assertTrue(LocalAgentDriver.matches(previous, next));
   }
 
   @Test
-  void bindingFingerprintPreventsReuseWhenSkillsPromptChanges() {
-    Binding previous = binding("append prompt", "reminder");
-    Binding next = binding("changed append prompt", "reminder");
-
-    assertFalse(LocalAgentDriver.matches(previous, next));
-  }
-
-  @Test
   void platformChangePreventsNativeSessionReuse() {
-    Binding previous = binding("append prompt", "reminder");
-    Binding next = binding("append prompt", "changed reminder");
+    Binding previous = binding("reminder");
+    Binding next = binding("changed reminder");
 
     assertFalse(LocalAgentDriver.matches(previous, next));
   }
@@ -205,7 +197,7 @@ class LocalNativeBindingTest {
             new TurnIdentity.Placement(id(8), id(998), "/work"),
             List.of());
     for (String runtime : LocalRuntimeIds.ALL) {
-      String preparation = preparation(id(8), runtime, "", List.of(), "platform text", "");
+      String preparation = preparation(id(8), runtime, "", List.of(), "platform text");
       LocalAgentDriver driver = driver();
       TurnResolution.Accepted accepted =
           assertInstanceOf(
@@ -226,7 +218,7 @@ class LocalNativeBindingTest {
                       session,
                       threadFor(id(1), session),
                       path(settings, id(3), id(7), identity),
-                      preparation(id(8), runtime, "", List.of("--flag"), "platform text", "")));
+                      preparation(id(8), runtime, "", List.of("--flag"), "platform text")));
       assertEquals("Unsupported Local Agent runtime or options", rejected.error().message());
     }
     TurnResolution.Rejected nativeAgent =
@@ -237,7 +229,7 @@ class LocalNativeBindingTest {
                     session,
                     threadFor(id(1), session),
                     path(settings, id(3), id(7), identity),
-                    preparation(id(8), "codex", "claude", List.of(), "platform text", "")));
+                    preparation(id(8), "codex", "claude", List.of(), "platform text")));
     assertEquals("Unsupported Local Agent runtime or options", nativeAgent.error().message());
   }
 
@@ -247,8 +239,7 @@ class LocalNativeBindingTest {
       String runtime,
       String nativeAgent,
       List<String> launchArgs,
-      String platformPrompt,
-      String skillsPrompt) {
+      String platformPrompt) {
     ObjectNode root = HarnessJson.STRICT_DECIMAL.createObjectNode();
     ObjectNode local = root.putObject("local");
     local.put("environmentId", environment.toString());
@@ -269,7 +260,6 @@ class LocalNativeBindingTest {
     capabilities.put("nativeAgent", false);
     capabilities.put("steer", "supported");
     local.put("platformPrompt", platformPrompt);
-    local.put("skillsPrompt", skillsPrompt);
     return root.toString();
   }
 
@@ -331,7 +321,7 @@ class LocalNativeBindingTest {
             agent,
             new TurnIdentity.Placement(id(8), id(998), "/work"),
             List.of());
-    String preparation = preparation(id(8), "claude", null, List.of(), "platform text", "");
+    String preparation = preparation(id(8), "claude", null, List.of(), "platform text");
     String configHash = LocalAgentDriver.configHash(preparation, settings.execution());
     Binding previous =
         new Binding(
@@ -429,7 +419,7 @@ class LocalNativeBindingTest {
     };
   }
 
-  private static Binding binding(String appendPrompt, String reminder) {
+  private static Binding binding(String reminder) {
     Long threadId = id(1);
     Long head = id(3);
     var agent = new TurnIdentity.AgentRef(id(5), id(6), "local");
@@ -441,7 +431,7 @@ class LocalNativeBindingTest {
             agent,
             new TurnIdentity.Placement(id(8), id(998), "/work"),
             List.of());
-    String preparation = preparation(id(8), "claude", null, List.of(), reminder, appendPrompt);
+    String preparation = preparation(id(8), "claude", null, List.of(), reminder);
     return new Binding(
         threadId,
         id(2),
@@ -545,6 +535,6 @@ class LocalNativeBindingTest {
   }
 
   private static String localPreparation(String runtime) {
-    return preparation(id(8), runtime, null, List.of(), "platform", "");
+    return preparation(id(8), runtime, null, List.of(), "platform");
   }
 }

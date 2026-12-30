@@ -90,9 +90,7 @@ class ConfigSyncServiceTest {
         List.of(provider("p")),
         List.of(model("p", "m")),
         List.of(
-            agent("a", "m", List.of(), List.of()).toBuilder()
-                .skillNames(List.of("not-installed-skill"))
-                .build()),
+            agent("a", "m", List.of(), List.of()).toBuilder().cliPermissions(List.of()).build()),
         List.of());
   }
 
@@ -266,7 +264,7 @@ class ConfigSyncServiceTest {
   }
 
   @Test
-  void exportPreservesPortableSkillNamesAndCheckReportsTheExistingAgentConflict() {
+  void exportPreservesEmptyPermissionsAndCheckReportsTheExistingAgentConflict() {
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     ConfigSyncRef agentRef = new ConfigSyncRef(ConfigSyncKind.AGENTS, "a");
     ConfigSyncExportRequestDTO export = new ConfigSyncExportRequestDTO();
@@ -274,7 +272,7 @@ class ConfigSyncServiceTest {
 
     String exported = service.export(ConfigSyncFixtures.OWNER_USER_ID, export).getYaml();
     ConfigSyncParser.ParsedDocument document = parser.parse(exported);
-    assertEquals(List.of("not-installed-skill"), document.agents().getFirst().skillNames());
+    assertEquals(List.of(), document.agents().getFirst().properties().getCliPermissions());
 
     ConfigSyncImportCheckRequestDTO check = new ConfigSyncImportCheckRequestDTO();
     check.setYaml(exported);
@@ -435,8 +433,6 @@ class ConfigSyncServiceTest {
         variant,
         "tools",
         List.of(),
-        "skills",
-        List.of(),
         "subagents",
         List.of());
   }
@@ -502,8 +498,6 @@ class ConfigSyncServiceTest {
                     "defaultModelName",
                     "m",
                     "tools",
-                    List.of(),
-                    "skills",
                     List.of(),
                     "subagents",
                     List.of("coder"))));

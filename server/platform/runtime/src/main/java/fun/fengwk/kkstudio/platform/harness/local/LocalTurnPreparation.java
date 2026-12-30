@@ -6,9 +6,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
-import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-
-import java.util.List;
 
 /** Proves installed runtime capability, not the existence of any native session history. */
 @Component
@@ -26,16 +23,5 @@ public final class LocalTurnPreparation {
           "LOCAL_RUNTIME_UNSUPPORTED",
           "Local runtime is not installed or supported on the selected Environment");
     };
-  }
-
-  /** Reads only selected and project skill metadata; native runtimes manage their own rules. */
-  public List<HostAgentContext.Skill> skills(
-      HostStamp stamp, String cwd, List<Long> skillIds, boolean useProjectSkills) {
-    if (skillIds.isEmpty() && !useProjectSkills) {
-      return List.of();
-    }
-    var context = queries.agentContext(stamp, cwd, skillIds, List.of(), true, useProjectSkills);
-    // Local turns never receive host rules, even if a host returned them unexpectedly.
-    return context.skills();
   }
 }

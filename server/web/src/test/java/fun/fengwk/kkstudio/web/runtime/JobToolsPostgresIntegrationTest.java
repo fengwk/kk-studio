@@ -125,7 +125,7 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.ready(any()))
         .thenAnswer(call -> Optional.of(new HostStamp(call.getArgument(0), new UUID(0, 1))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     Long environment = nextId();
     jdbc.update(

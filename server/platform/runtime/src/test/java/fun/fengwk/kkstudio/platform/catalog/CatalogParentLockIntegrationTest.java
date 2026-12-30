@@ -492,7 +492,6 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     create.setDefaultModelId(modelRepository.getByName(ownerId, model).id());
     create.setVariant("default");
     create.setTools(List.of());
-    create.setSkillIds(List.of());
     create.setSubagentIds(List.of());
     return create;
   }
@@ -505,7 +504,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     update.setDefaultModelId(current.getDefaultModelId());
     update.setVariant(current.getVariant());
     update.setTools(current.getTools());
-    update.setSkillIds(current.getSkillIds());
+    update.setCliPermissions(current.getCliPermissions());
     update.setSubagentIds(
         subagentNames.stream()
             .map(

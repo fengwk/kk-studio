@@ -200,7 +200,9 @@ final class RealManagedWorkspaceScenario {
   }
 
   void fork(Path temp) throws Exception {
-    assertEquals(1, jdbc.update("update agent set allow_delegation = true where id = ?", agent));
+    assertEquals(
+        1,
+        jdbc.update("update agent set cli_permissions = '{READ,COLLABORATE}' where id = ?", agent));
     try (var cli = open(temp)) {
       var source = createManaged(cli, space);
       Long cut = appendClosedTurn(source, "visible before the fork cut");

@@ -1,11 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
-import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -15,9 +13,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
-import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 
-import java.util.List;
 import java.util.UUID;
 
 class LocalTurnPreparationTest {
@@ -37,25 +33,6 @@ class LocalTurnPreparationTest {
 
     assertEquals(available, result);
     verify(queries).runtime(STAMP, "node");
-  }
-
-  @Test
-  void readsSelectedSkillsAndSkipsTheHostOnlyWhenNothingIsRequested() {
-    EnvironmentHostQueries queries = mock(EnvironmentHostQueries.class);
-    var preparation = new LocalTurnPreparation(queries);
-    assertEquals(List.of(), preparation.skills(STAMP, "/work", List.of(), false));
-    verifyNoInteractions(queries);
-
-    Long skillId = nextTestId();
-    var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
-    when(queries.agentContext(STAMP, "/work", List.of(skillId), List.of(), true, false))
-        .thenReturn(new HostAgentContext(List.of(skill), List.of()));
-    assertEquals(List.of(skill), preparation.skills(STAMP, "/work", List.of(skillId), false));
-
-    var project = new HostAgentContext.Skill("deploy", "Deploy", "/work/.agents/skills/d/SKILL.md");
-    when(queries.agentContext(STAMP, "/work", List.of(), List.of(), true, true))
-        .thenReturn(new HostAgentContext(List.of(project), List.of()));
-    assertEquals(List.of(project), preparation.skills(STAMP, "/work", List.of(), true));
   }
 
   @Test

@@ -96,7 +96,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     when(hostQueries.ready(any()))
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filter).build();
     var admin =

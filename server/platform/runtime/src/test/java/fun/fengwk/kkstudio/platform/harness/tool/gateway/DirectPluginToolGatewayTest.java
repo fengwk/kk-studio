@@ -158,7 +158,7 @@ class DirectPluginToolGatewayTest {
       var local = new AgentCreateDTO();
       local.setDriver("local");
       local.setTools(List.of(TOOL));
-      assertThrows(DomainException.class, () -> fixture.validator.from(ACTOR, local, false));
+      assertThrows(DomainException.class, () -> fixture.validator.from(ACTOR, local));
 
       var binding = fixture.freeze(ACTOR, TOOL);
       assertEquals(direct.definition().inputSchema(), binding.descriptor().inputSchema());
@@ -531,7 +531,7 @@ class DirectPluginToolGatewayTest {
       dto.setDriver("builtin");
       dto.setDefaultModelId(206L);
       dto.setTools(tools);
-      return (AgentConfig.Builtin) validator.from(actor, dto, false);
+      return (AgentConfig.Builtin) validator.from(actor, dto);
     }
 
     ToolBinding freeze(Long actor, String tool) {

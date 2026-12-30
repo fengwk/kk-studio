@@ -130,45 +130,6 @@ class ConfigSyncAgentPlanningTest {
     assertEquals("missing model: absent", reason(skipped, "child"));
   }
 
-  // Missing skills are listed one by one while the Agent and its dependents still import.
-  @Test
-  void keepsAgentAndAvailableSkillsWhenSomeSkillsAreMissing() {
-    List<ConfigSyncSkipped> skipped = new ArrayList<>();
-    List<ConfigSyncRef> imported = new ArrayList<>();
-    var plan =
-        new ConfigSyncAgentPlanning()
-            .plan(
-                List.of(
-                    agent("child", null, List.of(), List.of())
-                        .withSkillNames(List.of("gone", "b", "Lost", "a")),
-                    agent("parent", null, List.of(), List.of("child"))),
-                ConfigSyncFixtures.withSkillLibrary(
-                    ConfigSyncFixtures.snapshot(List.of(), List.of(), List.of(), List.of()),
-                    "a",
-                    "b",
-                    "lost"),
-                Set.of(),
-                Set.of(),
-                mock(HarnessCatalog.class),
-                NO_DIRECT_TOOLS,
-                skipped,
-                imported);
-
-    assertEquals(
-        List.of(
-            new ConfigSyncSkipped(ConfigSyncKind.AGENTS, "child", "missing skill: gone"),
-            new ConfigSyncSkipped(ConfigSyncKind.AGENTS, "child", "missing skill: Lost")),
-        skipped);
-    assertEquals(List.of("b", "a"), plan.getFirst().skillNames());
-    assertEquals(
-        List.of(
-            new ConfigSyncRef(ConfigSyncKind.AGENTS, "child"),
-            new ConfigSyncRef(ConfigSyncKind.AGENTS, "parent")),
-        imported);
-    assertEquals(
-        Set.of("child", "parent"), Set.copyOf(plan.stream().map(AgentSpec::name).toList()));
-  }
-
   private static AgentSpec agent(
       String name, BuiltinModelSpec selection, List<String> tools, List<String> subagents) {
     return agent(name, selection, tools, subagents, null);
@@ -183,7 +144,7 @@ class ConfigSyncAgentPlanningTest {
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
     properties.setDriver(environmentName == null ? "builtin" : "local");
     properties.setTools(tools);
-    return new AgentSpec(name, selection, properties, subagents, List.of(), environmentName);
+    return new AgentSpec(name, selection, properties, subagents, environmentName);
   }
 
   private static ToolContribution contribution(ToolVisibility visibility) {

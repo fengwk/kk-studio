@@ -293,7 +293,7 @@ class PostgresqlTaskCreationConcurrencyTest {
     when(preparation.select(
             TurnPreparation.Purpose.MESSAGE, owner, target, identity.spaceId(), null, child))
         .thenReturn(selection);
-    var prepared = new TurnPreparation.Prepared(selection, null, null, null, null, null);
+    var prepared = new TurnPreparation.Prepared(selection, null, null, null, null);
     when(preparation.prepare(selection))
         .thenAnswer(
             call -> {

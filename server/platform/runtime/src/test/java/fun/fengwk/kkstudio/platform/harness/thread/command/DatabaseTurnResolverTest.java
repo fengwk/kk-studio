@@ -997,7 +997,7 @@ class DatabaseTurnResolverTest {
       assertTrue(groupSpec.systemSections().containsKey("2-harness"));
       assertTrue(groupSpec.systemInstruction().contains("existing rules"));
       assertTrue(groupSpec.systemInstruction().contains("existing skills"));
-      assertTrue(groupSpec.systemInstruction().contains("kk-cli mcp list"));
+      assertTrue(groupSpec.systemInstruction().contains("kk-cli skill list"));
     }
   }
 

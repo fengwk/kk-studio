@@ -168,7 +168,6 @@ class ConfigSyncCatalogEntriesTest {
     builtin.put("driver", "builtin");
     builtin.put("defaultModelName", "m");
     builtin.put("tools", List.of("search"));
-    builtin.put("skills", List.of());
     builtin.put("subagents", List.of());
     var agent = entries.parseAgent(entry(builtin), new ArrayList<>(), new ArrayList<>());
     assertEquals("m", agent.builtinModel().modelName());

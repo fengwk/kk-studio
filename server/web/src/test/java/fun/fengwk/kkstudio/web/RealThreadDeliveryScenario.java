@@ -542,8 +542,8 @@ final class RealThreadDeliveryScenario {
     jdbc.update(
         """
         insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, variant,
-          tools, use_project_skills, allow_delegation)
-        values (?, ?, 'delivery-agent', 'builtin', ?, 'Fixture prompt.', 'default', '{}', false, true)
+          tools, cli_permissions)
+        values (?, ?, 'delivery-agent', 'builtin', ?, 'Fixture prompt.', 'default', '{}', '{READ,COLLABORATE}')
         """,
         catalog.agent(),
         actor,

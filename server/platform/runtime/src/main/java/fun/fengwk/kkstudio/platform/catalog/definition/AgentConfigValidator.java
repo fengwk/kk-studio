@@ -35,22 +35,20 @@ public final class AgentConfigValidator {
   }
 
   /** Parses the flat management contract once and rejects fields owned by the other driver. */
-  public AgentConfig from(Long owner, AgentEditablePropertiesDTO properties, boolean hasSkills) {
-    return from(Objects.requireNonNull(owner, "owner"), properties, hasSkills, false);
+  public AgentConfig from(Long owner, AgentEditablePropertiesDTO properties) {
+    return from(Objects.requireNonNull(owner, "owner"), properties, false);
   }
 
-  public AgentConfig fromImport(AgentEditablePropertiesDTO properties, boolean hasSkills) {
-    return from(null, properties, hasSkills, true);
+  public AgentConfig fromImport(AgentEditablePropertiesDTO properties) {
+    return from(null, properties, true);
   }
 
   private AgentConfig from(
-      @Nullable Long owner,
-      AgentEditablePropertiesDTO properties,
-      boolean hasSkills,
-      boolean importing) {
+      @Nullable Long owner, AgentEditablePropertiesDTO properties, boolean importing) {
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent body is required");
     }
+    Agent.permissions(properties.getCliPermissions());
     List<String> tools = strings("tools", properties.getTools());
     List<String> launchArgs = strings("launchArgs", properties.getLaunchArgs());
     boolean hasSubagents =
@@ -72,7 +70,7 @@ public final class AgentConfigValidator {
               trim(properties.getSystemPrompt()),
               trim(properties.getVariant()),
               tools);
-      validate(config, properties.isUseProjectSkills(), hasSkills, !importing, owner);
+      validate(config, !importing, owner);
       return config;
     }
     if ("local".equals(driver)) {
@@ -91,7 +89,7 @@ public final class AgentConfigValidator {
               trim(properties.getEffort()),
               trim(properties.getNativeAgent()),
               launchArgs);
-      validate(config, properties.isUseProjectSkills(), hasSkills, !importing, null);
+      validate(config, !importing, null);
       return config;
     }
     throw DomainException.validation(RESOURCE, "driver must be builtin or local");
@@ -102,15 +100,11 @@ public final class AgentConfigValidator {
       throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
     }
     // A shared Agent's Direct tool availability belongs to the execution actor, not the owner.
-    validate(agent.config(), agent.useProjectSkills(), !agent.skillIds().isEmpty(), true, null);
+    validate(agent.config(), true, null);
   }
 
   private void validate(
-      AgentConfig config,
-      boolean useProjectSkills,
-      boolean hasSkills,
-      boolean requireReferences,
-      @Nullable Long selectionOwner) {
+      AgentConfig config, boolean requireReferences, @Nullable Long selectionOwner) {
     if (config instanceof AgentConfig.Builtin builtin) {
       if (requireReferences && builtin.defaultModelId() == null) {
         throw DomainException.validation(RESOURCE, "defaultModelId is required for builtin Agents");
@@ -134,8 +128,7 @@ public final class AgentConfigValidator {
       if (local.environmentId() != null && local.environmentId() <= 0) {
         throw DomainException.validation(RESOURCE, "environmentId must be positive");
       }
-      validateLocalRuntime(
-          local.runtime(), local.nativeAgent(), local.launchArgs(), hasSkills || useProjectSkills);
+      validateLocalRuntime(local.runtime(), local.nativeAgent(), local.launchArgs());
       return;
     }
     throw DomainException.validation(RESOURCE, "driver must be builtin or local");
@@ -155,10 +148,7 @@ public final class AgentConfigValidator {
   }
 
   private static void validateLocalRuntime(
-      @Nullable String runtime,
-      @Nullable String nativeAgent,
-      List<String> launchArgs,
-      boolean usesSkills) {
+      @Nullable String runtime, @Nullable String nativeAgent, List<String> launchArgs) {
     if (runtime == null || !LocalRuntimeIds.ALL.contains(runtime)) {
       throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
     }
@@ -167,10 +157,6 @@ public final class AgentConfigValidator {
     }
     if (LocalRuntimeIds.NO_LAUNCH_ARGS.contains(runtime) && !launchArgs.isEmpty()) {
       throw DomainException.validation(RESOURCE, runtime + " runtime does not accept launchArgs");
-    }
-    if (usesSkills && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
-      throw DomainException.validation(
-          RESOURCE, runtime + " runtime does not support Agent skills");
     }
   }
 

@@ -177,7 +177,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
     CountDownLatch toolGate = new CountDownLatch(1);
     AtomicBoolean interruptedTool = new AtomicBoolean();
     AtomicBoolean gated = new AtomicBoolean();
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenAnswer(
             invocation -> {
               if (mode.equals("TOOL")

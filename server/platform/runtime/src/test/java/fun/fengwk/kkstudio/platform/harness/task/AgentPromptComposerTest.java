@@ -125,14 +125,7 @@ class AgentPromptComposerTest {
             new AgentPromptInput(
                 null, false, List.of("shell"), List.of(), INTERNAL, HostAgentContext.EMPTY));
     String harness = sections.get("2-harness");
-    for (String entrypoint :
-        List.of(
-            "kk-cli space show",
-            "kk-cli thread history",
-            "kk-cli resource download",
-            "kk-cli lsp list",
-            "kk-cli mcp list SERVER",
-            "kk-cli mcp call SERVER --tool TOOL")) {
+    for (String entrypoint : List.of("kk-cli --help", "kk-cli skill list", "$KK_CLI_SKILL")) {
       assertTrue(harness.contains(entrypoint), harness);
     }
     for (String unavailable :

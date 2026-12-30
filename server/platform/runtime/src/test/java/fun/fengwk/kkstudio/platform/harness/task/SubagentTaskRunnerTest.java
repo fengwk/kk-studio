@@ -154,8 +154,7 @@ class SubagentTaskRunnerTest {
     when(preparation.prepare(any()))
         .thenAnswer(
             invocation ->
-                new TurnPreparation.Prepared(
-                    invocation.getArgument(0), null, null, null, null, null));
+                new TurnPreparation.Prepared(invocation.getArgument(0), null, null, null, null));
   }
 
   @Test
@@ -358,7 +357,7 @@ class SubagentTaskRunnerTest {
   @Test
   void localSubagentUsesTheSameTaskContract() {
     AgentRuntime local = childRuntime(parentPlacement.environmentId());
-    String frozen = "{\"localSkillsPrompt\":\"review\"}";
+    String frozen = "{\"platformPrompt\":\"review\"}";
     stubSelection(local);
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), parentPlacement.environmentId()));

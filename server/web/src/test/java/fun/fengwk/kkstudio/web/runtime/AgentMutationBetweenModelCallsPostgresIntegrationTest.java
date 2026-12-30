@@ -153,7 +153,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000001"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
         .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
@@ -221,7 +221,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     update.setEnvironmentId(environmentId);
     update.setRuntime("pi");
     update.setTools(List.of());
-    update.setSkillIds(List.of());
     update.setSubagentIds(List.of());
     update.setLaunchArgs(List.of());
     agents.updateAgent(actorId, agentId, update);
@@ -342,7 +341,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     update.setDefaultModelId(smallModelId);
     update.setVariant("default");
     update.setTools(List.of("shell"));
-    update.setSkillIds(List.of());
     update.setSubagentIds(List.of());
     agents.updateAgent(actorId, agentId, update);
     mutationApplied.countDown();
@@ -407,7 +405,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     update.setVariant("default");
     update.setSystemPrompt("updated prompt");
     update.setTools(List.of("shell"));
-    update.setSkillIds(List.of());
     update.setSubagentIds(List.of());
     agents.updateAgent(actorId, agentId, update);
     allowRetry.countDown();
@@ -467,7 +464,6 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     dto.setVariant("default");
     dto.setSystemPrompt(systemPrompt);
     dto.setTools(tools);
-    dto.setSkillIds(List.of());
     dto.setSubagentIds(List.of());
     return agents.createAgent(actorId, dto).getId();
   }

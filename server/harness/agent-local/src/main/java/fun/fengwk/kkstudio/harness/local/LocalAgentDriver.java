@@ -64,7 +64,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 
 /** Freezes the accepted Catalog snapshot and installs one environment-affine Work per turn. */
@@ -344,7 +343,7 @@ public final class LocalAgentDriver implements AgentDriver {
             ? candidate.establishSession(previous.head(), previous.nativeSessionId())
             : candidate.clearSession();
     String nativeSessionId = reuse ? previous.nativeSessionId() : null;
-    boolean noSkills = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());
+    boolean prefixReminder = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());
     var plan =
         new LocalTurnPlan(
             settings.runtime(),
@@ -354,23 +353,18 @@ public final class LocalAgentDriver implements AgentDriver {
             settings.launchArgs(),
             placement.cwd(),
             nativeSessionId,
-            noSkills ? "<system-reminder>\n" + reminder + "\n</system-reminder>" : "",
-            noSkills ? "" : mergePrompt(reminder, prepared.skillsPrompt()),
+            prefixReminder ? "<system-reminder>\n" + reminder + "\n</system-reminder>" : "",
+            prefixReminder ? "" : reminder,
             inputs,
             false);
     if (inputAndContextSize(plan) > 256 * 1024) {
       return rejected("The frozen Local turn exceeds the Daemon request limit.");
     }
-    var sections = new TreeMap<String, String>();
-    sections.put("platform", reminder);
-    if (!prepared.skillsPrompt().isBlank()) {
-      sections.put("4-skills", prepared.skillsPrompt());
-    }
     return new Accepted(
         thread.sessionId(),
         placement.environmentId(),
         plan,
-        reuse ? null : new SystemPayload(sections, List.of(), List.of(), true),
+        reuse ? null : new SystemPayload(Map.of("platform", reminder), List.of(), List.of(), true),
         installed);
   }
 
@@ -416,7 +410,7 @@ public final class LocalAgentDriver implements AgentDriver {
     if (!evidence.compact()) {
       return rejected("Local compaction requires a supported, reusable native session.");
     }
-    boolean noSkills = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());
+    boolean prefixReminder = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());
     var plan =
         new LocalTurnPlan(
             settings.runtime(),
@@ -427,7 +421,7 @@ public final class LocalAgentDriver implements AgentDriver {
             identity.placement().cwd(),
             previous.nativeSessionId(),
             "",
-            noSkills ? "" : mergePrompt(reminder, prepared.skillsPrompt()),
+            prefixReminder ? "" : reminder,
             List.of(),
             true);
     if (inputAndContextSize(plan) > 256 * 1024) {
@@ -462,11 +456,6 @@ public final class LocalAgentDriver implements AgentDriver {
       throw new IllegalArgumentException("The Local Agent is bound to another Environment.");
     }
     Settings settings = applyOverride(prepared.settings(), override);
-    if (LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
-        && !prepared.skillsPrompt().isBlank()) {
-      throw new IllegalArgumentException(
-          "The selected Local runtime does not support platform skills.");
-    }
     String reminder = prepared.platformPrompt();
     if (reminder.isBlank()) {
       throw new IllegalArgumentException("The Local turn has no frozen system reminder.");
@@ -479,8 +468,7 @@ public final class LocalAgentDriver implements AgentDriver {
       String environmentId,
       String runtimeVersion,
       JsonNode capabilities,
-      String platformPrompt,
-      String skillsPrompt) {}
+      String platformPrompt) {}
 
   private static LocalPrepared parsePreparation(JsonNode local) {
     Settings settings = settings(local.get("settings"));
@@ -491,12 +479,10 @@ public final class LocalAgentDriver implements AgentDriver {
       throw new IllegalArgumentException("Local preparation runtimeCapabilities must be an object");
     }
     String platformPrompt = text(local, "platformPrompt");
-    String skillsPrompt = text(local, "skillsPrompt");
     if (environmentId.isBlank() || runtimeVersion.isBlank()) {
       throw new IllegalArgumentException("Local preparation is incomplete");
     }
-    return new LocalPrepared(
-        settings, environmentId, runtimeVersion, capabilities, platformPrompt, skillsPrompt);
+    return new LocalPrepared(settings, environmentId, runtimeVersion, capabilities, platformPrompt);
   }
 
   private static Settings applyOverride(Settings base, ExecutionSelection override) {
@@ -593,10 +579,6 @@ public final class LocalAgentDriver implements AgentDriver {
         configHash,
         head,
         nativeId);
-  }
-
-  private static String mergePrompt(String platform, String skills) {
-    return skills.isBlank() ? platform : platform + "\n\n" + skills;
   }
 
   private static TurnResolution.Rejected rejected(String message) {

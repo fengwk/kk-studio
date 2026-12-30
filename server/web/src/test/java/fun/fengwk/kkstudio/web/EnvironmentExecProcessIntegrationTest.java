@@ -1403,8 +1403,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               where a.id = ?
               returning id, owner_user_id
             )
-            insert into agent (id, owner_user_id, name, driver, default_model_id, variant, allow_delegation)
-            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', true from owned_model
+            insert into agent (id, owner_user_id, name, driver, default_model_id, variant, cli_permissions)
+            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', '{READ,COLLABORATE}' from owned_model
             """,
             nextId(),
             actor,

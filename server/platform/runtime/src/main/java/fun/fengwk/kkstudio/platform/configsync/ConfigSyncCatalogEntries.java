@@ -170,13 +170,16 @@ final class ConfigSyncCatalogEntries {
     String variant = entry.optString("variant");
     String systemPrompt = entry.optString("systemPrompt");
     List<String> tools = optStringList(entry, "tools");
-    List<String> skills = optStringList(entry, "skills");
     List<String> subagents = portableSubagents(entry);
     properties.setSystemPrompt(systemPrompt);
     properties.setVariant(variant);
     properties.setTools(tools);
-    properties.setUseProjectSkills(entry.optBoolean("useProjectSkills"));
-    properties.setAllowDelegation(entry.optBoolean("allowDelegation"));
+    if (entry.contains("cliPermissions")) {
+      if (entry.node("cliPermissions") == null) {
+        throw DomainException.validation(RESOURCE, entry.path() + ".cliPermissions must be a list");
+      }
+      properties.setCliPermissions(optStringList(entry, "cliPermissions"));
+    }
     properties.setRuntime(entry.contains("runtime") ? entry.reqString("runtime") : null);
     properties.setModel(entry.optString("model"));
     properties.setEffort(entry.optString("effort"));
@@ -211,8 +214,7 @@ final class ConfigSyncCatalogEntries {
     }
     declared.add(environmentName == null ? name : environmentName + "/" + name);
     final String resolvedEnvironmentName = environmentName;
-    validateEntry(
-        ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties, skills));
+    validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
     if (skipUnknown(
         entry,
         ConfigSyncKind.AGENTS,
@@ -220,8 +222,7 @@ final class ConfigSyncCatalogEntries {
         skipped)) {
       return null;
     }
-    return new AgentSpec(
-        name, modelSelection, properties, subagents, skills, resolvedEnvironmentName);
+    return new AgentSpec(name, modelSelection, properties, subagents, resolvedEnvironmentName);
   }
 
   private List<String> portableSubagents(ConfigSyncEntry entry) {

@@ -131,8 +131,8 @@ public class AgentAccessQuery {
   }
 
   /**
-   * Cross-session delegation switch for an enabled owner acting as themselves; never an internal
-   * subagent edge.
+   * Cross-session collaboration permission for an enabled owner acting as themselves; never an
+   * internal subagent edge.
    */
   public boolean allowsDelegation(Long actorId, Long agentId) {
     return jdbcClient
@@ -142,7 +142,7 @@ public class AgentAccessQuery {
               select 1 from agent a
               join user_account u on u.id = a.owner_user_id
               where a.id = :agentId and a.owner_user_id = :actorId
-                and u.disabled_at is null and a.deleted_at is null and a.allow_delegation
+                and u.disabled_at is null and a.deleted_at is null and 'COLLABORATE' = any(a.cli_permissions)
             )
             """)
         .param("agentId", Objects.requireNonNull(agentId, "agentId"))
