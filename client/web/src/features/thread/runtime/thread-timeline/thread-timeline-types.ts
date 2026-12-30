@@ -45,6 +45,8 @@ export interface UsageCost {
  * cost 是读取投影（null 表示未定价/不适用/未知），只累加已知部分，跨币种分别列出。
  */
 export interface TurnUsage {
+  /** 累加溢出与缺报均显示 null，但只有缺报允许后续样本补入。 */
+  overflow?: Partial<Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'reasoning' | 'providerTotal' | 'decode', true>>
   contextWindow?: number | null
   missingSteps?: number
   excludesJobs?: boolean

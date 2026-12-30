@@ -62,7 +62,7 @@ export function resolveJobViews(messages: readonly DialogueMessage[], jobs: read
       if (started && call) {
         const job = { ...started, source: 'KK' as const, kind: started.jobKind, childThreadId: started.threadId }
         dispatchByJob.set(jobIdentityKey(job), key)
-        byToolCall.set(key, blank(call, job))
+        byToolCall.set(key, { ...blank(call, job), deadlineAt: started.deadlineAt ?? null })
       }
     } else if (message.role === 'entry' && message.kind === 'notification') {
       const receipt = message.notification.job

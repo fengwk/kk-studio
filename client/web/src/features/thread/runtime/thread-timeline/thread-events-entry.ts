@@ -12,7 +12,7 @@ import type {
   ThreadEventRecord,
 } from '@/features/thread/runtime/thread-timeline/thread-events-types'
 import {
-  hasAssistantMetadata,
+  hasPreviewMetadata,
   prettyJson,
   scalarText,
   summarizeField,
@@ -162,7 +162,7 @@ export function projectEntryRecord(
         title: 'COMPACTION',
         summary: summarizeField(getString(payload.summaryText), translate('ai.runtime.event.emptyText')),
         // 只有真实模型输出（携带 canonical metadata）才可读取历史请求预览；纯摘要无请求可重建。
-        historicalPreviewEligible: hasAssistantMetadata(payload),
+        historicalPreviewEligible: hasPreviewMetadata(payload),
         details: withTime(base.details, entry.createdAt),
       }
     case 'COMPACTION_START': {
@@ -337,7 +337,7 @@ export function projectEntryRecord(
           ? projectToolCallRecord(base, payload)
           : projectMessageRecord(base, payload, 'ASSISTANT_MESSAGE')
         // 模型输出来源以 assistantMetadata 判定：普通输出与带 tool_call 的输出同样可读取历史预览。
-        return hasAssistantMetadata(payload)
+        return hasPreviewMetadata(payload)
           ? { ...record, historicalPreviewEligible: true }
           : record
       }

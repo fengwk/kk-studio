@@ -23,7 +23,7 @@ export function JobReceiptCard({ job, messageId }: { job: JobReceipt; messageId?
   if (messageId && views.anchoredReceipts.has(messageId)) {
     return <button type="button" className="thread-job-receipt-link" onClick={() => {
       const key = views.receiptTargets.get(messageId)
-      const element = key ? document.getElementById(jobAnchorId(key)) : null
+      const element = key ? document.getElementById(jobAnchorId(views.anchorScope, key)) : null
       element?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       element?.focus({ preventScroll: true })
     }}><Icon size={14} aria-hidden="true" />{agent} · {job.title} · {state}</button>

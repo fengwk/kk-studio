@@ -38,14 +38,10 @@ export function formatDisplayJson(value: unknown): string {
   }
 }
 
-/**
- * 一条 durable Entry 是否携带真实模型输出 metadata（assistantMetadata）。
- *
- * 它与后端历史预览的准入完全一致：只有真正发生过 provider 调用的 ASSISTANT / COMPACTION
- * 输出才带它，USER/TOOL 通知等没有可重建的请求前缀。
- */
-export function hasAssistantMetadata(payload: Record<string, unknown>): boolean {
-  return Object.keys(asRecord(payload.assistantMetadata)).length > 0
+/** Local 步骤也有 metadata，但没有可重建的 Builtin 请求。 */
+export function hasPreviewMetadata(payload: Record<string, unknown>): boolean {
+  const metadata = asRecord(payload.assistantMetadata)
+  return metadata.nativeStep == null && Object.keys(metadata).length > 0
 }
 
 /**

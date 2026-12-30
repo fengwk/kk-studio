@@ -445,6 +445,9 @@ describe('turn usage projection and formatting', () => {
       const merged = mergeTurnUsage(huge, extra)
       expect(merged.input).toBeNull() // 溢出变未知
       expect(merged.output).toBe(150) // 未溢出正常求和
+      for (const steps of [[huge, extra, extra], [extra, extra, huge]]) {
+        expect(steps.reduce(mergeTurnUsage)).toMatchObject({ input: null, output: 200 })
+      }
     })
 
     // 定向用例：合并后 known reasoning <= output 一致校验
@@ -471,6 +474,9 @@ describe('turn usage projection and formatting', () => {
       const mergedDurationOverflow = mergeTurnUsage(d1, d2)
       expect(mergedDurationOverflow.decodeTokens).toBeNull()
       expect(mergedDurationOverflow.decodeDurationMillis).toBeNull()
+      for (const overflow of [mergedTokensOverflow, mergedDurationOverflow]) {
+        expect(mergeTurnUsage(overflow, s2)).toMatchObject({ decodeTokens: null, decodeDurationMillis: null })
+      }
     })
 
     // 定向用例：合法 usage reasoning 未知且后端 cost 已知仍保留费用并正常相加

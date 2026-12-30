@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ThinkingBlock } from '@/features/thread/runtime/thread-panel/messages/ThinkingBlock'
 import { retryCountdownSeconds } from '@/features/thread/runtime/thread-panel/messages/retry-countdown'
-import { LOCAL_STEP_ERROR_CODES, modelFailureKindKeys } from '@/features/thread/runtime/thread-timeline/model-failure-summary'
+import { localFailureKindKeys, modelFailureKindKeys } from '@/features/thread/runtime/thread-timeline/model-failure-summary'
 import type {
   ModelAttemptFailureDialogueMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -58,7 +58,7 @@ export function ModelAttemptFailureMessageBlock({
           {kindKey == null && errorCode ? <code>{errorCode}</code> : null}
         </div>
       </section>
-      {LOCAL_STEP_ERROR_CODES.some(code => code === errorCode) ? (
+      {localFailureKindKeys.has(errorCode) ? (
         <details className="thread-attempt-error-details">
           <summary>{t('ai.runtime.event.detail.errorCode')}</summary>
           <pre>{errorCode}{'\n'}{message.errorMessage}</pre>

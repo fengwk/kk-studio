@@ -1262,6 +1262,17 @@ describe('buildThreadEventTimeline', () => {
     expect(rawParsed.text).toBe('partial stream output text')
   })
 
+  it.each([
+    { type: 'text', text: 'hello' },
+    { type: 'tool_call', toolCallId: 'c1', toolName: 'shell', argumentsJson: '{}' },
+  ])('excludes only native $type outputs from historical preview with metadata', content => {
+    const project = (nativeStep: unknown) => build([
+      { ...entry('1', 'MESSAGE', messagePayload('ASSISTANT', [content], { nativeStep, usage: { inputTokens: 10, outputTokens: 5 } })), sessionId: '2' },
+    ]).find(event => event.id === 'entry:1')!
+    expect(project(null).historicalPreviewEligible).toBe(true)
+    expect(project({ gapBefore: false, truncated: false }).historicalPreviewEligible).toBeUndefined()
+  })
+
   it('flags historical preview eligibility strictly for model outputs with assistantMetadata', () => {
     // 测试意图：验证普通 ASSISTANT 与带 tool_call 的 ASSISTANT 只有在携带 assistantMetadata 时才具备历史请求预览资格；
     // 无 metadata 的 ASSISTANT 以及 USER/TOOL_RESULT/NOTIFICATION 均不具备该资格。

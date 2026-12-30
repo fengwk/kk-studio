@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { readTempFile, TempFileError, type TempFileRoute } from '@/platform/mux/tempFile'
 import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
 import { FileGrantError, type ApplicationEventManager } from '@/platform/app-events/manager'
@@ -34,7 +34,13 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
   const [saved, setSaved] = useState(false)
   const [route, setRoute] = useState<TempFileRoute | null>(null)
   const active = useRef<AbortController>(null)
-  useEffect(() => () => active.current?.abort(), [receiptId, access])
+  useLayoutEffect(() => () => {
+    active.current?.abort()
+    active.current = null
+    setStatus('idle')
+    setSaved(false)
+    setRoute(null)
+  }, [receiptId, access])
 
   async function run(action: 'download' | 'save') {
     if (!access || active.current || (action === 'save' && archived)) return
@@ -70,7 +76,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
             try {
               signal.throwIfAborted()
               const chunks: Uint8Array<ArrayBuffer>[] = []
-              const route = await readTempFile(connection, operationId, bytes => { chunks.push(new Uint8Array(bytes)) }, signal, setRoute)
+              const route = await readTempFile(connection, operationId, bytes => { chunks.push(new Uint8Array(bytes)) }, signal, route => { if (!signal.aborted) setRoute(route) })
               signal.throwIfAborted()
               setRoute(route)
               saveDownload(new Blob(chunks, { type: 'application/octet-stream' }), name)
@@ -89,7 +95,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
     } catch (error) {
       if (!signal.aborted) setStatus(failureStatus(error))
     } finally {
-      active.current = null
+      if (active.current === controller) active.current = null
     }
   }
 

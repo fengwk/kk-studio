@@ -1,4 +1,4 @@
-import { asRecord, getRecordList } from '@/features/thread/runtime/thread-timeline/payload-json'
+import { asRecord, getRecordList, integerValue } from '@/features/thread/runtime/thread-timeline/payload-json'
 import type { ThreadEventRecord, TurnSkillsSection } from '@/features/thread/runtime/thread-timeline/thread-events-types'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import { SKILLS_SECTION } from '@/shared/lib/system-section-labels'
@@ -19,6 +19,10 @@ function applySystemEntry(entry: HarnessSessionEntryDTO, current: SkillsState): 
 
 /** 只有真正到达模型的 Turn 才有“加载的技能”；准备失败的 Turn 不能沿用上一轮。 */
 function reachedModel(entry: HarnessSessionEntryDTO): boolean {
+  if (entry.entryType === 'ASSISTANT_ERROR') {
+    const attempt = asRecord(asRecord(entry.payload).attempt)
+    return (integerValue(attempt.sequence) ?? 0) > 0
+  }
   return entry.entryType === 'MODEL_ATTEMPT_FAILURE'
     || entry.entryType === 'ASSISTANT_ABORTED'
     || (entry.entryType === 'MESSAGE' && asRecord(asRecord(entry.payload).message).role === 'ASSISTANT')
