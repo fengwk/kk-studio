@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -33,7 +34,8 @@ class ToolCatalogQueryServiceTest {
     ToolContribution t2 = contribution("write", "write files", ToolVisibility.SELECTABLE);
     HarnessCatalog catalog = new HarnessCatalog(List.of(t1, internal, t2));
 
-    List<ToolCatalogEntryDTO> dtos = new ToolCatalogQueryService(catalog).listTools();
+    List<ToolCatalogEntryDTO> dtos =
+        new ToolCatalogQueryService(catalog, noPlugins(catalog)).listTools(201L);
 
     assertEquals(2, dtos.size());
     assertEquals("read", dtos.get(0).getName());
@@ -44,7 +46,9 @@ class ToolCatalogQueryServiceTest {
 
   @Test
   void nullCheckOnConstructor() {
-    assertThrows(NullPointerException.class, () -> new ToolCatalogQueryService(null));
+    assertThrows(
+        NullPointerException.class,
+        () -> new ToolCatalogQueryService(null, noPlugins(new HarnessCatalog(List.of()))));
   }
 
   private static ToolContribution contribution(

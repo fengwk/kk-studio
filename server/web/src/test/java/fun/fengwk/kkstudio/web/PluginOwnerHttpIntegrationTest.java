@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
+import fun.fengwk.kkstudio.platform.plugin.PluginCapability;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
@@ -233,7 +234,7 @@ class PluginOwnerHttpIntegrationTest extends WebPostgresTestSupport {
           };
       return new PluginInstance() {
         @Override
-        public List<PluginTool> tools() {
+        public List<PluginCapability> capabilities() {
           return List.of(tool);
         }
 

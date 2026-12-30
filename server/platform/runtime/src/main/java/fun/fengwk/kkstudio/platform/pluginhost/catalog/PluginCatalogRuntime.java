@@ -85,8 +85,10 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     return new Lease(entry.snapshot, List.of(entry));
   }
 
-  /** Recheck both configuration and credentials immediately before an MCP operation. */
-  public void requireMcpAccess(Long ownerUserId, PluginCatalogSnapshot.ConfiguredPlugin applied) {
+  /**
+   * Recheck both configuration and credentials immediately before exposing or using a capability.
+   */
+  public void requireAccess(Long ownerUserId, PluginCatalogSnapshot.ConfiguredPlugin applied) {
     String pluginId = applied.descriptor().pluginId();
     Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
     var currentConfig = readConfig(new Key(ownerUserId, pluginId), plugin);

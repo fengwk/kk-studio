@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
@@ -36,14 +37,17 @@ import java.util.Set;
 public final class ConfigSyncPlanner {
 
   private final HarnessCatalog harnessCatalog;
+  private final DirectPluginToolCatalog directTools;
   private final ConfigSyncModelPlanning modelPlanning;
   private final ConfigSyncAgentPlanning agentPlanning = new ConfigSyncAgentPlanning();
 
   public ConfigSyncPlanner(
       HarnessCatalog harnessCatalog,
       ModelRuntimeConfigParser configParser,
-      ModelGroupConfigCodec groupConfigCodec) {
+      ModelGroupConfigCodec groupConfigCodec,
+      DirectPluginToolCatalog directTools) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
+    this.directTools = Objects.requireNonNull(directTools, "directTools");
     this.modelPlanning = new ConfigSyncModelPlanning(configParser, groupConfigCodec);
   }
 
@@ -51,18 +55,7 @@ public final class ConfigSyncPlanner {
   public ConfigSyncPlan plan(
       Long ownerUserId, ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
-    return plan(document, snapshot, harnessCatalog);
-  }
 
-  /**
-   * 在给定快照与固定运行时目录上校验并构建可写入计划。
-   *
-   * <p>步骤按配置类别顺序执行，每步只读取前序步骤产出的可用池；跳过条目与导入引用按同一次序累积到计划中。
-   */
-  private ConfigSyncPlan plan(
-      ConfigSyncParser.ParsedDocument document,
-      ConfigSyncSnapshot snapshot,
-      HarnessCatalog toolCatalog) {
     List<ConfigSyncSkipped> skipped = new ArrayList<>(document.skipped());
     List<ConfigSyncRef> imported = new ArrayList<>();
 
@@ -79,13 +72,21 @@ public final class ConfigSyncPlanner {
     for (ConfigSyncParser.EnvironmentSpec environment : environments) {
       availableEnvironmentNames.add(environment.name());
     }
+    Set<String> requestedTools = new LinkedHashSet<>();
+    for (var spec : document.agents()) {
+      if (spec.properties().getTools() != null) {
+        requestedTools.addAll(spec.properties().getTools());
+      }
+    }
+    var direct = directTools.select(ownerUserId, requestedTools);
     var agents =
         agentPlanning.plan(
             document.agents(),
             snapshot,
             models.available().keySet(),
             availableEnvironmentNames,
-            toolCatalog,
+            harnessCatalog,
+            direct,
             skipped,
             imported);
     List<ConfigSyncPlan.PluginImport> pluginImports = planPlugins(document, snapshot, imported);

@@ -22,7 +22,7 @@ public final class FrozenToolBindingVerifier {
     Objects.requireNonNull(binding, "binding");
     String toolName = binding.descriptor().name();
     ToolContribution contribution = catalog.findTool(toolName).orElse(null);
-    if (contribution == null) {
+    if (contribution == null || binding.externalSource() != null) {
       throw new ToolBindingMismatchException(
           ToolBindingMismatchException.Reason.NOT_FOUND,
           "Frozen tool definition " + toolName + " is not registered");

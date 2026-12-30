@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -20,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -34,6 +36,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
@@ -150,7 +153,10 @@ class ToolExecutionGatewayPreflightTest {
             ToolGatewayTestSupport.OVERLOAD_RETRY_DELAY,
             ToolGatewayTestSupport.TEST_CLOCK,
             new ConcurrencyAdmission(Integer.MAX_VALUE),
-            () -> nextTestId());
+            () -> nextTestId(),
+            noPlugins(catalog),
+            mock(PluginExecutionStorage.class),
+            mock(ToolExecutionAuthorization.class));
 
     ToolDescriptor unknown = ToolGatewayTestSupport.hostDescriptor("missing");
     ToolGateway.Deny unknownDeny =

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -282,9 +283,10 @@ class DatabaseTurnResolverTest {
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
     when(environments.getById(any())).thenReturn(environment);
+    var catalog = new HarnessCatalog(List.of());
     DatabaseAgentTurnContextResolver contextResolver =
         new DatabaseAgentTurnContextResolver(
-            new HarnessCatalog(List.of()), new AgentPromptComposer(), environments);
+            catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
             mock(SpaceAccess.class),
@@ -1235,9 +1237,10 @@ class DatabaseTurnResolverTest {
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
     when(environments.getById(any())).thenReturn(environment);
+    var catalog = internalCatalogWithInternalTool();
     DatabaseAgentTurnContextResolver contextResolver =
         new DatabaseAgentTurnContextResolver(
-            internalCatalogWithInternalTool(), new AgentPromptComposer(), environments);
+            catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
             mock(SpaceAccess.class),
@@ -1984,8 +1987,10 @@ class DatabaseTurnResolverTest {
       Environment environment = mock(Environment.class);
       when(environment.getName()).thenReturn("Work environment");
       when(environments.getById(any())).thenReturn(environment);
+      var catalog = catalog();
       contextResolver =
-          new DatabaseAgentTurnContextResolver(catalog(), new AgentPromptComposer(), environments);
+          new DatabaseAgentTurnContextResolver(
+              catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
       resolver =
           new DatabaseTurnResolver(
               mock(SpaceAccess.class),

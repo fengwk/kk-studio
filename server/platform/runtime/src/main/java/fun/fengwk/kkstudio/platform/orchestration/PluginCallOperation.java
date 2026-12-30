@@ -384,7 +384,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
         return ExecutionOperations.unavailable();
       }
       var applied = snapshot.configuredPlugins().getFirst();
-      runtime.requireMcpAccess(execution.actor(), applied);
+      runtime.requireAccess(execution.actor(), applied);
       return service.orElseThrow().tools().stream()
           .filter(candidate -> candidate.definition().name().equals(toolName))
           .findFirst()
@@ -407,7 +407,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       return false;
     }
     try {
-      runtime.requireMcpAccess(execution.actor(), applied);
+      runtime.requireAccess(execution.actor(), applied);
       return true;
     } catch (PluginCredentialUnavailableException | DomainException revoked) {
       return false;

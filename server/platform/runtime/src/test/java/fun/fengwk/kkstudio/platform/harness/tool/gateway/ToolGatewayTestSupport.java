@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.mock;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -21,6 +23,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -42,9 +45,9 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
-import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -66,8 +69,8 @@ import java.util.function.Supplier;
  */
 final class ToolGatewayTestSupport {
 
-  static final EnvironmentId ENV_A = TestEnvironments.environmentId("env-1");
-  static final EnvironmentId ENV_B = TestEnvironments.environmentId("env-2");
+  static final EnvironmentId ENV_A = EnvironmentId.of(901L);
+  static final EnvironmentId ENV_B = EnvironmentId.of(902L);
   static final Long INVOCATION_ID = 42L;
   static final Long THREAD_ID = 7L;
   static final Long SESSION_ID = 9L;
@@ -85,7 +88,14 @@ final class ToolGatewayTestSupport {
         THREAD_ID,
         ROOT_SESSION_ID,
         TurnMediaCapabilities.NONE,
-        TURN_ID,
+        new TurnIdentity(
+            TURN_ID,
+            201L,
+            202L,
+            new TurnIdentity.AgentRef(203L, 201L, "builtin"),
+            null,
+            List.of(),
+            0),
         TURN_START_ENTRY_ID,
         ImageInputTier.P1080);
   }
@@ -222,7 +232,10 @@ final class ToolGatewayTestSupport {
         OVERLOAD_RETRY_DELAY,
         TEST_CLOCK,
         admission,
-        () -> nextTestId());
+        () -> nextTestId(),
+        noPlugins(catalog),
+        mock(PluginExecutionStorage.class),
+        mock(ToolExecutionAuthorization.class));
   }
 
   static ToolExecutionGateway gateway(

@@ -3,13 +3,16 @@ package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolContribution;
@@ -17,8 +20,10 @@ import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
+import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.builtin.JobTool;
 import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier;
 import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
@@ -26,6 +31,7 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluation
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 
 import java.time.Clock;
@@ -42,9 +48,8 @@ import java.util.function.Supplier;
  * 装配可选环境绑定，不触碰任何外部系统，也不查询 Harness 存储（分支视图、会话与冻结媒体能力由 Harness 随执行描述传入），因此 {@link ToolGateway.Busy} /
  * {@link ToolGateway.Rejected} 肯定没有副作用。
  *
- * <p>{@link #preflight} 与 {@link #admit}
- * 都严格按工具名取回当前定义并与冻结定义核对：工具不存在或定义、环境需求变化时以确定性错误告知模型，绝不按新定义执行旧参数。 YOLO 跳过 preflight 直接从 {@link
- * #admit} 进入执行，因此该拒绝在准入阶段同样生效。
+ * <p>{@link #preflight} 与 {@link #admit} 对固定目录严格复核冻结定义。Direct 工具的准入仍是纯本地操作；由执行线程在业务调用前按 actor
+ * 复核选择、来源和定义，已审批或 YOLO 也不例外。
  *
  * <p>远端执行、终态装配与错误分类分别由 {@link RemoteToolExecution}、{@link AbstractToolRun} 与 {@link
  * ToolErrorClassifier} 负责。
@@ -78,6 +83,9 @@ public final class ToolExecutionGateway implements ToolGateway {
   private final Supplier<Duration> retryDelay;
   private final Clock clock;
   private final ConcurrencyAdmission admission;
+  private final DirectPluginToolCatalog directTools;
+  private final PluginExecutionStorage pluginStorage;
+  private final ToolExecutionAuthorization authorization;
 
   public ToolExecutionGateway(
       HarnessCatalog harnessCatalog,
@@ -89,7 +97,10 @@ public final class ToolExecutionGateway implements ToolGateway {
       Supplier<Duration> retryDelay,
       Clock clock,
       ConcurrencyAdmission admission,
-      IdGenerator idGenerator) {
+      IdGenerator idGenerator,
+      DirectPluginToolCatalog directTools,
+      PluginExecutionStorage pluginStorage,
+      ToolExecutionAuthorization authorization) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.permissionEvaluator = Objects.requireNonNull(permissionEvaluator, "permissionEvaluator");
     this.toolSettingsProvider =
@@ -103,6 +114,9 @@ public final class ToolExecutionGateway implements ToolGateway {
     this.retryDelay = Objects.requireNonNull(retryDelay, "retryDelay");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.admission = Objects.requireNonNull(admission, "admission");
+    this.directTools = Objects.requireNonNull(directTools, "directTools");
+    this.pluginStorage = Objects.requireNonNull(pluginStorage, "pluginStorage");
+    this.authorization = Objects.requireNonNull(authorization, "authorization");
   }
 
   private record ResolvedContribution(ToolContribution contribution, ToolInvocationError error) {}
@@ -117,23 +131,33 @@ public final class ToolExecutionGateway implements ToolGateway {
       return new ResolvedContribution(
           FrozenToolBindingVerifier.require(harnessCatalog, binding), null);
     } catch (ToolBindingMismatchException mismatch) {
-      String toolName = binding.descriptor().name();
-      ToolInvocationError error =
-          mismatch.reason() == ToolBindingMismatchException.Reason.NOT_FOUND
-              ? new ToolInvocationError(
-                  ToolErrorClassifier.TOOL_NOT_FOUND_KIND,
-                  ToolErrorGuidance.message(
-                      "Tool " + toolName + " is no longer available",
-                      ExecutionFact.NOT_EXECUTED,
-                      TOOL_UNAVAILABLE_NEXT_ACTION))
-              : new ToolInvocationError(
-                  ToolErrorClassifier.TOOL_DEFINITION_MISMATCH_KIND,
-                  ToolErrorGuidance.message(
-                      "Tool " + toolName + " changed after this call was planned",
-                      ExecutionFact.NOT_EXECUTED,
-                      DEFINITION_MISMATCH_NEXT_ACTION));
-      return new ResolvedContribution(null, error);
+      return new ResolvedContribution(null, bindingError(binding, mismatch.reason()));
     }
+  }
+
+  static ToolInvocationError bindingError(
+      ToolBinding binding, ToolBindingMismatchException.Reason reason) {
+    String toolName = binding.descriptor().name();
+    return reason == ToolBindingMismatchException.Reason.NOT_FOUND
+        ? new ToolInvocationError(
+            ToolErrorClassifier.TOOL_NOT_FOUND_KIND,
+            ToolErrorGuidance.message(
+                "Tool " + toolName + " is no longer available",
+                ExecutionFact.NOT_EXECUTED,
+                TOOL_UNAVAILABLE_NEXT_ACTION))
+        : new ToolInvocationError(
+            ToolErrorClassifier.TOOL_DEFINITION_MISMATCH_KIND,
+            ToolErrorGuidance.message(
+                "Tool " + toolName + " changed after this call was planned",
+                ExecutionFact.NOT_EXECUTED,
+                DEFINITION_MISMATCH_NEXT_ACTION));
+  }
+
+  private boolean isDirectBuiltinCall(ToolBinding binding, ExecutionScope scope) {
+    return BuiltinExecution.DRIVER.equals(scope.identity().agent().driverId())
+        && binding.environmentSupport() == EnvironmentSupport.NONE
+        && binding.definition().visibility() == ToolVisibility.SELECTABLE
+        && harnessCatalog.findTool(binding.descriptor().name()).isEmpty();
   }
 
   /** 返回文件变更工具对应的只读预览能力；其它工具不需要 mutation review。 */
@@ -153,26 +177,38 @@ public final class ToolExecutionGateway implements ToolGateway {
   @Override
   public PreflightResult preflight(ToolInvocationRequest request, ExecutionScope scope) {
     Objects.requireNonNull(request, "request");
-    ResolvedContribution resolved = requireContribution(request.binding());
-    if (resolved.error() != null) {
-      return new ToolGateway.Deny(resolved.error());
-    }
-    if (resolved.contribution().tool() instanceof JobTool) {
-      return new ToolGateway.Allow();
+    ToolBinding binding = request.binding();
+    Tool fixedTool = null;
+    if (binding.externalSource() != null) {
+      if (!isDirectBuiltinCall(binding, scope)) {
+        return new ToolGateway.Deny(
+            bindingError(binding, ToolBindingMismatchException.Reason.MISMATCH));
+      }
+      try {
+        directTools.requireCurrent(scope.identity().actorId(), binding);
+      } catch (ToolBindingMismatchException mismatch) {
+        return new ToolGateway.Deny(bindingError(binding, mismatch.reason()));
+      }
+    } else {
+      ResolvedContribution resolved = requireContribution(binding);
+      if (resolved.error() != null) {
+        return new ToolGateway.Deny(resolved.error());
+      }
+      fixedTool = resolved.contribution().tool();
+      if (fixedTool instanceof JobTool) {
+        return new ToolGateway.Allow();
+      }
     }
     ToolSettings settings = toolSettingsProvider.get();
     PermissionAction action =
         permissionEvaluator.evaluate(
             new PermissionEvaluationContext(
-                resolved.contribution().definition().descriptor().name(),
-                request.call().argumentsJson(),
-                settings));
+                binding.descriptor().name(), request.call().argumentsJson(), settings));
     return switch (action) {
       case ALLOW -> new ToolGateway.Allow();
       case ASK -> {
         String reason = "Permission rules require approval";
-        EnvironmentCapabilityId previewCapability =
-            reviewCapability(resolved.contribution().tool());
+        EnvironmentCapabilityId previewCapability = reviewCapability(fixedTool);
         if (previewCapability != null) {
           yield EditReviewPreflight.prepare(
               capabilityTransport,
@@ -199,13 +235,20 @@ public final class ToolExecutionGateway implements ToolGateway {
     }
     ConcurrencyAdmission.Lease lease = acquired.orElseThrow();
     try {
-      ResolvedContribution resolved = requireContribution(execution.request().binding());
-      if (resolved.error() != null) {
-        return reject(lease, resolved.error());
-      }
-      ToolContribution contribution = resolved.contribution();
-      Tool tool = contribution.tool();
       ToolBinding binding = execution.request().binding();
+      Tool tool;
+      if (binding.externalSource() != null) {
+        if (!isDirectBuiltinCall(binding, execution.scope())) {
+          return reject(lease, bindingError(binding, ToolBindingMismatchException.Reason.MISMATCH));
+        }
+        tool = new DirectPluginTool(directTools, pluginStorage, authorization, execution);
+      } else {
+        ResolvedContribution resolved = requireContribution(binding);
+        if (resolved.error() != null) {
+          return reject(lease, resolved.error());
+        }
+        tool = resolved.contribution().tool();
+      }
       // 文件变更工具的审批必须携带 Environment 返回的真实文件审查。
       EnvironmentCapabilityId reviewCapability = reviewCapability(tool);
       if (reviewCapability != null

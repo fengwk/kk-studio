@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -24,6 +25,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityI
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -38,8 +40,8 @@ import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilit
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
-import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.time.Duration;
 import java.util.List;
@@ -60,7 +62,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 class ToolExecutionGatewayRemoteDeadlineTest {
 
-  private static final EnvironmentId ENV = TestEnvironments.environmentId("remote-deadline");
+  private static final EnvironmentId ENV = EnvironmentId.of(903L);
   private static final Duration CAPABILITY_TIMEOUT = Duration.ofMillis(60);
   private static final EnvironmentCapabilityDescriptor CAPABILITY =
       new EnvironmentCapabilityDescriptor(
@@ -589,7 +591,10 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         ToolGatewayTestSupport.OVERLOAD_RETRY_DELAY,
         ToolGatewayTestSupport.TEST_CLOCK,
         new ConcurrencyAdmission(Integer.MAX_VALUE),
-        () -> nextTestId());
+        () -> nextTestId(),
+        noPlugins(catalog),
+        mock(PluginExecutionStorage.class),
+        mock(ToolExecutionAuthorization.class));
   }
 
   private static HarnessCatalog catalog() {
