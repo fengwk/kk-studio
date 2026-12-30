@@ -15,18 +15,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const macEscapedChildPIDFile = "KK_STUDIO_NATIVE_MAC_ESCAPED_CHILD_PID_FILE"
+const macManagedChildPIDFile = "KK_STUDIO_NATIVE_MAC_MANAGED_CHILD_PID_FILE"
 
-// TestMacUntrackedEscapeFixture is re-executed as the supervised command.
-func TestMacUntrackedEscapeFixture(t *testing.T) {
-	pidFile := os.Getenv(macEscapedChildPIDFile)
+// TestMacTrackedDescendantFixture is re-executed as the supervised command.
+func TestMacTrackedDescendantFixture(t *testing.T) {
+	pidFile := os.Getenv(macManagedChildPIDFile)
 	if pidFile == "" {
 		return
 	}
 	child := exec.Command("/bin/sleep", "30")
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := child.Start(); err != nil {
-		t.Fatalf("start escaped child: %v", err)
+		t.Fatalf("start managed child: %v", err)
 	}
 	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0600); err != nil {
 		_ = child.Process.Kill()
@@ -36,40 +36,51 @@ func TestMacUntrackedEscapeFixture(t *testing.T) {
 	_ = child.Wait()
 }
 
-// Verifies an unregistered child that leaves the managed session remains an explicit boundary.
-func TestMacSupervisor_UntrackedEscapeBoundary(t *testing.T) {
+// A visible descendant belongs to the managed command even in another session.
+// Only a process outside that tree must survive termination.
+func TestMacSupervisor_StopsTrackedDescendantAndPreservesUnrelatedProcess(t *testing.T) {
 	supervisor, err := NewSupervisor()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer supervisor.Close(context.Background())
-	pidFile := filepath.Join(t.TempDir(), "escaped.pid")
+	unrelated := exec.Command("/bin/sleep", "30")
+	if err := unrelated.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = unrelated.Process.Kill()
+		_ = unrelated.Wait()
+	}()
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
 	process, err := supervisor.Start(context.Background(), ProcessSpec{
-		Executable: os.Args[0],
-		Args:       []string{"-test.run=^TestMacUntrackedEscapeFixture$"},
-		Env:        []string{macEscapedChildPIDFile + "=" + pidFile},
+		Executable:               os.Args[0],
+		Args:                     []string{"-test.run=^TestMacTrackedDescendantFixture$"},
+		Env:                      []string{macManagedChildPIDFile + "=" + pidFile},
+		TrackDetachedDescendants: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	escapedPID := waitPIDFile(t, pidFile)
+	childPID := waitPIDFile(t, pidFile)
+	if err := unix.Kill(childPID, 0); err != nil {
+		t.Fatalf("managed child unavailable before termination: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := process.Terminate(ctx, 10*time.Millisecond); err != nil {
 		t.Fatalf("terminate managed session: %v", err)
 	}
-	if err := unix.Kill(escapedPID, 0); err != nil {
-		t.Fatalf("untracked escaped child %d did not remain alive: %v", escapedPID, err)
+	awaitProcessGone(t, childPID, time.Second)
+	// A zero-signal probe alone also succeeds for an unreaped zombie.
+	members, err := darwinProcessMembers()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := unix.Kill(escapedPID, syscall.SIGKILL); err != nil {
-		t.Fatalf("clean up escaped child %d: %v", escapedPID, err)
-	}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if err := unix.Kill(escapedPID, 0); err == unix.ESRCH {
+	for _, member := range members {
+		if member.PID == unrelated.Process.Pid && member.isLive() {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("escaped child %d survived cleanup", escapedPID)
+	t.Fatal("unrelated process was terminated")
 }
