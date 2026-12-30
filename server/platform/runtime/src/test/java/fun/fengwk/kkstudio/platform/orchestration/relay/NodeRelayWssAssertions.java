@@ -201,7 +201,7 @@ public final class NodeRelayWssAssertions {
         assertEquals("exec", remoteGrant.get().getKey().getStreamType());
         assertEquals(operationId.toString(), remoteGrant.get().getKey().getReference());
         assertEquals(
-            executionId.toString(),
+            executionId.longValue(),
             ExecStreamGrant.parseFrom(remoteGrant.get().getParams()).getExecutionId());
         assertEquals(
             "/work", ExecStreamGrant.parseFrom(remoteGrant.get().getParams()).getWorkdir());
