@@ -1111,7 +1111,10 @@ describe('useAgentThreadController', () => {
     expect(harnessService.stopThread).toHaveBeenCalledTimes(1)
     const firstStopArg = vi.mocked(harnessService.stopThread).mock.calls[0]?.[1]
     expect(firstStopArg).toBeDefined()
+    expect(firstStopArg?.stopRequestId).toMatch(/\S/)
     expect(firstStopArg?.expectedVersion).toBe('0')
+    expect(result.current.stopReplayPending).toBe(true)
+    expect(result.current.stopPending).toBe(false)
 
     await act(async () => {
       await result.current.stopThread()
@@ -1119,10 +1122,16 @@ describe('useAgentThreadController', () => {
     expect(harnessService.stopThread).toHaveBeenCalledTimes(2)
     const secondStopArg = vi.mocked(harnessService.stopThread).mock.calls[1]?.[1]
     expect(result.current.actionError).toBeNull()
+    expect(result.current.stopReplayPending).toBe(false)
     expect(secondStopArg).toEqual(firstStopArg)
     // 稳定的幂等键在瞬态失败后仍然保留。
     expect(secondStopArg?.stopRequestId).toBe(firstStopArg?.stopRequestId)
     expect(secondStopArg?.expectedVersion).toBe('0')
+
+    await act(async () => { await result.current.stopThread() })
+    const freshId = vi.mocked(harnessService.stopThread).mock.calls[2]?.[1]?.stopRequestId
+    expect(freshId).toMatch(/\S/)
+    expect(freshId).not.toBe(firstStopArg?.stopRequestId)
   })
 
   it('restores cancelled text and resources once after an ambiguous Stop retry', async () => {

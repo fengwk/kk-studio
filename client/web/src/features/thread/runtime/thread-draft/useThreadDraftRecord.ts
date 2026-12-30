@@ -58,6 +58,7 @@ export function useThreadDraftRecord({
   const attemptedReceiptSignatureRef = useRef<string | null>(null)
   const initializedThreadRef = useRef<string | null>(null)
   const [draftRestoreError, setDraftRestoreError] = useState<string | null>(null)
+  const [writeConflict, setWriteConflict] = useState(false)
 
   useEffect(() => {
     const scopeKey = `${userId}:${threadId}`
@@ -74,6 +75,7 @@ export function useThreadDraftRecord({
       partsWriteRef.current = { token: 0, dirty: false }
       attemptedReceiptSignatureRef.current = null
       setDraftRestoreError(null)
+      setWriteConflict(false)
     }
 
     // StrictMode 重放 effect 时第一次读取已被清理：即使身份未变也须重新读取。
@@ -105,7 +107,7 @@ export function useThreadDraftRecord({
         }
         if (record.appliedStopRequestIds.length > 0) {
           // 有已恢复内容没被采纳：保留原 generation 并提示，等待既有回执通道合并进编辑区。
-          setDraftRestoreError(translate('ai.runtime.action.draftWriteConflict'))
+          setWriteConflict(true)
         }
       })
       .catch(() => {
@@ -233,6 +235,7 @@ export function useThreadDraftRecord({
     targetUserId = userId,
   ): Promise<boolean> {
     const failed: HarnessStoppedThreadReceiptDTO[] = []
+    let boundGeneration: readonly string[] | undefined
     for (const receipt of receipts) {
       const revisionBefore = draftRevisionRef.current
       try {
@@ -243,6 +246,7 @@ export function useThreadDraftRecord({
           || bindingEpochRef.current !== epoch) {
           continue
         }
+        boundGeneration = record.appliedStopRequestIds
         if (observedStopRequestIdsRef.current.includes(receipt.stopRequestId)) {
           // 本标签页此前已把这条回执写进编辑区：再次投递既不重复追加，也不回退用户随后的编辑。
           continue
@@ -268,6 +272,10 @@ export function useThreadDraftRecord({
       // 旧 Thread 晚到的回执收尾不得污染新 Thread 的重试状态与提示。
       return failed.length === 0
     }
+    // 重复或后代回执不代表已同步：当前记录中的回执都进入编辑区后才能清除冲突提示。
+    if (boundGeneration?.every((id) => observedStopRequestIdsRef.current.includes(id))) {
+      setWriteConflict(false)
+    }
     if (failed.length > 0) {
       // 未恢复的回执不视为已处理：保留原回执，明确提示，等待可见的手动重试。
       failedReceiptsRef.current = failed
@@ -276,7 +284,6 @@ export function useThreadDraftRecord({
     }
     failedReceiptsRef.current = []
     if (receipts.length > 0) {
-      // 真正处理过回执才清除提示：没有可投递回执时保留提示，避免把未同步状态显示成已恢复。
       setDraftRestoreError(null)
     }
     return true
@@ -287,7 +294,7 @@ export function useThreadDraftRecord({
    * 回执通道把恢复内容合并进编辑区。没有可用回执时保留提示等待快照带来回执。
    */
   function handleDraftWriteConflict(): void {
-    setDraftRestoreError(t('ai.runtime.action.draftWriteConflict'))
+    setWriteConflict(true)
     const unobserved = stopReceipts.filter(
       (receipt) => !observedStopRequestIdsRef.current.includes(receipt.stopRequestId),
     )
@@ -332,7 +339,7 @@ export function useThreadDraftRecord({
     draft,
     draftRef,
     draftRevisionRef,
-    draftRestoreError,
+    draftRestoreError: draftRestoreError ?? (writeConflict ? t('ai.runtime.action.draftWriteConflict') : null),
     setDraft,
     clearSubmittedParts,
     acceptSubmission,

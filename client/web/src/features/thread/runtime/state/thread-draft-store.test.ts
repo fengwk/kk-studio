@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { act, renderHook } from '@testing-library/react'
 import { useThreadDraftRecord } from '../thread-draft/useThreadDraftRecord'
+import { translate } from '@/shared/i18n'
 import { draftText } from '@/test-support/composer-fixtures'
 import { createMockIDBFactory, type MockIDBFactory } from '@/test-support/mock-idb'
 import {
@@ -321,13 +322,34 @@ describe('thread draft store', () => {
     })
     expect(draftText(a.current.draft)).toBe('first\n\nA')
     expect(draftText(b.current.draft)).toBe('second\n\nB')
-    expect(draftText((await readRecord(threadId)).parts)).toBe('second\n\nfirst\n\nA')
+    const conflict = translate('ai.runtime.action.draftWriteConflict')
+    expect(b.current.draftRestoreError).toBe(conflict)
+    const protectedRecord = await readRecord(threadId)
+    expect(draftText(protectedRecord.parts)).toBe('second\n\nfirst\n\nA')
+    expect(protectedRecord.appliedStopRequestIds).toEqual(['one', 'two'])
+
+    await act(async () => {
+      await b.current.applyStopReceipts([second], threadId, 1)
+    })
+    expect(b.current.draftRestoreError).toBe(conflict)
+    expect(draftText(b.current.draft)).toBe('second\n\nB')
+    expect(await readRecord(threadId)).toEqual(protectedRecord)
+
+    const child = stopReceipt(nextThreadId('child'), 'two', [])
+    await act(async () => {
+      await b.current.applyStopReceipts([child, child], threadId, 1)
+    })
+    expect(b.current.draftRestoreError).toBe(conflict)
+
     await act(async () => {
       await b.current.applyStopReceipts([first, second, first], threadId, 1)
       await readRecord(threadId)
     })
     expect(draftText(b.current.draft)).toBe('first\n\nsecond\n\nB')
-    expect(draftText((await readRecord(threadId)).parts)).toBe('first\n\nsecond\n\nB')
+    expect(b.current.draftRestoreError).toBeNull()
+    const saved = await readRecord(threadId)
+    expect(saved.appliedStopRequestIds).toEqual(['one', 'two'])
+    expect(draftText(saved.parts)).toBe('first\n\nsecond\n\nB')
   })
 
   it('deduplicates concurrent delivery of one receipt and permits a subsequent full save', async () => {
