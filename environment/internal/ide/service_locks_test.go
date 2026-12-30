@@ -111,7 +111,20 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		wg.Wait()
 	}()
 
+	requireReplay := func(command *protocol.IdeCommand, directory string, epoch int64) {
+		t.Helper()
+		reply := service.HandleCommand(hostCtx, command)
+		if !reply.GetOk() || len(reply.GetViews()) != 1 || reply.GetDirectory() != directory || reply.GetBindingEpoch() != epoch || reply.GetClaimId() != command.GetClaimId() {
+			t.Fatalf("unexpected claim replay: %v", reply)
+		}
+		summary := reply.GetViews()[0]
+		if summary.GetDirectory() != directory || summary.GetBindingEpoch() != epoch || summary.GetClaimId() != command.GetClaimId() {
+			t.Fatalf("unexpected replay summary: %v", summary)
+		}
+	}
+	original := openCommandForTest(dirA, viewID, claim0)
 	currentEpoch := initial.GetBindingEpoch()
+	requireReplay(original, canonicalA, currentEpoch)
 	for i := range 20 {
 		targetDir := dirB
 		if i%2 == 1 {
@@ -135,6 +148,9 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		if err := decoder.Decode(&cmd); err != nil || cmd.Op != "changeDirectory" {
 			t.Fatalf("CHANGE_DIRECTORY iteration %d: got command %+v, error %v", i, cmd, err)
 		}
+		if i == 0 {
+			requireReplay(original, canonicalA, currentEpoch)
+		}
 		// Read the replacement stream before proceeding; the mutation can commit before HTTP flushes it.
 		closePreviousHost := closeHost
 		closeHost, decoder = openHost(i+1, cmd.Directory)
@@ -142,11 +158,13 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		if changed := <-changeDone; !changed.GetOk() {
 			t.Fatalf("CHANGE_DIRECTORY iteration %d failed: %v", i, changed)
 		}
+		requireReplay(original, cmd.Directory, currentEpoch)
 	}
 
 	expireBindingAuthorityForResume(t, service, viewID)
 	resumeClaim := fmt.Sprintf("dddddddd-dddd-4ddd-8ddd-%012d", 1)
-	resumed := service.HandleCommand(context.Background(), &protocol.IdeCommand{
+	requireReplay(original, canonicalA, currentEpoch)
+	resume := &protocol.IdeCommand{
 		Action:                   protocol.IdeAction_OPEN_VIEW,
 		ViewId:                   stringPointer(viewID),
 		BrowserSessionId:         stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
@@ -156,8 +174,13 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		Mode:                     protocol.IdeOpenMode_RESUME,
 		ExpectedBindingEpoch:     int64Pointer(currentEpoch),
 		ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
-	})
-	if !resumed.GetOk() {
+	}
+	resumed := service.HandleCommand(hostCtx, resume)
+	if !resumed.GetOk() || resumed.GetBindingEpoch() <= currentEpoch {
 		t.Fatalf("RESUME failed: %v", resumed)
 	}
+	if stale := service.HandleCommand(hostCtx, original); stale.GetOk() || stale.GetCode() != "STALE_BINDING" {
+		t.Fatalf("superseded claim replay: %v", stale)
+	}
+	requireReplay(resume, canonicalA, resumed.GetBindingEpoch())
 }

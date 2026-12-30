@@ -502,6 +502,60 @@ func TestFileChangedRefreshesMatchingManagedView(t *testing.T) {
 	}
 }
 
+func TestFileChangedAcrossDirectoryCommit(t *testing.T) {
+	bridge, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const id = "11111111-1111-4111-8111-111111111111"
+	const browser = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	oldRoot, err := CanonicalDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := IDEPathsFor(config.DaemonConfig{DataDir: t.TempDir()})
+	// Hold the refresh worker until both hosts have reported changes.
+	s := &Service{bridge: bridge, paths: paths, lifetime: ctx, scheduler: systemIdeScheduler{},
+		views: map[string]*viewRecord{id: {viewID: id, browserSession: browser, bindingEpoch: 1, state: viewOpen,
+			directory: oldRoot, workspacePath: filepath.Join(paths.ViewsDir, id+".code-workspace")}},
+		refreshQueue: make(chan explorerRefreshKey, maxQueuedExplorerRefreshes), refreshPending: make(map[explorerRefreshKey]struct{}),
+	}
+	bridge.Assign(id, 1, oldRoot)
+	oldHost, reader := openManualBridgeStream(t, ctx, bridge, id, browser, oldRoot)
+	defer oldHost.Body.Close()
+	s.FileChanged(filepath.Join(oldRoot, "old.txt"))
+	newRoot := t.TempDir()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.changeDirectory(ctx, &protocol.IdeCommand{Action: protocol.IdeAction_CHANGE_DIRECTORY,
+			ViewId: stringPointer(id), BrowserSessionId: stringPointer(browser), BindingEpoch: int64Pointer(1), Directory: stringPointer(newRoot)})
+		done <- err
+	}()
+	var command BridgeCommand
+	if err := json.NewDecoder(reader).Decode(&command); err != nil || command.Op != "changeDirectory" {
+		t.Fatalf("changeDirectory op=%q err=%v", command.Op, err)
+	}
+	newHost, next := openManualBridgeStream(t, ctx, bridge, id, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", command.Directory)
+	defer newHost.Body.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.FileChanged(filepath.Join(command.Directory, "new.txt"))
+	s.FileChanged(filepath.Join(command.Directory, "another.txt"))
+	if n := len(s.refreshQueue); n != 2 {
+		t.Fatalf("queued %d refreshes, want one per confirmed root", n)
+	}
+	s.background.Add(1)
+	go s.runExplorerRefreshes()
+	defer func() { cancel(); s.background.Wait() }()
+	if err := json.NewDecoder(next).Decode(&command); err != nil || command.Op != "refreshExplorer" {
+		t.Fatalf("new root refresh op=%q err=%v", command.Op, err)
+	}
+}
+
 // Verifies refresh matching respects canonical workspace path boundaries.
 func TestPathWithin(t *testing.T) {
 	if !pathWithin(filepath.Join(string(filepath.Separator), "work", "app"), filepath.Join(string(filepath.Separator), "work", "app", "src", "main.go")) {
@@ -965,8 +1019,80 @@ func TestFailedRegistrationConvergence(t *testing.T) {
 	}
 }
 
+// A failed cleanup response can arrive after recovery has already swept all CLOSING views.
+func TestFailedRegistrationCleanupAfterRecovery(t *testing.T) {
+	for _, converged := range []bool{true, false} {
+		t.Run("converged="+strconv.FormatBool(converged), func(t *testing.T) {
+			f := newExpiryFixture(t)
+			root, err := CanonicalDirectory(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := WriteRecoveryBackup(f.cfg, durableBackup(f.cfg, expiryTestViewID, "previous"), defaultRecoveryQuota); err != nil {
+				t.Fatal(err)
+			}
+			f.manager.registerMode = "after-error"
+			f.manager.closeFailures = 1
+			if !converged {
+				f.manager.stopFailures = 1
+			}
+			f.manager.stopGate = make(chan struct{})
+			cleanupStarted := false
+			f.manager.closeHook = func() {
+				cleanupStarted = true
+				f.manager.Crash()
+				f.service.mu.Lock()
+				recovery := f.service.crashRecovery
+				f.service.mu.Unlock()
+				close(f.manager.stopGate)
+				select {
+				case <-recovery:
+				case <-time.After(5 * time.Second):
+					t.Fatal("recovery blocked on registration cleanup")
+				}
+			}
+			result := f.service.HandleCommand(t.Context(), openCommandForTest(root, expiryTestViewID, expiryTestClaimID))
+			if !cleanupStarted || result.GetOk() || result.GetCode() != "CLEANUP_FAILED" {
+				t.Fatalf("unexpected registration result: %v", result)
+			}
+			if !converged {
+				if state := f.service.GetViewState(expiryTestViewID); state.GetState() != protocol.IdeViewState_CLOSING || f.service.CanStartUpdate() {
+					t.Fatalf("unproven cleanup lost its reservation: %v", state)
+				}
+				if err := f.service.awaitReady(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.service.HasActiveViews() || !f.service.CanStartUpdate() || f.service.GetViewState(expiryTestViewID) != nil {
+				t.Error("late cleanup failure retained capacity after recovery")
+			}
+			f.requirePreviousBackup(expiryTestViewID)
+			assertWorkspaceFolder(t, filepath.Join(f.service.paths.ViewsDir, expiryTestViewID+".code-workspace"), root)
+		})
+	}
+}
+
 // Verifies a manager generation change during registration retains a CLOSING reservation and reports BUSY.
 func TestCreateGenerationChangeDuringRegistration(t *testing.T) {
+	t.Run("during registration", func(t *testing.T) { testCreateExit(t, false, false) })
+	t.Run("before publication", func(t *testing.T) { testCreateExit(t, true, false) })
+	t.Run("before exit callback", func(t *testing.T) { testCreateExit(t, true, true) })
+}
+
+type publicationClock struct {
+	*fakeIdeScheduler
+	beforeCreatedAt func()
+}
+
+func (c *publicationClock) Now() time.Time {
+	if hook := c.beforeCreatedAt; hook != nil {
+		c.beforeCreatedAt = nil
+		hook()
+	}
+	return c.fakeIdeScheduler.Now()
+}
+
+func testCreateExit(t *testing.T, afterRegistration, delayCallback bool) {
 	bridge, err := NewBridge()
 	if err != nil {
 		t.Fatal(err)
@@ -976,8 +1102,18 @@ func TestCreateGenerationChangeDuringRegistration(t *testing.T) {
 	var releaseStop sync.Once
 	unlockStop := func() { releaseStop.Do(func() { close(stopGate) }) }
 	manager := &fakeCodeServerManager{stopGate: stopGate}
+	clock := &publicationClock{fakeIdeScheduler: newFakeIdeScheduler(time.Now())}
+	cleared, notify, notified := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	releaseCallback := sync.OnceFunc(func() { close(notify) })
+	if delayCallback {
+		// watchExit clears the session and releases the manager lock before notifying the service.
+		manager.OnUnexpectedExit(func(uint64) {
+			close(cleared)
+			<-notify
+		})
+	}
 	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
-		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: 1,
+		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: 1, Scheduler: clock,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -986,14 +1122,54 @@ func TestCreateGenerationChangeDuringRegistration(t *testing.T) {
 		unlockStop()
 		_ = service.Close(context.Background())
 	}()
-	manager.registerHook = manager.Crash
-	result := service.HandleCommand(context.Background(), openCommandForTest(t.TempDir(), "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
+	defer releaseCallback()
+	crash := manager.Crash
+	if delayCallback {
+		crash = func() {
+			go func() {
+				manager.Crash()
+				close(notified)
+			}()
+			<-cleared
+		}
+	}
+	manager.registerHook = crash
+	if afterRegistration {
+		manager.registerHook = func() { clock.beforeCreatedAt = crash }
+	}
+	const id = "11111111-1111-4111-8111-111111111111"
+	command := openCommandForTest(t.TempDir(), id, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+	results := make(chan *protocol.IdeResult, 1)
+	go func() { results <- service.HandleCommand(context.Background(), command) }()
+	var result *protocol.IdeResult
+	select {
+	case result = <-results:
+	case <-time.After(5 * time.Second):
+		t.Fatal("create blocked waiting for the exit callback or recovery")
+	}
 	if result.GetOk() || result.GetCode() != "BUSY" {
 		t.Fatalf("generation drift result=%v", result)
 	}
 	view := service.GetViewState("11111111-1111-4111-8111-111111111111")
 	if view == nil || view.GetState() != protocol.IdeViewState_CLOSING || !service.HasActiveViews() {
 		t.Fatalf("generation drift view=%v active=%v", view, service.HasActiveViews())
+	}
+	bridge.mu.Lock()
+	assigned := bridge.views[id] != nil
+	bridge.mu.Unlock()
+	service.resolver.mu.Lock()
+	bound := service.resolver.bindings[id] != nil
+	service.resolver.mu.Unlock()
+	if assigned || bound || len(service.claims) != 0 {
+		t.Fatal("failed create published a bridge, route or claim")
+	}
+	if delayCallback {
+		releaseCallback()
+		select {
+		case <-notified:
+		case <-time.After(5 * time.Second):
+			t.Fatal("delayed exit callback did not finish")
+		}
 	}
 	service.mu.Lock()
 	recovery := service.crashRecovery
@@ -1006,6 +1182,9 @@ func TestCreateGenerationChangeDuringRegistration(t *testing.T) {
 	case <-recovery:
 	case <-time.After(time.Second):
 		t.Fatal("process recovery did not finish")
+	}
+	if service.GetViewState(id) != nil || service.HasActiveViews() {
+		t.Fatal("failed create retained capacity after recovery")
 	}
 }
 
@@ -3007,6 +3186,7 @@ type fakeCodeServerManager struct {
 	ensureHook         func()
 	registerBeforeHook func()
 	registerHook       func()
+	closeHook          func()
 	closeErr           error
 	generation         uint64
 	registerMode       string
@@ -3116,6 +3296,9 @@ func (m *fakeCodeServerManager) InspectView(_ context.Context, viewID string, _ 
 	return &view, nil
 }
 func (m *fakeCodeServerManager) CloseView(_ context.Context, viewID string, epoch int64, mode ManagedViewCloseMode) (*ManagedViewCloseResult, error) {
+	if m.closeHook != nil {
+		m.closeHook()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.closeCalls++
