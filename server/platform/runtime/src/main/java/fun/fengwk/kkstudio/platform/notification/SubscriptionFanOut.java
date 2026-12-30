@@ -4,10 +4,10 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -25,58 +25,88 @@ import java.util.function.Consumer;
 @Slf4j
 public final class SubscriptionFanOut<E> {
 
-  private final Map<Long, Set<Consumer<E>>> keyedSubscribers = new ConcurrentHashMap<>();
-  private final Set<Consumer<E>> globalSubscribers = new CopyOnWriteArraySet<>();
+  private final Map<Long, Subscribers<E>> keyedSubscribers = new ConcurrentHashMap<>();
+  private final Subscribers<E> globalSubscribers = new Subscribers<>();
 
   /** 注册订阅并返回幂等的注销动作；关闭只移除后续投递的订阅，不撤回已取得的 fan-out 快照。 */
   public Runnable subscribe(Long key, Consumer<E> consumer) {
     Objects.requireNonNull(consumer, "consumer");
     if (key == null) {
-      globalSubscribers.add(consumer);
-      return once(() -> globalSubscribers.remove(consumer));
+      Entry<E> entry = globalSubscribers.add(consumer);
+      return once(() -> globalSubscribers.removeAndIsEmpty(entry));
     }
+    AtomicReference<Entry<E>> registered = new AtomicReference<>();
     keyedSubscribers.compute(
         key,
         (id, existing) -> {
-          Set<Consumer<E>> subscribers = existing != null ? existing : new CopyOnWriteArraySet<>();
-          subscribers.add(consumer);
+          Subscribers<E> subscribers = existing != null ? existing : new Subscribers<>();
+          registered.set(subscribers.add(consumer));
           return subscribers;
         });
-    return once(() -> release(key, consumer));
+    Entry<E> entry = registered.get();
+    return once(() -> release(key, entry));
   }
 
   /** 定点投递：对应 key 的订阅者与全部全局订阅者各收到一次。 */
   public void publish(Long key, E event) {
-    for (Consumer<E> consumer : globalSubscribers) {
-      deliver(consumer, event);
-    }
-    Set<Consumer<E>> subscribers = keyedSubscribers.get(key);
+    globalSubscribers.deliverAll(event);
+    Subscribers<E> subscribers = keyedSubscribers.get(key);
     if (subscribers != null) {
-      for (Consumer<E> consumer : subscribers) {
-        deliver(consumer, event);
-      }
+      subscribers.deliverAll(event);
     }
   }
 
   /** 全量投递：全部订阅者各收到一次，全局订阅者只收到一次。 */
   public void broadcast(E event) {
-    for (Consumer<E> consumer : globalSubscribers) {
-      deliver(consumer, event);
-    }
-    for (Set<Consumer<E>> subscribers : keyedSubscribers.values()) {
-      for (Consumer<E> consumer : subscribers) {
-        deliver(consumer, event);
-      }
+    globalSubscribers.deliverAll(event);
+    for (Subscribers<E> subscribers : keyedSubscribers.values()) {
+      subscribers.deliverAll(event);
     }
   }
 
-  private void release(Long key, Consumer<E> consumer) {
+  private void release(Long key, Entry<E> entry) {
     keyedSubscribers.computeIfPresent(
-        key,
-        (id, subscribers) -> {
-          subscribers.remove(consumer);
-          return subscribers.isEmpty() ? null : subscribers;
-        });
+        key, (id, subscribers) -> subscribers.removeAndIsEmpty(entry) ? null : subscribers);
+  }
+
+  /** 只在注册时比较回调；回调状态可能改变，注销始终使用原登记项的身份。 */
+  private static final class Entry<E> {
+    private final Consumer<E> consumer;
+    private int registrations = 1;
+
+    Entry(Consumer<E> consumer) {
+      this.consumer = consumer;
+    }
+  }
+
+  /** 同一范围内相同消费者只投递一次；最后一个注册注销后才移出快照。 */
+  private static final class Subscribers<E> {
+    private final CopyOnWriteArrayList<Entry<E>> entries = new CopyOnWriteArrayList<>();
+
+    synchronized Entry<E> add(Consumer<E> consumer) {
+      for (Entry<E> entry : entries) {
+        if (Objects.equals(consumer, entry.consumer)) {
+          entry.registrations++;
+          return entry;
+        }
+      }
+      Entry<E> entry = new Entry<>(consumer);
+      entries.add(entry);
+      return entry;
+    }
+
+    synchronized boolean removeAndIsEmpty(Entry<E> entry) {
+      if (--entry.registrations == 0) {
+        entries.remove(entry);
+      }
+      return entries.isEmpty();
+    }
+
+    void deliverAll(E event) {
+      for (Entry<E> entry : entries) {
+        deliver(entry.consumer, event);
+      }
+    }
   }
 
   private static Runnable once(Runnable release) {

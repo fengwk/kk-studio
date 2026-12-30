@@ -2,8 +2,11 @@ package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -243,5 +246,25 @@ class RealtimeNotificationCodecTest {
         eventId,
         new ToolResult("call-1", List.of(new TextResultContent("partial")), false, "{}"),
         NOW);
+  }
+
+  @Test
+  void identifiesInvalidReferenceUuidWithoutEchoingInput() {
+    UUID payloadId = new UUID(0, 77L);
+    String reference = codec.encodeReference(ORIGIN, id(7L), payloadId);
+    assertInvalidUuid(reference, ORIGIN, "originNodeId");
+    assertInvalidUuid(reference, payloadId, "payloadId");
+  }
+
+  private void assertInvalidUuid(String reference, UUID value, String field) {
+    String invalid = "1-2-3-4-5";
+    String payload = reference.replace(value.toString(), invalid);
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> codec.decode(payload));
+    assertTrue(error.getMessage().contains(field));
+    assertTrue(error.getMessage().contains("UUID"));
+    assertFalse(error.getMessage().contains("十进制"));
+    assertFalse(error.getMessage().contains(invalid));
+    assertNull(error.getCause());
   }
 }

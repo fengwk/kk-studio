@@ -243,7 +243,7 @@ class PostgresqlRealtimeEventSinkTest {
     RecordingNotificationBus bus = new RecordingNotificationBus();
     PostgresqlRealtimeEventSink sink =
         new PostgresqlRealtimeEventSink(bus, codec, ORIGIN, payloadBuffer);
-    String filler = "x".repeat(7000);
+    String filler = "帧".repeat(2300);
     int total = 40;
     List<RealtimeEvent> events = new ArrayList<>();
     for (int i = 0; i < total; i++) {
@@ -260,8 +260,15 @@ class PostgresqlRealtimeEventSinkTest {
     assertEquals(2, bus.publishAllCalls);
     assertEquals(total, bus.payloads.size());
     assertTrue(bus.batchSizes.getFirst() < total);
+    int offset = 0;
     for (int chunkSize : bus.batchSizes) {
       assertTrue(chunkSize < PostgresqlRealtimeEventSink.MAX_BATCH_EVENTS);
+      int bytes =
+          bus.payloads.subList(offset, offset + chunkSize).stream()
+              .mapToInt(payload -> payload.getBytes(StandardCharsets.UTF_8).length)
+              .sum();
+      assertTrue(bytes <= PostgresqlRealtimeEventSink.MAX_BATCH_BYTES);
+      offset += chunkSize;
     }
     assertPayloadsMatch(bus.payloads, events);
   }

@@ -94,7 +94,7 @@ class SubscriptionFanOutTest {
 
   @Test
   void releaseDuringFanOutStopsLaterDeliveriesWithoutDisturbingOthers() {
-    // 确定性注销竞争：消费者在回调内注销自身，CopyOnWriteArraySet 快照迭代不受影响，其他消费者照常收到全部事件。
+    // 确定性注销竞争：消费者在回调内注销自身，当前投递快照的迭代不受影响，其他消费者照常收到全部事件。
     SubscriptionFanOut<String> fanOut = new SubscriptionFanOut<>();
     List<String> selfReleased = new ArrayList<>();
     List<String> other = new ArrayList<>();
@@ -113,6 +113,49 @@ class SubscriptionFanOutTest {
 
     assertEquals(List.of("a"), selfReleased);
     assertEquals(List.of("a", "b"), other);
+  }
+
+  @Test
+  void equalCallbacksUnsubscribeAfterDeliveryChangesTheirEquality() {
+    record RecordingConsumer(List<String> received) implements Consumer<String> {
+      @Override
+      public void accept(String event) {
+        received.add(event);
+      }
+    }
+
+    for (Long key : new Long[] {KEY_A, null}) {
+      SubscriptionFanOut<String> fanOut = new SubscriptionFanOut<>();
+      RecordingConsumer first = new RecordingConsumer(new ArrayList<>());
+      RecordingConsumer second = new RecordingConsumer(new ArrayList<>());
+      Runnable closeFirst = fanOut.subscribe(key, first);
+      Runnable closeSecond = fanOut.subscribe(key, second);
+      fanOut.publish(KEY_A, "first");
+      closeSecond.run();
+      closeFirst.run();
+      fanOut.broadcast("closed");
+      assertEquals(List.of("first"), first.received());
+      assertTrue(second.received().isEmpty());
+    }
+  }
+
+  @Test
+  void overlappingRegistrationsShareDeliveryButCloseIndependently() {
+    for (Long key : new Long[] {KEY_A, null}) {
+      SubscriptionFanOut<String> fanOut = new SubscriptionFanOut<>();
+      List<String> received = new ArrayList<>();
+      Consumer<String> callback = received::add;
+      Runnable first = fanOut.subscribe(key, callback);
+      Runnable second = fanOut.subscribe(key, callback);
+      fanOut.publish(KEY_A, "both");
+      fanOut.broadcast("both-global");
+      first.run();
+      first.run();
+      fanOut.publish(KEY_A, "second");
+      second.run();
+      fanOut.broadcast("closed");
+      assertEquals(List.of("both", "both-global", "second"), received);
+    }
   }
 
   /** 旧 handle 重复关闭不能注销同一 callback 后来重新建立的订阅。 */

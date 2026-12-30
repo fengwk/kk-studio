@@ -147,6 +147,9 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
     }
     Long threadId = threadId(envelope);
     synchronized (lanes) {
+      if (closed.get()) {
+        return;
+      }
       ArrayDeque<RealtimeNotificationCodec.Envelope> lane = lanes.get(threadId);
       if (lane != null) {
         enqueue(lane, envelope);
@@ -208,6 +211,9 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
     while (true) {
       RealtimeNotificationCodec.Envelope next;
       synchronized (lanes) {
+        if (closed.get()) {
+          return;
+        }
         ArrayDeque<RealtimeNotificationCodec.Envelope> lane = lanes.get(threadId);
         next = lane.peekFirst();
       }
@@ -220,6 +226,9 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
         localSource.onEnvelope(next);
       }
       synchronized (lanes) {
+        if (closed.get()) {
+          return;
+        }
         ArrayDeque<RealtimeNotificationCodec.Envelope> lane = lanes.get(threadId);
         lane.pollFirst();
         if (lane.isEmpty()) {
@@ -283,13 +292,17 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
 
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) {
-      try {
-        referenceResolver.shutdownNow();
-        localSource.close();
-      } finally {
-        payloadBuffer.close();
+    synchronized (lanes) {
+      if (!closed.compareAndSet(false, true)) {
+        return;
       }
+      lanes.clear();
+    }
+    try {
+      referenceResolver.shutdownNow();
+      localSource.close();
+    } finally {
+      payloadBuffer.close();
     }
   }
 }
