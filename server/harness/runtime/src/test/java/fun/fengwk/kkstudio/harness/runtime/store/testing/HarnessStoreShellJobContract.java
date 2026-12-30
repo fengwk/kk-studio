@@ -10,12 +10,10 @@ import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.util.UUID;
-
 public abstract class HarnessStoreShellJobContract {
   protected abstract HarnessStore createStore();
 
-  private static final EnvironmentId ENV = EnvironmentId.of(new UUID(0, 901));
+  private static final EnvironmentId ENV = EnvironmentId.of(TestIds.id(901));
 
   private ShellJob job(HarnessStore.Transaction tx, TurnBaseline b) {
     return new ShellJob(
@@ -118,7 +116,7 @@ public abstract class HarnessStoreShellJobContract {
   void locksUpdatesAndRollsBackWithoutPublishingRecords() {
     HarnessStore store = createStore();
     TurnBaseline b = seedTurnBaseline(store);
-    UUID id =
+    Long id =
         store.transaction(
             tx -> {
               tx.threads().lock(b.threadId()).orElseThrow();

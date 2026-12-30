@@ -12,9 +12,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
-import java.nio.charset.StandardCharsets;
-import java.util.UUID;
-
 /** 子代理任务测试的共用构造器：通过 {@link HarnessRuntime#startSubagentTask} 建立子 Thread、源命令与 Join。 */
 public final class SpawnTestSupport {
 
@@ -24,9 +21,9 @@ public final class SpawnTestSupport {
 
   /** 任务票据准入事实。 */
   public record Ticket(
-      UUID invocationId,
-      UUID parentThreadId,
-      UUID parentHeadEntryId,
+      Long invocationId,
+      Long parentThreadId,
+      Long parentHeadEntryId,
       String requestHash,
       String agent,
       Integer maxTurns,
@@ -36,9 +33,9 @@ public final class SpawnTestSupport {
       JoinDelivery delivery) {
 
     public static Ticket task(
-        UUID invocationId,
-        UUID parent,
-        UUID head,
+        Long invocationId,
+        Long parent,
+        Long head,
         String hash,
         String agent,
         Integer maxTurns,
@@ -60,19 +57,14 @@ public final class SpawnTestSupport {
   }
 
   /** 子任务初始输入。 */
-  public record Child(UUID session, UUID thread, UUID parent, UserMessageCommandPayload payload) {}
+  public record Child(Long session, Long thread, Long parent, UserMessageCommandPayload payload) {}
 
-  public static Child child(int session, int thread, UUID parent) {
+  public static Child child(int session, int thread, Long parent) {
     return new Child(
         TestIds.id(session),
         TestIds.id(thread),
         parent,
         new UserMessageCommandPayload(AgentMessage.user("prompt")));
-  }
-
-  public static UUID childThreadIdOf(UUID invocationId) {
-    return UUID.nameUUIDFromBytes(
-        ("kk-studio/harness/subagent/thread/" + invocationId).getBytes(StandardCharsets.UTF_8));
   }
 
   public static ThreadState acceptAndJoin(
@@ -91,7 +83,7 @@ public final class SpawnTestSupport {
             null,
             "Agent execution",
             null);
-    UUID parentHead =
+    Long parentHead =
         ticket.parentHeadEntryId() != null
             ? ticket.parentHeadEntryId()
             : runtime.findThreadState(source.parent()).orElseThrow().headEntryId();

@@ -8,7 +8,6 @@ import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -21,7 +20,7 @@ public final class SessionFirstThreadLockStore {
 
   private SessionFirstThreadLockStore() {}
 
-  public static HarnessStore wrap(HarnessStore delegate, Set<UUID> lockedThreads) {
+  public static HarnessStore wrap(HarnessStore delegate, Set<Long> lockedThreads) {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
@@ -42,13 +41,13 @@ public final class SessionFirstThreadLockStore {
   }
 
   private static HarnessStore.Transaction guard(
-      HarnessStore.Transaction tx, Set<UUID> lockedThreads) {
-    Set<UUID> lockedSessions = new HashSet<>();
+      HarnessStore.Transaction tx, Set<Long> lockedThreads) {
+    Set<Long> lockedSessions = new HashSet<>();
     return StoreCallProbe.wrap(
         tx,
         (call, next) -> {
           if (call.operation().equals("threads.lock")) {
-            UUID threadId = (UUID) call.argument(0);
+            Long threadId = (Long) call.argument(0);
             ThreadState thread = tx.threads().find(threadId).orElse(null);
             if (thread != null && !lockedSessions.contains(thread.sessionId())) {
               throw new AssertionError(
@@ -60,7 +59,7 @@ public final class SessionFirstThreadLockStore {
           if (call.operation().startsWith("sessions.lockFor")
               && result instanceof Optional<?> session
               && session.isPresent()) {
-            lockedSessions.add((UUID) call.argument(0));
+            lockedSessions.add((Long) call.argument(0));
           }
           return result;
         });

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -13,7 +12,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -21,40 +19,39 @@ import java.util.function.Function;
  *
  * <p>本类只登记本事务已获取的行锁与树锁，并在实际加锁前以 {@link IllegalStateException} 拒绝已知逆序；真正的互斥由 {@link
  * InMemoryHarnessStore} 的单一全局 monitor 提供。锁阶梯为 {@code SESSION -> THREAD -> COMMAND -> DRIVER -> TOOL
- * -> WORK}： Thread 同层按 {@link UuidOrder} 升序，Tool siblings 按 callIndex 升序，Work 同层按 (type, id)
- * 升序；Driver 级供任一 Driver 的私有行使用。
+ * -> WORK}： Thread 同层按 数字 ID 升序，Tool siblings 按 callIndex 升序，Work 同层按 (type, id) 升序；Driver 级供任一
+ * Driver 的私有行使用。
  *
- * <p>{@link #isInLockedTree(UUID)} 依赖事务快照里的 Thread 根链，因此由事务核心注入只读查找函数，本类不持有状态快照。
+ * <p>{@link #isInLockedTree(Long)} 依赖事务快照里的 Thread 根链，因此由事务核心注入只读查找函数，本类不持有状态快照。
  */
 final class InMemoryHarnessLocks {
 
   /** Command 行锁获取顺序：{@code (threadId, sequence)} 升序。 */
   static final Comparator<ThreadCommand> COMMAND_LOCK_ORDER =
-      Comparator.comparing(ThreadCommand::threadId, UuidOrder.COMPARATOR)
-          .thenComparingLong(ThreadCommand::sequence);
+      Comparator.comparing(ThreadCommand::threadId).thenComparingLong(ThreadCommand::sequence);
 
   /** Tool 行锁获取顺序：{@code (assistantEntryId, callIndex, id)} 升序。 */
   static final Comparator<ToolInvocation> TOOL_LOCK_ORDER =
-      Comparator.comparing(ToolInvocation::assistantEntryId, UuidOrder.COMPARATOR)
+      Comparator.comparing(ToolInvocation::assistantEntryId)
           .thenComparingInt(ToolInvocation::callIndex)
-          .thenComparing(ToolInvocation::id, UuidOrder.COMPARATOR);
+          .thenComparing(ToolInvocation::id);
 
   /** Work 行锁获取顺序：{@code (type rank, type value, targetId)} 升序。 */
   static final Comparator<WorkTarget> WORK_LOCK_ORDER =
       Comparator.comparingInt((WorkTarget target) -> target.type().rank())
           .thenComparing(target -> target.type().value())
-          .thenComparing(WorkTarget::id, UuidOrder.COMPARATOR);
+          .thenComparing(WorkTarget::id);
 
-  private final Function<UUID, ThreadState> threadLookup;
+  private final Function<Long, ThreadState> threadLookup;
   private final Set<LockKey> locked = new HashSet<>();
-  private final Set<UUID> lockedTrees = new HashSet<>();
-  private final Map<UUID, Integer> highestToolCallIndexByAssistant = new HashMap<>();
+  private final Set<Long> lockedTrees = new HashSet<>();
+  private final Map<Long, Integer> highestToolCallIndexByAssistant = new HashMap<>();
   private boolean joinAdmissionLocked;
   private LockRank highestLockRank;
-  private UUID highestThreadId;
+  private Long highestThreadId;
   private WorkTarget highestWorkTarget;
 
-  InMemoryHarnessLocks(Function<UUID, ThreadState> threadLookup) {
+  InMemoryHarnessLocks(Function<Long, ThreadState> threadLookup) {
     this.threadLookup = threadLookup;
   }
 
@@ -64,7 +61,7 @@ final class InMemoryHarnessLocks {
    * <p>唯一例外是同一执行树内、已持有<b>该行所属树</b>事务级锁的前提下回写 COMMAND（父 Thread 结果交付）：交付命令可能在 Model/Tool 收敛过程中（Work
    * 之前）或 Work fencing 之后（Stop 收尾）写入。例外严格限定在「command 所属 Thread 落在已持有的树锁内」， 仅持有其它执行树的树锁不允许逆序加锁。
    */
-  void requireCanLockRank(LockRank rank, UUID commandThreadId) {
+  void requireCanLockRank(LockRank rank, Long commandThreadId) {
     if (highestLockRank != null && rank.ordinal() < highestLockRank.ordinal()) {
       if (rank == LockRank.COMMAND && commandThreadId != null && isInLockedTree(commandThreadId)) {
         return;
@@ -78,13 +75,13 @@ final class InMemoryHarnessLocks {
     requireCanLockRank(rank, null);
   }
 
-  void requireCanLockThread(UUID threadId) {
+  void requireCanLockThread(Long threadId) {
     LockKey key = LockKey.thread(threadId);
     if (locked.contains(key)) {
       return;
     }
     requireCanLock(key);
-    if (highestThreadId != null && UuidOrder.COMPARATOR.compare(threadId, highestThreadId) <= 0) {
+    if (highestThreadId != null && Long.compare(threadId, highestThreadId) <= 0) {
       throw new IllegalStateException(
           "thread locks must be acquired by ascending id: "
               + highestThreadId
@@ -93,7 +90,7 @@ final class InMemoryHarnessLocks {
     }
   }
 
-  void recordThreadLock(UUID threadId) {
+  void recordThreadLock(Long threadId) {
     requireCanLockThread(threadId);
     LockKey key = LockKey.thread(threadId);
     if (!locked.contains(key)) {
@@ -103,9 +100,9 @@ final class InMemoryHarnessLocks {
   }
 
   /** 追加式子 Thread 创建：父 Thread 已锁定，新行继承同一执行树的锁，不参与同层升序校验。 */
-  void recordJoinedChildThreadLock(UUID threadId) {
+  void recordJoinedChildThreadLock(Long threadId) {
     locked.add(LockKey.thread(threadId));
-    if (highestThreadId == null || UuidOrder.COMPARATOR.compare(threadId, highestThreadId) > 0) {
+    if (highestThreadId == null || Long.compare(threadId, highestThreadId) > 0) {
       highestThreadId = threadId;
     }
   }
@@ -125,7 +122,7 @@ final class InMemoryHarnessLocks {
   }
 
   void requireCanLockTools(List<ToolInvocation> invocations) {
-    Map<UUID, Integer> callIndexes = new HashMap<>(highestToolCallIndexByAssistant);
+    Map<Long, Integer> callIndexes = new HashMap<>(highestToolCallIndexByAssistant);
     for (ToolInvocation invocation : invocations) {
       LockKey key = LockKey.tool(invocation.id());
       if (locked.contains(key)) {
@@ -204,7 +201,7 @@ final class InMemoryHarnessLocks {
     return !lockedTrees.isEmpty();
   }
 
-  boolean isInLockedTree(UUID threadId) {
+  boolean isInLockedTree(Long threadId) {
     if (lockedTrees.isEmpty()) {
       return false;
     }
@@ -212,7 +209,7 @@ final class InMemoryHarnessLocks {
     return lockedTrees.contains(thread == null ? threadId : thread.rootThreadId());
   }
 
-  void lockTree(UUID rootThreadId) {
+  void lockTree(Long rootThreadId) {
     if (lockedTrees.contains(rootThreadId)) {
       return;
     }
@@ -220,8 +217,8 @@ final class InMemoryHarnessLocks {
       throw new IllegalStateException("tree lock must precede business row locks");
     }
     if (!lockedTrees.isEmpty()
-        && UuidOrder.COMPARATOR.compare(
-                rootThreadId, lockedTrees.stream().max(UuidOrder.COMPARATOR).orElseThrow())
+        && Long.compare(
+                rootThreadId, lockedTrees.stream().max(Comparator.naturalOrder()).orElseThrow())
             <= 0) {
       throw new IllegalStateException("tree locks must be acquired in ascending root order");
     }
@@ -251,28 +248,28 @@ final class InMemoryHarnessLocks {
   }
 
   /** 行锁 key；{@code ownerThreadId} 记录 COMMAND 行所属 Thread，用于同树例外判定。 */
-  record LockKey(LockRank rank, String key, UUID ownerThreadId) {
-    static LockKey session(UUID id) {
+  record LockKey(LockRank rank, String key, Long ownerThreadId) {
+    static LockKey session(Long id) {
       return new LockKey(LockRank.SESSION, "session:" + id, null);
     }
 
-    static LockKey thread(UUID id) {
+    static LockKey thread(Long id) {
       return new LockKey(LockRank.THREAD, "thread:" + id, null);
     }
 
-    static LockKey command(UUID threadId, long sequence) {
+    static LockKey command(Long threadId, long sequence) {
       return new LockKey(LockRank.COMMAND, "command:" + threadId + ":" + sequence, threadId);
     }
 
-    static LockKey driver(UUID id) {
+    static LockKey driver(Long id) {
       return new LockKey(LockRank.DRIVER, "driver:" + id, null);
     }
 
-    static LockKey shellJob(UUID id) {
+    static LockKey shellJob(Long id) {
       return new LockKey(LockRank.SHELL_JOB, "shell-job:" + id, null);
     }
 
-    static LockKey tool(UUID id) {
+    static LockKey tool(Long id) {
       return new LockKey(LockRank.TOOL, "tool:" + id, null);
     }
 

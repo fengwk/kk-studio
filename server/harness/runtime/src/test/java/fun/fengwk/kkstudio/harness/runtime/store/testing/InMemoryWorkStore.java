@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.common.work.WorkState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -127,7 +126,7 @@ final class InMemoryWorkStore implements WorkStore {
   }
 
   private void requireWorkOwnerLocked(WorkTarget target) {
-    UUID threadId;
+    Long threadId;
     if (WorkTargetType.THREAD.equals(target.type())) {
       if (!state.threads.containsKey(target.id())) {
         throw new IllegalArgumentException("work target does not exist: " + target);
@@ -142,7 +141,7 @@ final class InMemoryWorkStore implements WorkStore {
     } else if (WorkTargetType.JOB.equals(target.type())) {
       threadId = tx.shellJobs().find(target.id()).orElseThrow().threadId();
     } else {
-      UUID ownerThreadId = state.driverRowOwners.get(target.id());
+      Long ownerThreadId = state.driverRowOwners.get(target.id());
       if (!state.driverRows.containsKey(target.id()) || ownerThreadId == null) {
         throw new IllegalArgumentException("work target does not exist: " + target);
       }
@@ -187,8 +186,7 @@ final class InMemoryWorkStore implements WorkStore {
                     work.requiredEnvironmentId() == null
                         || tx.isRouteReady(nodeInstanceId, work.requiredEnvironmentId(), now))
             .sorted(
-                Comparator.comparing(Work::availableAt)
-                    .thenComparing(work -> work.target().id(), UuidOrder.COMPARATOR))
+                Comparator.comparing(Work::availableAt).thenComparing(work -> work.target().id()))
             .toList();
     if (due.isEmpty()) {
       return Optional.empty();
