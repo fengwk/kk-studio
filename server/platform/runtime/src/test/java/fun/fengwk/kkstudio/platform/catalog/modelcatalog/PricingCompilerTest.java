@@ -1,12 +1,16 @@
 package fun.fengwk.kkstudio.platform.catalog.modelcatalog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.model.ModelCost;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelPricingCodec;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -71,6 +75,56 @@ class PricingCompilerTest {
     assertEquals("2026-01-01", change.getFrom());
     assertEquals(new BigDecimal("5.0"), change.getBase().getInput());
     assertEquals(new BigDecimal("10.0"), change.getBase().getOutput());
+  }
+
+  @Test
+  void ttlOverrideReplacesEarlierScalarOnlyInItsContextRange() {
+    var cost =
+        CatalogJson.parse(
+            """
+        {"text":{"input":{
+          "cache":{"write":{"5m":2,"1h":3}},
+          "overrides":[
+            {"when":{"context":{"gt":100}},"cache":{"write":7}},
+            {"when":{"context":{"gt":200}},"cache":{"write":{"5m":4}}}
+          ]
+        }}}
+        """);
+    var pricing =
+        ModelPricingCodec.parsePricing(ModelsDevPricingParser.parse(cost, new ArrayList<>()));
+
+    var scalarUsage = new ModelUsage(100, 0, 0, 100, Map.of(3600L, 100L), null, null);
+    assertEquals(
+        new BigDecimal("0.0007"),
+        ModelCost.calculate(pricing, scalarUsage, null, null).cacheWrite());
+
+    var knownTtl = new ModelUsage(101, 0, 0, 100, Map.of(300L, 100L), null, null);
+    assertEquals(
+        new BigDecimal("0.0004"), ModelCost.calculate(pricing, knownTtl, null, null).cacheWrite());
+    var unknownTtl = new ModelUsage(101, 0, 0, 100, Map.of(3600L, 100L), null, null);
+    assertNull(ModelCost.calculate(pricing, unknownTtl, null, null));
+    var noTtl = new ModelUsage(101, 0, 0, 100, Map.of(), null, null);
+    assertNull(ModelCost.calculate(pricing, noTtl, null, null));
+  }
+
+  @Test
+  void doesNotImportTtlOverrideWhenRangeCannotClearBaseScalar() {
+    var candidate =
+        new ModelsDevCatalogParser()
+            .parse(
+                """
+            {"fixture":{"models":{"test":{"cost":{"text":{"input":{
+              "cache":{"write":7},
+              "overrides":[
+                {"when":{"context":{"gt":100}},"cache":{"write":{"5m":4}}}
+              ]
+            }}}}}}}
+            """)
+            .getFirst();
+    assertNull(candidate.getPricing());
+    assertTrue(
+        candidate.getSupportIssues().stream()
+            .anyMatch(issue -> issue.contains("base cache write rate")));
   }
 
   @Test

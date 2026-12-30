@@ -182,13 +182,16 @@ class ModelCatalogServiceTest {
     assertEquals(1, calls.get());
   }
 
-  /** 异常完成不改写现有页面结果，但不能误称后台任务已成功记录目录错误。 */
   @Test
-  void reportsUnexpectedLoadCompletion() {
+  void reportsUnexpectedLoadCompletionAndAllowsRefresh() {
+    AtomicInteger calls = new AtomicInteger();
     ModelCatalogService service =
         service(
             () -> {
-              throw new AssertionError("private detail");
+              if (calls.incrementAndGet() == 1) {
+                throw new AssertionError("private detail");
+              }
+              return SERVICE_JSON;
             });
     Logger logger = (Logger) LoggerFactory.getLogger(ModelCatalogService.class);
     ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -204,6 +207,16 @@ class ModelCatalogServiceTest {
       assertTrue(event.getFormattedMessage().contains("AssertionError"));
       assertFalse(event.getFormattedMessage().contains("private detail"));
       assertNull(event.getThrowableProxy());
+      assertFalse(page.isLoading());
+      assertEquals("catalog refresh failed", page.getError());
+      assertEquals(1, calls.get());
+
+      assertTrue(service.refresh().isLoading());
+      ModelCatalogPageDTO refreshed = service.page(null, null, 20);
+      assertEquals(List.of("d1", "d2", "d3", "g1", "g2"), modelIds(refreshed));
+      assertFalse(refreshed.isLoading());
+      assertNull(refreshed.getError());
+      assertEquals(2, calls.get());
     } finally {
       logger.detachAppender(logs);
       logs.stop();

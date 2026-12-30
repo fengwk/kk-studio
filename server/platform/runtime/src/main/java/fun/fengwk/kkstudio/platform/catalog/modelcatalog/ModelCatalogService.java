@@ -35,6 +35,7 @@ public class ModelCatalogService {
   static final int MAX_PAGE_SIZE = 50;
   static final int MAX_QUERY_LENGTH = 200;
   static final int MAX_CURSOR_LENGTH = 512;
+  private static final String REFRESH_FAILED = "catalog refresh failed";
 
   private final ModelCatalogTransport transport;
   private final ModelsDevCatalogParser parser;
@@ -69,7 +70,7 @@ public class ModelCatalogService {
       try {
         load.future().join();
       } catch (CompletionException failure) {
-        // RuntimeException 已写入目录状态，只记录未收敛的后台任务。
+        // 常规失败已写入目录状态；意外失败只记录类型，不暴露异常详情。
         Throwable cause = failure.getCause();
         if (!(cause instanceof RuntimeException)) {
           log.warn(
@@ -103,27 +104,28 @@ public class ModelCatalogService {
     CompletableFuture<Void> future =
         CompletableFuture.runAsync(
             () -> {
+              List<ModelCatalogCandidateDTO> candidates = null;
+              Instant fetchedAt = null;
+              String failure = REFRESH_FAILED;
               try {
-                String json = transport.fetch();
-                List<ModelCatalogCandidateDTO> candidates = parser.parse(json);
-                synchronized (lock) {
-                  if (loadGeneration == generation.get()) {
-                    state.snapshot = List.copyOf(candidates);
-                    state.fetchedAt = Instant.now(clock);
-                    state.generation = loadGeneration;
-                    state.error = null;
-                  }
-                  state.loading = false;
-                }
+                candidates = List.copyOf(parser.parse(transport.fetch()));
+                fetchedAt = Instant.now(clock);
               } catch (RuntimeException error) {
-                synchronized (lock) {
-                  if (loadGeneration == generation.get()) {
-                    state.error = message(error);
-                    state.generation = loadGeneration;
-                  }
-                  state.loading = false;
-                }
+                failure = message(error);
                 throw error;
+              } finally {
+                synchronized (lock) {
+                  if (state.loadGeneration == loadGeneration) {
+                    if (fetchedAt != null) {
+                      state.snapshot = candidates;
+                      state.fetchedAt = fetchedAt;
+                    }
+                    state.error = fetchedAt == null ? failure : null;
+                    state.generation = loadGeneration;
+                    state.loading = false;
+                    state.load = null;
+                  }
+                }
               }
             });
     state.load = future;
@@ -218,7 +220,7 @@ public class ModelCatalogService {
 
   private static String message(Throwable error) {
     String message = error.getMessage();
-    return message == null || message.isBlank() ? "catalog refresh failed" : message;
+    return message == null || message.isBlank() ? REFRESH_FAILED : message;
   }
 
   private static final class CatalogState {
