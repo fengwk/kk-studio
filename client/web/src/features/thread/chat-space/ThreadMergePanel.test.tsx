@@ -18,10 +18,10 @@ import type {
 import { MERGE_INSTRUCTIONS_MAX, ThreadMergePanel } from './ThreadMergePanel'
 
 const SPACE = '268435456000000001'
-const TARGET = '10000000-0000-4000-8000-00000000000a'
-const SOURCE = '10000000-0000-4000-8000-00000000000b'
-const OTHER = '10000000-0000-4000-8000-00000000000c'
-const SECOND_TARGET = '10000000-0000-4000-8000-00000000000d'
+const TARGET = '268435456000000002'
+const SOURCE = '268435456000000003'
+const OTHER = '268435456000000004'
+const SECOND_TARGET = '268435456000000005'
 const TARGET_HEAD = '536870912000000010'
 const SOURCE_HEAD = '536870912000000011'
 const OTHER_HEAD = '536870912000000012'
@@ -40,7 +40,7 @@ const SECOND_THREADS = [
 
 function mergeRecord(overrides: Partial<ChatSpaceMergeDTO> = {}): ChatSpaceMergeDTO {
   return {
-    id: 'merge-1',
+    id: '268435456000000006',
     sourceThreadId: SOURCE,
     targetThreadId: TARGET,
     status: 'EXECUTING',
@@ -100,7 +100,7 @@ function renderHarness(props: Parameters<typeof Harness>[0] = {}) {
 }
 
 function setupMergeFetch(initial: ChatSpaceMergeStateDTO = { active: null, last: null }) {
-  let mergeState = initial
+  let mergeState: ChatSpaceMergeStateDTO | Promise<ChatSpaceMergeStateDTO> = initial
   const heads: Record<string, string> = { ...TARGET_HEADS }
   const failedSources = new Set<string>()
   const posts: Array<{ targetId: string; body: ChatSpaceMergeCreateDTO; key: string }> = []
@@ -113,7 +113,7 @@ function setupMergeFetch(initial: ChatSpaceMergeStateDTO = { active: null, last:
     const mergeMatch = url.pathname.match(new RegExp(`^/api/chat-spaces/${SPACE}/threads/([^/]+)/workspace/merge$`))
     if (method === 'GET' && mergeMatch) {
       mergeGets.push(mergeMatch[1]!)
-      return json(mergeState)
+      return json(await mergeState)
     }
     if (method === 'GET' && url.pathname.startsWith('/api/harness/threads/')) {
       const threadId = url.pathname.split('/').pop()!
@@ -137,7 +137,7 @@ function setupMergeFetch(initial: ChatSpaceMergeStateDTO = { active: null, last:
   return {
     posts,
     mergeGets,
-    setMergeState: (next: ChatSpaceMergeStateDTO) => { mergeState = next },
+    setMergeState: (next: typeof mergeState) => { mergeState = next },
     setSourceHead: (threadId: string, head: string) => { heads[threadId] = head },
     failSource: (threadId: string, failed: boolean) => {
       if (failed) failedSources.add(threadId)
@@ -223,8 +223,8 @@ describe('ThreadMergePanel', () => {
     })
     expect(api.posts[0]!.key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(await screen.findByRole('status', { name: 'Merge in progress' })).toHaveTextContent('Spike C → Main A')
-    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, OTHER))?.active?.id).toBe('merge-1')
-    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, TARGET))?.active?.id).toBe('merge-1')
+    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, OTHER))?.active?.id).toBe('268435456000000006')
+    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, TARGET))?.active?.id).toBe('268435456000000006')
   })
 
   it('enforces 8192 UTF-16 code units on instructions', async () => {
@@ -288,6 +288,36 @@ describe('ThreadMergePanel', () => {
     // Both sides' merge cache entries are updated from the terminal receipt; active queries refetch.
     expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, SOURCE))?.last?.id).toBe('our-receipt')
     expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, TARGET))?.last?.id).toBe('our-receipt')
+  })
+
+  it('blocks Cancel and Escape during the retry occupancy check before replaying once', async () => {
+    const api = setupMergeFetch()
+    api.setOnPost(async ({ call }) => call === 1 ? json({ title: 'Bad gateway' }, 502) : null)
+    renderHarness()
+    const { user, dialog } = await openDialog()
+    await within(dialog).findByText(SOURCE_HEAD)
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Merge carefully' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Start merge' }))
+    await within(dialog).findByText(/original request key/)
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    let release!: (state: ChatSpaceMergeStateDTO) => void
+    api.setMergeState(new Promise<ChatSpaceMergeStateDTO>(resolve => { release = resolve }))
+    const before = api.mergeGets.length
+    try {
+      await user.click(within(dialog).getByRole('button', { name: 'Check and retry' }))
+      expect(api.mergeGets.slice(before)).toEqual([TARGET])
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+      await user.click(cancel)
+      await user.keyboard('{Escape}')
+      expect(cancel).toBeDisabled()
+      expect(dialog).toBeVisible()
+      expect(api.posts).toHaveLength(1)
+    } finally {
+      await act(async () => { release({ active: null, last: null }) })
+    }
+    await waitFor(() => expect(api.posts).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.posts).toEqual([api.posts[0], api.posts[0]])
   })
 
   it('keeps an unconfirmed attempt and key bound to its target across dialog close and panel unmount', async () => {

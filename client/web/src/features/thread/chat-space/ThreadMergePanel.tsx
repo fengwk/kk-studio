@@ -216,7 +216,8 @@ function ThreadMergeDialog({
     : undefined
   const trimmedInstructions = draft.instructions.trim()
   const tooLong = draft.instructions.length > MERGE_INSTRUCTIONS_MAX
-  const canReplay = canMerge && !mutation.isPending && !checkingRetry
+  const busy = mutation.isPending || checkingRetry
+  const canReplay = canMerge && !busy
   const canSubmit = canReplay && sourceInSession && Boolean(sourceHeadEntryId && targetHeadEntryId)
     && trimmedInstructions.length > 0 && !tooLong
 
@@ -255,7 +256,7 @@ function ThreadMergeDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (mutation.isPending || checkingRetry) return
+    if (busy) return
     if (attempt) {
       void retryUnconfirmed(attempt)
       return
@@ -290,7 +291,7 @@ function ThreadMergeDialog({
       : null
 
   return <Dialog title={t('chatSpace.mergeTitle', { target: targetTitle })} onClose={onClose}
-    pending={mutation.isPending} initialFocusSelector="textarea">
+    pending={busy} initialFocusSelector="textarea">
     <form className="modal-body turn-cut-form" onSubmit={submit}>
       <p className="chat-space-space-hint">{t('chatSpace.mergeDirectionHint')}</p>
       <div className="turn-cut-field">
@@ -342,8 +343,8 @@ function ThreadMergeDialog({
       {retryCheckFailed && <p className="chat-space-space-hint" role="status">{t('chatSpace.mergeStatusUnavailable')}</p>}
       {attempt && <p className="chat-space-space-hint">{sourceLabel} → {targetTitle}</p>}
       <div className="turn-cut-actions">
-        <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>{t('shared.cancel')}</Button>
-        <Button type="submit" loading={mutation.isPending || checkingRetry} disabled={attempt ? !canReplay : !canSubmit}>
+        <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>{t('shared.cancel')}</Button>
+        <Button type="submit" loading={busy} disabled={attempt ? !canReplay : !canSubmit}>
           {t(attempt ? 'chatSpace.mergeRetry' : 'chatSpace.mergeStart')}
         </Button>
       </div>

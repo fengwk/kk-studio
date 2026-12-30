@@ -1218,8 +1218,8 @@ describe('ThreadPaneRenderer', () => {
     expect(model).toBeDisabled()
   })
 
-  it('keeps merge direction, active locks and terminal result outside execution status on both participants', async () => {
-    const OTHER_ROOT = '12121212-2222-4333-8444-555555555555'
+  const OTHER_ROOT = '536870912000000013'
+  function setupMergePane(threadId: string) {
     const base = idleThreadWithSentMessage()
     const waiting: HarnessThreadSnapshotDTO = {
       ...base,
@@ -1227,20 +1227,22 @@ describe('ThreadPaneRenderer', () => {
       currentActorId: 'u-test',
       thread: { ...base.thread, status: 'WAITING', version: '2' },
     }
-    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), waiting)
-    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(waiting)
-    vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
+    const snapshot = threadId === THREAD ? waiting : {
+      ...base, thread: { ...base.thread, threadId, rootThreadId: threadId, headEntryId: TURN_END_ENTRY },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(threadId), snapshot)
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot)
     const compactSpy = vi.spyOn(harnessService, 'getCompactionAvailability')
     vi.spyOn(interactionService, 'listInteractions').mockResolvedValue({
-      items: [{
-        type: 'APPROVAL', toolInvocationId: 'inv-merge-1', threadId: THREAD, sessionId: SESSION,
+      items: threadId === THREAD ? [{
+        type: 'APPROVAL', toolInvocationId: '536870912000000015', threadId: THREAD, sessionId: SESSION,
         rootThreadId: THREAD, spaceId: 'space', toolCallId: 'call-merge-1', toolName: 'shell',
         argumentsJson: '{"command":"ls"}', approval: { required: true }, queuedSameFileCount: 0, createdAt: 1,
-      }],
+      }] : [],
       nextCursor: null, freshnessAt: null,
     })
     const runningMerge = {
-      id: 'merge-pane', sourceThreadId: OTHER_ROOT, targetThreadId: THREAD,
+      id: '536870912000000014', sourceThreadId: OTHER_ROOT, targetThreadId: THREAD,
       status: 'EXECUTING' as const, sourceCommit: 's', targetBefore: 'b', targetAfter: null, reason: null,
     }
     let mergeState: { active: ChatSpaceMergeDTO | null; last: ChatSpaceMergeDTO | null } = { active: runningMerge, last: null }
@@ -1256,8 +1258,20 @@ describe('ThreadPaneRenderer', () => {
       return []
     }) as unknown as typeof apiClient.request)
 
-    renderThreadPane({ seedSnapshot: false })
+    // The idle source already knows about the merge from the shared receipt cache.
+    if (threadId === OTHER_ROOT) queryClient.setQueryData(chatSpaceKeys.threadMerge('space', threadId), mergeState)
+    renderThreadPane({ threadId, seedSnapshot: false })
+    return {
+      compactSpy,
+      complete() {
+        mergeState = { active: null, last: { ...runningMerge, status: 'COMPLETED', targetAfter: 'after' } }
+        act(() => { queryClient.setQueryData(chatSpaceKeys.threadMerge('space', threadId), mergeState) })
+      },
+    }
+  }
 
+  it.each([THREAD, OTHER_ROOT])('keeps merge direction, active locks and terminal result outside execution status for %s', async threadId => {
+    const { compactSpy, complete } = setupMergePane(threadId)
     expect(await screen.findByText('实验 B → 主线 A')).toBeVisible()
     await waitFor(() => expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'false'))
     expect(compactSpy).not.toHaveBeenCalled()
@@ -1265,15 +1279,52 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByRole('button', { name: '复制会话' })).toBeNull()
     expect(screen.queryByRole('button', { name: '合并其他 Thread…' })).toBeNull()
     expect(screen.getByText('sent earlier')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '允许' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '停止全部' })).toBeEnabled()
+    if (threadId === THREAD) {
+      expect(await screen.findByRole('button', { name: '允许' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: '停止全部' })).toBeEnabled()
+    }
 
-    mergeState = { active: null, last: { ...runningMerge, status: 'COMPLETED', targetAfter: 'after' } }
-    act(() => { queryClient.setQueryData(chatSpaceKeys.threadMerge('space', THREAD), mergeState) })
+    complete()
     await waitFor(() => expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'true'))
     expect(screen.getByText('实验 B → 主线 A · 执行完成')).toBeVisible()
     expect(screen.getByText('仅表示执行结局，不代表全部采纳。')).toBeVisible()
     expect(await screen.findByRole('button', { name: '合并其他 Thread…' })).toBeVisible()
+    if (threadId === OTHER_ROOT) expect(await screen.findByRole('button', { name: '从此处分支' })).toBeEnabled()
   })
 
+  it.each(['notice', 'stop conflict'])('replays only the saved turn from the %s while merge locks new input', async entry => {
+    const user = userEvent.setup()
+    const pending = {
+      threadId: THREAD, idempotencyKey: '12121212-2222-4333-8444-555555555555', unknownOutcome: true,
+      turnRequest: { expectedHeadEntryId: MESSAGE_ENTRY, agentId: BRANCH_AGENT_ID, contents: [{ type: 'TEXT' as const, text: 'saved turn' }] },
+      localDraft: [createTextPart('saved turn')],
+    }
+    const send = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({
+      sessionId: SESSION, threadId: THREAD, commandSequence: '1', controlId: 'turn-running',
+    })
+    vi.spyOn(harnessService, 'stopThread').mockRejectedValue(new ApiError('stale', 409, 'conflict', undefined, 'STALE_VERSION'))
+    await saveBoundPendingMessage('u-test', THREAD, pending)
+    try {
+      setupMergePane(THREAD)
+      expect(await screen.findByText('实验 B → 主线 A')).toBeVisible()
+      const retry = await screen.findByRole('button', { name: '重试' })
+      const editor = screen.getByRole('textbox', { name: '给 AI 发送消息' })
+      expect(editor).toHaveAttribute('contenteditable', 'false')
+      if (entry === 'stop conflict') {
+        await user.click(screen.getByRole('button', { name: '停止全部' }))
+        const dialog = await screen.findByRole('alertdialog')
+        expect(send).not.toHaveBeenCalled()
+        await user.click(within(dialog).getByRole('button', { name: '重试' }))
+      } else {
+        expect(send).not.toHaveBeenCalled()
+        await user.click(retry)
+      }
+      await waitFor(() => expect(screen.queryByRole('button', { name: '重试' })).toBeNull())
+      expect(send.mock.calls).toEqual([[THREAD, pending.turnRequest, pending.idempotencyKey]])
+      expect((await loadBoundPendingMessage('u-test', THREAD)).pending).toBeNull()
+      expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'false')
+    } finally {
+      await clearBoundPendingMessage('u-test', THREAD, pending.idempotencyKey)
+    }
+  })
 })

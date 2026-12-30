@@ -685,6 +685,43 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.yoloError).toBeNull()
   })
 
+  it.each(['success', 'failure'])('settles a yolo write queued across rebind on the new thread: %s', async outcome => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async id =>
+      snapshotOf(threadFixture(id, { yoloEnabled: id === THREAD_ID_2 })))
+    const write = vi.mocked(harnessService.setThreadYolo).mockImplementation(async (id, data) => {
+      if (id === THREAD_ID) await gate
+      else if (outcome === 'failure') throw new Error('new write failed')
+      return threadFixture(id, { version: '1', yoloEnabled: data.yoloEnabled })
+    })
+    const client = createClient()
+    const { result, rerender, unmount } = renderHook(
+      ({ threadId }) => useTestBoundBranchPanel({ threadId }),
+      { wrapper: clientWrapper(client), initialProps: { threadId: THREAD_ID } },
+    )
+    try {
+      await waitFor(() => expect(result.current.draft?.yoloEnabled).toBe(false))
+      act(() => result.current.setYoloEnabled(true))
+      rerender({ threadId: THREAD_ID_2 })
+      await waitFor(() => expect(result.current.branchState?.base.yoloEnabled).toBe(true))
+      act(() => result.current.setYoloEnabled(false))
+      expect(result.current.draft?.yoloEnabled).toBe(false)
+      expect(write).toHaveBeenCalledTimes(1)
+      await act(async () => { release() })
+      expect(write.mock.calls.map(([id, data]) => [id, data.yoloEnabled])).toEqual([
+        [THREAD_ID, true], [THREAD_ID_2, false],
+      ])
+      expect(result.current.yoloError).toBe(outcome === 'failure' ? 'new write failed' : null)
+      expect(result.current.branchState?.base.yoloEnabled).toBe(outcome === 'failure')
+      expect(result.current.draft?.yoloEnabled).toBe(outcome === 'failure')
+    } finally {
+      release()
+      unmount()
+      client.clear()
+    }
+  })
+
   it('fences late yolo responses after rebind: old-thread failure neither surfaces yoloError nor mutates the new draft', async () => {
     let rejectOld: ((error: Error) => void) | null = null
     vi.mocked(harnessService.setThreadYolo).mockImplementation((threadId, data) => {
