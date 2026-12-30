@@ -63,7 +63,13 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
     try {
       return new MuxAgentTurnStream(stream, open);
     } catch (IOException | RuntimeException error) {
-      stream.reset(MuxException.CANCEL, "invalid agent-turn OPEN_ACK");
+      try {
+        stream.reset(MuxException.CANCEL, "agent-turn handshake failed");
+      } catch (IOException | RuntimeException resetFailure) {
+        if (resetFailure != error) {
+          error.addSuppressed(resetFailure);
+        }
+      }
       throw error;
     }
   }

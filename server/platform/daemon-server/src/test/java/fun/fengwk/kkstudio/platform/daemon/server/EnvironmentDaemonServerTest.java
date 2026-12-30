@@ -15,6 +15,7 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.capabilityRequest;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.completedEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.completedResourceEnvelope;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.errorEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.executionExitedEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.failedEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.heartbeatEnvelope;
@@ -67,6 +68,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -2939,6 +2941,42 @@ class EnvironmentDaemonServerTest {
 
     assertEquals(1, channel.closeAfterFlushCount());
     assertEquals(MessageType.ERROR, channel.lastEnvelope().getMessageType());
+  }
+
+  @Test
+  void dispatchFailureSendsFixedErrorAndFlushesBeforeClosing() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("channel-dispatch-failure");
+    fixture.settingsFailure = new IllegalStateException("settings lookup failed (synthetic)");
+
+    try (CoreLogCapture logs = new CoreLogCapture()) {
+      fixture.receive(channel, heartbeatEnvelope());
+      logs.assertOnlySafeFailures(1, "protocol dispatch");
+    }
+
+    Envelope sent =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolCodec.encodeBinary(channel.lastEnvelope()));
+    assertEquals(MessageType.ERROR, sent.getMessageType());
+    assertEquals("daemon protocol processing failed", sent.getError().getMessage());
+    assertEquals(1, channel.closeAfterFlushCount());
+  }
+
+  @Test
+  void daemonErrorIsLoggedWithoutEchoingItsMessage() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("channel-daemon-error");
+    Envelope received =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolCodec.encodeBinary(errorEnvelope("daemon configuration unavailable")));
+
+    try (CoreLogCapture logs = new CoreLogCapture()) {
+      fixture.receive(channel, received);
+      assertEquals(
+          List.of("received error envelope from daemon"),
+          logs.records().stream().map(LogRecord::getMessage).toList());
+    }
+    assertFalse(channel.closed());
   }
 
   /** 测试意图：协议错误发生在 READY 之前时 ERROR 帧 scope 使用入站声明的 environmentId。 */

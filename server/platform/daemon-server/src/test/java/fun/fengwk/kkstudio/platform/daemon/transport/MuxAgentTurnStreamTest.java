@@ -27,6 +27,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -144,6 +145,20 @@ class MuxAgentTurnStreamTest {
           assertThrows(ExecutionException.class, () -> openTask.get(2, TimeUnit.SECONDS));
       assertTrue(openFailure.getCause() instanceof IOException);
       assertEquals("AgentTurn OPEN_ACK must be empty", openFailure.getCause().getMessage());
+      assertReset(peer, MuxException.CANCEL);
+    }
+  }
+
+  @Test
+  void interruptCancelsPendingHandshakeAndPreservesTheOriginalFailure() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      var openTask = new FutureTask<>(() -> daemonStreams(pair.client()).openAgentTurn(openAt(0)));
+      Thread opener = Thread.startVirtualThread(openTask);
+      MuxStream peer = pair.peer().accept();
+      // The peer has received OPEN but has not yet sent OPEN_ACK.
+      opener.interrupt();
+      var failure = assertThrows(ExecutionException.class, () -> openTask.get(2, TimeUnit.SECONDS));
+      assertInstanceOf(InterruptedIOException.class, failure.getCause());
       assertReset(peer, MuxException.CANCEL);
     }
   }

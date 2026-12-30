@@ -20,6 +20,9 @@ import java.util.concurrent.locks.ReentrantLock;
 /** Serializes the asynchronous core's control offers into a bounded ordered byte stream. */
 final class DaemonMuxControlChannel implements DaemonControlChannel {
   private static final int MAX_PENDING_FRAMES = 256;
+  // The queue counts framed bytes, including the prefix on a maximum-size message.
+  private static final int MAX_PENDING_BYTES =
+      ControlFraming.MAX_OUTBOUND_BYTES + ControlFraming.PREFIX_BYTES;
   private final MuxSession mux;
   private final MuxStream stream;
   private final ScheduledExecutorService timers;
@@ -61,8 +64,7 @@ final class DaemonMuxControlChannel implements DaemonControlChannel {
         throw new IllegalArgumentException("Envelope does not belong on this stream");
       }
       byte[] bytes = ControlProtocolCodec.encodeFrame(envelope);
-      if (frames.size() >= MAX_PENDING_FRAMES
-          || pendingBytes + bytes.length > ControlFraming.MAX_OUTBOUND_BYTES) {
+      if (frames.size() >= MAX_PENDING_FRAMES || pendingBytes + bytes.length > MAX_PENDING_BYTES) {
         return DaemonOfferResult.BUSY;
       }
       frames.add(bytes);
