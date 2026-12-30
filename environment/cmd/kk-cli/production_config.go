@@ -12,8 +12,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// capabilityConfigurationApplier makes a successful capability configuration idempotent across
-// control reconnects. Failed applications are deliberately not remembered, so Studio can repair them.
+// capabilityConfigurationApplier deduplicates successful Studio configuration for LocalAgent and MCP
+// across control reconnects. Failed applications are not remembered, so Studio can repair them.
+// LSP has no Studio capability configuration. prepareProductionEnvironment refreshes its local
+// generation when an applied foundation configuration changes the resolved Bash or its login environment.
 type capabilityConfigurationApplier struct {
 	mu       sync.Mutex
 	accepted map[string]proto.Message
