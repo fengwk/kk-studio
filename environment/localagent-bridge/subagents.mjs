@@ -85,6 +85,7 @@ export class Subagents {
 
   announce(agent) {
     const { subagentId, parentId, callId, title, status, truncated } = agent;
+    if (!agent.announced) this.announced++;
     agent.announced = true;
     this.emit('subagent', { subagentId, parentId, callId, title: title || undefined, status, truncated });
   }
@@ -98,7 +99,7 @@ export class Subagents {
       this.announce(agent);
       return false;
     }
-    if (!agent.announced) { this.announced++; this.announce(agent); }
+    if (!agent.announced) this.announce(agent);
     agent.bytes += bytes;
     this.bytes += bytes;
     return true;

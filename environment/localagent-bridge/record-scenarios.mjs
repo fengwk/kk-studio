@@ -4,8 +4,8 @@ import { scenario } from './scenario-support.mjs';
 import { registerScenarios } from './scenario-cases.mjs';
 const cases = [];
 let captured;
-registerScenarios((name, options, run) => cases.push({ name, run }), async (runtime, input, onFrame, options = {}) => {
-  const frames = await scenario(runtime, input, onFrame, { realPi: '', ...options });
+registerScenarios((name, options, run) => cases.push({ name, run }), async (runtime, input, onFrame, options) => {
+  const frames = await scenario(runtime, input, onFrame, options);
   captured = { runtime, input, frames: frames.filter(f => f.type !== 'result') };
   return frames;
 });

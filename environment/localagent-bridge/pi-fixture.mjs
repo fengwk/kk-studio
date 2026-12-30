@@ -3,19 +3,22 @@ import { createAssistantMessageEventStream } from '@earendil-works/pi-ai';
 export default function fixture(pi) {
   const jobs = new Map();
   let sequence = 0;
-  pi.on('session_shutdown', () => { for (const timer of jobs.values()) clearTimeout(timer); jobs.clear(); });
+  function publish(ctx) {
+    ctx.ui.setStatus('pi-base:jobs', JSON.stringify({ v: 1, jobs: [...jobs.values()].map(job => job.snapshot) }));
+  }
+  pi.on('session_shutdown', () => { for (const { timer } of jobs.values()) clearTimeout(timer); jobs.clear(); });
   pi.registerTool({ name: 'fixture_job', label: 'Fixture job', description: 'Start a deterministic background job',
     parameters: { type: 'object', properties: { kind: { type: 'string' }, title: { type: 'string' } }, required: ['kind', 'title'] },
     async execute(callId, args, signal, onUpdate, ctx) {
       const id = `job-${++sequence}`;
       const timer = setTimeout(() => {
         jobs.delete(id);
-        ctx.ui.setStatus('pi-base:jobs', JSON.stringify({ v: 1, jobs: [] }));
+        publish(ctx);
         pi.sendMessage({ customType: 'pi-base-job-result', content: 'RECEIPT', display: true,
           details: { jobs: [{ id, outcome: 'completed', report: 'OFFLINE_OK' }] } }, { triggerTurn: true });
       }, 700 + sequence * 100);
-      jobs.set(id, timer);
-      ctx.ui.setStatus('pi-base:jobs', JSON.stringify({ v: 1, jobs: [...jobs.keys()].map(id => ({ id, kind: args.kind, status: 'running', turns: 1, toolCalls: 1, activity: 'offline fixture', model: 'fixture' })) }));
+      jobs.set(id, { timer, snapshot: { id, kind: args.kind, status: 'running', turns: 1, toolCalls: 1, activity: 'offline fixture', model: 'fixture' } });
+      publish(ctx);
       return { content: [{ type: 'text', text: 'DISPATCHED' }], details: { job: { id, kind: args.kind, summary: args.title } } };
     },
   });

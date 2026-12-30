@@ -71,6 +71,17 @@ test('text is sent in bounded batches', () => {
   assert.equal(items('a').map(i => i.text).join(''), `one${'界'.repeat(6000)}`);
 });
 
+test('first announcements after 4 MiB still count toward 64 agents without blocking final status', () => {
+  const { frames, event, last } = setup();
+  for (let i = 0; i < 4; i++) event('text_delta', { sessionId: `s${i}`, text: 'x'.repeat(1 << 20) });
+  for (let i = 4; i < 74; i++) event('text_delta', { sessionId: `s${i}`, text: 'y'.repeat(8192) });
+  for (const sessionId of ['s0', 's63', 's64']) event('turn_ended', { sessionId, outcome: { kind: 'completed' } });
+  assert.equal(new Set(frames.filter(f => f.type === 'subagent').map(f => f.subagentId)).size, 64);
+  assert.equal(last('s0').status, 'COMPLETED');
+  assert.partialDeepStrictEqual(last('s63'), { status: 'COMPLETED', truncated: true });
+  assert.equal(last('s64'), undefined);
+});
+
 test('limits stop the content once and keep the status', () => {
   const { event, items, last } = setup();
   const agentPath = ['a'];
