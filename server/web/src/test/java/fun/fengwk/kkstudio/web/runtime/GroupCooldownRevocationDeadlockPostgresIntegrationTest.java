@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -136,13 +137,13 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
         .thenReturn(HostAgentContext.EMPTY);
     enableVerbosePostgresErrors();
 
-    UUID ownerId =
+    Long ownerId =
         jdbc.queryForObject(
-            "select owner_user_id from agent where name = 'default-assistant'", UUID.class);
-    UUID memberId =
+            "select owner_user_id from agent where name = 'default-assistant'", Long.class);
+    Long memberId =
         jdbc.queryForObject(
             "select id from model where owner_user_id = ? and name = 'acceptance-stub'",
-            UUID.class,
+            Long.class,
             ownerId);
     ModelGroupMemberDTO member = new ModelGroupMemberDTO();
     member.setModelName("acceptance-stub");
@@ -159,7 +160,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
         memberId,
         jdbc.queryForObject(
             "select member_model_id from model_group_member where group_model_id = ?",
-            UUID.class,
+            Long.class,
             group.getId()));
 
     AgentDTO child =
@@ -168,7 +169,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
         agents.createAgent(
             ownerId, builtinAgent("ab-ba-parent", group.getId(), List.of(child.getId())));
     ChatSpaceService.Space space = chatSpaces.create(ownerId, "AB-BA regression");
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextId();
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, registration_token_hash, config)
@@ -178,7 +179,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
         ownerId,
         "ab-ba-environment");
 
-    UUID parentThreadId =
+    Long parentThreadId =
         sessionCreation
             .create(
                 ownerId,
@@ -194,8 +195,8 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                     List.of(new HarnessUserMessageContentDTO.TextDTO("start real child task"))))
             .threadId();
 
-    UUID childThreadId = null;
-    UUID parentId = parent.getId();
+    Long childThreadId = null;
+    Long parentId = parent.getId();
     long deadlocksBefore = deadlockCount();
     ExecutorService actors = Executors.newFixedThreadPool(1);
     executors.add(actors);
@@ -226,7 +227,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
       childThreadId =
           jdbc.queryForObject(
               "select child_thread_id from harness_thread_join where parent_thread_id = ?",
-              UUID.class,
+              Long.class,
               parentThreadId);
       assertEquals(
           "RUNNING",
@@ -234,10 +235,10 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
               "select status from builtin_model_invocation where thread_id = ?",
               String.class,
               childThreadId));
-      UUID childInvocationId =
+      Long childInvocationId =
           jdbc.queryForObject(
               "select id from builtin_model_invocation where thread_id = ?",
-              UUID.class,
+              Long.class,
               childThreadId);
 
       revoke =
@@ -344,7 +345,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     }
   }
 
-  private AgentCreateDTO builtinAgent(String name, UUID modelId, List<UUID> subagentIds) {
+  private AgentCreateDTO builtinAgent(String name, Long modelId, List<Long> subagentIds) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name);
     dto.setDriver("builtin");
@@ -355,7 +356,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     return dto;
   }
 
-  private AgentUpdateDTO builtinAgentUpdate(long version, UUID modelId) {
+  private AgentUpdateDTO builtinAgentUpdate(long version, Long modelId) {
     AgentUpdateDTO dto = new AgentUpdateDTO();
     dto.setExpectedVersion(version);
     dto.setDriver("builtin");
@@ -415,7 +416,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     throw new AssertionError("no query containing '" + fragment + "' blocked on pid " + blockerPid);
   }
 
-  private boolean probeChildThreadLock(UUID childThreadId) throws SQLException {
+  private boolean probeChildThreadLock(Long childThreadId) throws SQLException {
     try (Connection connection = connection()) {
       connection.setAutoCommit(false);
       try (PreparedStatement query =
@@ -435,7 +436,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     }
   }
 
-  private void awaitChildSettled(UUID threadId, UUID invocationId) throws Exception {
+  private void awaitChildSettled(Long threadId, Long invocationId) throws Exception {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
     while (System.nanoTime() < deadline) {
       Integer modelWork =
@@ -458,7 +459,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     throw new AssertionError("child thread did not settle after revocation: " + threadId);
   }
 
-  private boolean hasTerminalTurnEnd(UUID threadId) {
+  private boolean hasTerminalTurnEnd(Long threadId) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
             """
@@ -491,7 +492,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     throw new AssertionError("group cooldown waiter did not finish");
   }
 
-  private String pipelineState(UUID parentThreadId) {
+  private String pipelineState(Long parentThreadId) {
     return "threads="
         + jdbc.queryForList(
             "select id, execution_control, head_entry_id from harness_thread where root_thread_id = ?",

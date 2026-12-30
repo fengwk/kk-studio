@@ -71,8 +71,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   private static final String ORIGIN = "http://localhost";
   private static final String PASSWORD = "thread-revoke-http-test-password";
   private static final String CWD = "/workspace";
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long ENVIRONMENT_ID = 9007199254741200L;
 
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter filter;
@@ -310,7 +309,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   }
 
   private void revokeAndRestore(ScopeRevocation revocation, Scenario oldTurn) throws Exception {
-    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    Long owner = WebAccountTestFixture.adminUserId(jdbc);
     switch (revocation) {
       case MEMBER -> {
         mvc.perform(
@@ -335,7 +334,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Test
   void roleChangeAndRepeatedShareKeepTheOriginalGrant() throws Exception {
     var turn = createScenario();
-    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    Long owner = WebAccountTestFixture.adminUserId(jdbc);
     var before = threadState(turn.threadId());
     chatSpaces.putMember(owner, turn.spaceId(), turn.memberId(), Role.OWNER);
     chatSpaceShares.share(owner, turn.spaceId(), AssetKind.AGENT, turn.agentId());
@@ -349,7 +348,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @EnumSource(ScopeRevocation.class)
   void lostHintAfterRestoration(ScopeRevocation revocation) throws Exception {
     Scenario old = createScenario();
-    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    Long owner = WebAccountTestFixture.adminUserId(jdbc);
     postCommitDispatcher.stop();
     try {
       revokeAndRestore(revocation, old);
@@ -371,7 +370,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(1, pendingUserMessages(fresh.threadId()));
   }
 
-  private int pendingUserMessages(UUID threadId) {
+  private int pendingUserMessages(Long threadId) {
     return jdbc.queryForObject(
         """
         select count(*) from harness_thread_command
@@ -390,7 +389,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   void unsharingEnvironmentStopsOpenSessionTurn() throws Exception {
     Scenario scenario = createScenario();
     ThreadState before = threadState(scenario.threadId());
-    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
 
     chatSpaceShares.unshare(
         administratorId, scenario.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
@@ -411,11 +410,11 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   void deletingActiveAgentPreservesAcceptedTurnUntilArchive() throws Exception {
     Scenario scenario = createScenario();
     ThreadState before = threadState(scenario.threadId());
-    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
-    UUID agentId =
+    Long owner = WebAccountTestFixture.adminUserId(jdbc);
+    Long agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             owner);
     long version =
         jdbc.queryForObject("select version from agent where id = ?", Long.class, agentId);
@@ -460,7 +459,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     Scenario scenario = createScenario();
     ThreadState before = threadState(scenario.threadId());
     accounts.create("revocation-backup-admin", PASSWORD, StudioRole.ADMIN);
-    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    Long owner = WebAccountTestFixture.adminUserId(jdbc);
 
     accounts.update(owner, null, null, null, false);
 
@@ -477,11 +476,11 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     String username = "thread-revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, PASSWORD, StudioRole.USER);
     Cookie memberCookie = cookie(accounts.login(username, PASSWORD).token());
-    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
-    UUID agentId =
+    Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    Long agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             administratorId);
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, 'thread-race', '{}'::jsonb)",
@@ -497,7 +496,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     return acceptSessionTurn(space.id(), member.id(), memberCookie, agentId);
   }
 
-  private Scenario acceptSessionTurn(UUID spaceId, UUID memberId, Cookie memberCookie, UUID agentId)
+  private Scenario acceptSessionTurn(Long spaceId, Long memberId, Cookie memberCookie, Long agentId)
       throws Exception {
     String sessionBody =
         mapper.writeValueAsString(
@@ -518,10 +517,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                         .content(sessionBody))
                 .andExpect(status().isOk())
                 .andReturn());
-    UUID threadId = UUID.fromString(session.path("threadId").asText());
-    UUID headEntryId =
+    Long threadId = Long.valueOf(session.path("threadId").asText());
+    Long headEntryId =
         jdbc.queryForObject(
-            "select head_entry_id from harness_thread where id = ?", UUID.class, threadId);
+            "select head_entry_id from harness_thread where id = ?", Long.class, threadId);
     MvcResult turnResponse =
         mvc.perform(
                 post(turnPath(threadId))
@@ -536,7 +535,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         turnResponse.getResponse().getStatus(),
         turnResponse.getResponse().getContentAsString());
     JsonNode turn = json(turnResponse);
-    UUID controlId = UUID.fromString(turn.path("controlId").asText());
+    Long controlId = Long.valueOf(turn.path("controlId").asText());
     // The revocation key must be the space through which the HTTP turn was actually accepted.
     assertEquals(
         spaceId,
@@ -547,12 +546,12 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)
             where c.thread_id = ? and c.kind = 'USER_MESSAGE'
             """,
-            UUID.class,
+            Long.class,
             threadId));
     return new Scenario(spaceId, memberId, memberCookie, threadId, controlId, agentId);
   }
 
-  private void assertAcceptedCommand(UUID threadId, ThreadState before, UUID idempotencyKey) {
+  private void assertAcceptedCommand(Long threadId, ThreadState before, UUID idempotencyKey) {
     Long sequence =
         jdbc.queryForObject(
             "select sequence from harness_thread_command where thread_id = ? and idempotency_key = ?",
@@ -590,7 +589,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   }
 
   private ThreadState awaitRevocationStoppedTurn(
-      UUID threadId, ThreadState before, long minimumVersionDelta) throws InterruptedException {
+      Long threadId, ThreadState before, long minimumVersionDelta) throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     ThreadState current = threadState(threadId);
     while (System.nanoTime() < deadline) {
@@ -613,7 +612,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(0, after.threadWakeVersion());
   }
 
-  private ThreadState threadState(UUID threadId) {
+  private ThreadState threadState(Long threadId) {
     ThreadRow row =
         jdbc.queryForObject(
             "select next_command_sequence, version, head_entry_id from harness_thread where id = ?",
@@ -621,7 +620,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                 new ThreadRow(
                     result.getLong("next_command_sequence"),
                     result.getLong("version"),
-                    result.getObject("head_entry_id", UUID.class)),
+                    result.getObject("head_entry_id", Long.class)),
             threadId);
     long commandCount =
         jdbc.queryForObject(
@@ -708,20 +707,20 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     return DriverManager.getConnection(sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
   }
 
-  private static String turnPath(UUID threadId) {
+  private static String turnPath(Long threadId) {
     return "/api/harness/threads/" + threadId + "/turns";
   }
 
-  private static String memberPath(UUID spaceId, UUID memberId) {
+  private static String memberPath(Long spaceId, Long memberId) {
     return "/api/chat-spaces/" + spaceId + "/members/" + memberId;
   }
 
-  private static String startBody(UUID headEntryId, UUID agentId) {
+  private static String startBody(Long headEntryId, Long agentId) {
     return "{\"expectedHeadEntryId\":\"%s\",\"agentId\":\"%s\",".formatted(headEntryId, agentId)
         + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"Initial turn\"}]}";
   }
 
-  private static String appendBody(UUID controlId) {
+  private static String appendBody(Long controlId) {
     return "{\"controlId\":\"%s\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Concurrent input\"}]}"
         .formatted(controlId);
   }
@@ -735,19 +734,19 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   }
 
   private record Scenario(
-      UUID spaceId,
-      UUID memberId,
+      Long spaceId,
+      Long memberId,
       Cookie memberCookie,
-      UUID threadId,
-      UUID controlId,
-      UUID agentId) {}
+      Long threadId,
+      Long controlId,
+      Long agentId) {}
 
-  private record ThreadRow(long nextCommandSequence, long version, UUID headEntryId) {}
+  private record ThreadRow(long nextCommandSequence, long version, Long headEntryId) {}
 
   private record ThreadState(
       long nextCommandSequence,
       long version,
-      UUID headEntryId,
+      Long headEntryId,
       long commandCount,
       long entryCount,
       long threadWakeVersion) {}

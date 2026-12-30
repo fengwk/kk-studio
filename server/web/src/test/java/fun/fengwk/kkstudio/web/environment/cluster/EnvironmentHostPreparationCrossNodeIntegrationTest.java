@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.environment.cluster;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -233,10 +234,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString("{}")),
         404);
-    UUID agentId =
+    Long agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = (select id from studio_user where username='kkstudio') and name='default-assistant'",
-            UUID.class);
+            Long.class);
     JsonNode localAgent =
         send(
             secondClient,
@@ -248,7 +249,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                             + envId
                             + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
-    UUID localAgentId = UUID.fromString(localAgent.required("id").asString());
+    Long localAgentId = Long.valueOf(localAgent.required("id").asString());
     JsonNode unsupportedAgent =
         send(
             secondClient,
@@ -260,7 +261,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                             + envId
                             + "\",\"runtime\":\"opencode\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
-    UUID unsupportedAgentId = UUID.fromString(unsupportedAgent.required("id").asString());
+    Long unsupportedAgentId = Long.valueOf(unsupportedAgent.required("id").asString());
 
     String createBody =
         JSON.createObjectNode()
@@ -278,14 +279,14 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(createBody)),
             200);
-    UUID sessionId = UUID.fromString(created.required("sessionId").asString());
-    UUID threadId = UUID.fromString(created.required("threadId").asString());
+    Long sessionId = Long.valueOf(created.required("sessionId").asString());
+    Long threadId = Long.valueOf(created.required("threadId").asString());
     assertEquals(
         ownerNode,
         jdbc.queryForObject(
             "select cluster_node_id from environment_connection where environment_id=?",
             UUID.class,
-            UUID.fromString(envId)));
+            Long.valueOf(envId)));
     assertEquals(
         cwd.toAbsolutePath().toString(),
         jdbc.queryForObject(
@@ -323,8 +324,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(createBody)),
             200);
-    UUID ownerSession = UUID.fromString(ownerCreated.required("sessionId").asString());
-    UUID ownerThread = UUID.fromString(ownerCreated.required("threadId").asString());
+    Long ownerSession = Long.valueOf(ownerCreated.required("sessionId").asString());
+    Long ownerThread = Long.valueOf(ownerCreated.required("threadId").asString());
     JsonNode ownerThreadSnapshot =
         send(ownerClient(), request(ownerOrigin, "/api/harness/threads/" + ownerThread).GET(), 200);
     String ownerHead = ownerThreadSnapshot.required("thread").required("headEntryId").asString();
@@ -369,13 +370,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         jdbc.queryForObject(
             "select cwd from chat_space_session where session_id=?",
             String.class,
-            UUID.fromString(fork.required("sessionId").asString())));
+            Long.valueOf(fork.required("sessionId").asString())));
     assertEquals(
         "READY",
         jdbc.queryForObject(
             "select status from environment_connection where environment_id=?",
             String.class,
-            UUID.fromString(envId)));
+            Long.valueOf(envId)));
 
     // Let the production schedule mailbox become due, then claim and dispatch it on B.
     JsonNode schedule =
@@ -394,7 +395,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             """
                             .formatted(agentId, envId, cwd.toAbsolutePath()))),
             200);
-    UUID scheduleId = UUID.fromString(schedule.required("id").asString());
+    Long scheduleId = Long.valueOf(schedule.required("id").asString());
     ChatSpaceScheduleDispatcher schedules =
         secondContext.getBean(ChatSpaceScheduleDispatcher.class);
     WorkClaim claim = awaitScheduleClaim(schedules);
@@ -409,10 +410,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             200);
     JsonNode run = runs.required("items").get(0);
     assertEquals("SUBMITTED", run.required("result").asString(), runs.toString());
-    UUID scheduledThread = UUID.fromString(run.required("outputThreadId").asString());
-    UUID scheduledSession =
+    Long scheduledThread = Long.valueOf(run.required("outputThreadId").asString());
+    Long scheduledSession =
         jdbc.queryForObject(
-            "select session_id from harness_thread where id=?", UUID.class, scheduledThread);
+            "select session_id from harness_thread where id=?", Long.class, scheduledThread);
     awaitTurnEnd(scheduledSession);
     assertEquals(effective, hostRules(scheduledSession));
 
@@ -546,7 +547,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(Set.of(LEFTOVER), skillDirectories(skills));
 
     JsonNode agent = post(second, AGENTS, skillAgent("cross-node-skills", List.of(notes)), 201);
-    UUID agentId = UUID.fromString(agent.required("id").asString());
+    Long agentId = Long.valueOf(agent.required("id").asString());
     assertEquals(
         List.of(notes), agent.required("skillIds").valueStream().map(JsonNode::asString).toList());
     assertTrue(agent.required("useProjectSkills").asBoolean());
@@ -568,7 +569,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("agentId", agentId.toString())
             .toString();
     JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
-    UUID sessionId = UUID.fromString(session.required("sessionId").asString());
+    Long sessionId = Long.valueOf(session.required("sessionId").asString());
     String thread = "/api/harness/threads/" + session.required("threadId").asString();
     workersStart();
 
@@ -662,14 +663,14 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         jdbc.queryForObject(
             "select cluster_node_id from environment_connection where environment_id=?",
             UUID.class,
-            UUID.fromString(host.environmentId())));
+            Long.valueOf(host.environmentId())));
   }
 
   /** Only the owner manages the host; another user's skill may stay only while they share it. */
   private void verifySkillAccess(
       URI owner, URI second, String spaceId, DaemonHost host, Path skills, String ownSkill)
       throws Exception {
-    UUID guestId = accounts.create("skill-guest", "password-123", StudioRole.USER).id();
+    Long guestId = accounts.create("skill-guest", "password-123", StudioRole.USER).id();
     String guest = accounts.login("skill-guest", "password-123").token();
     UPSTREAM.publish(
         GUEST_REPOSITORY, COMMIT_1, skill("guest", "Guest Skill", "guest description", Map.of()));
@@ -715,7 +716,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .getBean(EnvironmentHostQueries.class)
             .ready(EnvironmentId.parse(host.environmentId()))
             .orElseThrow();
-    List<UUID> required = List.of(UUID.fromString(guestSkill));
+    List<Long> required = List.of(Long.valueOf(guestSkill));
     var denied = assertThrows(DomainException.class, () -> relay.sync(stamp, required, false));
     assertEquals("SKILL_NOT_ALLOWED", denied.reason());
     assertEquals(before, fileTree(skills));
@@ -752,10 +753,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     startDaemon(host);
     awaitSkillDirectories(skills, Set.of());
 
-    UUID bobId = accounts.create("shared-bob", "password-123", StudioRole.USER).id();
+    Long bobId = accounts.create("shared-bob", "password-123", StudioRole.USER).id();
     String bobToken = accounts.login("shared-bob", "password-123").token();
-    UUID providerId = UUID.randomUUID();
-    UUID modelId = UUID.randomUUID();
+    Long providerId = nextId();
+    Long modelId = nextId();
     jdbc.update(
         "insert into provider(id,owner_user_id,name,kind,base_url,credential)"
             + " values (?,?,?,'openai',?,?)",
@@ -809,8 +810,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             "bob-agent",
             modelId,
             List.of(agentSkill),
-            List.of(UUID.fromString(subagent.required("id").asString())));
-    UUID sharedAgentId = UUID.fromString(sharedAgent.required("id").asString());
+            List.of(Long.valueOf(subagent.required("id").asString())));
+    Long sharedAgentId = Long.valueOf(sharedAgent.required("id").asString());
 
     String spaceId =
         send(secondClient, request(second, "/api/chat-spaces").GET(), 200)
@@ -840,7 +841,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .getBean(EnvironmentHostQueries.class)
             .ready(EnvironmentId.parse(host.environmentId()))
             .orElseThrow();
-    relay.sync(stamp, List.of(UUID.fromString(agentSkill), UUID.fromString(subSkill)), false);
+    relay.sync(stamp, List.of(Long.valueOf(agentSkill), Long.valueOf(subSkill)), false);
     assertEquals(Set.of(agentSkill, subSkill), skillDirectories(skills));
 
     Path cwd = Files.createDirectory(fixture.resolve("work"));
@@ -853,7 +854,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("agentId", sharedAgentId.toString())
             .toString();
     JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
-    UUID sessionId = UUID.fromString(session.required("sessionId").asString());
+    Long sessionId = Long.valueOf(session.required("sessionId").asString());
     String thread = "/api/harness/threads/" + session.required("threadId").asString();
     workersStart();
     runTurn(second, thread, sessionId, sharedAgentId);
@@ -894,9 +895,9 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       URI origin,
       String token,
       String name,
-      UUID modelId,
+      Long modelId,
       List<String> skillIds,
-      List<UUID> subagentIds)
+      List<Long> subagentIds)
       throws Exception {
     var body =
         JSON.createObjectNode()
@@ -908,7 +909,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("allowDelegation", false);
     body.set("tools", JSON.valueToTree(List.of("read")));
     body.set("skillIds", JSON.valueToTree(skillIds));
-    body.set("subagentIds", JSON.valueToTree(subagentIds.stream().map(UUID::toString).toList()));
+    body.set("subagentIds", JSON.valueToTree(subagentIds.stream().map(Object::toString).toList()));
     body.set("launchArgs", JSON.createArrayNode());
     var response = exchange(origin, token, "POST", AGENTS, body.toString());
     assertEquals(201, response.statusCode(), response.body());
@@ -1136,13 +1137,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         200);
   }
 
-  private void runTurn(URI origin, String path, UUID session, UUID agentId) throws Exception {
+  private void runTurn(URI origin, String path, Long session, Long agentId) throws Exception {
     int ended = turnEnds(session);
     post(origin, path + "/turns", turnBody(head(client(origin), origin, path), agentId), 200);
     awaitTurnEnd(session, ended + 1);
   }
 
-  private String skillsPrompt(UUID session) {
+  private String skillsPrompt(Long session) {
     return jdbc.queryForObject(
         "select payload #>> '{sections,4-skills}' from harness_entry where session_id=? and kind='SYSTEM' order by sequence desc limit 1",
         String.class,
@@ -1315,7 +1316,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
           jdbc.queryForObject(
               "select exists(select 1 from environment_connection where environment_id=? and status='READY' and lease_until > statement_timestamp() and enabled_capabilities @> jsonb_build_array(cast(? as text)))",
               Boolean.class,
-              UUID.fromString(environment),
+              Long.valueOf(environment),
               EnvironmentCapabilityIds.HOST_DIRECTORIES.value()))) {
         return;
       }
@@ -1324,14 +1325,14 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     throw new AssertionError("Daemon did not reach READY: " + readLog());
   }
 
-  private String hostRules(UUID session) throws Exception {
+  private String hostRules(Long session) throws Exception {
     return jdbc.queryForObject(
         "select payload #>> '{sections,6-host-rules}' from harness_entry where session_id=? and kind='SYSTEM' order by sequence desc limit 1",
         String.class,
         session);
   }
 
-  private UUID localRunId(String turn) {
+  private Long localRunId(String turn) {
     return jdbc.queryForObject(
         """
         select x.execution_id from harness_execution_exit x
@@ -1339,11 +1340,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
-        UUID.class,
+        Long.class,
         turn);
   }
 
-  private UUID localRunIdOrNull(String turn) {
+  private Long localRunIdOrNull(String turn) {
     return jdbc
         .query(
             """
@@ -1352,7 +1353,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
-            (rs, row) -> rs.getObject(1, UUID.class),
+            (rs, row) -> rs.getObject(1, Long.class),
             turn)
         .stream()
         .findFirst()
@@ -1392,7 +1393,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private String localTerminalStatus(String turn) {
-    UUID runId = localRunIdOrNull(turn);
+    Long runId = localRunIdOrNull(turn);
     return runId == null
         ? ""
         : LocalRunOutcomes.find(jdbc, runId).map(LocalRunOutcomes::status).orElse("");
@@ -1415,7 +1416,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private boolean localCleaned(String turn) {
-    UUID runId = localRunIdOrNull(turn);
+    Long runId = localRunIdOrNull(turn);
     if (runId == null) {
       return false;
     }
@@ -1432,15 +1433,15 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private boolean localIdleBound(String turn) {
-    UUID runId = localRunIdOrNull(turn);
+    Long runId = localRunIdOrNull(turn);
     if (runId == null) {
       return false;
     }
-    UUID end = LocalRunOutcomes.find(jdbc, runId).map(LocalRunOutcomes::endEntryId).orElse(null);
+    Long end = LocalRunOutcomes.find(jdbc, runId).map(LocalRunOutcomes::endEntryId).orElse(null);
     if (end == null) {
       return false;
     }
-    UUID head =
+    Long head =
         jdbc
             .query(
                 """
@@ -1448,7 +1449,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 join harness_execution_exit x on x.thread_id = b.thread_id
                 where x.execution_id = ? and b.native_session_id is not null
                 """,
-                (rs, row) -> rs.getObject(1, UUID.class),
+                (rs, row) -> rs.getObject(1, Long.class),
                 runId)
             .stream()
             .findFirst()
@@ -1470,7 +1471,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private List<String> nativeTurnEntries(String turn) {
-    UUID runId = localRunId(turn);
+    Long runId = localRunId(turn);
     return jdbc.queryForList(
         """
         select e.kind from harness_execution_exit x
@@ -1511,7 +1512,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     }
   }
 
-  private String startLocalTurn(HttpClient client, URI origin, String path, UUID agentId)
+  private String startLocalTurn(HttpClient client, URI origin, String path, Long agentId)
       throws Exception {
     return send(
             client,
@@ -1533,7 +1534,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
    * reply, so a connection kept across the probe stalls the reply until the probe times out.
    */
   private String startLocalTurnWithHeldProbe(
-      HttpClient client, URI origin, String path, UUID agentId, Path bridge) throws Exception {
+      HttpClient client, URI origin, String path, Long agentId, Path bridge) throws Exception {
     Path hold = Files.createFile(bridge.resolve("probe.hold"));
     try {
       var response =
@@ -1625,7 +1626,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(first.required("runtimeCapabilities"), second.required("runtimeCapabilities"));
   }
 
-  private String turnBody(String head, UUID agentId) {
+  private String turnBody(String head, Long agentId) {
     var content = JSON.createObjectNode().put("type", "TEXT").put("text", "host routing test");
     return JSON.createObjectNode()
         .put("expectedHeadEntryId", head)
@@ -1652,11 +1653,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     throw new AssertionError("Scheduled occurrence did not become claimable");
   }
 
-  private void awaitTurnEnd(UUID session) throws Exception {
+  private void awaitTurnEnd(Long session) throws Exception {
     awaitTurnEnd(session, 1);
   }
 
-  private void awaitTurnEnd(UUID session, int expected) throws Exception {
+  private void awaitTurnEnd(Long session, int expected) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
     while (System.nanoTime() < deadline) {
       if (turnEnds(session) >= expected) {
@@ -1667,7 +1668,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     throw new AssertionError("Builtin turn did not end");
   }
 
-  private int turnEnds(UUID session) {
+  private int turnEnds(Long session) {
     return jdbc.queryForObject(
         "select count(*) from harness_entry where session_id=? and kind='TURN_END'",
         Integer.class,

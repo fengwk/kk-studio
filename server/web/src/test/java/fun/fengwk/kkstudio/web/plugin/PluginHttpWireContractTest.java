@@ -67,7 +67,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@code /api/me/plugins} 私有 HTTP wire 契约 golden：由生产 HTTP Jackson 3 mapper（Boot4 {@code
@@ -88,7 +87,7 @@ class PluginHttpWireContractTest {
       StrictHttpJsonMapperTestSupport.httpMessageConverter();
 
   private static final String GOLDEN_DIR = "fun/fengwk/kkstudio/web/plugin/";
-  private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long OWNER_ID = 9007199254741200L;
   private static final StudioPrincipal OWNER = new StudioPrincipal(OWNER_ID, StudioRole.USER);
   private static final String SECRET_FIELD = "apiKey";
   private static final String SECRET_DESCRIPTION = "plugin API key issued by the provider";

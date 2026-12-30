@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -25,12 +26,9 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
-import java.util.UUID;
-
 class StorageControllerProblemWireTest {
 
-  private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private static final StudioPrincipal ACTOR = new StudioPrincipal(nextId(), StudioRole.USER);
 
   private static final String RESERVE_BODY =
       """
@@ -49,7 +47,7 @@ class StorageControllerProblemWireTest {
   /** 上传校验冲突保留稳定原因，而不是走另一套错误信封。 */
   @Test
   void verificationFailureIsConflictProblem() throws Exception {
-    UUID id = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    Long id = 9007199254741214L;
     when(uploads.complete(id, ACTOR.userId()))
         .thenThrow(DomainException.conflict("STORAGE_VERIFICATION", "checksum mismatch"));
     mvc.perform(post("/api/platform/storage/uploads/{uploadId}/complete", id))

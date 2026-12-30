@@ -42,7 +42,6 @@ import java.net.ProxySelector;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -54,7 +53,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @ResourceLock("jvm-proxy-selector")
 class PluginCatalogProxyOrderingTest {
 
-  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long OWNER_USER_ID = 1L;
 
   @Test
   void pluginCatalogRuntimeIsBuiltAfterTheSystemProxySelectorIsInstalled() {
@@ -64,7 +63,7 @@ class PluginCatalogProxyOrderingTest {
     PluginCredentialStore credentialStore = mock(PluginCredentialStore.class);
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     when(settings.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-    when(credentialStore.scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class)))
+    when(credentialStore.scope(any(Long.class), any(Plugin.class), any(PluginConfig.class)))
         .thenReturn(credentialAccess);
     new ApplicationContextRunner()
         .withUserConfiguration(PluginCatalogConfiguration.class)
@@ -107,7 +106,7 @@ class PluginCatalogProxyOrderingTest {
 
     assertEquals(original, ProxySelector.getDefault(), "组合根关闭后必须归还此前的默认代理");
     verify(credentialStore, atLeastOnce())
-        .scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class));
+        .scope(any(Long.class), any(Plugin.class), any(PluginConfig.class));
     verifyNoMoreInteractions(credentialStore);
     verifyNoInteractions(credentialAccess);
   }

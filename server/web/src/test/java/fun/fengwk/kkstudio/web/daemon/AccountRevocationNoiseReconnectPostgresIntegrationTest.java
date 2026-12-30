@@ -51,7 +51,7 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
     request.setDaemonConfig(new DaemonConfigDTO());
     var created = environments.create(owner.id(), request);
     String environment = created.getId();
-    UUID environmentId = UUID.fromString(environment);
+    Long environmentId = Long.valueOf(environment);
 
     List<Peer> peers = new ArrayList<>();
     try {
@@ -151,7 +151,7 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
     return output;
   }
 
-  private void awaitReadyState(UUID environmentId, boolean expected) throws InterruptedException {
+  private void awaitReadyState(Long environmentId, boolean expected) throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     while (System.nanoTime() < deadline) {
       if (expected == registry.findReadyRoute(EnvironmentId.of(environmentId)).isPresent()) {

@@ -76,8 +76,7 @@ import java.util.UUID;
     })
 class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private static final String ORIGIN = "http://localhost";
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long ENVIRONMENT_ID = 9007199254741200L;
   private static final String CWD = "/workspace";
   private static final byte[] CONTENT = "real attachment bytes".getBytes(StandardCharsets.UTF_8);
 
@@ -97,7 +96,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private Cookie administrator;
   private Cookie alice;
   private Cookie bob;
-  private UUID agentId;
+  private Long agentId;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -109,11 +108,11 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     createUser("attach-owner-b");
     alice = login("attach-owner-a", "password-123");
     bob = login("attach-owner-b", "password-123");
-    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
     agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             administratorId);
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, 'attachment-test', '{}'::jsonb)",
@@ -143,7 +142,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isNotFound());
     deleteWithOrigin(uploadPath(source.id()), administrator).andExpect(status().isNotFound());
     assertEquals(
-        1, count("select count(*) from storage_upload where id = ?", UUID.fromString(source.id())));
+        1, count("select count(*) from storage_upload where id = ?", Long.valueOf(source.id())));
 
     source = complete(alice, source);
     String blobId = source.blobId();
@@ -160,8 +159,8 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         0,
         count(
             "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
-            UUID.fromString(bobSession),
-            UUID.fromString(blobId)));
+            Long.valueOf(bobSession),
+            Long.valueOf(blobId)));
 
     // The same upload remains consumable by its owner after the rejected cross-user attempt.
     String aliceSession = createdSessionId(alice, aliceSpace, attachmentMessage(source.id()));
@@ -169,30 +168,29 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         1,
         count(
             "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
-            UUID.fromString(aliceSession),
-            UUID.fromString(blobId)));
+            Long.valueOf(aliceSession),
+            Long.valueOf(blobId)));
     // Text blobs have no generated preview object. Presigning is authorization against an ACTIVE
     // blob (StorageBlobManager.presignPreviewUrl); seed the object so the in-memory fixture also
     // models a usable preview URL target.
-    s3.putDirect(StorageObjectKeys.blobPreview(UUID.fromString(blobId)), CONTENT, "image/webp");
-    signSession(alice, aliceSession, blobId, "download-url").andExpect(status().isOk());
-    signSession(alice, aliceSession, blobId, "preview-url").andExpect(status().isOk());
+    s3.putDirect(StorageObjectKeys.blobPreview(Long.valueOf(blobId)), CONTENT, "image/webp");
+    String token = token(aliceSession, blobId);
+    signFile(alice, token, "download-url").andExpect(status().isOk());
+    signFile(alice, token, "preview-url").andExpect(status().isOk());
 
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
     signSession(bob, aliceSession, blobId, "preview-url").andExpect(status().isNotFound());
     signSession(bob, bobSession, blobId, "download-url").andExpect(status().isNotFound());
     signSession(bob, bobSession, blobId, "preview-url").andExpect(status().isNotFound());
     getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
-    getResource(alice, aliceSession, blobId).andExpect(status().isOk());
+    getResource(alice, token).andExpect(status().isOk());
     getResource(bob, bobSession, blobId).andExpect(status().isNotFound());
 
-    // Membership grants access to a held attachment, not to the same Blob under an unrelated
-    // Session.
-    UUID bobId = userId("attach-owner-b");
+    // A formal file credential authorizes the read; a bare Blob and Session pair never does.
+    Long bobId = userId("attach-owner-b");
     addMember(aliceSpace, bobId);
-    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isOk());
-    MvcResult stream =
-        getResource(bob, aliceSession, blobId).andExpect(request().asyncStarted()).andReturn();
+    signFile(bob, token, "download-url").andExpect(status().isOk());
+    MvcResult stream = getResource(bob, token).andExpect(request().asyncStarted()).andReturn();
     mvc.perform(asyncDispatch(stream))
         .andExpect(status().isOk())
         .andExpect(content().bytes(CONTENT));
@@ -202,8 +200,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
     getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
 
-    signSession(alice, aliceSession, UUID.randomUUID().toString(), "download-url")
-        .andExpect(status().isNotFound());
+    signFile(alice, UUID.randomUUID().toString(), "download-url").andExpect(status().isNotFound());
 
     Upload disposable = complete(alice, upload(alice, "delete-me.txt"));
     deleteWithOrigin(uploadPath(disposable.id()), alice).andExpect(status().isNoContent());
@@ -238,13 +235,13 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         0,
         count(
             "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
-            UUID.fromString(session),
-            UUID.fromString(omitted.blobId())));
+            Long.valueOf(session),
+            Long.valueOf(omitted.blobId())));
     assertEquals(1, blobRefCount(omitted.blobId()));
     assertEquals(1, blobRefCount(kept.blobId()));
     assertEquals(
         1, count("select count(*) from storage_upload where cleanup_requested_at is null"));
-    signSession(bob, session, kept.blobId(), "download-url").andExpect(status().isOk());
+    signFile(bob, token(session, kept.blobId()), "download-url").andExpect(status().isOk());
     signSession(bob, session, omitted.blobId(), "download-url").andExpect(status().isNotFound());
     signSession(bob, session, omitted.blobId(), "preview-url").andExpect(status().isNotFound());
     getResource(bob, session, omitted.blobId()).andExpect(status().isNotFound());
@@ -260,7 +257,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   private Upload uploadImage(byte[] bytes) throws Exception {
     String id = pendingId(reserve(alice, "photo.png", null, "image/png", bytes));
-    s3.putDirect(StorageObjectKeys.uploadOriginal(UUID.fromString(id)), bytes, "image/png");
+    s3.putDirect(StorageObjectKeys.uploadOriginal(Long.valueOf(id)), bytes, "image/png");
     return complete(alice, new Upload(id, null));
   }
 
@@ -304,7 +301,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     Upload bobUpload = complete(bob, new Upload(bobPending, null));
     assertEquals(blobId, bobUpload.blobId());
     assertEquals(1, count("select count(*) from storage_blob"));
-    String originalKey = StorageObjectKeys.blobOriginal(UUID.fromString(blobId));
+    String originalKey = StorageObjectKeys.blobOriginal(Long.valueOf(blobId));
     assertEquals(
         Set.of(originalKey),
         s3.keys().stream().filter(key -> key.startsWith("blobs/")).collect(toUnmodifiableSet()));
@@ -313,7 +310,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     String bobSpace = createSpace("Bob", "attach-owner-b");
     String bobSession = createdSessionId(bob, bobSpace, attachmentMessage(bobUpload.id()));
     assertEquals(3, blobRefCount(blobId));
-    signSession(bob, bobSession, blobId, "download-url").andExpect(status().isOk());
+    signFile(bob, token(bobSession, blobId), "download-url").andExpect(status().isOk());
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
   }
 
@@ -359,7 +356,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void putBytes(String id, byte[] bytes) {
-    s3.putDirect(StorageObjectKeys.uploadOriginal(UUID.fromString(id)), bytes, "text/plain");
+    s3.putDirect(StorageObjectKeys.uploadOriginal(Long.valueOf(id)), bytes, "text/plain");
   }
 
   private Upload upload(Cookie user, String filename) throws Exception {
@@ -380,7 +377,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private String createSpace(String title, String username) {
-    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
     var space = chatSpaces.create(administratorId, title + " chat");
     chatSpaces.putMember(administratorId, space.id(), userId(username), Role.OWNER);
     chatSpaceShares.share(administratorId, space.id(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
@@ -388,14 +385,14 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     return space.id().toString();
   }
 
-  private UUID userId(String username) {
+  private Long userId(String username) {
     return jdbc.queryForObject(
-        "select id from studio_user where username = ?", UUID.class, username);
+        "select id from studio_user where username = ?", Long.class, username);
   }
 
-  private void addMember(String spaceId, UUID userId) {
+  private void addMember(String spaceId, Long userId) {
     chatSpaces.putMember(
-        WebAccountTestFixture.adminUserId(jdbc), UUID.fromString(spaceId), userId, Role.MEMBER);
+        WebAccountTestFixture.adminUserId(jdbc), Long.valueOf(spaceId), userId, Role.MEMBER);
   }
 
   private ResultActions createSession(Cookie owner, String spaceId, String message)
@@ -407,13 +404,13 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                 "title",
                 "Attachment session",
                 "environmentId",
-                ENVIRONMENT_ID,
+                ENVIRONMENT_ID.toString(),
                 "cwd",
                 CWD,
                 "workspaceMode",
                 "EXISTING",
                 "agentId",
-                agentId,
+                agentId.toString(),
                 "contents",
                 mapper.readTree(contents)));
     return postJson("/api/chat-spaces/" + spaceId + "/sessions", owner, body);
@@ -432,6 +429,28 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   private String textMessage(String text) throws Exception {
     return mapper.writeValueAsString(new Object[] {Map.of("type", "TEXT", "text", text)});
+  }
+
+  private String token(String sessionId, String blobId) {
+    return jdbc.queryForObject(
+        """
+        select distinct t.value from harness_entry e
+        cross join lateral jsonb_array_elements_text(jsonb_path_query_array(e.payload, '$.**.fileToken')) t(value)
+        join storage_file_grant g on g.token_hash = encode(sha256(convert_to(t.value,'UTF8')), 'hex')
+        where e.session_id = ? and g.blob_id = ? limit 1
+        """,
+        String.class,
+        Long.valueOf(sessionId),
+        Long.valueOf(blobId));
+  }
+
+  private ResultActions signFile(Cookie user, String token, String action) throws Exception {
+    return postJson("/api/harness/files/" + action + "?fileToken=" + token, user, "");
+  }
+
+  private ResultActions getResource(Cookie user, String token) throws Exception {
+    return mvc.perform(
+        get("/api/harness/files").param("fileToken", token).cookie(user).header("Origin", ORIGIN));
   }
 
   private ResultActions signSession(Cookie user, String sessionId, String blobId, String action)
@@ -500,7 +519,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   private long blobRefCount(String blobId) {
     return jdbc.queryForObject(
-        "select ref_count from storage_blob where id = ?", Long.class, UUID.fromString(blobId));
+        "select ref_count from storage_blob where id = ?", Long.class, Long.valueOf(blobId));
   }
 
   private record Upload(String id, String blobId) {}

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -135,9 +136,9 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
 
   private MockMvc mvc;
   private Cookie actorCookie;
-  private UUID actorId;
-  private UUID modelId;
-  private UUID environmentId;
+  private Long actorId;
+  private Long modelId;
+  private Long environmentId;
   private HarnessWorkDispatcher dispatcher;
   private final List<ExecutorService> executors = new ArrayList<>();
 
@@ -165,9 +166,9 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     modelId =
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
-            UUID.class,
+            Long.class,
             actorId);
-    environmentId = UUID.randomUUID();
+    environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         environmentId,
@@ -192,8 +193,8 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
 
   @Test
   void agentSwitchingToLocalBetweenModelCallsFailsTurnAndNextTurnCompletes() throws Exception {
-    UUID agentId = createBuiltinAgent("switch-to-local", List.of("shell"));
-    UUID threadId = createThread(agentId);
+    Long agentId = createBuiltinAgent("switch-to-local", List.of("shell"));
+    Long threadId = createThread(agentId);
 
     CountDownLatch continuationReady = new CountDownLatch(1);
     CountDownLatch mutationApplied = new CountDownLatch(1);
@@ -237,7 +238,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         "idle after rejection",
         threadId);
 
-    UUID usableAgentId = createBuiltinAgent("usable-after-local", List.of());
+    Long usableAgentId = createBuiltinAgent("usable-after-local", List.of());
     gateway.replyText("usable answer after local switch");
     submit(threadId, usableAgentId, "usable turn");
     await(
@@ -251,8 +252,8 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
 
   @Test
   void agentDeletionBetweenModelCallsFailsTurnAndNextTurnCompletes() throws Exception {
-    UUID agentId = createBuiltinAgent("delete-between-calls", List.of("shell"));
-    UUID threadId = createThread(agentId);
+    Long agentId = createBuiltinAgent("delete-between-calls", List.of("shell"));
+    Long threadId = createThread(agentId);
 
     CountDownLatch continuationReady = new CountDownLatch(1);
     CountDownLatch mutationApplied = new CountDownLatch(1);
@@ -287,7 +288,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         "idle after deletion stop",
         threadId);
 
-    UUID usableAgentId = createBuiltinAgent("usable-after-deletion", List.of());
+    Long usableAgentId = createBuiltinAgent("usable-after-deletion", List.of());
     gateway.replyText("usable answer after deletion");
     submit(threadId, usableAgentId, "second usable turn");
     await(
@@ -302,9 +303,9 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
   @Test
   void switchingToSmallContextModelBetweenCallsCompactsWithPreviousModelThenContinues()
       throws Exception {
-    UUID smallModelId = createSmallContextModel();
-    UUID agentId = createBuiltinAgent("small-window-compaction", List.of("shell"));
-    UUID threadId = createThread(agentId);
+    Long smallModelId = createSmallContextModel();
+    Long agentId = createBuiltinAgent("small-window-compaction", List.of("shell"));
+    Long threadId = createThread(agentId);
 
     gateway.reset();
     gateway.scriptText("first seed answer");
@@ -372,9 +373,9 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     updateSettings.getAiRuntime().setRetryMaxDelayMillis(1L);
     settings.update(updateSettings);
 
-    UUID smallModelId = createSmallContextModel();
-    UUID agentId = createBuiltinAgent("retry-frozen-request", List.of("shell"), "initial prompt");
-    UUID threadId = createThread(agentId);
+    Long smallModelId = createSmallContextModel();
+    Long agentId = createBuiltinAgent("retry-frozen-request", List.of("shell"), "initial prompt");
+    Long threadId = createThread(agentId);
     gateway.reset();
     gateway.scriptFailure(ProviderErrorKind.TRANSIENT, "transient failure");
     gateway.scriptToolCall("call-job-list", "job_list", "{}");
@@ -430,8 +431,8 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     assertTrue(requests.get(2).systemInstruction().contains("updated prompt"));
   }
 
-  private UUID createSmallContextModel() {
-    UUID smallModelId = UUID.randomUUID();
+  private Long createSmallContextModel() {
+    Long smallModelId = nextId();
     jdbc.update(
         """
         insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id,
@@ -447,18 +448,18 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     return smallModelId;
   }
 
-  private int closedTurnCount(UUID threadId) {
+  private int closedTurnCount(Long threadId) {
     return (int)
         history(threadId).stream()
             .filter(entry -> entry.payload() instanceof TurnEndPayload)
             .count();
   }
 
-  private UUID createBuiltinAgent(String name, List<String> tools) {
+  private Long createBuiltinAgent(String name, List<String> tools) {
     return createBuiltinAgent(name, tools, null);
   }
 
-  private UUID createBuiltinAgent(String name, List<String> tools, String systemPrompt) {
+  private Long createBuiltinAgent(String name, List<String> tools, String systemPrompt) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name + "-" + UUID.randomUUID());
     dto.setDriver("builtin");
@@ -471,7 +472,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     return agents.createAgent(actorId, dto).getId();
   }
 
-  private UUID createThread(UUID agentId) throws Exception {
+  private Long createThread(Long agentId) throws Exception {
     var space = chatSpaces.create(actorId, "agent mutation " + UUID.randomUUID());
     chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
     chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
@@ -485,9 +486,9 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     return result.threadId();
   }
 
-  private UUID submit(UUID threadId, UUID agentId, String text) throws Exception {
+  private Long submit(Long threadId, Long agentId, String text) throws Exception {
     awaitExecutionTreeIdle(threadId);
-    UUID expectedHead =
+    Long expectedHead =
         store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
     String body =
         mapper.writeValueAsString(
@@ -505,7 +506,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
                     .content(body))
             .andExpect(status().isOk())
             .andReturn();
-    return UUID.fromString(
+    return Long.valueOf(
         mapper.readTree(result.getResponse().getContentAsString()).path("controlId").asText());
   }
 
@@ -548,7 +549,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     dispatcher.start();
   }
 
-  private boolean hasAssistantError(UUID threadId, String message) {
+  private boolean hasAssistantError(Long threadId, String message) {
     return history(threadId).stream()
         .map(Entry::payload)
         .filter(AssistantErrorPayload.class::isInstance)
@@ -556,7 +557,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         .anyMatch(error -> error.error().message().equals(message));
   }
 
-  private boolean hasTurnEnd(UUID threadId, TurnEndOutcome outcome, TurnEndReason reason) {
+  private boolean hasTurnEnd(Long threadId, TurnEndOutcome outcome, TurnEndReason reason) {
     return history(threadId).stream()
         .map(Entry::payload)
         .filter(TurnEndPayload.class::isInstance)
@@ -564,14 +565,14 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         .anyMatch(end -> end.outcome() == outcome && end.reason() == reason);
   }
 
-  private AgentDTO currentAgent(UUID agentId) {
+  private AgentDTO currentAgent(Long agentId) {
     return agents.listAgents(actorId).stream()
         .filter(agent -> agent.getId().equals(agentId))
         .findFirst()
         .orElseThrow();
   }
 
-  private boolean lastCompletedTurnFor(UUID threadId, UUID agentId) {
+  private boolean lastCompletedTurnFor(Long threadId, Long agentId) {
     List<Entry> history = history(threadId);
     EntryPayload last = history.getLast().payload();
     if (!(last instanceof TurnEndPayload end) || end.outcome() != TurnEndOutcome.COMPLETED) {
@@ -587,13 +588,13 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     return start.settings() != null && start.settings().agentId().equals(agentId);
   }
 
-  private void assertLastTurnEnd(UUID threadId, TurnEndOutcome expected) {
+  private void assertLastTurnEnd(Long threadId, TurnEndOutcome expected) {
     EntryPayload payload = history(threadId).getLast().payload();
     TurnEndPayload end = (TurnEndPayload) payload;
     assertEquals(expected, end.outcome());
   }
 
-  private void assertLastTurnAgent(UUID threadId, UUID expectedAgentId) {
+  private void assertLastTurnAgent(Long threadId, Long expectedAgentId) {
     TurnStartPayload start =
         history(threadId).stream()
             .map(Entry::payload)
@@ -606,7 +607,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     assertEquals(expectedAgentId, start.settings().agentId());
   }
 
-  private List<Entry> history(UUID threadId) {
+  private List<Entry> history(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx.entries()
@@ -614,7 +615,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
                 .entries());
   }
 
-  private String describeHistory(UUID threadId) {
+  private String describeHistory(Long threadId) {
     return history(threadId).stream()
         .map(
             entry -> {
@@ -634,7 +635,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         .toString();
   }
 
-  private void await(BooleanSupplier condition, String description, UUID threadId)
+  private void await(BooleanSupplier condition, String description, Long threadId)
       throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
     while (System.nanoTime() < deadline) {

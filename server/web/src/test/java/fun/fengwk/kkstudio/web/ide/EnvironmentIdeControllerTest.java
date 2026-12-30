@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.ide;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -74,8 +75,8 @@ import java.util.stream.Stream;
  */
 class EnvironmentIdeControllerTest {
 
-  private static final UUID ENV_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
-  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
+  private static final Long ENV_ID = 9007199254741210L;
+  private static final Long CHAT_SPACE_ID = 9007199254741216L;
   private static final String VIEW_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String DOCUMENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   private static final String EVENT_NODE_ID = "11111111-1111-4111-8111-111111111111";
@@ -88,8 +89,7 @@ class EnvironmentIdeControllerTest {
   private static final String STUDIO_SESSION_TOKEN = "fixture-studio-session";
   private static final StudioSessionDigest STUDIO_SESSION_DIGEST =
       new StudioSessionDigest("55c511f19413b58cb21e0304f468ea644a7edd003698b3e51ddf85e44888d2a0");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(nextId(), StudioRole.USER);
   private static final ObjectMapper OBJECT_MAPPER = StrictHttpJsonMapperTestSupport.strictHttp();
 
   private IdeOwnerRouter ideOwnerRouter;

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.runtime;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -119,9 +120,9 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
   private MockMvc mvc;
   private Cookie actorCookie;
-  private UUID actorId;
-  private UUID agentId;
-  private UUID environmentId;
+  private Long actorId;
+  private Long agentId;
+  private Long environmentId;
   private HarnessWorkDispatcher dispatcher;
   private final List<ExecutorService> executors = new ArrayList<>();
 
@@ -149,9 +150,9 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            UUID.class,
+            Long.class,
             actorId);
-    environmentId = UUID.randomUUID();
+    environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         environmentId,
@@ -179,7 +180,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
     ProgrammableModelGateway.Gate summary = gateway.succeedWithBlocked("compaction summary");
     gateway.succeedWith("post-compaction answer");
-    UUID triggeringTurn = submit(thread, "word ".repeat(9_000));
+    Long triggeringTurn = submit(thread, "word ".repeat(9_000));
     startDispatcher();
     try {
       await(
@@ -206,7 +207,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     gateway.failWith(ProviderErrorKind.CONTEXT_LIMIT);
     ProgrammableModelGateway.Gate summary = gateway.succeedWithBlocked("overflow summary");
     gateway.succeedWith("recovered answer");
-    UUID triggeringTurn = submit(thread, "cause a provider-side context overflow");
+    Long triggeringTurn = submit(thread, "cause a provider-side context overflow");
     startDispatcher();
     try {
       await(
@@ -256,9 +257,9 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     return new CreatedThread(space.id(), result.sessionId(), result.threadId());
   }
 
-  private UUID submit(CreatedThread thread, String text) throws Exception {
+  private Long submit(CreatedThread thread, String text) throws Exception {
     awaitExecutionTreeIdle(thread.threadId());
-    UUID expectedHead = threadHead(thread.threadId());
+    Long expectedHead = threadHead(thread.threadId());
     String body =
         mapper.writeValueAsString(
             Map.of(
@@ -275,7 +276,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                     .content(body))
             .andExpect(status().isOk())
             .andReturn();
-    return UUID.fromString(
+    return Long.valueOf(
         mapper.readTree(result.getResponse().getContentAsString()).path("controlId").asText());
   }
 
@@ -314,7 +315,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     dispatcher.start();
   }
 
-  private int closedTurnCount(UUID threadId) {
+  private int closedTurnCount(Long threadId) {
     return store.readSnapshot(
         tx ->
             (int)
@@ -327,7 +328,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                     .count());
   }
 
-  private boolean hasCompactionStart(UUID threadId) {
+  private boolean hasCompactionStart(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -338,11 +339,11 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                 .anyMatch(entry -> entry.payload() instanceof CompactionStartPayload));
   }
 
-  private boolean hasSummaryChild(UUID threadId) {
+  private boolean hasSummaryChild(Long threadId) {
     return store.readSnapshot(tx -> !tx.threads().listChildren(threadId).isEmpty());
   }
 
-  private boolean hasCompletedSummary(UUID threadId) {
+  private boolean hasCompletedSummary(Long threadId) {
     return hasSummaryChild(threadId)
         && store.readSnapshot(
             tx ->
@@ -354,7 +355,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                     .anyMatch(entry -> entry.payload() instanceof CompactionPayload));
   }
 
-  private void assertRecoveryCompleted(UUID threadId, int expectedClosedTurns)
+  private void assertRecoveryCompleted(Long threadId, int expectedClosedTurns)
       throws InterruptedException {
     await(
         () -> closedTurnCount(threadId) >= expectedClosedTurns,
@@ -373,7 +374,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   }
 
   private void assertCompactionSummary(
-      UUID threadId, CompactionTrigger trigger, UUID triggeringTurn) {
+      Long threadId, CompactionTrigger trigger, Long triggeringTurn) {
     List<Entry> entries =
         store.readSnapshot(
             tx ->
@@ -400,9 +401,9 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     assertCompactionChildInheritsIdentity(threadId, start.identity());
   }
 
-  private void assertCompactionChildInheritsIdentity(UUID parentThreadId, TurnIdentity identity) {
+  private void assertCompactionChildInheritsIdentity(Long parentThreadId, TurnIdentity identity) {
     assertTrue(identity != null, "the accepted owner turn must carry its frozen identity");
-    UUID childThreadId =
+    Long childThreadId =
         store.readSnapshot(tx -> tx.threads().listChildren(parentThreadId).getFirst().id());
     List<Entry> childEntries =
         store.readSnapshot(
@@ -422,11 +423,11 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
         identity, branchStart.identity(), "summary child uses the exact frozen owner identity");
   }
 
-  private UUID threadHead(UUID threadId) {
+  private Long threadHead(Long threadId) {
     return store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
   }
 
-  private int queuedCommands(UUID threadId) {
+  private int queuedCommands(Long threadId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId);
@@ -434,7 +435,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
         });
   }
 
-  private void await(BooleanSupplier condition, String description, UUID threadId)
+  private void await(BooleanSupplier condition, String description, Long threadId)
       throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
     while (System.nanoTime() < deadline) {
@@ -447,7 +448,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
         "timed out waiting for " + description + "; history=" + describeHistory(threadId));
   }
 
-  private String describeTreeHistory(UUID threadId) {
+  private String describeTreeHistory(Long threadId) {
     var children = store.readSnapshot(tx -> tx.threads().listChildren(threadId));
     return "summary child did not reach its model boundary; owner="
         + describeHistory(threadId)
@@ -455,10 +456,10 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
         + children.stream().map(child -> describeHistory(child.id())).toList();
   }
 
-  private String describeHistory(UUID threadId) {
+  private String describeHistory(Long threadId) {
     return store.readSnapshot(
         tx -> {
-          UUID head = tx.threads().find(threadId).orElseThrow().headEntryId();
+          Long head = tx.threads().find(threadId).orElseThrow().headEntryId();
           return tx.entries().loadPath(head).entries().stream()
               .map(
                   entry -> {
@@ -488,7 +489,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     };
   }
 
-  private record CreatedThread(UUID spaceId, UUID sessionId, UUID threadId) {}
+  private record CreatedThread(Long spaceId, Long sessionId, Long threadId) {}
 
   @Configuration(proxyBeanMethods = false)
   static class CapabilityConfiguration {

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -73,7 +74,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
   private static final int WIDTH = 7;
   private static final int HEIGHT = 5;
   private static final String INVOCATION_ID = UUID.randomUUID().toString();
-  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(nextId());
 
   @LocalServerPort private int studioPort;
   @Autowired private EnvironmentDaemonServer daemonServer;
@@ -349,7 +350,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
     return assertInstanceOf(Ticket.Pending.class, result);
   }
 
-  private void putUpload(UUID uploadId, byte[] bytes, String mediaType) {
+  private void putUpload(Long uploadId, byte[] bytes, String mediaType) {
     fixtureClient.putObject(
         PutObjectRequest.builder()
             .bucket(MINIO.bucket())
@@ -384,7 +385,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
         .build();
   }
 
-  private void assertCommitVerificationFailure(UUID uploadId) {
+  private void assertCommitVerificationFailure(Long uploadId) {
     Ticket.Failed failed =
         assertInstanceOf(
             Ticket.Failed.class, tickets.commit(ENVIRONMENT_ID, INVOCATION_ID, uploadId));
@@ -400,7 +401,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
         "a rejected object must not be bound to a blob");
   }
 
-  private BlobFacts blobFacts(UUID uploadId) {
+  private BlobFacts blobFacts(Long uploadId) {
     return jdbc.queryForObject(
         "select b.media_type, b.size_bytes, b.sha256, b.width, b.height"
             + " from storage_upload u join storage_blob b on b.id = u.blob_id where u.id = ?",
@@ -418,7 +419,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
     return jdbc.queryForObject("select count(*) from storage_upload", Long.class);
   }
 
-  private String createdAt(UUID uploadId) {
+  private String createdAt(Long uploadId) {
     return jdbc.queryForObject(
         "select created_at::text from storage_upload where id = ?", String.class, uploadId);
   }

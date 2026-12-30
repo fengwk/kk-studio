@@ -101,21 +101,21 @@ class StrictJacksonConfigurationTest {
           HarnessExecutionSelectionDTO execution = new HarnessExecutionSelectionDTO();
           execution.setDriver("builtin");
           ObjectNode settingsMap = jsonObject();
-          settingsMap.put("modelId", "00000000-0000-0000-0000-0000000000aa");
+          settingsMap.put("modelId", "9007199254741161");
           settingsMap.put("variant", "default");
           execution.setSettings(settingsMap);
 
           HarnessBranchSettingsDTO settings = new HarnessBranchSettingsDTO();
-          settings.setAgentId("00000000-0000-0000-0000-0000000000cc");
+          settings.setAgentId("9007199254741195");
           settings.setAgentName("code-assistant");
           settings.setDriver("builtin");
           settings.setExecution(execution);
 
           String expected =
-              "{\"agentId\":\"00000000-0000-0000-0000-0000000000cc\","
+              "{\"agentId\":\"9007199254741195\","
                   + "\"agentName\":\"code-assistant\",\"driver\":\"builtin\",\"execution\":{"
                   + "\"driver\":\"builtin\","
-                  + "\"settings\":{\"modelId\":\"00000000-0000-0000-0000-0000000000aa\",\"variant\":\"default\"},"
+                  + "\"settings\":{\"modelId\":\"9007199254741161\",\"variant\":\"default\"},"
                   + "\"modelName\":null},"
                   + "\"modelName\":null,\"variant\":null}";
           assertEquals(expected, mapper.writeValueAsString(settings));
@@ -157,26 +157,26 @@ class StrictJacksonConfigurationTest {
           JsonMapper mapper =
               HttpBoundaryConfiguration.strictHttpMapper(context.getBean(JsonMapper.class));
           String requestJson =
-              "{\"expectedHeadEntryId\":\"00000000-0000-0000-0000-000000000001\","
-                  + "\"agentId\":\"00000000-0000-0000-0000-000000000002\","
+              "{\"expectedHeadEntryId\":\"9007199254740992\","
+                  + "\"agentId\":\"9007199254740993\","
                   + "\"modelOverride\":null,\"controlId\":null,"
                   + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}";
 
           HarnessTurnSubmissionDTO dto =
               mapper.readValue(requestJson, HarnessTurnSubmissionDTO.class);
 
-          assertEquals("00000000-0000-0000-0000-000000000001", dto.expectedHeadEntryId());
-          assertEquals("00000000-0000-0000-0000-000000000002", dto.agentId());
+          assertEquals("9007199254740992", dto.expectedHeadEntryId());
+          assertEquals("9007199254740993", dto.agentId());
           assertNull(dto.modelOverride());
           assertNull(dto.controlId());
 
           HarnessTurnSubmissionDTO builtin =
               mapper.readValue(
-                  "{\"modelOverride\":{\"type\":\"BUILTIN\",\"modelId\":\"00000000-0000-0000-0000-0000000000ab\"},"
+                  "{\"modelOverride\":{\"type\":\"BUILTIN\",\"modelId\":\"9007199254741162\"},"
                       + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}",
                   HarnessTurnSubmissionDTO.class);
           assertEquals(
-              new HarnessModelOverrideDTO.BuiltinDTO("00000000-0000-0000-0000-0000000000ab", null),
+              new HarnessModelOverrideDTO.BuiltinDTO("9007199254741162", null),
               builtin.modelOverride());
           HarnessTurnSubmissionDTO local =
               mapper.readValue(
@@ -208,7 +208,7 @@ class StrictJacksonConfigurationTest {
         context -> {
           JsonMapper mapper =
               HttpBoundaryConfiguration.strictHttpMapper(context.getBean(JsonMapper.class));
-          String control = "00000000-0000-0000-0000-000000000501";
+          String control = "9007199254742272";
           String other = "00000000-0000-0000-0000-000000000502";
           record ControlRequest(Class<?> type, String json) {}
           List<ControlRequest> cases =
@@ -283,17 +283,17 @@ class StrictJacksonConfigurationTest {
     runner.run(
         context -> {
           JsonMapper mapper = context.getBean(JsonMapper.class);
-          String control = "00000000-0000-0000-0000-000000000501";
-          String run = "00000000-0000-0000-0000-000000000601";
-          String entry = "00000000-0000-0000-0000-000000000701";
+          String control = "9007199254742272";
+          String run = "9007199254742528";
+          String entry = "9007199254742784";
 
           var question =
               new InteractionDTO.LocalQuestion(
-                  "00000000-0000-0000-0000-000000000801",
-                  "00000000-0000-0000-0000-000000000802",
-                  "00000000-0000-0000-0000-000000000803",
-                  "00000000-0000-0000-0000-000000000804",
-                  "00000000-0000-0000-0000-000000000805",
+                  "9007199254743040",
+                  "9007199254743041",
+                  "9007199254743042",
+                  "9007199254743043",
+                  "9007199254743044",
                   control,
                   run,
                   "q-1",
@@ -311,11 +311,7 @@ class StrictJacksonConfigurationTest {
           assertEquals(question, mapper.readValue(questionJson, InteractionDTO.class));
 
           var receipt =
-              new HarnessTurnReceiptDTO(
-                  "00000000-0000-0000-0000-000000000803",
-                  "00000000-0000-0000-0000-000000000802",
-                  1L,
-                  control);
+              new HarnessTurnReceiptDTO("9007199254743042", "9007199254743041", 1L, control);
           JsonNode receiptNode = mapper.readTree(mapper.writeValueAsString(receipt));
           assertEquals(control, receiptNode.path("controlId").asString());
           assertFalse(receiptNode.has("turnId"));

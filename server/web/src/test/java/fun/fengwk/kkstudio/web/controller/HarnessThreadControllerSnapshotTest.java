@@ -45,7 +45,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Thread 快照读取端点：完整快照、增量快照、费用投影与环境等待叠加。 */
 class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSupport {
@@ -208,8 +207,8 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
 
   @Test
   void getSnapshotWithCursorAtHeadReturnsEmptyDeltaWithBaseAsHead() throws Exception {
-    UUID threadId = id(1);
-    UUID headId = id(10);
+    Long threadId = id(1);
+    Long headId = id(10);
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry head =
         new Entry(
@@ -248,8 +247,8 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
 
   @Test
   void getSnapshotWithNonAncestorCursorFallsBackToFullSnapshot() throws Exception {
-    UUID threadId = id(1);
-    UUID nonAncestorId = id(999);
+    Long threadId = id(1);
+    Long nonAncestorId = id(999);
     EntryPath fullPath = new EntryPath(List.of(HarnessRuntimeTestFixtures.rootEntry()));
     ThreadSnapshot snapshot =
         HarnessRuntimeTestFixtures.snapshot(
@@ -276,9 +275,9 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
 
   @Test
   void getSnapshotProjectsUsageCostOnlyForEntriesInSlice() throws Exception {
-    UUID threadId = id(1);
-    UUID cursorId = id(5);
-    UUID newEntryId = id(6);
+    Long threadId = id(1);
+    Long cursorId = id(5);
+    Long newEntryId = id(6);
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry entry1 =
         new Entry(
@@ -337,9 +336,9 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
 
   @Test
   void getSnapshotsProjectsEachSliceAndMergesCostsAcrossResponses() {
-    UUID threadId = id(1);
-    UUID cursorId = id(3);
-    UUID newEntryId = id(8);
+    Long threadId = id(1);
+    Long cursorId = id(3);
+    Long newEntryId = id(8);
     var entries =
         new ArrayList<>(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(threadId).entrySlice().entries());
@@ -399,7 +398,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             ThreadRuntimeStatus.IDLE,
             null,
             List.of());
-    List<UUID> cursors = Arrays.asList(cursorId, null);
+    List<Long> cursors = Arrays.asList(cursorId, null);
     when(runtime.getThreadSnapshots(threadId, cursors))
         .thenReturn(List.of(deltaSnapshot, fullSnapshot));
 

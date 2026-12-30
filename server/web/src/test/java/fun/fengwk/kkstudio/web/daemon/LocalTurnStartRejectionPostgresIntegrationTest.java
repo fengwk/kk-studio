@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.WebTestIds;
 
 import java.io.IOException;
 import java.net.URI;
@@ -82,11 +84,11 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     Path peerLog = files.resolve("peer.log");
     compileInteropPeer(rootPath, peerBinary, peerLog);
 
-    UUID environment = UUID.randomUUID();
-    UUID actor =
+    Long environment = nextId();
+    Long actor =
         jdbc.queryForObject(
             "select id from studio_user where username = ?",
-            UUID.class,
+            Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
     jdbc.update(
@@ -220,7 +222,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     assertEquals(0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
   }
 
-  private boolean isReady(UUID environment) {
+  private boolean isReady(Long environment) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
             """
@@ -232,7 +234,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             environment));
   }
 
-  private UUID localRunId(String turn) {
+  private Long localRunId(String turn) {
     return jdbc.queryForObject(
         """
         select x.execution_id from harness_execution_exit x
@@ -240,7 +242,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
-        UUID.class,
+        Long.class,
         turn);
   }
 
@@ -261,7 +263,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
   }
 
   private boolean localCleaned(String turn) {
-    UUID runId = localRunId(turn);
+    Long runId = localRunId(turn);
     Boolean cleaned =
         jdbc.queryForObject(
             """
@@ -274,15 +276,13 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     return Boolean.TRUE.equals(cleaned);
   }
 
-  private Root place(UUID actor, UUID environment, Path cwd) {
-    UUID space = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
-    UUID head = UUID.randomUUID();
+  private Root place(Long actor, Long environment, Path cwd) {
+    Long space = nextId();
+    Long session = nextId();
+    Long thread = nextId();
+    Long head = nextId();
     var settings =
-        new BranchSettings(
-            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
-            new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+        new BranchSettings(2L, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     store.transaction(
         tx -> {
           var now = tx.now();
@@ -309,14 +309,16 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
                       now));
           return null;
         });
-    UUID spaceId = space;
+    Long spaceId = space;
     jdbc.update("insert into chat_space(id,title) values (?, 'START rejection')", spaceId);
+    WebTestIds.groups(jdbc, spaceId);
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
         spaceId,
         actor);
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,0,?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
+        spaceId,
         spaceId,
         session,
         actor,
@@ -380,5 +382,5 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     T get() throws Exception;
   }
 
-  private record Root(UUID thread, UUID head) {}
+  private record Root(Long thread, Long head) {}
 }

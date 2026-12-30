@@ -21,7 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** PostgreSQL-backed HTTP tests for the Environment card resource, independent of config sync. */
 class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
@@ -239,13 +238,13 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   private long storedVersion(String id) {
     Long version =
         jdbc.queryForObject(
-            "select version from environment where id = ?", Long.class, UUID.fromString(id));
+            "select version from environment where id = ?", Long.class, Long.valueOf(id));
     return version == null ? -1 : version;
   }
 
   private String storedNote(String id) {
     return jdbc.queryForObject(
-        "select description from environment where id = ?", String.class, UUID.fromString(id));
+        "select description from environment where id = ?", String.class, Long.valueOf(id));
   }
 
   private JsonNode storedConfig(String id) {
@@ -254,7 +253,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private String storedConfigJson(String id) {
     return jdbc.queryForObject(
-        "select config::text from environment where id = ?", String.class, UUID.fromString(id));
+        "select config::text from environment where id = ?", String.class, Long.valueOf(id));
   }
 
   private int countEnvironments() {

@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRe
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
 import java.util.Arrays;
-import java.util.UUID;
 
 /** 不接触数据库的组合根测试使用的插件配置仓储替身：每个给定 Plugin 一行 revision 1 的空配置（由 schema 补齐默认值）。 */
 final class PluginConfigurationFakes {
@@ -17,7 +16,7 @@ final class PluginConfigurationFakes {
 
   static PluginConfigurationRepository repository(String... pluginIds) {
     PluginConfigurationRepository repository = mock(PluginConfigurationRepository.class);
-    when(repository.findAll(any(UUID.class)))
+    when(repository.findAll(any(Long.class)))
         .thenReturn(
             Arrays.stream(pluginIds)
                 .map(pluginId -> new PluginConfigurationRow(pluginId, 1L, "{}"))

@@ -38,7 +38,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
-                        + idText(1)
+                        + new UUID(0, 1).toString()
                         + "\",\"actor\":\"admin\"}"))
         .andExpect(status().isBadRequest());
     mockMvc
@@ -51,7 +51,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
-                        + idText(1)
+                        + new UUID(0, 1).toString()
                         + "\",\"actorId\":\""
                         + idText(99)
                         + "\"}"))
@@ -81,7 +81,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"decision\":\"DENY\",\"decisionId\":\""
-                        + idText(1)
+                        + new UUID(0, 1).toString()
                         + "\",\"controlId\":\""
                         + idText(2)
                         + "\",\"reason\":\"denied\"}"))
@@ -98,7 +98,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"decision\":\"DENY\",\"decisionId\":\""
-                        + idText(1)
+                        + new UUID(0, 1).toString()
                         + "\",\"reason\":\"denied\",\"operator\":\"admin\"}"))
         .andExpect(status().isBadRequest());
 
@@ -118,9 +118,9 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
   void approvalRejectsMalformedDecisionAndDecisionIdWithoutTouchingService() throws Exception {
     for (String body :
         List.of(
-            "{\"decision\":42,\"decisionId\":\"" + idText(1) + "\"}",
+            "{\"decision\":42,\"decisionId\":\"" + new UUID(0, 1).toString() + "\"}",
             "{\"decision\":\"ALLOW\",\"decisionId\":1}",
-            "{\"decision\":\"MAYBE\",\"decisionId\":\"" + idText(1) + "\"}",
+            "{\"decision\":\"MAYBE\",\"decisionId\":\"" + new UUID(0, 1).toString() + "\"}",
             "{\"decision\":\"ALLOW\",\"decisionId\":\"not-a-uuid\"}",
             "{\"decision\":\"ALLOW\",\"decisionId\":null}")) {
       mockMvc
@@ -154,7 +154,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
-                        + idText(1)
+                        + new UUID(0, 1).toString()
                         + "\",\"controlId\":\""
                         + idText(2)
                         + "\"}"))
@@ -175,8 +175,8 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
    */
   @Test
   void approvalRouteOnChildThreadTargetsThatThreadInvocation() throws Exception {
-    UUID childThreadId = id(7);
-    UUID toolInvocationId = id(100);
+    Long childThreadId = id(7);
+    Long toolInvocationId = id(100);
     when(interactionService.decideApproval(eq(PRINCIPAL), any(TurnToolApprovalCommand.class)))
         .thenReturn(HarnessRuntimeTestFixtures.waitingApprovalTool());
 
@@ -190,7 +190,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
-                        + idText(51)
+                        + new UUID(0, 51).toString()
                         + "\",\"controlId\":\""
                         + idText(2)
                         + "\"}"))

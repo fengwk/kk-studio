@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,7 +39,6 @@ import fun.fengwk.kkstudio.platform.settings.http.SystemSettingsController;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * provider 与 system settings HTTP 边界上的 {@code modelHttpRetryStatusCodes} 契约。
@@ -61,7 +61,7 @@ class HttpRetryStatusCodesContractTest {
   void setUp() {
     providerService = mock(ProviderService.class);
     settingsService = mock(SystemSettingsService.class);
-    principal = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+    principal = new StudioPrincipal(nextId(), StudioRole.USER);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new ProviderController(providerService),
@@ -83,7 +83,7 @@ class HttpRetryStatusCodesContractTest {
     created.setName("p");
     created.setProviderType(ProviderType.OPENAI);
     created.setVersion(1L);
-    when(providerService.createProvider(any(UUID.class), any(ProviderCreateDTO.class)))
+    when(providerService.createProvider(any(Long.class), any(ProviderCreateDTO.class)))
         .thenReturn(created);
 
     mockMvc
@@ -99,7 +99,7 @@ class HttpRetryStatusCodesContractTest {
   /** 合法整数数组与显式 null 都必须被接受：null 表示继承系统名单。 */
   @Test
   void providerCreateAcceptsStrictIntegerListAndExplicitNull() throws Exception {
-    when(providerService.createProvider(any(UUID.class), any(ProviderCreateDTO.class)))
+    when(providerService.createProvider(any(Long.class), any(ProviderCreateDTO.class)))
         .thenReturn(new ProviderDTO());
 
     mockMvc
@@ -120,7 +120,7 @@ class HttpRetryStatusCodesContractTest {
         .andExpect(status().is2xxSuccessful());
 
     ArgumentCaptor<ProviderCreateDTO> captor = ArgumentCaptor.forClass(ProviderCreateDTO.class);
-    verify(providerService, times(2)).createProvider(any(UUID.class), captor.capture());
+    verify(providerService, times(2)).createProvider(any(Long.class), captor.capture());
     List<ProviderCreateDTO> values = captor.getAllValues();
     assertEquals(List.of(500, 503), values.get(0).getModelHttpRetryStatusCodes());
     assertNull(values.get(1).getModelHttpRetryStatusCodes());

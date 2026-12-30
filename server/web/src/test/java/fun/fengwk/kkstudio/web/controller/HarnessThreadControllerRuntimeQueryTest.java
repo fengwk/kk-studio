@@ -32,10 +32,8 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Thread 只读查询端点：执行树与手动压缩 availability。 */
 class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTestSupport {
@@ -63,11 +61,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             child.version(),
             child.createdAt(),
             child.updatedAt());
-    BranchSettings settings =
-        new BranchSettings(
-            id(2),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default"));
+    BranchSettings settings = new BranchSettings(id(2), BuiltinExecution.of(101L, "default"));
     List<ThreadTreeNode> completeTree =
         List.of(
             treeNode(root),
@@ -88,9 +82,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(jsonPath("$[0].outcome").hasJsonPath())
         .andExpect(jsonPath("$[0].outcome").value(nullValue()))
         .andExpect(jsonPath("$[0].execution.driver").value("builtin"))
-        .andExpect(
-            jsonPath("$[0].execution.settings.modelId")
-                .value(UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)).toString()))
+        .andExpect(jsonPath("$[0].execution.settings.modelId").value("101"))
         .andExpect(jsonPath("$[0].execution.settings.variant").value("default"))
         .andExpect(jsonPath("$[0].turnCount").value(0))
         .andExpect(jsonPath("$[0].toolCallCount").value(0))
@@ -111,7 +103,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     verifyNoInteractions(requestSummaryService, interactionService);
   }
 
-  /** 非 canonical UUID 在进入 Runtime 前拒绝；未知节点沿用快照的 404 语义。 */
+  /** 非 canonical Long 在进入 Runtime 前拒绝；未知节点沿用快照的 404 语义。 */
   @Test
   void treeRejectsInvalidUuidAndReturnsNotFoundForMissingThread() throws Exception {
     mockMvc.perform(get("/api/harness/threads/not-a-uuid/tree")).andExpect(status().isBadRequest());
@@ -134,10 +126,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
         .thenReturn(
             Optional.of(
-                new Grant(
-                    id(3),
-                    new TurnIdentity.Placement(id(4), id(3), "/workspace"),
-                    new UUID(0L, 999L))));
+                new Grant(id(3), new TurnIdentity.Placement(id(4), id(3), "/workspace"), 999L)));
     when(runtime.manualCompactionAvailability(any(CompactThreadCommand.class)))
         .thenReturn(
             ManualCompactionAvailability.disabled(
@@ -178,10 +167,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
         .thenReturn(
             Optional.of(
-                new Grant(
-                    id(3),
-                    new TurnIdentity.Placement(id(4), id(3), "/workspace"),
-                    new UUID(0L, 999L))));
+                new Grant(id(3), new TurnIdentity.Placement(id(4), id(3), "/workspace"), 999L)));
     Agent agent =
         Agent.builder()
             .id(id(2))
@@ -226,10 +212,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
   private static ThreadTreeNode treeNode(ThreadState thread) {
     return new ThreadTreeNode(
         thread,
-        new BranchSettings(
-            id(2),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
+        new BranchSettings(id(2), BuiltinExecution.of(101L, "default")),
         ThreadRuntimeStatus.IDLE,
         null,
         new EntryPathMetrics(0, 0));

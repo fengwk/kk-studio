@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -230,8 +231,7 @@ class DaemonWebSocketEndpointTest {
   void retainedStudioGrantIsReplayedAfterSameInstanceReconnectAndCapabilitiesApplied()
       throws Exception {
     Grant grant = newStudioFileGrant();
-    var owner =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(nextId(), nextId(), UUID.randomUUID());
 
     startPeer("grant-replay", VALID_TOKEN);
     awaitPeerReady();
@@ -258,8 +258,7 @@ class DaemonWebSocketEndpointTest {
   @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void productionGrantRenewalAdvancesGoObservedExpiry() throws Exception {
     Grant grant = newStudioFileGrant();
-    var owner =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(nextId(), nextId(), UUID.randomUUID());
 
     startPeer("grant-renewal", VALID_TOKEN);
     awaitPeerReady();

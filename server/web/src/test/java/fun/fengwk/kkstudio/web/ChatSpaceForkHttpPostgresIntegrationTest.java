@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.times;
@@ -47,7 +48,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -71,7 +71,8 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
 
   private MockMvc mvc;
   private Cookie actorCookie;
-  private UUID actorId;
+  private final UUID fileToken = UUID.randomUUID();
+  private Long actorId;
 
   @BeforeEach
   void setUp() {
@@ -82,19 +83,19 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void concurrentIdenticalForksCreateOneSessionAndRetainBlobOnce() throws Exception {
-    UUID targetSpace = createSpace("Fork target");
-    UUID targetEnvironment = environment(actorId, "target-env");
-    UUID sourceSession = UUID.randomUUID();
-    UUID sourceThread = UUID.randomUUID();
-    UUID blob = UUID.randomUUID();
-    UUID turnEnd =
+    Long targetSpace = createSpace("Fork target");
+    Long targetEnvironment = environment(actorId, "target-env");
+    Long sourceSession = nextId();
+    Long sourceThread = nextId();
+    Long blob = nextId();
+    Long turnEnd =
         seedSource(
             createSpace("Fork source"),
             environment(actorId, "source-env"),
             sourceSession,
             sourceThread,
             blob,
-            UUID.randomUUID());
+            nextId());
     UUID key = UUID.randomUUID();
     String body = forkBody(sourceSession, sourceThread, turnEnd, targetEnvironment);
 
@@ -120,35 +121,35 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.reason").value("IDEMPOTENCY_KEY_REUSED"));
 
-    UUID session = UUID.fromString(created.get("sessionId").asText());
-    UUID thread = UUID.fromString(created.get("threadId").asText());
-    assertEquals("1", created.get("treeVersion").asText());
+    Long session = Long.valueOf(created.get("sessionId").asText());
+    Long thread = Long.valueOf(created.get("threadId").asText());
+    assertEquals(false, created.has("treeVersion"));
     assertEquals(
         1L,
         jdbc.queryForObject(
-            "select tree_version from chat_space where id = ?", Long.class, targetSpace));
+            "select count(*) from chat_space_session where space_id = ?", Long.class, targetSpace));
     assertEquals(
         List.of(session),
         jdbc.queryForList(
             "select session_id from chat_space_session where space_id = ?",
-            UUID.class,
+            Long.class,
             targetSpace));
     assertEquals(
         List.of(thread),
         jdbc.queryForList(
-            "select id from harness_thread where session_id = ?", UUID.class, session));
+            "select id from harness_thread where session_id = ?", Long.class, session));
     assertEquals(
         List.of(session),
         jdbc.queryForList(
             "select session_id from session_blob_ref where blob_id = ? and session_id <> ?",
-            UUID.class,
+            Long.class,
             blob,
             sourceSession));
-    assertEquals(2L, blobAccess.requireSpaceActiveBlob(actorId, sourceSession, blob).getRefCount());
+    assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
   }
 
   private static String forkBody(
-      UUID sourceSession, UUID sourceThread, UUID turnEnd, UUID targetEnvironment) {
+      Long sourceSession, Long sourceThread, Long turnEnd, Long targetEnvironment) {
     return """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
          "title":"Forked history","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s"}
@@ -158,16 +159,16 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void forksClosedHistoryAcrossSpacesAndReplaysAtomically() throws Exception {
-    UUID sourceSpace = createSpace("Fork source");
-    UUID targetSpace = createSpace("Fork target");
-    UUID other = accounts.create("fork-http-other", "password-123", StudioRole.USER).id();
-    UUID sourceEnvironment = environment(other, "source-env");
-    UUID targetEnvironment = environment(actorId, "target-env");
-    UUID sourceSession = UUID.randomUUID();
-    UUID sourceThread = UUID.randomUUID();
-    UUID blob = UUID.randomUUID();
-    UUID tempReceipt = UUID.randomUUID();
-    UUID turnEnd =
+    Long sourceSpace = createSpace("Fork source");
+    Long targetSpace = createSpace("Fork target");
+    Long other = accounts.create("fork-http-other", "password-123", StudioRole.USER).id();
+    Long sourceEnvironment = environment(other, "source-env");
+    Long targetEnvironment = environment(actorId, "target-env");
+    Long sourceSession = nextId();
+    Long sourceThread = nextId();
+    Long blob = nextId();
+    Long tempReceipt = nextId();
+    Long turnEnd =
         seedSource(sourceSpace, sourceEnvironment, sourceSession, sourceThread, blob, tempReceipt);
 
     assertTrue(access.isMember(actorId, sourceSpace));
@@ -188,9 +189,9 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     JsonNode replay = fork(targetSpace, key, body);
 
     assertEquals(created, replay);
-    UUID forkSession = UUID.fromString(created.get("sessionId").asText());
-    UUID forkThread = UUID.fromString(created.get("threadId").asText());
-    assertEquals("1", created.get("treeVersion").asText());
+    Long forkSession = Long.valueOf(created.get("sessionId").asText());
+    Long forkThread = Long.valueOf(created.get("threadId").asText());
+    assertEquals(false, created.has("treeVersion"));
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -201,7 +202,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id is null and position = 0",
+            "select count(*) from chat_space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id = (select id from chat_space_group g where g.space_id=chat_space_session.space_id and g.kind='ROOT') and position = 0",
             Integer.class,
             targetSpace,
             targetEnvironment,
@@ -210,7 +211,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1L,
         jdbc.queryForObject(
-            "select tree_version from chat_space where id = ?", Long.class, targetSpace));
+            "select count(*) from chat_space_session where space_id = ?", Long.class, targetSpace));
 
     assertEquals(
         "Forked history",
@@ -263,13 +264,14 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1L,
         jdbc.queryForObject(
-            "select tree_version from chat_space where id = ?", Long.class, targetSpace));
+            "select count(*) from chat_space_session where space_id = ?", Long.class, targetSpace));
     // Removing the source reference also cascades to its temp archive.
     attachSourceBlob(sourceSession, blob, tempReceipt);
-    UUID targetGroup = UUID.randomUUID();
+    Long targetGroup = nextId();
     jdbc.update(
-        "insert into chat_space_group (id, space_id, name, position) values (?, ?, 'Subfolder', 0)",
+        "insert into chat_space_group (id, space_id, parent_group_id, name, position) values (?, ?, (select id from chat_space_group where kind='ROOT' and space_id=?), 'Subfolder', 0)",
         targetGroup,
+        targetSpace,
         targetSpace);
     String groupedBody =
         """
@@ -278,7 +280,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         """
             .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, targetGroup);
     JsonNode grouped = fork(targetSpace, UUID.randomUUID(), groupedBody);
-    UUID groupedSession = UUID.fromString(grouped.get("sessionId").asText());
+    Long groupedSession = Long.valueOf(grouped.get("sessionId").asText());
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -292,8 +294,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
          "title":"Missing folder","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s","groupId":"%s"}
         """
-            .formatted(
-                sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, UUID.randomUUID());
+            .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, nextId());
     requestFork(targetSpace, UUID.randomUUID(), missingGroupBody).andExpect(status().isNotFound());
     assertEquals(
         2,
@@ -306,48 +307,63 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         jdbc.queryForObject(
             "select ref_count from storage_blob where id = ?", Integer.class, blob));
 
-    String version =
-        deleteSession(targetSpace, groupedSession, grouped.get("treeVersion").asText());
-    assertEquals(2L, blobAccess.requireSpaceActiveBlob(actorId, sourceSession, blob).getRefCount());
-    deleteSession(targetSpace, forkSession, version);
-    assertEquals(1L, blobAccess.requireSpaceActiveBlob(actorId, sourceSession, blob).getRefCount());
+    deleteSession(targetSpace, groupedSession, targetGroup.toString());
+    assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
+    deleteSession(targetSpace, forkSession, "root");
+    assertEquals(1L, blobAccess.requireActiveFile(fileToken).getRefCount());
     assertEquals(
         List.of(sourceSession),
         jdbc.queryForList(
-            "select session_id from session_blob_ref where blob_id = ?", UUID.class, blob));
+            "select session_id from session_blob_ref where blob_id = ?", Long.class, blob));
     assertEquals(
         List.of(sourceSession),
         jdbc.queryForList(
             "select session_id from temp_upload_archive where temp_upload_id = ? and blob_id = ?",
-            UUID.class,
+            Long.class,
             tempReceipt,
             blob));
   }
 
-  private String deleteSession(UUID space, UUID session, String version) throws Exception {
-    var result =
+  private void deleteSession(Long space, Long session, String group) throws Exception {
+    mvc.perform(
+            delete("/api/chat-spaces/{space}/sessions/{session}", space, session)
+                .cookie(actorCookie)
+                .header("Origin", ORIGIN)
+                .param("expectedGroupId", group))
+        .andExpect(status().isNoContent());
+    String trash = "/api/chat-spaces/" + space + "/trash/" + session;
+    var preview =
         mvc.perform(
-                delete("/api/chat-spaces/{space}/sessions/{session}", space, session)
-                    .cookie(actorCookie)
-                    .header("Origin", ORIGIN)
-                    .param("expectedTreeVersion", version))
+                post(trash + "/delete-confirmation").cookie(actorCookie).header("Origin", ORIGIN))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.treeVersion").doesNotExist())
             .andReturn();
-    return mapper.readTree(result.getResponse().getContentAsString()).get("treeVersion").asText();
+    String token =
+        mapper
+            .readTree(preview.getResponse().getContentAsString())
+            .required("confirmation")
+            .asString();
+    mvc.perform(
+            delete(trash)
+                .cookie(actorCookie)
+                .header("Origin", ORIGIN)
+                .header("Trash-Confirmation", token))
+        .andExpect(status().isNoContent());
   }
 
-  private UUID seedSource(
-      UUID sourceSpace,
-      UUID sourceEnvironment,
-      UUID session,
-      UUID thread,
-      UUID blob,
-      UUID tempReceipt) {
+  private Long seedSource(
+      Long sourceSpace,
+      Long sourceEnvironment,
+      Long session,
+      Long thread,
+      Long blob,
+      Long tempReceipt) {
     jdbc.update(
         "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING',?, null, 0, ?, ?, '/source/workspace', ?)",
+        "insert into chat_space_session(workspace_mode, group_id, space_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, 0, ?, ?, '/source/workspace', ?)",
+        sourceSpace,
         sourceSpace,
         session,
         sourceEnvironment,
@@ -358,28 +374,27 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "a".repeat(64));
     attachSourceBlob(session, blob, tempReceipt);
 
-    BranchSettings settings =
-        new BranchSettings(
-            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("acceptance-stub".getBytes(StandardCharsets.UTF_8)),
-                "default"));
-    UUID root = insertEntry(session, null, new RootPayload(settings), 0);
-    UUID start =
+    BranchSettings settings = new BranchSettings(2L, BuiltinExecution.of(11L, "default"));
+    jdbc.update(
+        "insert into storage_file_grant(token_hash, blob_id) values (encode(sha256(convert_to(?, 'UTF8')), 'hex'), ?)",
+        fileToken.toString(),
+        blob);
+    Long root = insertEntry(session, null, new RootPayload(settings), 0);
+    Long start =
         insertEntry(
             session, root, new TurnStartPayload(TurnStartReason.INPUT, settings, thread), 1);
-    UUID message =
+    Long message =
         insertEntry(
             session,
             start,
             new MessagePayload(
                 new AgentMessage(
                     AgentMessageRole.USER,
-                    List.of(ResourceMessageContent.media(blob, "source.png"))),
+                    List.of(ResourceMessageContent.media(fileToken, "source.png"))),
                 null,
                 null),
             1);
-    UUID end =
+    Long end =
         insertEntry(
             session,
             message,
@@ -396,7 +411,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     return end;
   }
 
-  private void attachSourceBlob(UUID session, UUID blob, UUID tempReceipt) {
+  private void attachSourceBlob(Long session, Long blob, Long tempReceipt) {
     jdbc.update("insert into session_blob_ref(session_id, blob_id) values (?, ?)", session, blob);
     jdbc.update(
         "insert into temp_upload_archive(session_id, temp_upload_id, blob_id) values (?, ?, ?)",
@@ -405,8 +420,8 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         blob);
   }
 
-  private UUID insertEntry(UUID session, UUID parent, EntryPayload payload, int pathTurnCount) {
-    UUID id = UUID.randomUUID();
+  private Long insertEntry(Long session, Long parent, EntryPayload payload, int pathTurnCount) {
+    Long id = nextId();
     jdbc.update(
         "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) values (?, ?, ?, ?, ?::jsonb, ?, 0, current_timestamp)",
         id,
@@ -418,7 +433,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     return id;
   }
 
-  private UUID createSpace(String title) throws Exception {
+  private Long createSpace(String title) throws Exception {
     MvcResult result =
         mvc.perform(
                 post("/api/chat-spaces")
@@ -428,12 +443,12 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
                     .content("{\"title\":\"" + title + "\"}"))
             .andExpect(status().isOk())
             .andReturn();
-    return UUID.fromString(
+    return Long.valueOf(
         mapper.readTree(result.getResponse().getContentAsString()).get("id").asText());
   }
 
-  private UUID environment(UUID owner, String name) {
-    UUID id = UUID.randomUUID();
+  private Long environment(Long owner, String name) {
+    Long id = nextId();
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         id,
@@ -442,12 +457,12 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     return id;
   }
 
-  private JsonNode fork(UUID targetSpace, UUID key, String body) throws Exception {
+  private JsonNode fork(Long targetSpace, UUID key, String body) throws Exception {
     var result = requestFork(targetSpace, key, body).andExpect(status().isOk()).andReturn();
     return mapper.readTree(result.getResponse().getContentAsString());
   }
 
-  private ResultActions requestFork(UUID targetSpace, UUID key, String body) throws Exception {
+  private ResultActions requestFork(Long targetSpace, UUID key, String body) throws Exception {
     return mvc.perform(
         post("/api/chat-spaces/" + targetSpace + "/forks")
             .cookie(actorCookie)
