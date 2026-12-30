@@ -63,11 +63,11 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	}
 	var forwarded atomic.Int32
 	handler := executionTools(func(_ context.Context, _ executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
-		if req.Operation != executionipc.MCPList || len(req.Args) != 1 || req.Args[0] != "local" {
+		if req.Operation != "cli.capabilities" || len(req.Args) != 0 {
 			t.Error("unexpected execution forward")
 		}
 		forwarded.Add(1)
-		return json.RawMessage(`{"server":"local"}`), nil
+		return json.RawMessage(`{"operations":["mcp.call"]}`), nil
 	}, nil, nil, manager, nil, storage)
 
 	registry := &executionipc.Registry{}
@@ -95,6 +95,9 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	}
 	if forwarded.Load() != 2 {
 		t.Fatal("missing discovery or call authorization")
+	}
+	if _, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"local"}}); !errors.Is(err, executionipc.ErrForbidden) {
+		t.Fatalf("host list with call-only grant: %v", err)
 	}
 	var envelope struct {
 		Contents []struct {
@@ -157,8 +160,14 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	bus := newExecutionAuthorityBus()
 	manager.SetAuthority(bus.Status)
+	var checks atomic.Int32
 	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
-		return json.RawMessage(`{"server":"srv"}`), nil
+		switch checks.Add(1) {
+		case 1, 3:
+			return json.RawMessage(`{"operations":["mcp.list"]}`), nil
+		default:
+			return json.RawMessage(`{"operations":["mcp.call"]}`), nil
+		}
 	}, nil, nil, manager, nil, nil)
 	registry := &executionipc.Registry{}
 	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()})
@@ -189,6 +198,12 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 		t.Fatalf("MCP server received %d unauthorized calls", got)
 	}
 
+	bus.Set(hostmcp.AuthorityStatus{Epoch: 2, Ready: true})
+	for _, want := range []int32{1, 3} { // READ only, then revoked between discovery and invocation.
+		if _, err := executionipc.Call(ctx, ipc.Addr(), handle, request); !errors.Is(err, executionipc.ErrForbidden) || checks.Load() != want || calls.Load() != 0 {
+			t.Fatalf("denied call: err=%v checks=%d calls=%d", err, checks.Load(), calls.Load())
+		}
+	}
 	bus.Set(hostmcp.AuthorityStatus{Epoch: 2, DisconnectedAt: time.Now()})
 	var out bytes.Buffer
 	err = run(ctx, []string{"mcp", "call", "srv", "--tool", "echo"}, &out, nil)

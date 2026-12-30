@@ -43,20 +43,7 @@ func routeMCP(ctx context.Context, identity executionipc.Identity, request execu
 		return nil, executionipc.ErrUnavailable
 	}
 	authorize := func(ctx context.Context) error {
-		if forward == nil {
-			return executionipc.ErrUnavailable
-		}
-		result, err := forward(ctx, identity, executionipc.Request{Operation: executionipc.MCPList, Args: request.Args[:1]})
-		if err != nil {
-			return err
-		}
-		var admission struct {
-			Server string `json:"server"`
-		}
-		if json.Unmarshal(result, &admission) != nil || admission.Server != request.Args[0] {
-			return executionipc.ErrForbidden
-		}
-		return nil
+		return authorizeLocalOperation(ctx, forward, identity, request.Operation)
 	}
 	return host(ctx, request, authorize)
 }

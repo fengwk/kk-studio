@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
@@ -23,18 +22,8 @@ func withSkillList(next, authorize executionipc.Handler, store *skillstore.Store
 		if store == nil {
 			return nil, executionipc.ErrUnavailable
 		}
-		raw, err := authorize(ctx, identity, executionipc.Request{Operation: "cli.capabilities"})
-		if err != nil {
+		if err := authorizeLocalOperation(ctx, authorize, identity, req.Operation); err != nil {
 			return nil, err
-		}
-		var granted struct {
-			Operations []executionipc.Operation `json:"operations"`
-		}
-		if json.Unmarshal(raw, &granted) != nil {
-			return nil, executionipc.ErrUnavailable
-		}
-		if !slices.Contains(granted.Operations, executionipc.SkillList) {
-			return nil, executionipc.ErrForbidden
 		}
 		name := ""
 		if len(req.Args) == 1 {
