@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceAgentDTO;
@@ -60,9 +61,8 @@ public class ChatSpaceResourceProjection {
   }
 
   public List<ChatSpaceEnvironmentDTO> environments(Long actor, Long spaceId) {
-    List<Long> shared = shares.sharedEnvironments(actor, spaceId);
-    Set<Long> sharedIds = Set.copyOf(shared);
-    return directoryInputs.environments(actor, shared).stream()
+    spaces.requireMember(actor, spaceId);
+    return shares.environments(actor).stream()
         .map(
             environment -> {
               var summary =
@@ -72,7 +72,6 @@ public class ChatSpaceResourceProjection {
                   environment.id(),
                   environment.name(),
                   environment.ownerId(),
-                  sharedIds.contains(environment.id()),
                   status.status(),
                   status.statusExpiresAt(),
                   summary.capabilities());
@@ -81,23 +80,30 @@ public class ChatSpaceResourceProjection {
   }
 
   public List<ChatSpaceAgentDTO> agents(Long actor, Long spaceId) {
-    List<Long> shared = shares.sharedAgents(actor, spaceId);
-    Set<Long> sharedIds = Set.copyOf(shared);
-    var candidates = directoryInputs.agentCandidates(actor, shared);
-    return agentService.sharedProjections(candidates).stream()
+    spaces.requireMember(actor, spaceId);
+    Set<Long> environments =
+        shares.environments(actor).stream()
+            .map(SpaceDirectoryInputs.Environment::id)
+            .collect(Collectors.toSet());
+    return agentService.sharedProjections(shares.agents(actor)).stream()
+        .filter(
+            agent -> agent.environmentId() == null || environments.contains(agent.environmentId()))
         .map(
-            agent ->
-                new ChatSpaceAgentDTO(
-                    agent.id(),
-                    agent.ownerId(),
-                    sharedIds.contains(agent.id()),
-                    agent.name(),
-                    agent.description(),
-                    agent.driver(),
-                    agent.runtime(),
-                    agent.environmentId(),
-                    agent.environmentName(),
-                    agent.environmentReady()))
+            agent -> {
+              var cli = shares.cli(new AgentSharedProjection.Key(agent.ownerId(), agent.id()));
+              return new ChatSpaceAgentDTO(
+                  agent.id(),
+                  agent.ownerId(),
+                  cli.available(),
+                  cli.limit(),
+                  agent.name(),
+                  agent.description(),
+                  agent.driver(),
+                  agent.runtime(),
+                  agent.environmentId(),
+                  agent.environmentName(),
+                  agent.environmentReady());
+            })
         .toList();
   }
 }
