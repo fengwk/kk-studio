@@ -62,6 +62,7 @@ public final class RelayRouter {
   public void serve(Source source, MuxStream stream, BooleanSupplier authenticated) {
     MuxTransport peer = null;
     boolean acknowledged = false;
+    boolean bridgeEnded = false;
     try {
       if (!authenticated.getAsBoolean()) {
         stream.reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
@@ -153,7 +154,10 @@ public final class RelayRouter {
       stream.acknowledge(new byte[0]);
       acknowledged = true;
       RelayBridge.run(stream, peer);
-      peer = null;
+      if (peer instanceof RelayTarget.AdmissionResult local) {
+        local.release().run();
+      }
+      bridgeEnded = true;
     } catch (MuxException rejected) {
       if (!acknowledged) {
         try {
@@ -174,10 +178,13 @@ public final class RelayRouter {
       }
       log.debug("Relay admission failed: {}", failure.getClass().getSimpleName());
     } finally {
-      if (peer != null) {
-        RelayBridge.close(peer);
+      // The bridge closes both transports on failure. After EOF, leave queued data and FIN intact.
+      if (!bridgeEnded) {
+        if (peer != null) {
+          RelayBridge.close(peer);
+        }
+        RelayBridge.close(stream);
       }
-      RelayBridge.close(stream);
     }
   }
 
