@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -48,11 +49,11 @@ class TempRelayAuthorizationTest {
   private static final Instant NOW = Instant.parse("2026-12-05T10:00:00Z");
   private static final String CWD = "/workspace";
   private static final String SHA256 = "12".repeat(32);
-  private final UUID user = UUID.randomUUID();
-  private final UUID space = UUID.randomUUID();
-  private final UUID session = UUID.randomUUID();
-  private final UUID root = UUID.randomUUID();
-  private final UUID environment = UUID.randomUUID();
+  private final Long user = nextId();
+  private final Long space = nextId();
+  private final Long session = nextId();
+  private final Long root = nextId();
+  private final Long environment = nextId();
   private final UUID operation = UUID.randomUUID();
   private final Daemon daemon =
       new Daemon(
@@ -84,7 +85,7 @@ class TempRelayAuthorizationTest {
   void rejectsSendsOutsideAuthorizedPlacement() {
     when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), environment, CWD)));
+        .thenReturn(Optional.of(new Placement(nextId(), environment, CWD)));
     assertThrows(
         DomainException.class,
         () ->
@@ -101,14 +102,14 @@ class TempRelayAuthorizationTest {
         DomainException.class,
         () ->
             authorization.authorizeUpload(
-                user, UUID.randomUUID(), daemon, CWD, null, null, SHA256, operation));
+                user, nextId(), daemon, CWD, null, null, SHA256, operation));
     verifyNoInteractions(receipts);
   }
 
   @Test
   void distinguishesSameCwdRootsAndInheritsInternalChildrenToTheirPublicRoot() {
-    UUID otherRoot = UUID.randomUUID();
-    UUID child = UUID.randomUUID();
+    Long otherRoot = nextId();
+    Long child = nextId();
     when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
@@ -156,6 +157,7 @@ class TempRelayAuthorizationTest {
             .authorizeUpload(user, space, daemon, CWD, null, null, SHA256, operation)
             .operationKey());
     UUID entry = UUID.randomUUID();
+    Long receiptId = nextId();
     String path = ".kk-studio/temp/" + environment + "/" + entry + "/file.txt";
     Instant expires = NOW.plusSeconds(3600);
     var report =
@@ -195,7 +197,7 @@ class TempRelayAuthorizationTest {
             19,
             SHA256,
             expires);
-    when(receipts.register(expected)).thenReturn(entry);
+    when(receipts.register(expected)).thenReturn(receiptId);
     when(workspaces.find(root))
         .thenReturn(
             Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, "/moved")));
@@ -205,7 +207,7 @@ class TempRelayAuthorizationTest {
         .thenReturn(Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, CWD)));
     when(relations.lockPlacement(space, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
-    assertEquals(entry, authorization.register(daemon, report));
+    assertEquals(receiptId, authorization.register(daemon, report));
     assertNull(authorization.register(daemon, report));
     var registration = ArgumentCaptor.forClass(Registration.class);
     verify(receipts).register(registration.capture());
@@ -222,6 +224,7 @@ class TempRelayAuthorizationTest {
         authorization.authorizeUpload(user, space, daemon, CWD, session, root, null, operation);
     authorization.trackUpload(grant);
     UUID entry = UUID.randomUUID();
+    Long receiptId = nextId();
     var report =
         new Publication(
             operation,
@@ -252,13 +255,13 @@ class TempRelayAuthorizationTest {
 
     when(relations.lockPlacement(space, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
-    when(receipts.register(any(Registration.class))).thenReturn(entry);
-    assertEquals(entry, authorization.register(daemon, report));
+    when(receipts.register(any(Registration.class))).thenReturn(receiptId);
+    assertEquals(receiptId, authorization.register(daemon, report));
   }
 
   @Test
   void keepsReadAndArchiveScopeSeparateFromUploaderIdentity() {
-    UUID receiptId = UUID.randomUUID();
+    Long receiptId = nextId();
     var reference =
         new Reference(receiptId, environment, CWD, "path", "a.txt", "text/plain", 1, SHA256);
     var registration =
@@ -275,8 +278,7 @@ class TempRelayAuthorizationTest {
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",
         assertThrows(
-                DomainException.class,
-                () -> authorization.authorizeRead(user, UUID.randomUUID(), receiptId))
+                DomainException.class, () -> authorization.authorizeRead(user, nextId(), receiptId))
             .reason());
     verify(access, never()).canUseEnv(any(), any(), any());
 
@@ -298,18 +300,18 @@ class TempRelayAuthorizationTest {
 
   @Test
   void hashesCreationBindingInBusinessAuthorization() {
-    UUID actor = UUID.fromString("00000000-0000-0000-0000-000000000001");
-    UUID targetSpace = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    Long actor = 1L;
+    Long targetSpace = 2L;
     UUID key = UUID.fromString("00000000-0000-0000-0000-000000000003");
     assertEquals(
-        "38a0b199f98a1fb6ee0bc08a98e6997cbf6db27c9d6fd499740f0b170def9111",
+        "67a0062bcb8855310151800fa441f65b37ec7719185643a6e4cb3e90223afd5f",
         TempRelayAuthorization.creationKeyHash(actor, targetSpace, key));
     assertNotEquals(
         TempRelayAuthorization.creationKeyHash(actor, targetSpace, key),
         TempRelayAuthorization.creationKeyHash(targetSpace, actor, key));
   }
 
-  private void stubRoot(UUID threadId, UUID sessionId, String cwd) {
+  private void stubRoot(Long threadId, Long sessionId, String cwd) {
     when(workspacesProvider.getIfAvailable()).thenReturn(workspaces);
     when(placements.threadRoots(List.of(threadId)))
         .thenReturn(List.of(new ThreadRoot(threadId, threadId, sessionId, ThreadKind.USER)));

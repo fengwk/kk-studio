@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -33,14 +32,14 @@ public class SessionDeletionOrchestrator {
   }
 
   @Transactional
-  public void deleteSession(UUID sessionId, Consumer<List<UUID>> removePlacement) {
+  public void deleteSession(Long sessionId, Consumer<List<Long>> removePlacement) {
     runtime.deleteSessions(List.of(sessionId), removePlacement, this::releaseSessionBlobRefs);
   }
 
   /** 先锁定整批 Session 引用的全部 Blob，再逐行 release 并删除 session_blob_ref，先于 Session 删除。 */
-  private void releaseSessionBlobRefs(List<UUID> sessionIds) {
-    Map<UUID, List<UUID>> blobIdsBySession = new LinkedHashMap<>();
-    for (UUID sessionId : sessionIds) {
+  private void releaseSessionBlobRefs(List<Long> sessionIds) {
+    Map<Long, List<Long>> blobIdsBySession = new LinkedHashMap<>();
+    for (Long sessionId : sessionIds) {
       blobIdsBySession.put(sessionId, refManager.listBlobIds(sessionId));
     }
     blobManager.lockBlobs(

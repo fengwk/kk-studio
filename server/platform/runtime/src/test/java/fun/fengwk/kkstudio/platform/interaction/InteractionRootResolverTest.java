@@ -13,13 +13,12 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.Optional;
-import java.util.UUID;
 
 /** 统一交互窄共用根解析 {@link InteractionRootResolver} 的单元测试。 */
 class InteractionRootResolverTest {
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return (value);
   }
 
   private HarnessRuntime runtime;

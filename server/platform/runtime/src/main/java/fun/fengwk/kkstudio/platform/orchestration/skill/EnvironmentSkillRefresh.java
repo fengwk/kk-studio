@@ -20,7 +20,6 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
@@ -32,7 +31,7 @@ import java.util.function.Supplier;
 @Component
 @Slf4j
 public class EnvironmentSkillRefresh {
-  public record SharingChanged(UUID spaceId) {}
+  public record SharingChanged(Long spaceId) {}
 
   private final SpaceRelations spaces;
   private final AgentAccessQuery agents;
@@ -95,7 +94,7 @@ public class EnvironmentSkillRefresh {
               () -> {
                 var ids = new HashSet<>(ownedEnvironments(List.of(asset.ownerId())));
                 ids.addAll(spaces.memberEnvironments(asset.ownerId()));
-                for (UUID spaceId : asset.sharedSpaceIds()) {
+                for (Long spaceId : asset.sharedSpaceIds()) {
                   ids.addAll(ownedEnvironments(spaces.spaceMembers(spaceId)));
                 }
                 return ids;
@@ -131,7 +130,7 @@ public class EnvironmentSkillRefresh {
     }
   }
 
-  private Set<UUID> ownedEnvironments(Collection<UUID> owners) {
+  private Set<Long> ownedEnvironments(Collection<Long> owners) {
     if (owners.isEmpty()) {
       return Set.of();
     }
@@ -142,8 +141,8 @@ public class EnvironmentSkillRefresh {
    * Runs on the committing thread, before later listeners remove the shares that identify the
    * affected environments.
    */
-  private void resolve(Supplier<Set<UUID>> affected, boolean refresh) {
-    Set<UUID> ids;
+  private void resolve(Supplier<Set<Long>> affected, boolean refresh) {
+    Set<Long> ids;
     try {
       ids = affected.get();
     } catch (RuntimeException failure) {
@@ -155,11 +154,11 @@ public class EnvironmentSkillRefresh {
     }
   }
 
-  private void schedule(Set<UUID> ids, boolean refresh) {
+  private void schedule(Set<Long> ids, boolean refresh) {
     try {
       executor.execute(
           () -> {
-            for (UUID id : ids) {
+            for (Long id : ids) {
               try {
                 routes
                     .ready(EnvironmentId.of(id))

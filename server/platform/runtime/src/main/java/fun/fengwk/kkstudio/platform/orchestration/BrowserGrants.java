@@ -5,6 +5,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
@@ -19,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
@@ -51,7 +51,7 @@ public final class BrowserGrants {
   }
 
   private void requireActive(Owner owner) {
-    Set<UUID> active;
+    Set<Long> active;
     try {
       active = accounts.activeLoginSessionIds(owner.userId());
     } catch (RuntimeException unavailable) {
@@ -69,9 +69,9 @@ public final class BrowserGrants {
   }
 
   void logout(String payload) {
-    final UUID id;
+    final Long id;
     try {
-      id = UUID.fromString(payload);
+      id = DecimalLongs.parsePositive(payload, "id");
     } catch (IllegalArgumentException invalid) {
       log.warn("Ignoring malformed browser grant revocation notification");
       return;
@@ -84,7 +84,7 @@ public final class BrowserGrants {
   void reconcile(
       DaemonGrantRegistry registry,
       List<Entry> entries,
-      Map<UUID, Optional<GrantEligibility>> eligibility) {
+      Map<Long, Optional<GrantEligibility>> eligibility) {
     Map<Owner, Boolean> presence = new HashMap<>();
     revoke(
         registry,

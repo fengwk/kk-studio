@@ -57,10 +57,10 @@ final class RelayTarget {
   }
 
   record RelayAdmission(
-      UUID environmentId,
+      Long environmentId,
       UUID daemonInstanceId,
-      UUID sourceUserId,
-      UUID sourceEnvironmentId,
+      Long sourceUserId,
+      Long sourceEnvironmentId,
       String sourceKey) {
     RelayAdmission {
       if (environmentId == null
@@ -81,7 +81,7 @@ final class RelayTarget {
     UNAUTHORIZED
   }
 
-  record RelayAuthorization(Daemon target, UUID actor, AdmissionFailure failure) {}
+  record RelayAuthorization(Daemon target, Long actor, AdmissionFailure failure) {}
 
   record AdmissionResult(MuxStream stream, AdmissionFailure failure, Runnable release)
       implements MuxTransport {
@@ -127,7 +127,7 @@ final class RelayTarget {
     if (matching.isEmpty()) {
       return new RelayAuthorization(null, null, AdmissionFailure.UNAUTHORIZED);
     }
-    UUID actor =
+    Long actor =
         request.sourceUserId() == null ? matching.get().owner().userId() : request.sourceUserId();
     if (actor == null) {
       return new RelayAuthorization(null, null, AdmissionFailure.UNAUTHORIZED);
@@ -222,7 +222,7 @@ final class RelayTarget {
         });
   }
 
-  UUID register(Daemon authenticated, TempPublication report) {
+  Long register(Daemon authenticated, TempPublication report) {
     try {
       if (!grants.isCurrent(authenticated)) {
         return null;
