@@ -64,6 +64,7 @@ class EnvironmentUpdateServiceTest {
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
   private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
   private static final String CURRENT = "1.0.0";
+  private static final UUID LEASE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final String TARGET = "1.0.1";
 
   private EnvironmentDaemonServer server;
@@ -85,7 +86,7 @@ class EnvironmentUpdateServiceTest {
     when(registry.ownerNodeId())
         .thenReturn(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
     when(server.activeInvocationCount(ENV)).thenReturn(0);
-    when(server.runtimeStatus(ENV)).thenReturn(Optional.of(snapshot(CURRENT, null)));
+    when(server.updateSnapshot(ENV, LEASE)).thenReturn(Optional.of(snapshot(CURRENT, null)));
   }
 
   private EnvironmentUpdateService newService() {
@@ -124,7 +125,7 @@ class EnvironmentUpdateServiceTest {
     ArgumentCaptor<DaemonUpdateCommand> command =
         ArgumentCaptor.forClass(DaemonUpdateCommand.class);
     InOrder order = inOrder(server);
-    order.verify(server).beginUpdate(eq(ENV), any());
+    order.verify(server).beginUpdate(eq(ENV), eq(LEASE), any());
     order.verify(server).sendUpdate(eq(ENV), command.capture());
     order.verify(server).endUpdate(eq(ENV), any());
     assertEquals(TARGET, command.getValue().targetVersion());
@@ -132,38 +133,72 @@ class EnvironmentUpdateServiceTest {
   }
 
   @Test
+  void replacementDuringReleaseProbeInvalidatesAllDecisions() {
+    for (DaemonRuntimeSnapshot status :
+        List.of(
+            snapshot(TARGET, null),
+            snapshot(CURRENT, new DaemonUpdateProgress(TARGET, 1, 2L)),
+            snapshot(CURRENT, null))) {
+      EnvironmentConnection old = connection(status.status().daemonVersion());
+      when(registry.find(ENV)).thenReturn(Optional.of(old));
+      when(server.updateSnapshot(ENV, LEASE)).thenReturn(Optional.of(status));
+      releaseProvider =
+          (os, arch) -> {
+            EnvironmentConnection replacement =
+                new EnvironmentConnection(
+                    old.ownerNodeId(),
+                    UUID.randomUUID(),
+                    LiveEnvironmentStatus.READY,
+                    connection(CURRENT).readyMetadata(),
+                    List.of(),
+                    NOW,
+                    NOW.plusSeconds(600),
+                    List.of());
+            when(registry.find(ENV)).thenReturn(Optional.of(replacement));
+            when(server.updateSnapshot(ENV, LEASE)).thenReturn(Optional.empty());
+            when(server.updateSnapshot(ENV, replacement.leaseToken()))
+                .thenReturn(Optional.of(snapshot(CURRENT, null)));
+            return Optional.of(new DaemonReleaseTarget(TARGET));
+          };
+      assertThrows(DomainException.class, () -> newService().startUpdate(ENV));
+      verify(server, never()).beginUpdate(any(), any(), any());
+      verify(server, never()).sendUpdate(any(), any());
+    }
+  }
+
+  @Test
   void currentTargetReturnsCurrentWithoutSending() {
-    when(server.runtimeStatus(ENV)).thenReturn(Optional.of(snapshot(TARGET, null)));
+    when(server.updateSnapshot(ENV, LEASE)).thenReturn(Optional.of(snapshot(TARGET, null)));
 
     EnvironmentUpdateStartDTO result = service.startUpdate(ENV);
 
     assertEquals(EnvironmentUpdateCommandStatus.CURRENT, result.getCommandStatus());
     assertEquals(TARGET, result.getRuntimeStatus().getStatus().getDaemonVersion());
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
     verify(server, never()).sendUpdate(any(), any());
   }
 
   @Test
   void sameTargetProgressReturnsSnapshotWithoutStartingSecondCommand() {
-    when(server.runtimeStatus(ENV))
+    when(server.updateSnapshot(ENV, LEASE))
         .thenReturn(Optional.of(snapshot(CURRENT, new DaemonUpdateProgress(TARGET, 1, 2L))));
 
     EnvironmentUpdateStartDTO result = service.startUpdate(ENV);
 
     assertEquals(EnvironmentUpdateCommandStatus.IN_PROGRESS, result.getCommandStatus());
     assertEquals(TARGET, result.getRuntimeStatus().getStatus().getUpdate().getTargetVersion());
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
   void differentTargetRejectsWithoutSending() {
-    when(server.runtimeStatus(ENV))
+    when(server.updateSnapshot(ENV, LEASE))
         .thenReturn(Optional.of(snapshot(CURRENT, new DaemonUpdateProgress("1.0.7", 1, 2L))));
 
     DomainException error = assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
     assertTrue(error.getMessage().contains("1.0.7"), error.getMessage());
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -172,7 +207,7 @@ class EnvironmentUpdateServiceTest {
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -181,16 +216,16 @@ class EnvironmentUpdateServiceTest {
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
   void rejectsWhenRuntimeSnapshotIsUnavailable() {
-    when(server.runtimeStatus(ENV)).thenReturn(Optional.empty());
+    when(server.updateSnapshot(ENV, LEASE)).thenReturn(Optional.empty());
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -199,7 +234,7 @@ class EnvironmentUpdateServiceTest {
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -209,7 +244,7 @@ class EnvironmentUpdateServiceTest {
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -223,7 +258,7 @@ class EnvironmentUpdateServiceTest {
     DomainException error = assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
     assertTrue(error.getMessage().contains("windows-arm64"), error.getMessage());
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -236,7 +271,7 @@ class EnvironmentUpdateServiceTest {
 
       assertFalse(error.getMessage().contains("x86_64"), error.getMessage());
     }
-    verify(server, never()).beginUpdate(any(), any());
+    verify(server, never()).beginUpdate(any(), any(), any());
   }
 
   @Test
@@ -267,7 +302,7 @@ class EnvironmentUpdateServiceTest {
   void beginRejectionDoesNotReleaseAnAdmissionOwnedByAnotherOperation() {
     doThrow(new EnvironmentCapabilityBusyException("another operation"))
         .when(server)
-        .beginUpdate(eq(ENV), any());
+        .beginUpdate(eq(ENV), eq(LEASE), any());
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
@@ -283,7 +318,7 @@ class EnvironmentUpdateServiceTest {
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server).beginUpdate(eq(ENV), any());
+    verify(server).beginUpdate(eq(ENV), eq(LEASE), any());
     verify(server).endUpdate(eq(ENV), any());
     verify(registry).recordEvent(eq(ENV), any(), any());
   }
@@ -296,7 +331,7 @@ class EnvironmentUpdateServiceTest {
 
     assertThrows(DomainException.class, () -> service.startUpdate(ENV));
 
-    verify(server).beginUpdate(eq(ENV), any());
+    verify(server).beginUpdate(eq(ENV), eq(LEASE), any());
     verify(server).endUpdate(eq(ENV), any());
     verify(registry).recordEvent(eq(ENV), any(), any());
   }
@@ -321,7 +356,7 @@ class EnvironmentUpdateServiceTest {
     boolean windows = operatingSystem == DaemonOperatingSystem.WINDOWS;
     return new EnvironmentConnection(
         UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
-        UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+        LEASE,
         LiveEnvironmentStatus.READY,
         new DaemonReadyMetadata(
             daemonVersion,

@@ -154,6 +154,8 @@ class OfficialDaemonReleaseProviderTest {
         new OfficialDaemonReleaseProvider(feed, VERSION)
             .resolveTarget(DaemonOperatingSystem.WINDOWS, DaemonArchitecture.ARM64)
             .isEmpty());
+    assertEquals(0, feed.tagReads);
+    assertEquals(0, feed.assetReads);
   }
 
   /** 元数据只提供别的平台归档时不可用：必须严格按目标 os/arch 匹配。 */

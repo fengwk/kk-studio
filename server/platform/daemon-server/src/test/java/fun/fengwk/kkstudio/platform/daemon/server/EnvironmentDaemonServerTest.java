@@ -2817,17 +2817,23 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("channel-update-admission");
     String operationId = UUID.randomUUID().toString();
 
-    fixture.server.beginUpdate(ENVIRONMENT_ID, operationId);
+    fixture.server.beginUpdate(
+        ENVIRONMENT_ID, fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID), operationId);
     assertThrows(
         EnvironmentCapabilityBusyException.class,
         () ->
             fixture.server.invoke(
                 ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener()));
 
-    fixture.server.beginUpdate(ENVIRONMENT_ID, operationId);
+    fixture.server.beginUpdate(
+        ENVIRONMENT_ID, fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID), operationId);
     assertThrows(
         EnvironmentCapabilityBusyException.class,
-        () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
+        () ->
+            fixture.server.beginUpdate(
+                ENVIRONMENT_ID,
+                fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID),
+                UUID.randomUUID().toString()));
 
     fixture.server.endUpdate(ENVIRONMENT_ID, operationId);
 
@@ -2841,13 +2847,21 @@ class EnvironmentDaemonServerTest {
     Fixture fixture = new Fixture();
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
+        () ->
+            fixture.server.beginUpdate(
+                ENVIRONMENT_ID,
+                fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID),
+                UUID.randomUUID().toString()));
 
     FakeControlChannel channel = fixture.connectReady("channel-update-no-session");
     fixture.close(channel);
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
+        () ->
+            fixture.server.beginUpdate(
+                ENVIRONMENT_ID,
+                fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID),
+                UUID.randomUUID().toString()));
     FakeControlChannel reconnected = fixture.connectReady("channel-update-reconnect");
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
     assertEquals(List.of(MessageType.SETTINGS, MessageType.INVOKE), reconnected.messageTypes());
@@ -2862,9 +2876,133 @@ class EnvironmentDaemonServerTest {
 
     assertThrows(
         EnvironmentCapabilityBusyException.class,
-        () -> fixture.server.beginUpdate(ENVIRONMENT_ID, UUID.randomUUID().toString()));
+        () ->
+            fixture.server.beginUpdate(
+                ENVIRONMENT_ID,
+                fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID),
+                UUID.randomUUID().toString()));
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_TWO), new RecordingListener());
     assertEquals(2, channel.countOf(MessageType.INVOKE));
+  }
+
+  @Test
+  void updateAdmissionLeaseReadAllowsReplacement() throws Exception {
+    replaceDuringUpdateLeaseRead(false);
+  }
+
+  @Test
+  void updateSendLeaseReadAllowsReplacement() throws Exception {
+    replaceDuringUpdateLeaseRead(true);
+  }
+
+  private static void replaceDuringUpdateLeaseRead(boolean sending) throws Exception {
+    Fixture fixture = new Fixture();
+    FakeControlChannel old = fixture.connectReady("update-before");
+    UUID lease = fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID);
+    String id = UUID.randomUUID().toString();
+    if (sending) {
+      fixture.server.beginUpdate(ENVIRONMENT_ID, lease, id);
+    }
+    CountDownLatch read = new CountDownLatch(1);
+    CountDownLatch resume = new CountDownLatch(1);
+    fixture.leaseStore.holdsReadyLeaseHook =
+        () -> {
+          fixture.leaseStore.holdsReadyLeaseHook = null;
+          read.countDown();
+          await(resume);
+        };
+    try (ExecutorService racers = Executors.newFixedThreadPool(2)) {
+      Future<?> operation =
+          racers.submit(
+              () ->
+                  assertThrows(
+                      EnvironmentCapabilityUnavailableException.class,
+                      () -> {
+                        if (sending) {
+                          fixture.server.sendUpdate(
+                              ENVIRONMENT_ID, new DaemonUpdateCommand(id, "1.0.9"));
+                        } else {
+                          fixture.server.beginUpdate(ENVIRONMENT_ID, lease, id);
+                        }
+                      }));
+      FakeControlChannel replacement;
+      try {
+        await(read);
+        Future<FakeControlChannel> reconnect =
+            racers.submit(() -> fixture.reconnectReady("update-after"));
+        try {
+          replacement = reconnect.get(2, TimeUnit.SECONDS);
+        } catch (TimeoutException blocked) {
+          throw new AssertionError("旧会话关闭和换代不应等待租约查询返回", blocked);
+        }
+        assertTrue(old.closed());
+        assertTrue(fixture.server.runtimeStatus(ENVIRONMENT_ID).isPresent());
+      } finally {
+        resume.countDown();
+      }
+      operation.get(5, TimeUnit.SECONDS);
+      assertEquals(0, old.countOf(MessageType.UPDATE));
+      assertEquals(0, replacement.countOf(MessageType.UPDATE));
+      if (sending) {
+        fixture.server.endUpdate(ENVIRONMENT_ID, id);
+      }
+      fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+      assertEquals(1, replacement.countOf(MessageType.INVOKE));
+    }
+  }
+
+  @Test
+  void updateCannotFollowReplacementAfterAdmission() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel old = fixture.connectReady("update-old");
+    String id = UUID.randomUUID().toString();
+    UUID lease = fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID);
+    assertTrue(fixture.server.updateSnapshot(ENVIRONMENT_ID, lease).isPresent());
+    fixture.server.beginUpdate(ENVIRONMENT_ID, lease, id);
+    fixture.close(old);
+    FakeControlChannel replacement = fixture.connectReady("update-new");
+    try {
+      assertThrows(
+          EnvironmentCapabilityUnavailableException.class,
+          () -> fixture.server.sendUpdate(ENVIRONMENT_ID, new DaemonUpdateCommand(id, "1.0.9")));
+      assertEquals(0, replacement.countOf(MessageType.UPDATE));
+    } finally {
+      fixture.server.endUpdate(ENVIRONMENT_ID, id);
+    }
+    assertTrue(fixture.server.updateSnapshot(ENVIRONMENT_ID, lease).isEmpty());
+    assertThrows(
+        EnvironmentCapabilityUnavailableException.class,
+        () -> fixture.server.beginUpdate(ENVIRONMENT_ID, lease, id));
+    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+    assertEquals(1, replacement.countOf(MessageType.INVOKE));
+  }
+
+  @Test
+  void lateFailureDoesNotReleaseNewWindowOrReplaceProgress() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("update-late");
+    UUID first = UUID.randomUUID();
+    String next = UUID.randomUUID().toString();
+    fixture.server.beginUpdate(
+        ENVIRONMENT_ID, fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID), first.toString());
+    fixture.server.sendUpdate(ENVIRONMENT_ID, new DaemonUpdateCommand(first.toString(), "1.0.9"));
+    fixture.server.endUpdate(ENVIRONMENT_ID, first.toString());
+    fixture.server.beginUpdate(
+        ENVIRONMENT_ID, fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID), next);
+    fixture.server.sendUpdate(ENVIRONMENT_ID, new DaemonUpdateCommand(next, "1.0.10"));
+    fixture.receive(channel, runtimeStatusEnvelope(2L, DAEMON_VERSION, "1.0.10", 10L));
+    DaemonRuntimeSnapshot running = fixture.server.runtimeStatus(ENVIRONMENT_ID).orElseThrow();
+    assertEquals(new DaemonUpdateProgress("1.0.10", 10L, null), running.status().update());
+    fixture.receive(channel, updateResultEnvelope(first, UpdatePhase.UPDATE_FAILED, "failed"));
+    assertEquals(List.of(DaemonUpdatePhase.FAILED), fixture.updatePhases);
+    assertEquals(running, fixture.server.runtimeStatus(ENVIRONMENT_ID).orElseThrow());
+    assertThrows(
+        EnvironmentCapabilityBusyException.class,
+        () ->
+            fixture.server.invoke(
+                ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener()));
+    fixture.server.endUpdate(ENVIRONMENT_ID, next);
+    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
   }
 
   /** 测试意图：更新命令只在同一 operation 已准入时下发；下发即写出 UPDATE 帧，非活动 operation 被 busy 拒绝。 */
@@ -2879,7 +3017,8 @@ class EnvironmentDaemonServerTest {
         EnvironmentCapabilityBusyException.class,
         () -> fixture.server.sendUpdate(ENVIRONMENT_ID, command));
 
-    fixture.server.beginUpdate(ENVIRONMENT_ID, operationId);
+    fixture.server.beginUpdate(
+        ENVIRONMENT_ID, fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID), operationId);
     fixture.server.sendUpdate(ENVIRONMENT_ID, command);
     assertEquals(List.of(MessageType.SETTINGS, MessageType.UPDATE), channel.messageTypes());
     Envelope update =

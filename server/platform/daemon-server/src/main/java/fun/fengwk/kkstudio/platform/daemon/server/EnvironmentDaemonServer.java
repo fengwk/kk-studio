@@ -636,12 +636,31 @@ public final class EnvironmentDaemonServer
         .toList();
   }
 
-  public void beginUpdate(EnvironmentId environmentId, String operationId) {
+  public Optional<DaemonRuntimeSnapshot> updateSnapshot(
+      EnvironmentId environmentId, UUID leaseToken) {
+    DaemonConnectionSession session = sessionOf(environmentId);
+    if (session == null || !leaseToken.equals(session.leaseToken())) {
+      return Optional.empty();
+    }
+    try {
+      requireHeldLease(environmentId, leaseToken, "update");
+    } catch (EnvironmentCapabilityUnavailableException unavailable) {
+      return Optional.empty();
+    }
+    return session.isReady() ? session.runtimeStatus() : Optional.empty();
+  }
+
+  public void beginUpdate(EnvironmentId environmentId, UUID leaseToken, String operationId) {
     // 与 invoke 一致：会话缺失或未就绪都收敛为 capability 不可用，而不是把 null 会话泄漏成运行时异常。
     DaemonConnectionSession session = requireReadySession(environmentId, "update");
+    requireHeldLease(environmentId, leaseToken, "update");
+    // 换代先在旧会话锁内关闭并撤销 READY，再注册新会话；锁内只复验原对象，不回查 inventory。
     // 与 invoke 使用同一把会话锁：计数与更新窗口注册对 register/检查必须原子，否则调用可在两者之间登记。
     session.stateLock().lock();
     try {
+      if (!leaseToken.equals(session.leaseToken()) || !session.isReady()) {
+        throw unavailable(environmentId, "update");
+      }
       int inFlight = invocationTracker.activeInvocationCount(environmentId);
       updateCoordinator.beginUpdate(environmentId, operationId, session, inFlight);
     } finally {
@@ -658,8 +677,18 @@ public final class EnvironmentDaemonServer
   }
 
   public void sendUpdate(EnvironmentId environmentId, DaemonUpdateCommand command) {
-    DaemonConnectionSession session = sessionOf(environmentId);
-    updateCoordinator.sendUpdate(environmentId, session, command);
+    DaemonConnectionSession session = requireReadySession(environmentId, "update");
+    requireHeldLease(environmentId, session.leaseToken(), "update");
+    session.stateLock().lock();
+    try {
+      if (!session.isReady()) {
+        throw unavailable(environmentId, "update");
+      }
+      // 会话的 leaseToken 不可变；协调器按会话对象核对准入，禁止转投。
+      updateCoordinator.sendUpdate(environmentId, session, command);
+    } finally {
+      session.stateLock().unlock();
+    }
   }
 
   /** 对指定 Environment 发起一次受管 IDE 请求。 */
