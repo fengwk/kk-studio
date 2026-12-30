@@ -6,8 +6,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Reservation;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -28,7 +31,6 @@ import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 /** Authorizes both sides of a Fork; host preparation never holds database locks. */
@@ -44,6 +46,7 @@ public class ChatSpaceForks {
   private final EnvironmentHostQueries hostQueries;
   private final ObjectProvider<HostWorkspace> hostWorkspaces;
   private final HarnessRuntime harness;
+  private final ChatSpaceCreations creations;
 
   public ChatSpaceForks(
       SpaceAccess access,
@@ -55,7 +58,8 @@ public class ChatSpaceForks {
       EnvironmentHostQueries hostQueries,
       ObjectProvider<HostWorkspace> hostWorkspaces,
       HarnessRuntime harness,
-      ThreadOperationAdmission threadOperations) {
+      ThreadOperationAdmission threadOperations,
+      ChatSpaceCreations creations) {
     this.access = access;
     this.spaces = spaces;
     this.directories = directories;
@@ -67,31 +71,64 @@ public class ChatSpaceForks {
     this.hostQueries = hostQueries;
     this.hostWorkspaces = hostWorkspaces;
     this.harness = harness;
+    this.creations = creations;
   }
 
   public record Request(
-      UUID sourceSessionId,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
+      Long sourceSessionId,
+      Long sourceThreadId,
+      Long turnEndEntryId,
       String title,
-      UUID environmentId,
+      Long environmentId,
       @Nullable String cwd,
       WorkspaceMode workspaceMode,
-      @Nullable UUID groupId) {}
+      @Nullable Long groupId) {
+    String hash(String name) {
+      String path = Objects.toString(cwd, "");
+      return Sha256.hex(
+          (sourceSessionId
+                  + ":"
+                  + sourceThreadId
+                  + ":"
+                  + turnEndEntryId
+                  + ":"
+                  + environmentId
+                  + ":"
+                  + workspaceMode.name()
+                  + ":"
+                  + groupId
+                  + ":"
+                  + path.length()
+                  + ":"
+                  + path
+                  + name)
+              .getBytes(StandardCharsets.UTF_8));
+    }
+  }
 
-  public record Created(UUID sessionId, UUID threadId) {}
+  public record Created(Long sessionId, Long threadId) {}
 
-  private record Receipt(String requestHash, boolean trashed) {}
+  private record Admission(Reservation reservation, @Nullable Long head) {}
 
-  private record Prepared(@Nullable HostStamp stamp, @Nullable Checkout checkout) {}
+  private record Prepared(HostStamp stamp, @Nullable Checkout checkout) {}
 
-  public Created create(UUID actor, UUID target, UUID key, Request request) {
+  @Transactional(propagation = Propagation.NEVER)
+  public Created create(Long actor, Long target, UUID key, Request request) {
     if (request == null
         || key == null
+        || actor == null
+        || actor <= 0
+        || target == null
+        || target <= 0
         || request.sourceSessionId() == null
+        || request.sourceSessionId() <= 0
         || request.sourceThreadId() == null
+        || request.sourceThreadId() <= 0
         || request.turnEndEntryId() == null
+        || request.turnEndEntryId() <= 0
         || request.environmentId() == null
+        || request.environmentId() <= 0
+        || (request.groupId() != null && request.groupId() <= 0)
         || request.workspaceMode() == null
         || request.title() == null) {
       throw DomainException.validationReason(
@@ -110,112 +147,95 @@ public class ChatSpaceForks {
     } catch (IllegalArgumentException invalid) {
       throw DomainException.validation("title", invalid.getMessage());
     }
-    UUID sourceSpace =
+    Long sourceSpace =
         access
             .visiblePlacement(actor, request.sourceSessionId())
             .orElseThrow(() -> DomainException.notFound("session"))
             .spaceId();
-    if (spaces.requireMember(actor, target).archivedAt() != null) {
-      throw SpaceAccess.spaceArchived();
-    }
-    if (!access.canUseEnv(actor, request.environmentId(), target)) {
-      throw DomainException.notFound("environment");
-    }
-    String creation = actor + ":" + target + ":" + key;
-    UUID session =
-        UUID.nameUUIDFromBytes(("chat-space-fork:" + creation).getBytes(StandardCharsets.UTF_8));
-    UUID thread =
-        UUID.nameUUIDFromBytes(
-            ("chat-space-fork-main:" + creation).getBytes(StandardCharsets.UTF_8));
-    String hash =
-        Sha256.hex(
-            (request.sourceSessionId()
-                    + "\n"
-                    + request.sourceThreadId()
-                    + "\n"
-                    + request.turnEndEntryId()
-                    + "\n"
-                    + request.environmentId()
-                    + "\n"
-                    + request.workspaceMode().name()
-                    + "\n"
-                    + Objects.toString(request.cwd(), "")
-                    + "\n"
-                    + (request.groupId() == null ? "-" : request.groupId())
-                    + "\n"
-                    + name)
-                .getBytes(StandardCharsets.UTF_8));
-    var early =
-        write.execute(
-            status -> {
-              access.lockFork(
-                  actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
-              var replay = receipt(target, session);
-              if (replay.isPresent()) {
-                requireMatchingReceipt(hash, replay.get());
-                return Optional.of(new Created(session, thread));
-              }
-              requireValidSourceCut(request);
-              threadOperations.requireFree(request.sourceThreadId());
-              ChatSpaceGroups.resolve(jdbc, target, request.groupId());
-              return Optional.<Created>empty();
-            });
-    if (early.isPresent()) {
-      return early.get();
-    }
-    Prepared prepared = prepare(target, session, thread, request);
-    return Objects.requireNonNull(
-        write.execute(
-            status -> {
-              access.lockFork(
-                  actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
-              var replay = receipt(target, session);
-              if (replay.isPresent()) {
-                requireMatchingReceipt(hash, replay.get());
-                return new Created(session, thread);
-              }
-              threadOperations.requireFreeForBranch(request.sourceThreadId());
-              if (prepared.stamp() == null) {
-                throw DomainException.notFound("session");
-              }
-              UUID group = ChatSpaceGroups.resolve(jdbc, target, request.groupId());
-              directories.requireCurrent(prepared.stamp());
-              spaces.directoryChanged(target);
-              acceptance.createForkedSession(
-                  session,
-                  thread,
-                  name,
-                  request.sourceSessionId(),
-                  request.sourceThreadId(),
-                  request.turnEndEntryId(),
-                  id ->
-                      jdbc.sql(
-                              """
+    Admission admission =
+        Objects.requireNonNull(
+            write.execute(
+                status -> {
+                  access.lockFork(
+                      actor,
+                      sourceSpace,
+                      request.sourceSessionId(),
+                      target,
+                      request.environmentId());
+                  Reservation reservation =
+                      creations.reserve(
+                          target,
+                          actor,
+                          ChatSpaceCreations.Kind.FORK,
+                          target,
+                          key,
+                          request.hash(name),
+                          null);
+                  if (!reservation.newlyReserved()) {
+                    access
+                        .visiblePlacement(actor, reservation.sessionId())
+                        .filter(p -> target.equals(p.spaceId()))
+                        .orElseThrow(() -> DomainException.notFound("session"));
+                    return new Admission(reservation, null);
+                  }
+                  ThreadState source = requireValidSourceCut(request);
+                  threadOperations.requireFree(request.sourceThreadId());
+                  ChatSpaceGroups.resolve(jdbc, target, request.groupId());
+                  return new Admission(reservation, source.headEntryId());
+                }));
+    Reservation reservation = admission.reservation();
+    Long session = reservation.sessionId();
+    Long thread = reservation.threadId();
+    if (reservation.newlyReserved()) {
+      Prepared prepared = prepare(reservation, request);
+      write.executeWithoutResult(
+          status -> {
+            access.lockFork(
+                actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
+            threadOperations.requireFreeForBranch(request.sourceThreadId());
+            if (!Objects.equals(admission.head(), requireValidSourceCut(request).headEntryId())) {
+              throw DomainException.conflict(
+                  HarnessConflictReason.TURN_HEAD_CHANGED.name(), "Fork source changed");
+            }
+            Long group = ChatSpaceGroups.resolve(jdbc, target, request.groupId());
+            directories.requireCurrent(prepared.stamp());
+            creations.markAccepted(reservation);
+            spaces.directoryChanged(target);
+            acceptance.createForkedSession(
+                session,
+                thread,
+                name,
+                request.sourceSessionId(),
+                request.sourceThreadId(),
+                request.turnEndEntryId(),
+                id ->
+                    jdbc.sql(
+                            """
               insert into chat_space_session (space_id, group_id, position, session_id,
                   environment_id, cwd, workspace_mode, created_by_user_id)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
                   :cwd, :mode, :actor
               from chat_space_session where space_id = :space and group_id = :group
               """)
-                          .param("space", target)
-                          .param("group", group)
-                          .param("session", id)
-                          .param("environment", request.environmentId())
-                          .param("cwd", request.cwd())
-                          .param("mode", request.workspaceMode().name())
-                          .param("actor", actor)
-                          .update());
-              if (request.workspaceMode() == WorkspaceMode.MANAGED) {
-                HostWorkspace.Checkout checkout =
-                    Objects.requireNonNull(prepared.checkout(), "prepared checkout");
-                ChatSpaceSessionCreation.insertManagedThreadWorkspace(
-                    jdbc, session, thread, checkout.directory(), checkout.commit());
-              }
-              return new Created(session, thread);
-            }));
+                        .param("space", target)
+                        .param("group", group)
+                        .param("session", id)
+                        .param("environment", request.environmentId())
+                        .param("cwd", request.cwd())
+                        .param("mode", request.workspaceMode().name())
+                        .param("actor", actor)
+                        .update());
+            if (request.workspaceMode() == WorkspaceMode.MANAGED) {
+              Checkout checkout = Objects.requireNonNull(prepared.checkout(), "prepared checkout");
+              ChatSpaceSessionCreation.insertManagedThreadWorkspace(
+                  jdbc, session, thread, checkout.directory(), checkout.commit());
+            }
+          });
+    }
+    return new Created(session, thread);
   }
 
-  private void requireValidSourceCut(Request request) {
+  private ThreadState requireValidSourceCut(Request request) {
     ThreadState source =
         harness
             .findThreadState(request.sourceThreadId())
@@ -231,27 +251,34 @@ public class ChatSpaceForks {
           HarnessConflictReason.INVALID_TURN_END.name(),
           "Fork cut is not a TURN_END on the source path");
     }
+    return source;
   }
 
-  private Prepared prepare(UUID target, UUID session, UUID thread, Request request) {
-    if (receipt(target, session).isPresent()) {
-      return new Prepared(null, null);
+  private Prepared prepare(Reservation reservation, Request request) {
+    HostStamp stamp;
+    HostWorkspace workspace;
+    try {
+      if (request.workspaceMode() == WorkspaceMode.EXISTING) {
+        return new Prepared(
+            directories.requireDirectory(request.environmentId(), request.cwd()), null);
+      }
+      stamp =
+          hostQueries
+              .ready(EnvironmentId.of(request.environmentId()))
+              .orElseThrow(
+                  () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
+      workspace = hostWorkspaces.getIfAvailable();
+      if (workspace == null || !workspace.available(stamp)) {
+        throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
+      }
+    } catch (RuntimeException failure) {
+      write.executeWithoutResult(status -> creations.markAborted(reservation));
+      throw failure;
     }
-    if (request.workspaceMode() == WorkspaceMode.EXISTING) {
-      return new Prepared(
-          directories.requireDirectory(request.environmentId(), request.cwd()), null);
-    }
-    HostStamp stamp =
-        hostQueries
-            .ready(EnvironmentId.of(request.environmentId()))
-            .orElseThrow(
-                () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
-    HostWorkspace workspace = hostWorkspaces.getIfAvailable();
-    if (workspace == null || !workspace.available(stamp)) {
-      throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
-    }
-    HostWorkspace.Checkout checkout =
-        workspace.prepare(new HostWorkspace.Target(stamp, session, thread));
+    // Once preparation starts, an uncertain outcome must be reconciled, never retried here.
+    Checkout checkout =
+        workspace.prepare(
+            new HostWorkspace.Target(stamp, reservation.sessionId(), reservation.threadId()));
     if (checkout.directory() == null
         || checkout.directory().isBlank()
         || checkout.commit() == null
@@ -259,28 +286,5 @@ public class ChatSpaceForks {
       throw EnvironmentHostQueries.unavailable("Workspace preparation was incomplete");
     }
     return new Prepared(stamp, checkout);
-  }
-
-  private static void requireMatchingReceipt(String hash, Receipt receipt) {
-    if (receipt.trashed()) {
-      throw ChatSpaceService.notFound();
-    }
-    if (!hash.equals(receipt.requestHash())) {
-      throw DomainException.conflict(
-          "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
-    }
-  }
-
-  private Optional<Receipt> receipt(UUID space, UUID session) {
-    return jdbc.sql(
-            """
-        select i.request_hash, g.kind = 'TRASH' as trashed
-        from chat_space_session i join chat_space_group g on g.id = i.group_id
-        where i.space_id = :space and i.session_id = :session
-        """)
-        .param("space", space)
-        .param("session", session)
-        .query(Receipt.class)
-        .optional();
   }
 }
