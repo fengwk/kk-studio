@@ -73,29 +73,39 @@ class ManagedWorkspaceCleanupPostgresTest {
     tx = new TransactionTemplate(tm);
     work = new DurableWorkStore("WS_CLEANUP", jdbc, tm, notifications);
     cleanup = new ManagedWorkspaceCleanup(jdbc, tm, notifications, hosts, host, () -> routes);
-    // Isolate Studio inputs on one connection; Work uses the migrated PostgreSQL table and public
-    // API.
-    jdbc.sql(
-            "create temporary table space_session(session_id bigint primary key, environment_id bigint, workspace_mode text, cwd text)")
-        .update();
-    jdbc.sql(
-            "create temporary table space_thread_workspace(session_id bigint, thread_id bigint primary key, cwd text)")
-        .update();
-    jdbc.sql(
-            """
-            create temporary table space_workspace_cleanup (
-              thread_id bigint primary key check (thread_id > 0),
-              session_id bigint not null check (session_id > 0),
-              environment_id bigint not null check (environment_id > 0),
-              cwd text not null check (btrim(cwd) <> ''),
-              last_session boolean not null,
-              created_at timestamptz(3) not null default current_timestamp)
-            """)
-        .update();
-    jdbc.sql("insert into space_session values (5,9,'MANAGED',null)").update();
-    jdbc.sql(
-            "insert into space_thread_workspace values (5,11,'/ws/5/threads/11'),(5,12,'/ws/5/threads/12')")
-        .update();
+    tx.executeWithoutResult(
+        status -> {
+          jdbc.sql("truncate user_account,harness_session,space,space_workspace_cleanup cascade")
+              .update();
+          jdbc.sql(
+                  "insert into user_account(id,username,password_hash,role) values (1,'cleanup','x','USER')")
+              .update();
+          jdbc.sql("insert into space(id,title,owner_user_id) values (2,'Cleanup',1)").update();
+          jdbc.sql("insert into space_member(space_id,user_id) values (2,1)").update();
+          jdbc.sql(
+                  "insert into environment(id,owner_user_id,name,config) values (9,1,'host','{}'),(8,1,'other','{}')")
+              .update();
+          jdbc.sql("insert into harness_session(id,title) values (5,'Managed'),(6,'Existing')")
+              .update();
+          jdbc.sql(
+                  "insert into space_session(session_id,space_id,position,environment_id,workspace_mode,created_by_user_id) values (5,2,0,9,'MANAGED',1)")
+              .update();
+          jdbc.sql(
+                  "insert into harness_entry(id,session_id,kind,payload,path_turn_count,path_tool_call_count) values (10,5,'ROOT','{}',0,0)")
+              .update();
+          jdbc.sql(
+                  """
+          insert into harness_thread(id,session_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version)
+          select id,5,10,repeat('a',64),'branch-'||id,id,'USER','RUNNABLE',1,0 from (values (11),(12)) t(id)
+          """)
+              .update();
+          jdbc.sql(
+                  """
+          insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+          select session_id,id,'/ws/5/threads/'||id,repeat('b',40) from harness_thread where session_id=5
+          """)
+              .update();
+        });
     when(hosts.ready(stamp.environmentId())).thenReturn(Optional.of(stamp));
   }
 
@@ -134,7 +144,10 @@ class ManagedWorkspaceCleanupPostgresTest {
           assertTrue(work.find(11L).isPresent());
           s.setRollbackOnly();
         });
-    jdbc.sql("update space_session set workspace_mode='EXISTING'").update();
+    jdbc.sql("delete from space_thread_workspace where session_id=5").update();
+    jdbc.sql(
+            "update space_session set workspace_mode='EXISTING',cwd='/existing' where session_id=5")
+        .update();
     assertThrows(IllegalStateException.class, () -> remove(11L, false));
     assertEquals(0, pending());
     assertTrue(work.find(11L).isEmpty());
@@ -210,10 +223,13 @@ class ManagedWorkspaceCleanupPostgresTest {
   void sharedReferenceMissingProofAndStaleWakeDoNotComplete() {
     routes = new Long[] {9L};
     remove(11L, false);
-    jdbc.sql("insert into space_session values (6,9,'EXISTING','/ws/5/threads/11/sub')").update();
+    jdbc.sql(
+            "insert into space_session(session_id,space_id,position,environment_id,workspace_mode,cwd,created_by_user_id) values (6,2,1,9,'EXISTING','/ws/5/threads/11/sub',1)")
+        .update();
     cleanup.dispatch(cleanup.claim().orElseThrow());
     verifyNoInteractions(host);
-    jdbc.sql("delete from space_session where session_id=6").update();
+    assertEquals(1, pending());
+    jdbc.sql("update space_session set environment_id=8 where session_id=6").update();
     work.request(11L, 9L);
     doAnswer(
             i -> {

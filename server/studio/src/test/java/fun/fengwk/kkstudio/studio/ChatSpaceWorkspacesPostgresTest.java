@@ -42,7 +42,11 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -74,7 +78,6 @@ class ChatSpaceWorkspacesPostgresTest {
   private static final Long ACTOR = ChatSpaceTestIds.nextId();
   private static final Long OTHER_OWNER = ChatSpaceTestIds.nextId();
   private static final Long SPACE = ChatSpaceTestIds.nextId();
-  private static final Long GROUP = ChatSpaceTestIds.nextId();
   private static final Long ENV = ChatSpaceTestIds.nextId();
   private static final Long SESSION = ChatSpaceTestIds.nextId();
   private static final Long THREAD = ChatSpaceTestIds.nextId();
@@ -142,6 +145,7 @@ class ChatSpaceWorkspacesPostgresTest {
 
   @Test
   void executionLostAfterArmingIsRecheckedInFreshSnapshotBeforeRebuild() {
+    setOwner(OTHER_OWNER);
     Long agent = ChatSpaceTestIds.nextId();
     Long executionId = ChatSpaceTestIds.nextId();
     var execution =
@@ -213,11 +217,13 @@ class ChatSpaceWorkspacesPostgresTest {
         "WORKSPACE_CONFIRMATION_REQUIRED",
         assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD_B, token))
             .reason());
+    setOwner(OTHER_OWNER);
     assertEquals(
         "WORKSPACE_CONFIRMATION_REQUIRED",
         assertThrows(
                 DomainException.class, () -> consumer.rebuild(OTHER_OWNER, SPACE, THREAD, token))
             .reason());
+    setOwner(ACTOR);
     assertTrue(
         jdbc.sql(
                 "select expires_at between clock_timestamp()+interval '4 minutes' and clock_timestamp()+interval '5 minutes' from space_rebuild_confirmation where token=:token")
@@ -232,12 +238,12 @@ class ChatSpaceWorkspacesPostgresTest {
         assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD, token))
             .reason());
     when(hostWorkspace.inspect(target)).thenReturn(new Status(cwd(THREAD), null, INVALIDATED));
-    setActorRole("MEMBER");
+    setOwner(OTHER_OWNER);
     assertEquals(
         "OWNER_REQUIRED",
         assertThrows(DomainException.class, () -> consumer.rebuild(ACTOR, SPACE, THREAD, token))
             .reason());
-    setActorRole("OWNER");
+    setOwner(ACTOR);
     assertEquals(
         1,
         jdbc.sql(
@@ -276,12 +282,12 @@ class ChatSpaceWorkspacesPostgresTest {
                 assertEquals(
                     1,
                     jdbc.sql(
-                            "delete from space_environment where space_id = :s and environment_id = :e")
-                        .param("s", SPACE)
+                            "delete from environment_share where user_id = :user and environment_id = :e")
+                        .param("user", ACTOR)
                         .param("e", ENV)
                         .update());
               } else {
-                setActorRole("MEMBER");
+                setOwner(OTHER_OWNER);
               }
               return UUID.randomUUID();
             });
@@ -292,7 +298,7 @@ class ChatSpaceWorkspacesPostgresTest {
     if (revokeEnvironmentShare) {
       shareEnvironment();
     } else {
-      setActorRole("OWNER");
+      setOwner(ACTOR);
     }
     assertEquals(
         "WORKSPACE_CONFIRMATION_REQUIRED",
@@ -458,6 +464,10 @@ class ChatSpaceWorkspacesPostgresTest {
         TxConfig.class,
         ChatSpaceJdbcRelations.class,
         StudioUserLock.class,
+        EnvironmentShareRepository.class,
+        EnvironmentShareService.class,
+        AgentShareRepository.class,
+        AgentShareService.class,
         EnvironmentAccessQuery.class,
         AgentAccessQuery.class,
         SpaceAccess.class,
@@ -485,13 +495,12 @@ class ChatSpaceWorkspacesPostgresTest {
     return context;
   }
 
-  private void setActorRole(String role) {
+  private void setOwner(Long owner) {
     assertEquals(
         1,
-        jdbc.sql("update space_member set role = :role where space_id = :s and user_id = :a")
-            .param("role", role)
+        jdbc.sql("update space set owner_user_id = :owner where id = :s")
+            .param("owner", owner)
             .param("s", SPACE)
-            .param("a", ACTOR)
             .update());
   }
 
@@ -520,8 +529,6 @@ class ChatSpaceWorkspacesPostgresTest {
     jdbc.sql("delete from space_session where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_entry where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_session where id = :s").param("s", SESSION).update();
-    jdbc.sql("delete from space_member where space_id=:s").param("s", SPACE).update();
-    jdbc.sql("delete from space_folder where id = :g").param("g", GROUP).update();
     jdbc.sql("delete from space where id = :s").param("s", SPACE).update();
     jdbc.sql("delete from environment where id = :e").param("e", ENV).update();
     jdbc.sql("delete from user_account where id in (:users)")
@@ -535,9 +542,11 @@ class ChatSpaceWorkspacesPostgresTest {
           .param("name", "u" + user)
           .update();
     }
-    jdbc.sql("insert into space(id,title) values (:id,'Workspace')").param("id", SPACE).update();
     jdbc.sql(
-            "insert into space_member(space_id,user_id,role) values (:s,:a,'OWNER'),(:s,:b,'OWNER')")
+            """
+        with added as (insert into space(id,title,owner_user_id) values (:s,'Workspace',:a))
+        insert into space_member(space_id,user_id) values (:s,:a),(:s,:b)
+        """)
         .param("s", SPACE)
         .param("a", ACTOR)
         .param("b", OTHER_OWNER)
@@ -548,21 +557,16 @@ class ChatSpaceWorkspacesPostgresTest {
         .param("owner", OTHER_OWNER)
         .update();
     shareEnvironment();
-    jdbc.sql("insert into space_folder(id,space_id,kind,name) values (:g,:s,'ROOT','root')")
-        .param("g", GROUP)
-        .param("s", SPACE)
-        .update();
     jdbc.sql("insert into harness_session(id,title) values (:id,'Workspace')")
         .param("id", SESSION)
         .update();
     jdbc.sql(
             """
             insert into space_session
-              (space_id,group_id,position,session_id,created_by_user_id,environment_id,workspace_mode)
-            values (:s,:g,0,:session,:a,:e,'MANAGED')
+              (space_id,position,session_id,created_by_user_id,environment_id,workspace_mode)
+            values (:s,0,:session,:a,:e,'MANAGED')
             """)
         .param("s", SPACE)
-        .param("g", GROUP)
         .param("session", SESSION)
         .param("a", ACTOR)
         .param("e", ENV)
@@ -580,11 +584,9 @@ class ChatSpaceWorkspacesPostgresTest {
   }
 
   private void shareEnvironment() {
-    jdbc.sql(
-            "insert into space_environment(space_id,environment_id,shared_by_user_id) values (:s,:e,:owner)")
-        .param("s", SPACE)
+    jdbc.sql("insert into environment_share(user_id,environment_id) values (:user,:e)")
+        .param("user", ACTOR)
         .param("e", ENV)
-        .param("owner", OTHER_OWNER)
         .update();
   }
 

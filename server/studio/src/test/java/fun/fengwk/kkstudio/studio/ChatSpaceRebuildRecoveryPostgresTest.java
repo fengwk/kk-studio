@@ -593,7 +593,6 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     jdbc.sql("delete from harness_thread where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_entry where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_session where id = :s").param("s", SESSION).update();
-    jdbc.sql("delete from space_member where space_id=:s").param("s", SPACE).update();
     jdbc.sql("delete from space where id = :s").param("s", SPACE).update();
     jdbc.sql("delete from user_account where id = :u").param("u", ACTOR).update();
     jdbc.sql(
@@ -601,8 +600,11 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         .param("id", ACTOR)
         .param("name", "u" + ACTOR.toString().substring(0, 12))
         .update();
-    jdbc.sql("insert into space(id,title) values (:id,'Recovery')").param("id", SPACE).update();
-    jdbc.sql("insert into space_member(space_id,user_id,role) values (:s,:a,'OWNER')")
+    jdbc.sql(
+            """
+        with added as (insert into space(id,title,owner_user_id) values (:s,'Recovery',:a))
+        insert into space_member(space_id,user_id) values (:s,:a)
+        """)
         .param("s", SPACE)
         .param("a", ACTOR)
         .update();
