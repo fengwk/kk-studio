@@ -137,9 +137,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -740,6 +742,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       skills.installed(hosts.ready(fixtureTarget.id()).orElseThrow());
       assertTrue(relayOpens.isEmpty(), "skill listing must not count as an exec relay");
+      assertEquals(
+          1,
+          jdbc.update(
+              "update agent set cli_permissions='{READ,COLLABORATE}' where id=?",
+              defaultAgentId()));
       Long space = chatSpaces.create(ADMIN_ID, "env-exec-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(fixtureSource.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, fixtureSource.id().value());
@@ -931,7 +938,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               "exit 0");
       invalidWorkdir.assertCapabilityFailure();
       assertTrue(
-          invalidWorkdir.text().contains("usage: kk-cli env exec ID --cwd ABS_PATH -- COMMAND"),
+          invalidWorkdir
+              .text()
+              .contains("usage: kk-cli environment exec ID --cwd ABS_PATH -- COMMAND"),
           invalidWorkdir.text());
       assertEquals(remoteCountBeforeInvalidWorkdir, remoteFactCount(seed));
       Path sourceFile = sourceWorkdir.resolve("copy-source.txt");
@@ -1275,6 +1284,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     scenario.run(temp, this, this::createWorkflowAgent);
   }
 
+  void revokeFixtureSpace(Long actor, Long space) {
+    Long owner = accounts.create("other-space-owner", PASSWORD, StudioRole.USER).id();
+    chatSpaces.putMember(actor, space, owner);
+    chatSpaces.transfer(actor, space, owner, chatSpaces.requireMember(actor, space).version());
+    chatSpaces.removeMember(owner, space, actor);
+  }
+
   @Test
   void realCliSessionExportPublishesOnlyVisibleHistoryAndRejectsCrossSpace(@TempDir Path temp)
       throws Exception {
@@ -1289,7 +1305,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           chatSpaces.create(ADMIN_ID, "session-export-other-" + UUID.randomUUID()).id();
       Seed otherSpaceSeed =
           seedRunningShell(cli.environment().value(), otherSpace, workdir.toString());
-      JsonNode receipt = cli.ok("session", "export", cli.sessionId().toString());
+      revokeFixtureSpace(ADMIN_ID, otherSpace);
+      JsonNode receipt = cli.ok("thread", "history", "export", cli.threadId().toString());
       String returnedPath = receipt.path("path").asText();
       assertFalse(returnedPath.isBlank(), receipt.toString());
       Path exportPath = Path.of(returnedPath).toAbsolutePath().normalize();
@@ -1301,8 +1318,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(managedTemp, exportPath.getParent().getParent(), returnedPath);
       UUID managedEntryId = UUID.fromString(exportPath.getParent().getFileName().toString());
       assertEquals(managedEntryId.toString(), exportPath.getParent().getFileName().toString());
-      assertEquals(
-          "session-" + cli.sessionId() + "-history.md", exportPath.getFileName().toString());
+      assertEquals("thread-" + cli.threadId() + "-history.md", exportPath.getFileName().toString());
       assertTrue(Files.isRegularFile(exportPath), returnedPath);
       byte[] exportedBytes = Files.readAllBytes(exportPath);
       String exportedText = new String(exportedBytes, StandardCharsets.UTF_8);
@@ -1313,7 +1329,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       long publishedReceipts = countDirectories(managedTemp);
       CapabilityOutcome denied =
-          cli.run("session", "export", otherSpaceSeed.sessionId().toString());
+          cli.run("thread", "history", "export", otherSpaceSeed.threadId().toString());
       assertTrue(denied.error(), "a session in another Chat Space must be rejected");
       denied.assertCapabilityFailure();
       assertEquals(publishedReceipts, countDirectories(managedTemp));
@@ -1446,14 +1462,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           seed.sessionId(),
           seed.threadId(),
           seed.controlId(),
-          (jsonOutput, args) -> {
-            String command =
-                (jsonOutput ? "--json " : "")
-                    + Arrays.stream(args)
-                        .map(EnvironmentExecProcessIntegrationTest::shellQuote)
-                        .collect(Collectors.joining(" "));
-            return invokeCliProcessExec(environment.id(), binary, workdir, seed, command);
-          },
+          new LiveCommand(environment.id(), binary, workdir, seed),
           daemon);
     } catch (Exception | AssertionError failure) {
       try {
@@ -1462,6 +1471,77 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         failure.addSuppressed(cleanup);
       }
       throw failure;
+    }
+  }
+
+  interface WebApproval {
+    String confirm(JsonNode preview) throws Exception;
+  }
+
+  final class LiveCommand implements RealExecutionCli.Command {
+    private final EnvironmentId environment;
+    private final Path binary;
+    private final Path workdir;
+    private final Seed seed;
+
+    LiveCommand(EnvironmentId environment, Path binary, Path workdir, Seed seed) {
+      this.environment = environment;
+      this.binary = binary;
+      this.workdir = workdir;
+      this.seed = seed;
+    }
+
+    private String arguments(boolean jsonOutput, String[] args) {
+      return (jsonOutput ? "--json " : "")
+          + Arrays.stream(args)
+              .map(EnvironmentExecProcessIntegrationTest::shellQuote)
+              .collect(Collectors.joining(" "));
+    }
+
+    @Override
+    public CapabilityOutcome run(boolean jsonOutput, String... args) throws Exception {
+      return invokeCliProcessExec(environment, binary, workdir, seed, arguments(jsonOutput, args));
+    }
+
+    // The Web user's approval is bound to one live shell execution. Never store the token on disk.
+    JsonNode approved(WebApproval user, String... args) throws Exception {
+      String file = UUID.randomUUID().toString();
+      String command = arguments(true, args);
+      String script =
+          command
+              + " > "
+              + file
+              + ".tmp && mkfifo -m 600 "
+              + file
+              + ".pipe && mv "
+              + file
+              + ".tmp "
+              + file
+              + " && read approval < "
+              + file
+              + ".pipe && test -n \"$approval\" && "
+              + shellQuote(binary.toAbsolutePath().toString())
+              + " "
+              + command
+              + " --confirmation \"$approval\"";
+      var done =
+          invokeCliProcessExecAsync(
+              environment, binary, workdir, seed, registerProcessPeer(seed, environment), script);
+      Path preview = workdir.resolve(file);
+      awaitMarker(preview);
+      try (var pipe =
+          FileChannel.open(
+              workdir.resolve(file + ".pipe"), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+        String token = "";
+        try {
+          token = user.confirm(mapper.readTree(Files.readString(preview)));
+        } finally {
+          pipe.write(StandardCharsets.UTF_8.encode(token + "\n"));
+        }
+        var result = done.get(30, TimeUnit.SECONDS);
+        assertFalse(result.error(), "approved CLI command failed");
+        return mapper.readTree(result.text());
+      }
     }
   }
 
@@ -1622,6 +1702,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         DaemonProcess targetProcess = startDaemon(targetBinary, target, cardRoot, targetWorkdir)) {
       awaitReady(source.id());
       awaitReady(target.id());
+      assertEquals(
+          1,
+          jdbc.update(
+              "update agent set cli_permissions='{READ,COLLABORATE}' where id=?",
+              defaultAgentId()));
       Long space = chatSpaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(source.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, source.id().value());
@@ -1945,7 +2030,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Long controlId = nextId();
     Long parentExecutionId = nextId();
     Long agentOwnerId =
-        jdbc.queryForObject("select owner_user_id from agent where id = ?", Long.class, agentId);
+        jdbc.queryForObject(
+            "update agent set tools = '{shell}' where id = ? returning owner_user_id",
+            Long.class,
+            agentId);
     var defaultSettings = StoreTestSupport.branchSettings();
     var settings = new BranchSettings(agentId, defaultSettings.execution());
     var binding = shellBinding(environment, cwd);
@@ -2197,7 +2285,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static String envExecArgs(EnvironmentId target, Path workdir, String command) {
-    return "env exec "
+    return "environment exec "
         + target
         + " --cwd "
         + shellQuote(workdir.toString())
@@ -2271,7 +2359,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Seed seed)
       throws Exception {
     String args =
-        "--json env cp --from "
+        "--json environment copy --from "
             + from.value()
             + " --to "
             + to.value()
