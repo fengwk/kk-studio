@@ -1,7 +1,7 @@
 import { deepStrictEqual } from 'node:assert/strict'
 import { assert, assertExactFields, expectHttpError, HttpError, cid } from '../lib/http.mjs'
 import { environmentSelector, requireEnvironmentId } from '../lib/daemon-binding.mjs'
-import { deleteEnvironmentFixture, OFFLINE_ENVIRONMENT_FIELDS } from '../lib/fixtures.mjs'
+import { daemonConfigFixture, deleteEnvironmentFixture, OFFLINE_ENVIRONMENT_FIELDS } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -15,12 +15,10 @@ registerCase({
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
-    const daemonConfig = {
-      bashExecutable: '/bin/bash',
-      proxyUrl: 'http://127.0.0.1:7890',
+    const daemonConfig = daemonConfigFixture({
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md', '/etc/kk-e2e/AGENTS.md'],
       localAgent: { maxConcurrentSessions: 3 },
-    }
+    })
     const { json: created } = await ctx.call('POST', '/api/platform/environments', { name, note, daemonConfig })
     const environmentId = requireEnvironmentId(created.id)
     let version = String(created.version)

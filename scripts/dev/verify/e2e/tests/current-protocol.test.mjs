@@ -112,7 +112,6 @@ const environment = {
   id: '106', name: 'fixture', status: 'READY',
   daemonConfig: {
     bashExecutable: null,
-    lsp: null,
     proxyUrl: null,
     builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     localAgent: { maxConcurrentSessions: 4 },

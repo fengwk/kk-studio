@@ -1,6 +1,6 @@
 /** 可复用的合法请求体与配置矩阵行定义。 */
 
-import { assert, assertExactFields, canonicalId, HttpError } from './http.mjs'
+import { assert, canonicalId, HttpError } from './http.mjs'
 
 /** 单实例 E2E 默认目标 Environment 卡片名（与 e2e seed 的 tool-e2e 卡片对应）。 */
 export const DEFAULT_DAEMON_ENV_NAME = 'tool-e2e'
@@ -15,18 +15,6 @@ export const TINY_PNG = Buffer.from(
 export function daemonConfigFixture(overrides = {}) {
   return {
     bashExecutable: '/bin/bash',
-    lsp: {
-      servers: {
-        jdtls: {
-          command: ['/usr/bin/jdtls'],
-          extensions: ['.java'],
-          rootMarkers: ['pom.xml'],
-          firstMatchMarkers: ['.git'],
-          enabled: false,
-          env: { JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8' },
-        },
-      },
-    },
     proxyUrl: 'http://127.0.0.1:7890',
     builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     localAgent: { maxConcurrentSessions: 4 },
@@ -49,38 +37,6 @@ export const OFFLINE_ENVIRONMENT_FIELDS = [
   'id', 'name', 'note', 'relayOnly', 'daemonConfig', 'status', 'statusExpiresAt',
   'configurationProblems', 'capabilities', 'version', 'createdAt', 'updatedAt',
 ]
-
-/** 校验卡片配置的已知字段形状。 */
-export function assertDaemonConfig(config) {
-  assert(config && typeof config === 'object' && !Array.isArray(config), `daemonConfig must be an object: ${JSON.stringify(config)}`)
-  assertExactFields(config, ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent'], 'daemonConfig')
-  assert(config.localAgent?.maxConcurrentSessions === 4, 'localAgent must default to four sessions')
-  assert(
-    config.bashExecutable === '/bin/bash',
-    `bashExecutable must round-trip: ${config.bashExecutable}`,
-  )
-  assert(
-    config.proxyUrl === 'http://127.0.0.1:7890',
-    `proxyUrl must round-trip: ${config.proxyUrl}`,
-  )
-  assert(Array.isArray(config.builtinAgentsMdPaths), 'builtinAgentsMdPaths must be an array')
-  const jdtls = config.lsp?.servers?.jdtls
-  assert(jdtls, `jdtls server must round-trip: ${JSON.stringify(config.lsp)}`)
-  assert(
-    Array.isArray(jdtls.command)
-      && jdtls.command.length === 1
-      && jdtls.command[0] === '/usr/bin/jdtls',
-    `command must round-trip: ${JSON.stringify(jdtls.command)}`,
-  )
-  assert(
-    jdtls.extensions?.[0] === '.java'
-      && jdtls.rootMarkers?.[0] === 'pom.xml'
-      && jdtls.firstMatchMarkers?.[0] === '.git',
-    `nested marker lists must round-trip: ${JSON.stringify(jdtls)}`,
-  )
-  assert(jdtls.enabled === false, 'disabled server must remain in Studio')
-  assert(jdtls.env?.JAVA_TOOL_OPTIONS === '-Dfile.encoding=UTF-8', 'LSP env must round-trip')
-}
 
 /**
  * 把 Model 逻辑名编码为 catalog 路径 tail：按 `/` 分段编码，保留逻辑名中的路径层级。
