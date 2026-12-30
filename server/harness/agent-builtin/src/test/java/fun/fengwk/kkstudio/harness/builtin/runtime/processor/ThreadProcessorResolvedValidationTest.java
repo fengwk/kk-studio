@@ -15,6 +15,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,7 +33,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
@@ -70,13 +73,26 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(requestWithEnvironmentTool(branchSettings())));
+    ModelRequestSpec resolved = requestWithEnvironmentTool(branchSettings());
+    fixture.resolver.results.add(new TurnResolver.Resolved(resolved));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(claim));
     // SYSTEM baseline 与本轮 TURN_START / USER 同事务落库；environment-required tool 不引入额外目录事实。
-    assertEquals(4, path(fixture.store, baseline.threadId()).entries().size());
+    EntryPath path = path(fixture.store, baseline.threadId());
+    assertEquals(4, path.entries().size());
+    var invocation =
+        inTx(
+                fixture,
+                tx ->
+                    builtin(fixture.store, tx)
+                        .findModelInvocationByTurn(baseline.threadId(), path.entries().get(2).id()))
+            .orElseThrow();
+    assertEquals(ModelInvocationStatus.READY, invocation.status());
+    assertEquals(
+        resolved.toolBindings().getFirst().environmentId(),
+        invocation.requestSpec().toolBindings().getFirst().environmentId());
+    assertNotNull(work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, invocation.id())));
   }
 
   @Test

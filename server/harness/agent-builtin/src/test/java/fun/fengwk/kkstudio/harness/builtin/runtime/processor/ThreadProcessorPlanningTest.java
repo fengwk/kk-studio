@@ -24,6 +24,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -840,10 +841,10 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     requestThreadWork(fixture.store, baseline.threadId());
 
     // 1. 存活 Driver 执行存在：处理 work 后命令不被收割，head 不变
+    EntryPath beforeHead = path(fixture.store, baseline.threadId());
     ClaimedWork claim1 = claimThreadWork(fixture.store, baseline.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim1));
 
-    EntryPath beforeHead = path(fixture.store, baseline.threadId());
     EntryPath pathAfterFirst = path(fixture.store, baseline.threadId());
     assertEquals(beforeHead.head().id(), pathAfterFirst.head().id());
     assertEquals(
@@ -861,7 +862,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
 
     // 命令被收割，head 推进
     EntryPath pathAfterSecond = path(fixture.store, baseline.threadId());
-    assertTrue(pathAfterSecond.entries().size() > 1);
+    assertNotEquals(beforeHead.head().id(), pathAfterSecond.head().id());
+    var start = pathAfterSecond.entries().get(beforeHead.entries().size());
+    assertEquals(TurnStartReason.INPUT, ((TurnStartPayload) start.payload()).reason());
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), userCommand).state());

@@ -249,13 +249,17 @@ class TurnCommitterTest {
     assertTrue(failure.getMessage().contains(expectedMessage));
     Long committedHead =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId());
-    long committedEntryCount =
-        store.transaction(
-            tx -> (long) tx.entries().loadPath(baseline.rootEntryId()).entries().size());
+    store.transaction(
+        tx -> {
+          assertEquals(1, tx.entries().loadPath(baseline.rootEntryId()).entries().size());
+          for (var candidate : plan.candidateEntries()) {
+            assertTrue(tx.entries().find(candidate.id()).isEmpty());
+          }
+          return null;
+        });
     boolean requestedWorkExists =
         store.transaction(tx -> tx.work().find(new WorkTarget(requestedType, id(200))).isPresent());
     assertEquals(baseline.rootEntryId(), committedHead);
-    assertEquals(1L, committedEntryCount);
     assertFalse(requestedWorkExists);
   }
 

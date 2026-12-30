@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.Fixture;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.admittedIdentity;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.assistantMetadata;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimLosingStore;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.command;
@@ -61,7 +60,6 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -817,10 +815,20 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
 
   @Test
   void modelResultToolCallsMismatchingAssistantAreRejectedAtAttach() {
-    Fixture fixture = fixture();
-    var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     ModelRequestSpec requestSpec = tooledRequest(List.of("bash"));
     ProviderResponse response = successResponse(List.of("call-1", "call-2"), "bash");
+    assertAssistantAttachment(requestSpec, response, response, true);
+    assertAssistantAttachment(
+        requestSpec, response, successResponse(List.of("call-1", "call-X"), "bash"), false);
+  }
+
+  private void assertAssistantAttachment(
+      ModelRequestSpec requestSpec,
+      ProviderResponse response,
+      ProviderResponse assistantResponse,
+      boolean matches) {
+    Fixture fixture = fixture();
+    var baseline = seedOpenInputTurn(fixture.store, requestSpec.toolBindings());
     Long modelId =
         seedModelInvocation(
             fixture.store,
@@ -831,19 +839,23 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             requestSpec,
             response,
             null);
-    // assistant 与 response 不一致（第二个 call id 不同）：strict attach 校验要求完整 payload 全等，首附即拒。
+    var invocation = model(fixture.store, modelId);
     Long assistantId =
         insertAssistantPayload(
             fixture.store,
             baseline,
-            new MessagePayload(
-                new AgentMessage(
-                    AgentMessageRole.ASSISTANT,
-                    List.of(
-                        new ToolCallMessageContent("call-1", "bash", "bash", "{}"),
-                        new ToolCallMessageContent("call-X", "bash", "bash", "{}"))),
-                assistantMetadata(GenerationStopReason.COMPLETE),
-                null));
+            new BuiltinHistoryPayloadMapper()
+                .assistantPayload(
+                    assistantResponse,
+                    requestSpec.toolBindings(),
+                    invocation.actualSelection(),
+                    invocation.requestedAt(),
+                    invocation.actualEffort()));
+    if (matches) {
+      transitionModel(fixture.store, modelId, m -> m.attachResultEntry(assistantId, NOW));
+      assertEquals(assistantId, model(fixture.store, modelId).resultEntryId());
+      return;
+    }
     assertThrows(
         IllegalArgumentException.class,
         () -> transitionModel(fixture.store, modelId, m -> m.attachResultEntry(assistantId, NOW)));

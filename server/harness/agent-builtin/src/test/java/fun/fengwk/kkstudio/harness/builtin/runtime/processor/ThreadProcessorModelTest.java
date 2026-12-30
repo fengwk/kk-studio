@@ -837,7 +837,16 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
 
     // claim1：Model apply materialize 两个 immediate FAILED(MODEL_OUTPUT_TRUNCATED) 槽位 -> 请求 THREAD。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    assertEquals(4, path(fixture.store, baseline.threadId()).entries().size());
+    EntryPath afterModel = path(fixture.store, baseline.threadId());
+    assertEquals(4, afterModel.entries().size());
+    var slots = toolsByAssistant(fixture.store, afterModel.head().id());
+    assertEquals(2, slots.size());
+    for (var slot : slots) {
+      assertEquals(ToolInvocationStatus.FAILED, slot.status());
+      assertEquals(0, slot.attempt());
+      assertEquals("MODEL_OUTPUT_TRUNCATED", slot.error().kind());
+      assertNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, slot.id())));
+    }
     // claim2：Tool batch 反馈两个 LENGTH 错误 -> TURN_END(COMPLETED, continueModel=true)。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
     EntryPath afterBatch = path(fixture.store, baseline.threadId());
