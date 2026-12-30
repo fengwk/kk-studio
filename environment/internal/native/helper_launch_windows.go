@@ -179,12 +179,14 @@ func startWindowsHelper(stateDir string, pipes *windowsHelperPipes, env []string
 
 func mergeWindowsEnvironment(base, overrides []string) []string {
 	values := make(map[string]string, len(base)+len(overrides))
-	for _, entry := range append(append([]string(nil), base...), overrides...) {
-		key, value, ok := strings.Cut(entry, "=")
-		if !ok || key == "" || strings.ContainsRune(entry, '\x00') || strings.EqualFold(key, "NODE_CHANNEL_FD") {
-			continue
+	for _, entries := range [][]string{base, overrides} {
+		for _, entry := range entries {
+			key, _, ok := strings.Cut(entry, "=")
+			if !ok || key == "" || strings.ContainsRune(entry, '\x00') || strings.EqualFold(key, "NODE_CHANNEL_FD") {
+				continue
+			}
+			values[strings.ToUpper(key)] = entry
 		}
-		values[strings.ToUpper(key)] = key + "=" + value
 	}
 	keys := make([]string, 0, len(values))
 	for key := range values {
@@ -199,24 +201,7 @@ func mergeWindowsEnvironment(base, overrides []string) []string {
 }
 
 func windowsEnvironmentBlock(entries []string) []uint16 {
-	values := make(map[string]string, len(entries))
-	for _, entry := range entries {
-		key, value, ok := strings.Cut(entry, "=")
-		if !ok || key == "" || strings.ContainsRune(entry, '\x00') || strings.ContainsRune(value, '\x00') || strings.ContainsRune(key, '=') || strings.EqualFold(key, "NODE_CHANNEL_FD") {
-			continue
-		}
-		values[strings.ToUpper(key)] = key + "=" + value
-	}
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	items := make([]string, 0, len(keys))
-	for _, key := range keys {
-		items = append(items, values[key])
-	}
-	block := strings.Join(items, "\x00") + "\x00\x00"
+	block := strings.Join(mergeWindowsEnvironment(entries, nil), "\x00") + "\x00\x00"
 	return utf16.Encode([]rune(block))
 }
 

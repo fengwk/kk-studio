@@ -128,7 +128,7 @@ func upgradeIDEData(ctx context.Context, conn net.Conn, up ViewUpstream) (*bufio
 	// No browser header or resolver-provided HTTP document metadata belongs on this upgrade.
 	up.Headers = nil
 	up.Protocols = nil
-	req, err := newIDEUpstreamRequest(ctx, http.MethodGet, nil, nil, up)
+	req, err := newIDEUpstreamRequest(ctx, http.MethodGet, nil, up)
 	if err != nil {
 		return nil, err
 	}
