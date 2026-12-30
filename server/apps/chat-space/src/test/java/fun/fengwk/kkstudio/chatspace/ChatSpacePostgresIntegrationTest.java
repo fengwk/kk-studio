@@ -1763,6 +1763,22 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
+  void reconciliationCanPageByIdWithoutScanningDisabledSchedules() {
+    assertTrue(
+        jdbc.sql(
+                """
+                select exists (
+                  select 1 from pg_index i
+                  where i.indrelid = 'chat_space_schedule'::regclass
+                    and i.indisvalid and pg_get_expr(i.indpred, i.indrelid) = 'enabled'
+                    and pg_get_indexdef(i.indexrelid, 1, false) = 'id'
+                )
+                """)
+            .query(Boolean.class)
+            .single());
+  }
+
+  @Test
   void reconciliationTicksPagePastLiveSharesWrapAndStop() {
     Long owner = user("page-owner", false);
     Long space = spaces.create(owner, "Page rotation").id();

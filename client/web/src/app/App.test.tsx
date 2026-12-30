@@ -577,7 +577,7 @@ describe('ChatSpace routes', () => {
     let resolveReauthSpaces!: (value: Response) => void
     let spaceReads = 0
     vi.mocked(fetch).mockImplementation((path, init) => {
-      if (path === '/api/auth/login') return Promise.resolve(new Response(null, { status: 204 }))
+      if (path === '/api/auth/login') return Promise.resolve(json({ id: '11', username: 'member', role }))
       if (path === '/api/chat-spaces') {
         spaceReads += 1
         return new Promise(resolve => { resolveReauthSpaces = resolve })

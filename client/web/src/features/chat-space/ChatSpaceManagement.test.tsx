@@ -86,7 +86,7 @@ it('keeps the reopened rename draft when an earlier save succeeds across archive
   expect(first).not.toBeInTheDocument()
   archive(false)
   const reopened = await rename('New draft')
-  await act(async () => finish(empty()))
+  await act(async () => finish(json({ ...space, title: 'Submitted', version: '4' })))
   expect(refreshSpaces).toHaveBeenCalledOnce()
   expect(reopened).toBeVisible()
   expect(within(reopened).getByRole('textbox')).toHaveValue('New draft')
@@ -204,7 +204,7 @@ it('confirms archiving without loading or changing schedules', async () => {
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input)
     if (path === `${base}/members`) return json([owner, member])
-    if (path === `${base}/archive` && init?.method === 'PUT') return empty()
+    if (path === `${base}/archive` && init?.method === 'PUT') return json({ ...space, archivedAt: 10, version: '4' })
     return json([])
   })
   const client = mount(memberView('alex'), fetcher)

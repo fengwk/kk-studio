@@ -589,7 +589,9 @@ describe('SchedulesPanel', () => {
         patches.push(JSON.parse(String(init.body)))
         if (patches.length > 1) {
           await pending
-          return new Response(null, { status: 204 })
+          schedule.version = '4'
+          schedule.title = 'Reviewed'
+          return json(schedule)
         }
         await conflict
         schedule.version = '3'
@@ -664,6 +666,7 @@ describe('SchedulesPanel', () => {
     expect(screen.getByRole('spinbutton')).toBeDisabled()
     await act(async () => finish())
     await waitFor(() => expect(reopened).not.toBeInTheDocument())
+    expect(await screen.findByText('Reviewed')).toBeVisible()
   })
 
   it('sends workspaceMode without cwd for managed NEW_SESSION schedules', async () => {

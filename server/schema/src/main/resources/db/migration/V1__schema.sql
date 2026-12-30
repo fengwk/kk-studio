@@ -2761,6 +2761,7 @@ create table chat_space_schedule (
 );
 
 create index idx_chat_space_schedule_space on chat_space_schedule (space_id, id);
+create index idx_chat_space_schedule_enabled on chat_space_schedule (id) where enabled;
 create index idx_chat_space_schedule_owner on chat_space_schedule (owner_user_id, id);
 create index idx_chat_space_schedule_agent on chat_space_schedule (agent_id, id);
 create index idx_chat_space_schedule_environment on chat_space_schedule (environment_id, id);

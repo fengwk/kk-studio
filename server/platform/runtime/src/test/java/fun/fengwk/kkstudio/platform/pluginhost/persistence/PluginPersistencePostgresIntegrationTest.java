@@ -235,9 +235,14 @@ class PluginPersistencePostgresIntegrationTest {
 
   @Test
   void credentialJsonBudgetSurvivesUpsertAndRefresh() {
+    Instant now = Instant.now();
     var first =
         new PluginCredentialMaterial(
-            PluginCredentialKind.INTERACTIVE, "CN", at(60), at(-2), budgetObject("a"));
+            PluginCredentialKind.INTERACTIVE,
+            "CN",
+            now.plusSeconds(60),
+            now.minusSeconds(5),
+            budgetObject("a"));
     credentials.upsertConnected(
         OWNER_1,
         PLUGIN,
@@ -249,7 +254,9 @@ class PluginPersistencePostgresIntegrationTest {
     var claimed = credentials.claimDue(List.of(PLUGIN), LEASE, lease("1")).orElseThrow();
     assertTrue(first.payloadJson().equals(claimed.payloadJson()));
     String next = budgetObject("b");
-    assertTrue(credentials.finalizeSuccess(claimed, next, "CN", at(600), at(300), NOW));
+    assertTrue(
+        credentials.finalizeSuccess(
+            claimed, next, "CN", now.plusSeconds(600), now.plusSeconds(300), now));
     assertTrue(next.equals(credentials.find(OWNER_1, PLUGIN).orElseThrow().payloadJson()));
   }
 
