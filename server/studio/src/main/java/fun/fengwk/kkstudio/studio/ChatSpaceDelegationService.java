@@ -322,12 +322,14 @@ public class ChatSpaceDelegationService {
         execution, request.key(), hash, startsControl, preflight, action, authorized);
   }
 
-  public Map<String, Object> threadStop(Execution execution, Stop request) {
+  public Map<String, Object> threadStop(
+      Execution execution, Stop request, BooleanSupplier authorized) {
     ThreadControlRow target =
         Objects.requireNonNull(
             checks.execute(
                 status -> {
                   access.lockUse(execution.actor(), execution.space(), List.of(), false);
+                  requireAuthorized(authorized);
                   verifySourceControl(execution);
                   return requirePublicTarget(execution, request.threadId(), true).thread();
                 }));
@@ -597,7 +599,7 @@ public class ChatSpaceDelegationService {
             .filter(turn -> turn.controlId().equals(execution.controlId()))
             .filter(turn -> turn.ownerThreadId().equals(execution.rootThread()))
             .filter(turn -> turn.actorId().equals(actor))
-            .filter(turn -> execution.agent() == null || turn.agentId().equals(execution.agent()))
+            .filter(turn -> turn.agentId().equals(execution.agent()))
             .filter(turn -> turn.delegationDepth() == 0)
             .orElseThrow(
                 () -> DomainException.forbidden("SOURCE_INACTIVE", "Source control is not active"));

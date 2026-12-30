@@ -78,7 +78,8 @@ public class ChatSpaceDelegationLedger {
   }
 
   public boolean isDelegatedTargetControl(Long targetControlId) {
-    return jdbc.sql("select exists(select 1 from space_command_dispatch where target_control_id = :id)")
+    return jdbc.sql(
+            "select exists(select 1 from space_command_dispatch where target_control_id = :id)")
         .param("id", targetControlId)
         .query(Boolean.class)
         .single();
