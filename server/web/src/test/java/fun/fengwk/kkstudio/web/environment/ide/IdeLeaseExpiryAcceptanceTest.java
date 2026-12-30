@@ -17,9 +17,11 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCall;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.nio.charset.StandardCharsets;
@@ -145,7 +147,8 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
     var caller = new IdeCommandCaller(transport, IdeViewService.DEFAULT_COMMAND_TIMEOUT);
     var list = IdeCommand.newBuilder().setAction(IdeAction.LIST_VIEWS).build();
     var environment = original.owner().environmentId();
-    // 周期快照可能刚好采到 CLOSING。备份只触发只读查询，不刷新业务缓存或代替释放证明。
+    // 网关按 Owner 的周期快照判定；测试直查 LIST_VIEWS 不会刷新它。
+    // 等 Owner 不再记录 OPEN，再独立确认同代 Daemon 已删除视图；CLOSING 本身不是释放证明。
     await("lease reclaimed the original view")
         .atMost(Duration.ofMinutes(11))
         .pollDelay(Duration.ZERO)
@@ -153,7 +156,8 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
         .until(
             () -> {
               assertTrue(daemon.alive(), "daemon exited before lease reclamation");
-              if (!Files.isRegularFile(backupPath)) {
+              if (!Files.isRegularFile(backupPath)
+                  || !original.ownerObservedClose(currentSnapshot(environment.toString()))) {
                 return false;
               }
               IdeCall call = caller.callConfirmed(environment, list);
@@ -163,6 +167,11 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
   }
 
   record OpenedView(DaemonConnectionIdentity owner, UUID viewId, long revision) {
+    boolean ownerObservedClose(Snapshot cached) {
+      return cached.revision() > revision
+          && cached.find(viewId).filter(view -> view.state() == IdeViewState.OPEN).isEmpty();
+    }
+
     boolean releasedBy(IdeCall call, DaemonConnectionIdentity current) {
       assertTrue(
           owner.equals(call.identity()) && owner.equals(current), "daemon generation changed");

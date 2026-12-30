@@ -85,7 +85,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   [-Dkk-studio.it.ide.studio-ui=true -Dkk-studio.it.ide.studio-dist=<abs-spa-dir>] [-Dkk-studio.it.ide.studio-ui.lan-ipv4=<lan-ip>]
 ```
 
-[`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 需要 Playwright 和 `kk-studio.it.ide.lease-expiry=true`。它等待 10 分钟租约实际到期，再检查草稿备份、旧 Cookie 失效和旧视图恢复被拒。生产互操作脚本在 IDE 和目录协作联合验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每个 JVM 使用独立的 PostgreSQL 容器；同一 JVM 内的用例会重建共享 Schema，因此按顺序运行。
+[`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 需要 Playwright 和 `kk-studio.it.ide.lease-expiry=true`。它等待 10 分钟租约实际到期。看到草稿备份后，先等 Owner 的周期快照不再将原视图标为 `OPEN`，再用同一代 Daemon 的 `LIST_VIEWS` 确认视图已删除。只看到 `CLOSING` 不算释放。最后核对备份内容、旧 Cookie 请求返回 `401`、恢复旧视图返回 `409 VIEW_GONE`。生产互操作脚本在 IDE 和目录协作联合验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每个 JVM 使用独立的 PostgreSQL 容器；同一 JVM 内的用例会重建共享 Schema，因此按顺序运行。
 
 单独运行时也要按脚本准备受管主题、Chromium 和 `server/web/target/test-classes/ide-static/`。启用 `studio-ui=true` 时先用 `npm --prefix client/web run build -- --outDir <abs-spa-dir>` 构建前端，再将该目录传给 `studio-dist`，由 Maven 复制到测试类路径。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
 

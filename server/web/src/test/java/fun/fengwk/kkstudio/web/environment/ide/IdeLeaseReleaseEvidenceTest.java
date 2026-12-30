@@ -8,12 +8,15 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.daemon.IdeCall;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.web.environment.ide.IdeLeaseExpiryAcceptanceTest.OpenedView;
 
+import java.util.List;
 import java.util.UUID;
 
 class IdeLeaseReleaseEvidenceTest {
@@ -22,6 +25,32 @@ class IdeLeaseReleaseEvidenceTest {
       new DaemonConnectionIdentity(EnvironmentId.of(1L), UUID.randomUUID().toString());
   private final OpenedView opened = new OpenedView(owner, UUID.randomUUID(), 2);
   private final IdeResult empty = IdeResult.newBuilder().setOk(true).setRevision(4).build();
+
+  @Test
+  void waitsForTheOwnersPeriodicReviewBeforeCheckingBrowserRejection() {
+    assertFalse(opened.ownerObservedClose(new Snapshot(opened.revision(), List.of())));
+    assertFalse(opened.ownerObservedClose(snapshot(3, IdeViewState.OPEN)));
+    assertTrue(opened.ownerObservedClose(snapshot(3, IdeViewState.CLOSING)));
+    assertTrue(opened.ownerObservedClose(new Snapshot(4, List.of())));
+  }
+
+  private Snapshot snapshot(long revision, IdeViewState state) {
+    var view =
+        new View(
+            opened.viewId(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            1,
+            null,
+            "/workspace/lease.code-workspace",
+            state,
+            false,
+            false,
+            1L);
+    return new Snapshot(revision, List.of(view));
+  }
 
   @Test
   void waitsForDeletionEvenWhenClosingHasStarted() {
