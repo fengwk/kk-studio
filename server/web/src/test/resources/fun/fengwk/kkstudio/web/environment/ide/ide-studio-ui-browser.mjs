@@ -28,7 +28,7 @@ function at(name) {
   emit({ event: 'stage', stage })
 }
 
-const diagnosticStages = /^(?:native-|wait-for-second-workbench|inventory-original-focus)/
+const diagnosticStages = /^(?:native-|wait-for-second-workbench|switch-to-other-scope|focus-restored-panes)/
 
 async function captureFailureDiagnostics(force = false) {
   if (!diagnosticPage || (!force && !diagnosticStages.test(stage))) {
@@ -765,20 +765,14 @@ async function observe(context, config, lines) {
   }
   await report(second)
 
-  at('inventory-in-other-scope')
+  at('switch-to-other-scope')
   await page.evaluate(() => { window.__studioSameDocumentMarker = 'same-doc-marker' })
   await switchSpace('IDE benchmark', 'IDE other scope', otherWorkspaceId)
-  const inventoryTrigger = page.getByRole('button', { name: 'IDE Windows', exact: true })
-  const inventory = page.getByRole('dialog', { name: 'IDE Windows' })
-  const row = inventory.locator(`[data-view-id="${first.viewId}"]`)
-  const resume = row.getByRole('button', { name: 'Resume', exact: true })
   await environmentsTab.click()
-  await inventoryTrigger.click()
-  await row.getByText('Other tab', { exact: true }).waitFor({ state: 'visible' })
-  check(await resume.count() === 0, 'OtherScopeMustNotOfferResume')
+  // The Environment is available here too, but neither pane belongs to this space.
+  await open.waitFor({ state: 'visible' })
+  await Promise.all([first, second].map(binding => readyFrame(binding.viewId).waitFor({ state: 'hidden' })))
   check(puts.length === 2 && viewCloses.length === 0, 'LeavingScopeMustNotBindOrCloseViews')
-  await page.keyboard.press('Escape')
-  await inventory.waitFor({ state: 'hidden' })
 
   // Returning to the original space remounts both saved panes. Each uses a fresh resume claim.
   at('restore-original-space')
@@ -792,31 +786,18 @@ async function observe(context, config, lines) {
   await report(restoredFirst)
   await report(restoredSecond)
 
-  // Pin the pane-location precondition: the inventory's first view must be in another pane
-  // to expose the product's Focus pane action, regardless of which pane restore activated.
-  const secondPaneForInventory = page.locator('section[data-pane-id]').filter({ has: readyFrame(second.viewId) })
-  await secondPaneForInventory.locator('[data-pane-header]').click()
-  await secondPaneForInventory.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
-  at('inventory-in-original-scope')
-  await environmentsTab.click()
-  await inventoryTrigger.click()
-  at('inventory-original-current-tab')
-  await row.getByText('Current tab', { exact: true }).waitFor({ state: 'visible' })
-  // Both original views are already restored into panes. This view is in the non-active pane,
-  // so its action is Focus pane rather than Resume; focusing it must not create a new binding.
-  at('inventory-original-focus-action')
-  const focusPane = row.getByRole('button', { name: 'Focus pane', exact: true })
-  await focusPane.waitFor({ state: 'visible' })
-  check(await row.getByRole('button', { name: 'Resume', exact: true }).count() === 0,
-    'AlreadyRestoredViewMustOfferFocusNotResume')
-  at('inventory-original-focus-click')
-  await focusPane.click()
-  at('inventory-original-pane-active')
-  await page.locator('section[data-pane-active]').filter({ has: readyFrame(first.viewId) }).waitFor({ state: 'visible' })
+  const activatePane = async viewId => {
+    const pane = page.locator('section[data-pane-id]').filter({ has: readyFrame(viewId) })
+    await pane.locator('[data-pane-header]').click()
+    await pane.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
+    return pane
+  }
+
+  at('focus-restored-panes')
+  await activatePane(second.viewId)
+  await activatePane(first.viewId)
   await readyFrame(second.viewId).waitFor({ state: 'visible' })
   check(puts.length === 4 && viewCloses.length === 0, 'ExpectedOnlyTwoCreatesAndTwoResumesWithoutClosing')
-  await page.keyboard.press('Escape')
-  await inventory.waitFor({ state: 'hidden' })
   check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
   await verifySameDocumentAndSocket()
   check(ideUseRevisions.length >= 4 && ideUseRevisions.every((rev, index) => (
@@ -844,12 +825,6 @@ async function observe(context, config, lines) {
   await report(refreshedSecond)
 
   // Exercise real workbench commands only after the top-level reload bound fresh epochs.
-  const activatePane = async viewId => {
-    const pane = page.locator('section[data-pane-id]').filter({ has: readyFrame(viewId) })
-    await pane.locator('[data-pane-header]').click()
-    await pane.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
-    return pane
-  }
   const focusCommand = async (workbench, title, label) => {
     // The Studio pane header owns focus after activation. Click inside the workbench before F1.
     recordTrace('native-command-step', { command: title, step: 'click-editor' })

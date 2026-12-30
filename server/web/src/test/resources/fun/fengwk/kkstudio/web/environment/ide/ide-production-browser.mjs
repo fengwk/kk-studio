@@ -11,6 +11,8 @@
 // waits for the authoritative release before attempting to reload the expired view.
 // The top-level-refresh and native-ready scenarios accept the next {entryUrl, viewId, bindingEpoch, claimId}.
 // Default configuration waits for a continuation after Java writes the new Explorer file.
+// The shared-documents scenario takes a second complete browser config on line two,
+// then waits for Java to observe the clean and dirty Daemon states before proceeding.
 //
 // Protocol (stdout): newline delimited JSON only:
 //   {"event":"stage","stage":"<safe fixed name>"}
@@ -642,10 +644,70 @@ async function observeNativeReady(context, firstPage, config, lines, bundle) {
   await observe(firstPage, await nextEntry(), false)
 }
 
+async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
+  const peer = await lines.next()
+  if (peer.done) throw namedError('ProtocolError')
+  const second = parseConfig(peer.value)
+  if (second.environmentId !== first.environmentId || second.workspaceDirectory !== first.workspaceDirectory
+      || second.viewId === first.viewId || second.browserSessionId === first.browserSessionId
+      || second.browserPublicKey === first.browserPublicKey) throw namedError('ConfigurationError')
+
+  async function proceed() {
+    const message = await lines.next()
+    if (message.done || JSON.parse(message.value)?.continue !== true) throw namedError('ProtocolError')
+  }
+
+  const filename = 'shared-draft.txt'
+  const bundle = await buildProductionBridgeBundle()
+  async function open(page, config) {
+    await setupProductionBridge(page, config, bundle)
+    const frame = page.frameLocator('iframe[name="kk-ide-workbench"]')
+    const file = frame.locator('.explorer-folders-view').getByText(filename, { exact: true })
+    await file.dblclick({ timeout: WORKBENCH_TIMEOUT })
+    const text = frame.locator('.editor-group-container.active .editor-instance .view-lines:visible')
+    const tab = frame.locator('.tab', { hasText: filename })
+    await expect(text).toContainText('base', { timeout: EDITOR_TIMEOUT })
+    await expect(tab).toHaveCount(1, { timeout: EDITOR_TIMEOUT })
+    await expect(tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+    await watchIdeDataStream(page).awaitDuplex(EDITOR_TIMEOUT)
+    return { page, text, tab }
+  }
+
+  stage('shared-open-first')
+  const left = await open(firstPage, first)
+  stage('shared-open-second')
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await context.addCookies([second.accountCookie])
+  const right = await open(await context.newPage(), second)
+  emit({ event: 'shared-editors-ready' })
+  await proceed()
+
+  stage('shared-edit-propagation')
+  await left.page.bringToFront()
+  await focusEditor(workbenchFramePage(left.page), left.text)
+  await left.page.keyboard.press('Control+Home')
+  await left.page.keyboard.type('A')
+  for (const { text, tab } of [left, right]) {
+    await expect(text).toContainText('Abase', { timeout: EDITOR_TIMEOUT })
+    await expect(tab).toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+  }
+  emit({ event: 'shared-draft-dirty' })
+  await proceed()
+
+  stage('shared-peer-save')
+  await right.page.bringToFront()
+  await focusEditor(workbenchFramePage(right.page), right.text)
+  await right.page.keyboard.press('Control+s')
+  for (const { tab } of [left, right]) {
+    await expect(tab).not.toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
+  }
+  emit({ event: 'shared-document-saved' })
+}
+
 async function run(config, lines) {
   stage('browser-launch')
   const requireModule = createRequire(config.playwrightModule)
-  const { chromium } = requireModule(config.playwrightModule)
+  const { chromium, expect } = requireModule(config.playwrightModule)
 
   let browser = null
   let failure = null
@@ -672,6 +734,13 @@ async function run(config, lines) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     await context.addCookies([config.accountCookie])
     let page = await context.newPage()
+    if (config.scenario === 'shared-documents') {
+      await acceptSharedDocuments(browser, page, config, lines, expect)
+      await browser.close()
+      browser = null
+      emit({ event: 'done' })
+      return
+    }
     if (config.scenario === 'native-ready') {
       const bundle = await buildProductionBridgeBundle()
       await observeNativeReady(context, page, config, lines, bundle)
