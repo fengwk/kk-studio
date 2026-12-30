@@ -9,14 +9,16 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 class ControlProtocolGrantChecksTest {
   private static final Long ENVIRONMENT = 9108L;
+  private static final String OPERATION_ID = "9007199254740993";
 
   @Test
   void grantUpdatesAndAcknowledgementsPassTheControlCodec() throws Exception {
-    String operationId = UUID.randomUUID().toString();
+    String uploadReference = UUID.randomUUID().toString();
     FileStreamGrant file =
         FileStreamGrant.newBuilder()
             .setUpload(
@@ -28,7 +30,7 @@ class ControlProtocolGrantChecksTest {
         Grant.newBuilder()
             .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])))
             .build();
-    Grant upload = grant("file", operationId, 0, file.toByteString());
+    Grant upload = grant("file", uploadReference, 0, file.toByteString());
     Long executionId = 501L;
     Long controlId = 502L;
     Grant read =
@@ -43,7 +45,7 @@ class ControlProtocolGrantChecksTest {
     Grant copy =
         grant(
             "file",
-            UUID.randomUUID().toString(),
+            OPERATION_ID,
             0,
             FileStreamGrant.newBuilder()
                 .setCopy(
@@ -66,7 +68,7 @@ class ControlProtocolGrantChecksTest {
     Grant exec =
         grant(
             "exec",
-            UUID.randomUUID().toString(),
+            Long.toString(Long.MAX_VALUE),
             0,
             ExecStreamGrant.newBuilder()
                 .setExecutionId(executionId)
@@ -107,8 +109,81 @@ class ControlProtocolGrantChecksTest {
                         .setGrantAck(GrantAck.newBuilder().setSequence(1))
                         .build()))
             .getMessageType());
+    Envelope revoke =
+        update(
+            GrantUpdate.newBuilder()
+                .setSequence(2)
+                .addRevoked(copy.getKey())
+                .addRevoked(exec.getKey())
+                .addRevoked(upload.getKey())
+                .addRevoked(ideData.getKey()));
+    assertEquals(
+        revoke, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(revoke)));
     assertTrue(ControlProtocolCodec.isManagement(MessageType.GRANT_UPDATE));
     assertTrue(ControlProtocolCodec.isManagement(MessageType.GRANT_ACK));
+  }
+
+  @Test
+  void rejectsReferencesFromTheWrongGrantScope() {
+    String uuid = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    ByteString copy =
+        FileStreamGrant.newBuilder()
+            .setCopy(
+                FileCopyGrant.newBuilder()
+                    .setExecutionId(501L)
+                    .setControlId(502L)
+                    .setWritePath("/to"))
+            .build()
+            .toByteString();
+    ByteString exec =
+        ExecStreamGrant.newBuilder()
+            .setExecutionId(501L)
+            .setControlId(502L)
+            .setWorkdir("/work")
+            .build()
+            .toByteString();
+    ByteString upload =
+        FileStreamGrant.newBuilder()
+            .setUpload(
+                FileUploadGrant.newBuilder()
+                    .setCwd("/work")
+                    .setOperationKey("0123456789abcdef".repeat(4)))
+            .build()
+            .toByteString();
+    for (Grant grant :
+        List.of(
+            grant("file", uuid, 0, copy),
+            grant("exec", uuid, 0, exec),
+            grant("file", OPERATION_ID, 0, upload),
+            grant("ide-data", OPERATION_ID, 1, ByteString.EMPTY))) {
+      Envelope envelope = update(GrantUpdate.newBuilder().setSequence(1).addGrants(grant));
+      var error =
+          assertThrows(
+              ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(envelope));
+      assertTrue(error.getMessage().contains("key.reference"));
+    }
+  }
+
+  @Test
+  void rejectsNoncanonicalOperationReferencesOnGrantAndRevoke() {
+    ByteString exec =
+        ExecStreamGrant.newBuilder()
+            .setExecutionId(501L)
+            .setControlId(502L)
+            .setWorkdir("/work")
+            .build()
+            .toByteString();
+    for (String invalid : List.of("0", "01", "-1", "+1", "1 ", "9223372036854775808")) {
+      Grant grant = grant("exec", invalid, 0, exec);
+      Envelope upsert = update(GrantUpdate.newBuilder().setSequence(1).addGrants(grant));
+      assertThrows(ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(upsert));
+      for (String type : List.of("exec", "file")) {
+        GrantKey key = grant.getKey().toBuilder().setStreamType(type).build();
+        Envelope revoke = update(GrantUpdate.newBuilder().setSequence(1).addRevoked(key));
+        assertThrows(
+            ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(revoke));
+      }
+    }
   }
 
   @Test
@@ -225,7 +300,7 @@ class ControlProtocolGrantChecksTest {
     Grant copy =
         grant(
             "file",
-            UUID.randomUUID().toString(),
+            OPERATION_ID,
             0,
             FileStreamGrant.newBuilder()
                 .setCopy(

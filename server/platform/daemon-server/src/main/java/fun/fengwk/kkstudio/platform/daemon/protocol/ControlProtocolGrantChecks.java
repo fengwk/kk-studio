@@ -8,6 +8,9 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 
 import com.google.protobuf.InvalidProtocolBufferException;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -79,6 +82,11 @@ final class ControlProtocolGrantChecks {
               path + ".bindingEpoch must be zero and params required for file grants");
         }
         FileStreamGrant file = parseFileGrant(grant, path);
+        if (file.hasCopy()) {
+          requireOperationReference(key.getReference(), path + ".key.reference");
+        } else {
+          requireUuid(true, key.getReference(), path + ".key.reference");
+        }
         validateFileGrant(file, path + ".file");
       }
       case "exec" -> {
@@ -92,7 +100,6 @@ final class ControlProtocolGrantChecks {
         requireText(true, exec.getWorkdir(), path + ".exec.workdir", 4096, true);
       }
       case "ide-data" -> {
-        requireUuid(true, key.getReference(), path + ".key.reference");
         if (grant.getBindingEpoch() <= 0 || !grant.getParams().isEmpty()) {
           throw new ControlProtocolException(path + " has invalid ide-data grant fields");
         }
@@ -113,8 +120,24 @@ final class ControlProtocolGrantChecks {
               path + " connection grant key must not carry a reference");
         }
       }
-      case "file", "exec", "ide-data" -> requireUuid(true, key.getReference(), path + ".reference");
+      case "exec" -> requireOperationReference(key.getReference(), path + ".reference");
+      case "file" -> {
+        // Revocations carry only the key, not the file grant's kind.
+        if (Uuids.parseCanonicalOrNull(key.getReference()) == null) {
+          requireOperationReference(key.getReference(), path + ".reference");
+        }
+      }
+      case "ide-data" -> requireUuid(true, key.getReference(), path + ".reference");
       default -> throw new ControlProtocolException(path + ".streamType is not allowed");
+    }
+  }
+
+  private static void requireOperationReference(String reference, String path) {
+    try {
+      DecimalLongs.parsePositive(reference, path);
+    } catch (IllegalArgumentException invalid) {
+      throw new ControlProtocolException(
+          path + " must be a canonical positive decimal operation ID");
     }
   }
 

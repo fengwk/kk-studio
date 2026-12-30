@@ -657,7 +657,7 @@ class DaemonGrantRegistryTest {
                   GrantKey.newBuilder()
                       .setSubjectKey(ByteString.copyFrom(subjectKey))
                       .setStreamType("file")
-                      .setReference(UUID.randomUUID().toString()))
+                      .setReference(Long.toString(9_007_199_254_740_993L + i)))
               .setParams(params)
               .build();
       var result = registry.upsert(environmentId, instanceId, owner, grant);
