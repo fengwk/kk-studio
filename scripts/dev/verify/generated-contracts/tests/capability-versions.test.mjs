@@ -127,10 +127,10 @@ test('test intent: capability digests contain owned protocol and schema sources 
       `${PROTOCOL_DIR}/host.proto`, `${PROTOCOL_DIR}/host_configuration.proto`, `${PROTOCOL_DIR}/local_agent.proto`,
     ])
     assert.deepEqual(Object.keys(manifest.lsp.files), [`${PROTOCOL_DIR}/host.proto`])
-    for (const capability of ['local-agent', 'mcp']) {
+    for (const capability of ['local-agent', 'mcp', 'process.exec']) {
       assert.ok(Object.hasOwn(manifest[capability].files, `${PROTOCOL_DIR}/host_configuration.proto`))
     }
-    for (const capability of Object.keys(manifest).filter((name) => !['local-agent', 'mcp'].includes(name))) {
+    for (const capability of Object.keys(manifest).filter((name) => !['local-agent', 'mcp', 'process.exec'].includes(name))) {
       assert.ok(!Object.hasOwn(manifest[capability].files, `${PROTOCOL_DIR}/host_configuration.proto`))
     }
   })
