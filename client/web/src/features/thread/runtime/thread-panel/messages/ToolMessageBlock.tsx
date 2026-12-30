@@ -29,6 +29,7 @@ import {
 import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/messages/tool-message-view'
 import { useApprovalReviewVisibleElsewhere } from '@/features/thread/runtime/interactions/approval-review-context'
 import { parseJobStarted } from '../../thread-timeline/job-facts'
+import { jobIdentityKey } from '@/shared/api/job-identity'
 import { LocalSubagentButton } from '@/features/thread/runtime/local-subagents/LocalSubagentButton'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
 import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
@@ -61,7 +62,7 @@ export function ToolMessageBlock(props: { message: ToolDialogueMessage; result?:
   const views = useContext(JobViewsContext)
   const identity = jobCallKey(props.message)
   const job = views.byToolCall.get(identity)
-  return job ? <JobCard job={job} call={props.message} identity={identity} /> : <ToolMessageBlockBody {...props} />
+  return job ? <JobCard key={jobIdentityKey(job)} job={job} call={props.message} identity={identity} /> : <ToolMessageBlockBody {...props} />
 }
 
 function ToolMessageBlockBody({

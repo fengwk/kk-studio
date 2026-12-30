@@ -1,5 +1,6 @@
 import { useContext } from 'react'
 import { useI18n } from '@/shared/i18n'
+import { jobIdentityKey } from '@/shared/api/job-identity'
 import { JobViewsContext } from './JobViewsContext'
 import { JobCard } from './JobCard'
 
@@ -7,12 +8,12 @@ import { JobCard } from './JobCard'
 export function LiveJobs() {
   const { t } = useI18n()
   const runtime = useContext(JobViewsContext)
-  const anchored = new Set([...runtime.byToolCall.values()].map(job => job.jobId))
-  const missing = runtime.jobs.filter(job => !anchored.has(job.jobId))
+  const anchored = new Set([...runtime.byToolCall.values()].map(jobIdentityKey))
+  const missing = runtime.jobs.filter(job => !anchored.has(jobIdentityKey(job)))
   if (missing.length === 0) return null
   return <details className="thread-live-jobs">
     <summary>{t('ai.runtime.job.liveTasks', { count: missing.length })}</summary>
-    {missing.map(job => <JobCard key={job.jobId} identity={`live:${job.jobId}`}
+    {missing.map(job => <JobCard key={jobIdentityKey(job)} identity={`live:${jobIdentityKey(job)}`}
       job={{ ...job, endedAt: null, report: null, error: null }} />)}
   </details>
 }

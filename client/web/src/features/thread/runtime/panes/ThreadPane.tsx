@@ -139,15 +139,17 @@ export function ThreadPane({
   const stopWorkingActive = !projection.unavailable && stopWorkingLabel != null
   const baseWorking = !projection.timeline.compactionInProgress && workPhase.kind !== 'none'
 
+  const controlId = projection.snapshotQuery.data?.activeControlId
+  const canCancelJob = isActor && !projection.unavailable
   const transcript: ThreadPanelTranscriptInput = {
     messages: projection.timeline.messages,
     jobRuntime: {
-      jobs: isActor ? projection.jobs : projection.jobs.map(job => ({ ...job, stoppable: false })),
+      jobs: canCancelJob ? projection.jobs : projection.jobs.map(job => ({ ...job, stoppable: false })),
       threadId: projection.threadId,
-      controlId: projection.snapshotQuery.data?.activeControlId,
-      onCancelJob: isActor && projection.snapshotQuery.data?.activeControlId
-        ? async (jobId) => {
-          await cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeControlId!)
+      controlId,
+      onCancelJob: canCancelJob && controlId
+        ? async (job) => {
+          await cancelJob(projection.threadId, job, controlId)
           await projection.snapshotQuery.refetch()
         }
         : undefined,

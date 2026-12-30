@@ -16,12 +16,13 @@ function receiptFacts(options: {
   agent: string
   state: 'completed' | 'error' | 'cancelled'
   threadId: string
+  jobId: string
   task: string
   result?: string
   error?: string
   partial?: string
 }): JobReceipt {
-  return { jobId: options.threadId, kind: 'SUBAGENT', status: options.state === 'error' ? 'FAILED' : options.state === 'cancelled' ? 'CANCELLED' : 'COMPLETED', title: options.task, toolCallId: null, agent: options.agent, childThreadId: options.threadId, report: options.result ?? options.partial ?? null, error: options.error ?? null }
+  return { source: 'KK', jobId: options.jobId, kind: 'SUBAGENT', status: options.state === 'error' ? 'FAILED' : options.state === 'cancelled' ? 'CANCELLED' : 'COMPLETED', title: options.task, toolCallId: null, agent: options.agent, childThreadId: options.threadId, report: options.result ?? options.partial ?? null, error: options.error ?? null }
 }
 
 function notificationEntry(
@@ -50,6 +51,7 @@ function notificationEntry(
 function receiptEntry(
   threadId: string,
   entryId: string,
+  jobId: string,
   options: {
     agent: string
     state: 'completed' | 'error' | 'cancelled'
@@ -59,46 +61,46 @@ function receiptEntry(
     partial?: string
   },
 ): HarnessSessionEntryDTO {
-  return notificationEntry(entryId, 'JOB_RESULT', { job: receiptFacts({ ...options, threadId }) }, threadId)
+  return notificationEntry(entryId, 'JOB_RESULT', { job: receiptFacts({ ...options, threadId, jobId }) }, threadId)
 }
 
 const LONG_TASK = `${'Refactor the receipt rendering path and verify every delegated run. '.repeat(4)}FINAL_TASK_TAIL_MARKER`
 
 const ENTRIES: HarnessSessionEntryDTO[] = [
-  receiptEntry('child-thread-1', 'entry-completed', {
+  receiptEntry('child-thread-1', 'entry-completed', '101', {
     agent: 'coder',
     state: 'completed',
     task: LONG_TASK,
     result: '## Report\n\n- delivered the change\n- updated the tests',
   }),
-  receiptEntry('child-thread-2', 'entry-error', {
+  receiptEntry('child-thread-2', 'entry-error', '102', {
     agent: 'explorer',
     state: 'error',
     task: 'Explore the runtime and report back.',
     error: 'provider **failed** while streaming',
     partial: 'partial findings: three call sites',
   }),
-  receiptEntry('child-thread-3', 'entry-cancelled', {
+  receiptEntry('child-thread-3', 'entry-cancelled', '103', {
     agent: 'coder',
     state: 'cancelled',
     task: 'Cancelled run task preview text.',
     error: 'Cancelled by user',
   }),
-  receiptEntry('child-thread-4', 'entry-long-agent', {
+  receiptEntry('child-thread-4', 'entry-long-agent', '104', {
     agent: 'explorer-with-an-extremely-long-subagent-identity-name-that-must-wrap-inside-the-card',
     state: 'completed',
     task: LONG_TASK,
     result: 'done',
   }),
   // 同一 subagent 的第二次报告：来源与 entry-completed 相同，仍是独立的一条回执。
-  receiptEntry('child-thread-1', 'entry-same-source', {
+  receiptEntry('child-thread-1', 'entry-same-source', '105', {
     agent: 'coder',
     state: 'completed',
     task: 'second run of the same subagent',
     result: 'second report',
   }),
   // 长失败原因：固定错误块收起 3 行 + 提示，展开完整显示。
-  receiptEntry('child-thread-5', 'entry-long-error', {
+  receiptEntry('child-thread-5', 'entry-long-error', '106', {
     agent: 'explorer',
     state: 'error',
     task: 'Diagnose the long failure report and summarize the root cause.',

@@ -1205,7 +1205,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       details: {
-        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+        kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
         threadId: '2',
       },
@@ -1291,7 +1291,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       details: {
-        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+        kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
         threadId: '3',
       },
@@ -1334,7 +1334,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const result = message({
       phase: 'result', toolName: 'task', rendererKey: 'task',
       details: {
-        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+        kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
         threadId: '33',
       },
       contents: [],
@@ -1367,7 +1367,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
         })} renderer={TaskToolRenderer} result={message({
           phase: 'result', toolName: 'task', rendererKey: 'task',
           details: {
-            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
             threadId: '2',
           },
           contents: [text('subagent report')],
@@ -1398,7 +1398,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
           result={message({
             phase: 'result', toolName: 'task', rendererKey: 'task',
             details: {
-              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+              kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
               threadId: '2',
             },
             contents: [text('subagent report')],

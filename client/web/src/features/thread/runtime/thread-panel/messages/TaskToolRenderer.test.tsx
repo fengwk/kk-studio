@@ -151,7 +151,7 @@ describe('TaskToolRenderer result phase', () => {
             phase: 'result',
             status: 'done',
             details: {
-              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+              kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
               threadId: '4',
             },
@@ -198,7 +198,7 @@ describe('TaskToolRenderer result phase', () => {
             phase: 'result',
             status: 'done',
             details: {
-              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+              kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
               threadId: '514',
             },
@@ -298,7 +298,7 @@ describe('TaskToolRenderer result phase', () => {
           status: 'error',
           errorMessage: 'concurrency limit reached',
           details: {
-            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
             threadId: '2457',
           },

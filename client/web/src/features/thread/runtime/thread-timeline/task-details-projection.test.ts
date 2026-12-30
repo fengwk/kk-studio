@@ -86,7 +86,7 @@ describe('task canonical details projection', () => {
             rendererKey: 'task',
             error: false,
             detailsJson: JSON.stringify({
-              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+              kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
               threadId: threadId,
             }),
@@ -105,7 +105,7 @@ describe('task canonical details projection', () => {
     )
     expect(resultMessage).toBeDefined()
     expect(resultMessage?.details).toEqual({
-      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+      kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
       threadId: threadId,
     })
@@ -115,7 +115,7 @@ describe('task canonical details projection', () => {
 
     const receipt = parseJobStarted(resultMessage?.details)
     expect(receipt).toEqual({
-      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+      kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
       threadId,
     })
   })
@@ -162,7 +162,7 @@ describe('task canonical details projection', () => {
       status: 'SUCCEEDED',
       result: {
         details: {
-          kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+          kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
           threadId: threadId,
         },
@@ -193,12 +193,12 @@ describe('task canonical details projection', () => {
     )
     expect(transientResult).toBeDefined()
     expect(transientResult?.details).toEqual({
-      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+      kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
       threadId: threadId,
     })
     expect(parseJobStarted(transientResult?.details)).toEqual({
-      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+      kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
       threadId,
     })
   })

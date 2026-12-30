@@ -391,7 +391,7 @@ const toolCardHarness = {
           rendererKey: 'task',
           arguments: argumentsValue,
           details: {
-            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect',
 
             threadId: '5',
           },
