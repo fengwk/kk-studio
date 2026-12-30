@@ -62,8 +62,7 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
     defaultModelId: '32',
     variant: 'quality',
     tools: ['read', 'shell', 'grep'],
-    skillIds: ['skill-dev'],
-    useProjectSkills: false, allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: ['48'],
     runtime: null,
     model: null,
@@ -179,7 +178,7 @@ describe('AI resource cards', () => {
     )
 
     expect(screen.getByText(/MiniMax \(quality\)/)).toBeInTheDocument()
-    // 卡片对 tools 和 skills 做截断展示；超出部分（3 个中的 2 个）折叠为 +1。
+    // 卡片对 tools 和 CLI 权限 做截断展示；超出部分（3 个中的 2 个）折叠为 +1。
     expect(screen.getByText('+1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '编辑 assistant' }))
     await user.click(screen.getByRole('button', { name: '删除 assistant' }))
@@ -198,22 +197,21 @@ describe('AI resource cards', () => {
     expect(onDelete).toHaveBeenCalledOnce()
   })
 
-  it('projects skill names as tags on the agent card', () => {
+  it('projects CLI permission names as tags on the agent card', () => {
     render(
       <AgentResourceCard
         agent={agent({
-          tools: [], skillIds: ['id-a', 'id-b', 'id-c'], subagentIds: [],
+          tools: [], cliPermissions: ['READ', 'COLLABORATE', 'MANAGE_RESOURCE'], subagentIds: [],
         })}
-        skillNames={new Map([['id-a', 'skill-alpha'], ['id-b', 'skill-beta'], ['id-c', 'skill-gamma']])}
         models={[]}
         onEdit={() => undefined}
         onDelete={() => undefined}
         deletePending={false}
       />,
     )
-    expect(screen.getByText('skill-alpha')).toBeInTheDocument()
-    expect(screen.getByText('skill-beta')).toBeInTheDocument()
-    expect(screen.queryByText('skill-gamma')).not.toBeInTheDocument()
+    expect(screen.getByText('读取')).toBeInTheDocument()
+    expect(screen.getByText('协作')).toBeInTheDocument()
+    expect(screen.queryByText('管理资源')).not.toBeInTheDocument()
     expect(screen.getByText('+1')).toBeInTheDocument()
   })
 
@@ -221,7 +219,7 @@ describe('AI resource cards', () => {
     const { rerender } = render(
       <AgentResourceCard
         agent={agent({
-          tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['id1', 'id2', 'id3'],
+          tools: [], cliPermissions: ['READ'], subagentIds: ['id1', 'id2', 'id3'],
         })}
         agentNames={new Map([['id1', 'helper'], ['id2', 'writer'], ['id3', 'architect']])}
         models={[]}
@@ -242,7 +240,7 @@ describe('AI resource cards', () => {
     rerender(
       <AgentResourceCard
         agent={agent({
-          tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
+          tools: [], cliPermissions: ['READ'], subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}
@@ -260,7 +258,7 @@ describe('AI resource cards', () => {
       <AgentResourceCard
         agent={agent({
           description: null,
-          defaultModelId: 'missing-model', variant: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
+          defaultModelId: 'missing-model', variant: null, tools: [], cliPermissions: ['READ'], subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}

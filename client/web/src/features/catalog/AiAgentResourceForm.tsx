@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { CLI_PERMISSIONS } from './agent-permissions'
 import { AgentPermissionNote } from '@/features/catalog/AgentPermissionNote'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
@@ -8,8 +9,6 @@ import { joinDescribedBy, useFieldErrorId } from '@/shared/ui/controls/field-err
 import { Select } from '@/shared/ui/controls/Select'
 import type { SelectOption } from '@/shared/lib/select-option'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
-import { HelpHint } from '@/shared/ui/controls/HelpHint'
-import { AgentSkillInput } from '@/features/catalog/AgentSkillInput'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
 import {
@@ -24,7 +23,6 @@ import {
 import {
   runtimeSupportsLaunchArgs,
   runtimeSupportsNativeAgent,
-  runtimeSupportsSkills,
 } from '@/features/catalog/agent-runtime-catalog'
 import { useLocalRuntimeProbe } from '@/features/catalog/useLocalRuntimeProbe'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
@@ -34,7 +32,6 @@ import type {
   AgentDTO,
   EnvironmentDTO,
   ModelDTO,
-  SkillRepositoryDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
@@ -53,7 +50,6 @@ export function AgentForm({
   toolCatalog = [],
   agents = [],
   environments = [],
-  skillRepositories = [],
   capabilityDirectories,
   fieldErrors = {},
   onChange,
@@ -65,8 +61,7 @@ export function AgentForm({
   toolCatalog?: ToolCatalogEntryDTO[]
   agents?: AgentDTO[]
   environments?: EnvironmentDTO[]
-  skillRepositories?: SkillRepositoryDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments' | 'skills', CapabilityDirectory>>
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments', CapabilityDirectory>>
   fieldErrors?: Partial<Record<ResourceFieldKey, string>>
   onChange: (draft: AgentDraft) => void
 }) {
@@ -74,7 +69,6 @@ export function AgentForm({
   const nameId = useId()
   const descriptionId = useId()
   const driverId = useId()
-  const skillsId = useId()
   const modelId = useId()
   const variantId = useId()
   const environmentIdFieldId = useId()
@@ -88,7 +82,6 @@ export function AgentForm({
   const nameErrorId = useFieldErrorId(fieldErrors.name)
   const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
   const environmentErrorId = useFieldErrorId(fieldErrors.environmentId)
-  const skillsErrorId = useFieldErrorId(fieldErrors.skillIds)
   const runtimeErrorId = useFieldErrorId(fieldErrors.runtime)
   const variants = variantOptionsFromModel(models.find((model) => model.id === draft.defaultModelId))
   const variantOptions = variants.map((value) => ({ value, label: value }))
@@ -184,7 +177,8 @@ export function AgentForm({
     applyEnvironment(next)
   }
 
-  function applyRuntime(next: string, clearSkills: boolean) {
+  function changeRuntime(next: string) {
+    if (next === draft.runtime) return
     onChange({
       ...draft,
       runtime: next,
@@ -192,25 +186,7 @@ export function AgentForm({
       effort: '',
       nativeAgent: '',
       launchArgs: [],
-      skillIds: clearSkills ? [] : draft.skillIds,
-      useProjectSkills: !clearSkills && draft.useProjectSkills,
     })
-  }
-
-  function changeRuntime(next: string) {
-    if (next === draft.runtime) {
-      return
-    }
-    if (!runtimeSupportsSkills(next) && (draft.skillIds.length > 0 || draft.useProjectSkills)) {
-      requestConfirmation({
-        title: t('ai.catalog.form.skillsClearTitle'),
-        description: t('ai.catalog.form.skillsClearDescription', { runtime: next }),
-        confirmLabel: t('ai.catalog.form.skillsClearConfirm'),
-        onConfirm: () => applyRuntime(next, true),
-      })
-      return
-    }
-    applyRuntime(next, false)
   }
 
   const environmentOptions: SelectOption[] = environments
@@ -261,34 +237,22 @@ export function AgentForm({
     || !runtimeProbeReady
     || installedRuntimeChoices.length === 0
 
-  const skillsUnsupported = !isBuiltin && !runtimeSupportsSkills(draft.runtime)
-  const skillsField = (
-    <div className={`form-group${fieldErrors.skillIds ? ' is-error' : ''}`}>
-      <FieldLabel htmlFor={skillsId}>{t('ai.catalog.form.agentSkills')}</FieldLabel>
-      {skillsUnsupported ? <p className="inline-hint" role="status">{t('ai.catalog.form.skillsUnsupported')}</p> : null}
-      <AgentSkillInput
-        id={skillsId}
-        value={draft.skillIds}
-        onChange={(skillIds) => onChange({ ...draft, skillIds })}
-        repositories={skillRepositories}
-        directory={capabilityDirectories?.skills}
-        disabled={skillsUnsupported}
-        invalid={Boolean(fieldErrors.skillIds)}
-        describedBy={skillsErrorId}
-      />
-      {fieldErrors.skillIds ? <FieldError id={skillsErrorId}>{fieldErrors.skillIds}</FieldError> : null}
-      <div className="agent-checkbox-row">
-        <Checkbox
-          checked={draft.useProjectSkills}
-          disabled={skillsUnsupported}
-          label={t('ai.catalog.form.useProjectSkills')}
-          onChange={(useProjectSkills) => onChange({ ...draft, useProjectSkills })}
-        />
-        <HelpHint label={t('shared.helpAbout', { topic: t('ai.catalog.form.useProjectSkills') })}>
-          {t('ai.catalog.form.useProjectSkillsHint')}
-        </HelpHint>
+  const permissionErrorId = useFieldErrorId(fieldErrors.cliPermissions)
+  const cliPermissionsField = (
+    <fieldset className="form-group agent-cli-permissions" aria-invalid={Boolean(fieldErrors.cliPermissions)} aria-describedby={permissionErrorId}>
+      <legend>{t('ai.catalog.form.cliPermissions')}</legend>
+      <div className="agent-permission-grid">
+        {CLI_PERMISSIONS.map((permission) => (
+          <Checkbox
+            key={permission}
+            checked={draft.cliPermissions.includes(permission)}
+            label={t(`ai.catalog.permission.${permission}`)}
+            onChange={() => onChange({ ...draft, cliPermissions: toggleValue(draft.cliPermissions, permission) })}
+          />
+        ))}
       </div>
-    </div>
+      {fieldErrors.cliPermissions && <FieldError id={permissionErrorId}>{fieldErrors.cliPermissions}</FieldError>}
+    </fieldset>
   )
 
   return (
@@ -333,18 +297,7 @@ export function AgentForm({
             rows={2}
           />
         </div>
-        <div className="form-group">
-          <div className="agent-checkbox-row">
-            <Checkbox
-              checked={draft.allowDelegation}
-              label={t('ai.catalog.form.allowDelegation')}
-              onChange={(allowDelegation) => onChange({ ...draft, allowDelegation })}
-            />
-            <HelpHint label={t('shared.helpAbout', { topic: t('ai.catalog.form.allowDelegation') })}>
-              {t('ai.catalog.form.allowDelegationHint')}
-            </HelpHint>
-          </div>
-        </div>
+        {cliPermissionsField}
       </CatalogEditorSection>
 
       {isBuiltin ? (
@@ -401,7 +354,6 @@ export function AgentForm({
               error={fieldErrors.tools}
               onToggle={(value) => onChange({ ...draft, tools: toggleValue(draft.tools, value) })}
             />
-            {skillsField}
             <CapabilitySelectionPanel
               label={t('ai.catalog.form.agentSubagents')}
               searchLabel={t('ai.catalog.form.searchSubagents')}
@@ -498,7 +450,6 @@ export function AgentForm({
               />
             </div>
           ) : null}
-          {skillsField}
         </CatalogEditorSection>
       )}
       <ConfirmActionModal modal={confirmation} pending={false} onClose={() => setConfirmation(null)} />

@@ -12,7 +12,6 @@ import type { AgentDTO, EnvironmentDTO, ModelDTO, ProviderDTO } from '@/shared/a
 export function AgentsPanel({
   agents,
   agentNames,
-  skillNames,
   models = [],
   environments = [],
   deletePending,
@@ -22,7 +21,6 @@ export function AgentsPanel({
 }: {
   agents: AgentDTO[]
   agentNames?: ReadonlyMap<string, string>
-  skillNames?: ReadonlyMap<string, string> | null
   models?: ModelDTO[] | null
   environments?: EnvironmentDTO[]
   deletePending: boolean
@@ -40,7 +38,7 @@ export function AgentsPanel({
         {group.ready !== null && <span role="img" aria-label={t(group.ready ? 'ai.catalog.group.online' : 'ai.catalog.form.environmentOffline')} className={`agent-group-status${group.ready ? ' is-online' : ''}`}>●</span>}
       </header>
       {group.id === 'unavailable' && <p>{t('ai.catalog.group.rebind')}</p>}
-      <ResourceGrid>{group.agents.map(agent => <AgentResourceCard key={agent.id} agent={agent} agentNames={agentNames} skillNames={skillNames} models={models} environments={environments} onEdit={() => onEdit(agent)} onDelete={() => onDelete(agent)} deletePending={deletePending} />)}</ResourceGrid>
+      <ResourceGrid>{group.agents.map(agent => <AgentResourceCard key={agent.id} agent={agent} agentNames={agentNames} models={models} environments={environments} onEdit={() => onEdit(agent)} onDelete={() => onDelete(agent)} deletePending={deletePending} />)}</ResourceGrid>
     </section>)}
   </div>
 }

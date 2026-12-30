@@ -5,7 +5,6 @@ import type { AgentDTO, ModelDTO } from '@/shared/api/generated/contracts'
 
 const modelId = '1'
 const agentId = '2'
-const skillId = '3'
 
 function model(): ModelDTO {
   return {
@@ -39,8 +38,6 @@ function draft(overrides: Partial<AgentDraft> = {}): AgentDraft {
     systemPrompt: ' prompt ',
     variant: 'quality',
     tools: [' read ', 'shell'],
-    skillIds: [skillId],
-    useProjectSkills: true,
     subagentIds: [agentId],
     runtime: 'node',
     model: 'runtime-model',
@@ -60,9 +57,7 @@ const baseAgent = (): AgentDTO => ({
   defaultModelId: modelId,
   variant: 'quality',
   tools: [' read ', ''],
-  skillIds: [skillId],
-  useProjectSkills: true,
-  allowDelegation: true,
+  cliPermissions: ['SHARE'],
   subagentIds: [agentId],
   runtime: null,
   model: null,
@@ -78,26 +73,24 @@ const baseAgent = (): AgentDTO => ({
 describe('ai-agent-draft-codec', () => {
   it('seeds the default Model by UUID and handles an empty catalog', () => {
     expect(emptyAgentDraft(model())).toMatchObject({ driver: 'builtin', defaultModelId: modelId })
-    expect(emptyAgentDraft()).toMatchObject({ driver: 'builtin', defaultModelId: '', subagentIds: [], allowDelegation: false })
+    expect(emptyAgentDraft()).toMatchObject({ driver: 'builtin', defaultModelId: '', subagentIds: [], cliPermissions: ['READ'] })
   })
 
-  it('round-trips cross-session delegation for both drivers in create and update bodies', () => {
-    const environmentId = '9'
-    const localBase = { driver: 'local', environmentId, runtime: 'claude', allowDelegation: true }
-    expect(toAgentDraft({ ...baseAgent(), driver: 'local', allowDelegation: true }).allowDelegation).toBe(true)
-    expect(toEditableAgent(draft({ allowDelegation: true })).allowDelegation).toBe(true)
-    expect(toEditableAgentUpdate(draft({ allowDelegation: true })).allowDelegation).toBe(true)
-    expect(toEditableAgent(draft(localBase)).allowDelegation).toBe(true)
-    expect(toEditableAgentUpdate(draft(localBase)).allowDelegation).toBe(true)
-    expect(toEditableAgent(draft({ ...localBase, allowDelegation: false })).allowDelegation).toBe(false)
-    expect(toEditableAgentUpdate(draft({ ...localBase, allowDelegation: false })).allowDelegation).toBe(false)
+  it('round-trips empty and write-only permissions for both drivers', () => {
+    for (const cliPermissions of [[], ['DELETE', 'ORGANIZE']]) {
+      for (const config of [{}, { driver: 'local', environmentId: '256', runtime: 'claude' }]) {
+        const input = draft({ ...config, cliPermissions })
+        expect(toEditableAgent(input).cliPermissions).toEqual(cliPermissions)
+        expect(toEditableAgentUpdate(input).cliPermissions).toEqual(cliPermissions)
+      }
+    }
   })
 
   it('projects flat Agent DTOs into editable drafts', () => {
     expect(toAgentDraft(baseAgent())).toEqual({
       name: 'assistant', description: '', driver: 'builtin', systemPrompt: '',
-      defaultModelId: modelId, variant: 'quality', tools: ['read'], skillIds: [skillId], useProjectSkills: true,
-      allowDelegation: true, subagentIds: [agentId], environmentId: '', runtime: '', model: '', effort: '',
+      defaultModelId: modelId, variant: 'quality', tools: ['read'],
+      cliPermissions: ['SHARE'], subagentIds: [agentId], environmentId: '', runtime: '', model: '', effort: '',
       nativeAgent: '', launchArgs: [],
     })
   })
@@ -105,14 +98,14 @@ describe('ai-agent-draft-codec', () => {
   it('creates flat UUID-based create and update bodies', () => {
     expect(toEditableAgent(draft())).toEqual({
       name: 'assistant', description: 'description', driver: 'builtin', systemPrompt: 'prompt',
-      defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'], skillIds: [skillId], useProjectSkills: true,
-      allowDelegation: false, subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
+      defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'],
+      cliPermissions: ['READ'], subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
       nativeAgent: null, launchArgs: [],
     })
     expect(toEditableAgentUpdate(draft())).toEqual({
       description: 'description', driver: 'builtin', systemPrompt: 'prompt',
-      defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'], skillIds: [skillId], useProjectSkills: true,
-      allowDelegation: false, subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
+      defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'],
+      cliPermissions: ['READ'], subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
       nativeAgent: null, launchArgs: [],
     })
   })
@@ -120,12 +113,12 @@ describe('ai-agent-draft-codec', () => {
   it('strips built-in fields from local Agent payloads and preserves launch argument literals', () => {
     const environmentId = '9'
     const local = draft({
-      driver: 'local', defaultModelId: '', variant: '', systemPrompt: '', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      driver: 'local', defaultModelId: '', variant: '', systemPrompt: '', tools: [], subagentIds: [],
       environmentId, runtime: 'claude', launchArgs: [' --keep-space ', ''],
     })
     expect(toEditableAgent(local)).toEqual({
       name: 'assistant', description: 'description', driver: 'local', systemPrompt: null,
-      defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
+      defaultModelId: null, variant: null, tools: [], cliPermissions: ['READ'], subagentIds: [],
       environmentId, runtime: 'claude', model: 'runtime-model', effort: 'high', nativeAgent: 'native',
       launchArgs: [' --keep-space ', ''],
     })
@@ -137,7 +130,7 @@ describe('ai-agent-draft-codec', () => {
 
   it('normalizes blank optional fields and rejects invalid or duplicate references', () => {
     const environmentId = '9'
-    expect(toEditableAgent(draft({ driver: 'local', defaultModelId: '', description: '', systemPrompt: '', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId, runtime: 'claude' }))).toMatchObject({
+    expect(toEditableAgent(draft({ driver: 'local', defaultModelId: '', description: '', systemPrompt: '', tools: [], subagentIds: [], environmentId, runtime: 'claude' }))).toMatchObject({
       description: null, defaultModelId: null,
     })
     expect(() => toEditableAgent(draft({ name: ' ' }))).toThrow(/请填写名称/)
@@ -149,29 +142,8 @@ describe('ai-agent-draft-codec', () => {
     expect(() => toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'pi', nativeAgent: '' }))).toThrow(/启动参数/)
     expect(() => toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'dsh', nativeAgent: '', launchArgs: ['--x'] }))).toThrow(/启动参数/)
     expect(() => toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'bottega', nativeAgent: '', launchArgs: ['--x'] }))).toThrow(/启动参数/)
-    expect(() => toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'codebuddy', nativeAgent: '', useProjectSkills: false }))).toThrow(/KK Skills/)
-    expect(() => toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'devin', nativeAgent: '', useProjectSkills: false }))).toThrow(/KK Skills/)
-    expect(toEditableAgent(draft({ driver: 'local', environmentId, runtime: 'codebuddy', nativeAgent: '', skillIds: [], useProjectSkills: false })).skillIds).toEqual([])
     expect(() => toEditableAgent(draft({ defaultModelId: 'not-a-uuid' }))).toThrow(/规范十进制/)
     expect(() => toEditableAgent(draft({ tools: ['read', 'read'] }))).toThrow(/名称不能重复/)
     expect(() => toEditableAgent(draft({ subagentIds: [agentId, agentId] }))).toThrow(/名称不能重复/)
-  })
-
-  it('keeps the selected skill order and project skills on both drivers', () => {
-    const environmentId = '256'
-    const skillIds = [agentId, skillId, modelId]
-    expect(toEditableAgent(draft({ skillIds }))).toMatchObject({ skillIds, useProjectSkills: true })
-    expect(toEditableAgent(draft({
-      driver: 'local', environmentId, runtime: 'claude', skillIds, useProjectSkills: false,
-    }))).toMatchObject({ skillIds, useProjectSkills: false })
-    expect(emptyAgentDraft().useProjectSkills).toBe(false)
-  })
-
-  it('rejects project skills alone on a runtime without skill support and oversized selections', () => {
-    const environmentId = '256'
-    expect(() => toEditableAgent(draft({
-      driver: 'local', environmentId, runtime: 'devin', nativeAgent: '', launchArgs: [], skillIds: [], useProjectSkills: true,
-    }))).toThrow(/KK Skills/)
-    expect(() => toEditableAgent(draft({ skillIds: Array.from({ length: 129 }, (_, index) => `s${index}`) }))).toThrow(/最多 128/)
   })
 })

@@ -6,11 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentForm } from '@/features/catalog/AiAgentResourceForm'
 import { emptyAgentDraft, toAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
 import { listLocalRuntimes, type LocalRuntime } from '@/features/environment/local-resources'
-import type { CapabilityDirectory } from '@/features/catalog/CapabilitySelectionPanels'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { EnvironmentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
-import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
 import { testDaemonConfig, testEnvironment } from '@/test-support/environment-test-fixtures'
 
 vi.mock('@/features/environment/local-resources', async (importOriginal) => ({
@@ -62,7 +60,7 @@ function model(): ModelDTO {
 
 const agent = {
   id: agentId, name: 'helper', description: null, driver: 'builtin', systemPrompt: null,
-  defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null,
+  defaultModelId: null, variant: null, tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null,
   model: null, effort: null, nativeAgent: null, launchArgs: [],
   sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
 }
@@ -71,11 +69,10 @@ const tool: ToolCatalogEntryDTO = {
   name: 'read', description: 'Read files',
 }
 
-function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create', skillDirectory, onDraft }: { initial?: AgentDraft; skillDirectory?: CapabilityDirectory; onDraft?: (draft: AgentDraft) => void; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
+function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create', onDraft }: { initial?: AgentDraft; onDraft?: (draft: AgentDraft) => void; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
   const [draft, setDraft] = useState(initial)
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   return <QueryClientProvider client={queryClient}><AgentForm draft={draft} mode={mode} parentId={mode === 'edit' ? agentId : undefined} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]}
-    skillRepositories={[testSkillRepository()]} capabilityDirectories={{ skills: skillDirectory }}
     onChange={next => { setDraft(next); onDraft?.(next) }} /></QueryClientProvider>
 }
 
@@ -128,50 +125,47 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByLabelText('启动参数')).toHaveValue('')
   })
 
-  it('toggles cross-session delegation off by default for both drivers and keeps it across driver switches and edit readback', async () => {
+  it('keeps independent CLI permissions across drivers and locales', async () => {
     const user = userEvent.setup()
     const onDraft = vi.fn<(draft: AgentDraft) => void>()
     render(<Harness onDraft={onDraft} />)
-    const checkbox = () => screen.getByRole('checkbox', { name: '允许跨会话委派' })
-    expect(checkbox()).not.toBeChecked()
-
-    await user.click(screen.getByRole('button', { name: '帮助：允许跨会话委派' }))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('仅当所有者本人启动此 Agent 时，它才能向同一空间的其他会话写入内容。此设置不影响内部子 Agent。')
-    await user.keyboard('{Escape}')
-
-    await user.click(checkbox())
-    expect(checkbox()).toBeChecked()
-    expect(onDraft.mock.lastCall![0].allowDelegation).toBe(true)
-
+    const group = screen.getByRole('group', { name: 'CLI 权限' })
+    const boxes = group.querySelectorAll('input:checked')
+    expect(boxes).toHaveLength(1)
+    await user.click(screen.getByRole('checkbox', { name: '读取' }))
+    expect(onDraft.mock.lastCall![0].cliPermissions).toEqual([])
+    await user.click(screen.getByRole('checkbox', { name: '删除' }))
+    await user.click(screen.getByRole('checkbox', { name: '协作' }))
+    expect(onDraft.mock.lastCall![0].cliPermissions).toEqual(['DELETE', 'COLLABORATE'])
     await user.click(screen.getByRole('button', { name: '驱动' }))
     await user.click(screen.getByRole('option', { name: '本地运行时' }))
-    expect(checkbox()).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '删除' })).toBeChecked()
 
     act(() => setLocale('en-US'))
     try {
-      expect(screen.getByRole('checkbox', { name: 'Allow cross-session delegation' })).toBeChecked()
-      await user.click(screen.getByRole('button', { name: /Allow cross-session delegation/ }))
-      expect(await screen.findByRole('tooltip')).toHaveTextContent('Only when the owner starts this Agent')
+      expect(screen.getByRole('checkbox', { name: 'Collaborate' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Read' })).not.toBeChecked()
     } finally {
       act(() => setLocale('zh-CN'))
     }
   })
 
-  it('reflects enabled cross-session delegation from an edited Agent DTO for local drivers', () => {
+  it('reads the edited Local Agent permissions without adding READ', () => {
     render(<Harness mode="edit" initial={toAgentDraft({
       ...agent,
       driver: 'local',
       environmentId: environment.id,
       runtime: 'claude',
-      allowDelegation: true,
+      cliPermissions: ['SHARE'],
     })} />)
-    expect(screen.getByRole('checkbox', { name: '允许跨会话委派' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '共享' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '读取' })).not.toBeChecked()
   })
 
   it('renders Environment before Runtime and preserves an offline binding without alternative runtime choices', async () => {
     render(<Harness
       environments={[environment, offlineEnvironment]}
-      initial={{ ...emptyAgentDraft(), name: 'offline-agent', driver: 'local', environmentId: offlineEnvironment.id, runtime: 'claude', model: 'offline-model', effort: 'high', skillIds: [SKILL_IDS.review] }}
+      initial={{ ...emptyAgentDraft(), name: 'offline-agent', driver: 'local', environmentId: offlineEnvironment.id, runtime: 'claude', model: 'offline-model', effort: 'high', cliPermissions: ['COLLABORATE'] }}
     />)
     const environmentButton = screen.getByRole('button', { name: '环境' })
     const runtimeButton = screen.getByRole('button', { name: '运行时' })
@@ -183,7 +177,7 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('textbox', { name: '推理强度' })).toHaveValue('high')
     expect(listLocalRuntimes).not.toHaveBeenCalled()
     expect(screen.queryByRole('option', { name: /codex/ })).not.toBeInTheDocument()
-    expect(screen.getByText('review')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '协作' })).toBeChecked()
   })
 
   it('shows only supported installed runtimes after probing and keeps an unavailable current selection visible', async () => {
@@ -192,7 +186,7 @@ describe('AgentForm flat catalog contract', () => {
     vi.mocked(listLocalRuntimes).mockReturnValue(new Promise((resolve) => { resolveProbe = resolve }))
     render(<Harness
       environments={[environment, secondEnvironment]}
-      initial={{ ...emptyAgentDraft(), name: 'online-agent', driver: 'local', environmentId: environment.id, runtime: 'opencode', skillIds: [SKILL_IDS.review] }}
+      initial={{ ...emptyAgentDraft(), name: 'online-agent', driver: 'local', environmentId: environment.id, runtime: 'opencode', cliPermissions: ['COLLABORATE'] }}
     />)
     const runtimeButton = screen.getByRole('button', { name: '运行时' })
     expect(runtimeButton).toBeDisabled()
@@ -253,49 +247,14 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.queryByRole('option', { name: /opencode|qoder/ })).not.toBeInTheDocument()
   })
 
-  it('selects library skills in order and stores their UUIDs without accepting free text', async () => {
-    const user = userEvent.setup()
-    const onDraft = vi.fn<(draft: AgentDraft) => void>()
-    render(<Harness onDraft={onDraft} />)
-    const latest = () => onDraft.mock.lastCall![0]
-    const input = screen.getByRole('combobox', { name: '技能' })
-
-    await user.type(input, 'unknown{Enter}')
-    expect(input).toHaveValue('unknown')
-    expect(onDraft).not.toHaveBeenCalled()
-    await user.clear(input)
-    await user.click(screen.getByRole('option', { name: /release/ }))
-    await user.type(input, 'review{Enter}')
-    expect(latest().skillIds).toEqual([SKILL_IDS.release, SKILL_IDS.review])
-
-    await user.click(screen.getByRole('button', { name: '上移 review' }))
-    expect(latest().skillIds).toEqual([SKILL_IDS.review, SKILL_IDS.release])
-
-    const projectSkills = screen.getByRole('checkbox', { name: '使用项目技能' })
-    expect(projectSkills).not.toBeChecked()
-    await user.click(projectSkills)
-    expect(latest().useProjectSkills).toBe(true)
-  })
-
-  it('keeps the selection while the skill library is unavailable and offers retry', async () => {
-    const user = userEvent.setup()
-    const retry = vi.fn()
-    render(<Harness skillDirectory={{ status: 'error', retry }}
-      initial={{ ...emptyAgentDraft(model()), skillIds: [SKILL_IDS.review] }} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('技能库加载失败')
-    expect(screen.queryByText(SKILL_IDS.review)).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '重试' }))
-    expect(retry).toHaveBeenCalledOnce()
-  })
-
-  it('requires confirmation before rebinding and clears runtime, model, effort, native agent, and launch arguments while keeping skills', async () => {
+  it('requires confirmation before rebinding and clears runtime, model, effort, native agent, and launch arguments while keeping CLI permissions', async () => {
     const user = userEvent.setup()
     render(<Harness
       mode="edit"
       environments={[environment, secondEnvironment]}
       initial={{
         ...emptyAgentDraft(), name: 'existing', driver: 'local', environmentId: environment.id,
-        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skillIds: [SKILL_IDS.review],
+        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], cliPermissions: ['COLLABORATE'],
       }}
     />)
     await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())
@@ -320,16 +279,16 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('textbox', { name: '推理强度' })).toHaveValue('')
     expect(screen.queryByLabelText('原生 Agent')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('启动参数')).not.toBeInTheDocument()
-    expect(screen.getByText('review')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '协作' })).toBeChecked()
   })
 
-  it('clears runtime-specific fields on runtime change and confirms before clearing skills', async () => {
+  it('clears runtime-specific fields on runtime change without changing permissions', async () => {
     const user = userEvent.setup()
     render(<Harness
       environments={[environment]}
       initial={{
         ...emptyAgentDraft(), name: 'runtime-change', driver: 'local', environmentId: environment.id,
-        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skillIds: [SKILL_IDS.review],
+        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], cliPermissions: ['COLLABORATE'],
       }}
     />)
     await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())
@@ -341,23 +300,13 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('textbox', { name: '推理强度' })).toHaveValue('')
     expect(screen.queryByLabelText('原生 Agent')).not.toBeInTheDocument()
     expect(screen.getByLabelText('启动参数')).toHaveValue('')
-    expect(screen.getByText('review')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '协作' })).toBeChecked()
 
     await user.click(screen.getByRole('button', { name: '运行时' }))
     await user.click(screen.getByRole('option', { name: /^codebuddy/ }))
-    expect(screen.getByRole('alertdialog', { name: '清空技能并切换运行时？' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.getByRole('button', { name: '运行时' })).toHaveTextContent('codex')
-    expect(screen.getByText('review')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '运行时' }))
-    await user.click(screen.getByRole('option', { name: /^codebuddy/ }))
-    await user.click(screen.getByRole('button', { name: '清空并切换' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '运行时' })).toHaveTextContent('codebuddy')
-    expect(screen.getByRole('status')).toHaveTextContent('当前运行时不支持 KK Skills')
-    expect(screen.getByRole('combobox', { name: '技能' })).toBeDisabled()
-    expect(screen.getByRole('checkbox', { name: '使用项目技能' })).toBeDisabled()
-    expect(screen.queryByText('review')).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '协作' })).toBeChecked()
   })
 
   it('clears nonportable fields immediately when changing environment during creation', async () => {
@@ -366,7 +315,7 @@ describe('AgentForm flat catalog contract', () => {
       environments={[environment, secondEnvironment]}
       initial={{
         ...emptyAgentDraft(), name: 'new-agent', driver: 'local', environmentId: environment.id,
-        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skillIds: [SKILL_IDS.review],
+        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], cliPermissions: ['COLLABORATE'],
       }}
     />)
     await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())
@@ -379,7 +328,7 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('button', { name: '运行时' })).toHaveAttribute('data-value', '')
     expect(screen.queryByLabelText('原生 Agent')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('启动参数')).not.toBeInTheDocument()
-    expect(screen.getByText('review')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '协作' })).toBeChecked()
   })
 
   it.each(['create', 'edit'] as const)('checks self selection and missing model identity in %s', (mode) => {

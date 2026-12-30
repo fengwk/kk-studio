@@ -69,7 +69,7 @@ function agent(name: string, modelName: string): AgentDTO {
     systemPrompt: null,
     defaultModelId: modelName === 'MiniMax' ? '1' : '3',
     variant: 'default',
-    tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null, nativeAgent: null,
+    tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null, effort: null, nativeAgent: null,
     launchArgs: [], sharedSpaceCount: 0,
     version: '1',
     createdAt: 0,

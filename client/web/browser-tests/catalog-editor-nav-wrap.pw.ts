@@ -8,13 +8,12 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       const dialog = page.getByRole('dialog')
       await expect(dialog.getByRole('navigation')).toHaveCount(0)
       const capabilities = dialog.locator('#catalog-section-capabilities')
-      const [tools, skills, subagents] = locale === 'zh-CN'
-        ? ['搜索工具', '技能', '搜索子 Agent']
-        : ['Search tools', 'Skills', 'Search subagents']
-      // Library skills are picked as ordered tags; only tools and subagents use catalog search.
+      const [tools, permissions, subagents] = locale === 'zh-CN'
+        ? ['搜索工具', 'CLI 权限', '搜索子 Agent']
+        : ['Search tools', 'CLI permissions', 'Search subagents']
       await expect(capabilities.getByRole('searchbox')).toHaveCount(2)
       await expect(capabilities.getByRole('searchbox', { name: tools, exact: true })).toBeVisible()
-      await expect(capabilities.getByRole('combobox', { name: skills, exact: true })).toBeEditable()
+      await expect(dialog.getByRole('group', { name: permissions }).getByRole('checkbox')).toHaveCount(8)
       await expect(capabilities.getByRole('searchbox', { name: subagents, exact: true })).toBeVisible()
       const body = dialog.locator('.modal-body')
       const sections = body.locator('.catalog-editor-section')

@@ -231,35 +231,33 @@ test('shows model sections in one column and reveals preset and pricing errors i
   expect(await page.evaluate(() => document.activeElement?.classList.contains('form-error-banner'))).toBe(true)
 })
 
-test('selects library skills and keeps save visible on narrow dialogs', async ({ page }) => {
+test('selects CLI permissions and keeps save visible on narrow dialogs', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent')
 
   const dialog = page.getByRole('dialog')
   const body = dialog.locator('.modal-body')
-  const skills = dialog.getByRole('combobox', { name: '技能' })
+  const permissions = dialog.getByRole('group', { name: 'CLI 权限' })
 
-  await expect(dialog.getByRole('heading', { name: '工具 / 技能 / 子 Agent' })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: '工具 / 子 Agent' })).toBeVisible()
   await expect(dialog.locator('fieldset.capability-picker > legend')).toHaveText([
     '工具', '子 Agent',
   ])
-  await expect(skills).toHaveValue('')
+  await expect(permissions.getByRole('checkbox', { checked: true })).toHaveCount(1)
   await expect(dialog.getByRole('navigation')).toHaveCount(0)
 
-  // Only library skills become tags; Enter commits an exact name.
-  await skills.fill('unknown')
-  await skills.press('Enter')
-  await expect(skills).toHaveValue('unknown')
-  await skills.fill('release')
-  await skills.press('Enter')
-  await skills.fill('review')
-  await skills.press('Enter')
-  await expect(dialog.locator('.ui-tag-item > span')).toHaveText(['release', 'review'])
+  const read = permissions.getByRole('checkbox', { name: '读取' })
+  await expect(read).toBeChecked()
+  await read.press('Space')
+  await expect(permissions.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await permissions.getByText('协作', { exact: true }).click()
+  await expect(permissions.getByRole('checkbox', { name: '协作' })).toBeChecked()
+  await expect(read).not.toBeChecked()
   await expectSubmitCount(page, 0)
   await expectNoHorizontalOverflow(page, body)
   await page.screenshot({ path: '../../reports/layout/catalog-editor-agent-390.png', fullPage: true })
 
-  // The narrow-screen save action stays reachable below the skill candidates.
+  // The narrow-screen save action stays reachable below the permissions.
   const save = dialog.getByRole('button', { name: '创建' })
   await expect(save).toBeVisible()
   await expect(save).toBeEnabled()
@@ -272,12 +270,12 @@ test('selects library skills and keeps save visible on narrow dialogs', async ({
 
   // English field labeling remains localized.
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&locale=en-US')
-  await expect(page.getByRole('combobox', { name: 'Skills' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'CLI permissions' })).toBeVisible()
 })
 
 test('scrolls to and focuses an inline capability error on submit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&errors=skills')
+  await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&errors=permissions')
 
   const dialog = page.getByRole('dialog')
 
@@ -287,15 +285,15 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   await expectSubmitCount(page, 1)
 
   // 错误在下方能力区：提交后滚到可见并聚焦。
-  const message = '技能数量最多 128 个。'
-  const skills = dialog.getByRole('combobox', { name: '技能', exact: true })
-  const skillError = dialog.locator('.field-error').filter({ hasText: message })
-  await expect(skills).toHaveAttribute('aria-invalid', 'true')
-  await expect(skills).toHaveAccessibleDescription(message)
-  await expect(skillError).toHaveText(message)
-  await expect(skillError).toBeVisible()
-  await expect(skillError).toBeInViewport()
-  await expect(skillError).toBeFocused()
+  const message = 'CLI 权限无效。'
+  const permissions = dialog.getByRole('group', { name: 'CLI 权限', exact: true })
+  const permissionError = dialog.locator('.field-error').filter({ hasText: message })
+  await expect(permissions).toHaveAttribute('aria-invalid', 'true')
+  await expect(permissions).toHaveAccessibleDescription(message)
+  await expect(permissionError).toHaveText(message)
+  await expect(permissionError).toBeVisible()
+  await expect(permissionError).toBeInViewport()
+  await expect(permissionError).toBeFocused()
   // 与内联错误同文，不再重复弹出 banner。
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await page.screenshot({ path: '../../reports/layout/catalog-editor-agent-error-expand.png', fullPage: true })

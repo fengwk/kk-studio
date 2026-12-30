@@ -16,7 +16,6 @@ import type {
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
-import { testSkillRepository } from '@/test-support/skill-fixtures'
 import { FIXTURE_MODELS } from './model-browser-fixtures'
 
 // 语言由查询串决定：默认 zh-CN，`locale=en-US` 用于校验英文界面文案。
@@ -54,7 +53,7 @@ const SAMPLE_AGENTS: AgentDTO[] = [
     defaultModelId: null,
     variant: null,
     tools: [],
-    skillIds: [], useProjectSkills: false, allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     environmentId: null,
     runtime: null,
@@ -76,7 +75,7 @@ interface SubmitErrors {
 
 /**
  * 受控提交后注入的校验错误，文案与真实校验一致：
- * `price`/`skills`/`general` 的 banner 与字段错误同文，用来验证「与内联错误同文不再重复展示」。
+ * `price`/`permissions`/`general` 的 banner 与字段错误同文，用来验证「与内联错误同文不再重复展示」。
  */
 const ERROR_FIXTURES: Record<string, SubmitErrors> = {
   preset: {
@@ -91,9 +90,9 @@ const ERROR_FIXTURES: Record<string, SubmitErrors> = {
     fieldErrors: { general: '保存失败，请检查表单后重试' },
     formError: '保存失败，请检查表单后重试',
   },
-  skills: {
-    fieldErrors: { skillIds: '技能数量最多 128 个。' },
-    formError: '技能数量最多 128 个。',
+  permissions: {
+    fieldErrors: { cliPermissions: 'CLI 权限无效。' },
+    formError: 'CLI 权限无效。',
   },
 }
 
@@ -174,7 +173,6 @@ export function CatalogEditorHarness() {
         models={FIXTURE_MODELS}
         agents={SAMPLE_AGENTS}
         toolCatalog={SAMPLE_TOOLS}
-        skillRepositories={[testSkillRepository()]}
         capabilityDirectories={
           scenario.kind === 'agent'
             ? { tools: { status: 'ready', retry: () => undefined }, subagents: { status: 'ready', retry: () => undefined } }

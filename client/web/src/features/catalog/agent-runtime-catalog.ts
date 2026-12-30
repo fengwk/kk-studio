@@ -1,14 +1,9 @@
-import { LAUNCH_ARGS_UNSUPPORTED_RUNTIMES, LOCAL_RUNTIMES, SKILLS_UNSUPPORTED_RUNTIMES } from '@/shared/api/generated/local-runtimes'
+import { LAUNCH_ARGS_UNSUPPORTED_RUNTIMES, LOCAL_RUNTIMES } from '@/shared/api/generated/local-runtimes'
 
 export type LocalRuntimeId = (typeof LOCAL_RUNTIMES)[number]
 
 export function isSupportedLocalRuntime(value: string): value is LocalRuntimeId {
   return (LOCAL_RUNTIMES as readonly string[]).includes(value)
-}
-
-/** Empty means the runtime has not been chosen yet; only the known append-less runtimes are rejected. */
-export function runtimeSupportsSkills(runtime: string): boolean {
-  return !SKILLS_UNSUPPORTED_RUNTIMES.has(runtime)
 }
 
 export function runtimeSupportsLaunchArgs(runtime: string): boolean {
