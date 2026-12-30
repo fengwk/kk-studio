@@ -138,9 +138,17 @@ final class EnvironmentHostWorkspaceAdapter {
   }
 
   String snapshot(HostWorkspace.Target target, UUID operationId) {
+    return snapshot(target, operationId, "SNAPSHOT");
+  }
+
+  String captureReadOnly(HostWorkspace.Target target, UUID operationId) {
+    return snapshot(target, operationId, "CAPTURE_READ_ONLY");
+  }
+
+  private String snapshot(HostWorkspace.Target target, UUID operationId, String action) {
     requireTarget(target);
     requireUuid(operationId);
-    ObjectNode args = targetArgs("SNAPSHOT", target).put("operationId", operationId.toString());
+    ObjectNode args = targetArgs(action, target).put("operationId", operationId.toString());
     return requiredCommit(
         parseSuccess(
             invoke(stamp(target), args, WRITE_TIMEOUT),

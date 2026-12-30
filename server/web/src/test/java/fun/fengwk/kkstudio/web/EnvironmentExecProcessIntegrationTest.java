@@ -116,18 +116,17 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
-import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
@@ -1260,13 +1259,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void realCliManagedMergeSettlesAfterTargetWriteAndRejectsStaleHeads(
+  void managedComparisonPinsLiveFilesWithoutChangingEitherBranch(
       @TempDir Path temp,
-      @Autowired ChatSpaceMerges merges,
-      @Autowired HarnessWorkDispatcher dispatcher,
-      @Autowired SystemSettingsService settings)
+      @Autowired HostWorkspace workspace,
+      @Autowired WorkspaceMergeMaterials materials)
       throws Exception {
-    managedWorkspaceScenario().merge(temp, merges, dispatcher, settings);
+    managedWorkspaceScenario().compare(temp, hosts, workspace, materials);
   }
 
   private RealManagedWorkspaceScenario managedWorkspaceScenario() {

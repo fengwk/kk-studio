@@ -89,6 +89,51 @@ func TestAtomicSnapshotTransactionFailureDoesNotMoveRefsOrIndex(t *testing.T) {
 	}
 }
 
+func TestCaptureReadOnlyIsolatedIndexAndOperationReplay(t *testing.T) {
+	m, _ := testManager(t)
+	ctx := context.Background()
+	checkout := prepareThread(t, m, sessionA, threadA)
+	wt := checkout.Directory
+	file := filepath.Join(wt, "a.txt")
+	writeFile(t, file, "staged")
+	gitRaw(t, wt, "add", "a.txt")
+	writeFile(t, file, "live")
+	admin, err := m.managedAdminDir(sessionA, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := func() string {
+		b, err := os.ReadFile(filepath.Join(admin, "index"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	before := index()
+	capture := func() SnapshotResult {
+		r, err := m.CaptureReadOnly(ctx, sessionA, threadA, "op")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := capture()
+	if first.ReusedOperation || string(mustReadMaterial(t, m, sessionA, first.Commit, "a.txt", 0)) != "live" || gitRaw(t, wt, "rev-parse", first.Commit+"^") != checkout.Commit {
+		t.Fatal("capture did not pin current tree on its original parent")
+	}
+	writeFile(t, file, "later")
+	replayed := capture()
+	if !replayed.ReusedOperation || replayed.Commit != first.Commit || gitRaw(t, wt, "rev-parse", "HEAD") != checkout.Commit || index() != before {
+		t.Fatal("capture changed branch, index or replay mapping")
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != "later" {
+		t.Fatal("worktree changed")
+	}
+	if saved := mustSnapshot(t, m, sessionA, threadA, "op"); saved.ReusedOperation || saved.Commit == first.Commit {
+		t.Fatal("capture shared checkpoint namespace")
+	}
+}
+
 func TestSnapshotPreservesUserStagedIndexEntries(t *testing.T) {
 	m, _ := testManager(t)
 	wt := prepareThread(t, m, sessionA, threadA).Directory

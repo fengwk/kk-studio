@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.history.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Manifest;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Prepared;
-import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Previous;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.SourceFileMaterial;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
@@ -73,9 +72,6 @@ class WorkspaceMergeMaterialsTest {
   private static final String SOURCE_COMMIT = "a".repeat(40);
   private static final String TARGET_COMMIT = "b".repeat(40);
   private static final String BASE_COMMIT = "c".repeat(40);
-  private static final String PREV_SOURCE = "1".repeat(40);
-  private static final String PREV_BEFORE = "2".repeat(40);
-  private static final String PREV_AFTER = "3".repeat(40);
   private static final int MAX_BYTES_READ = WorkspaceMergeMaterials.MAX_FILE_BYTES + 1;
 
   private final Long sessionId = nextId();
@@ -98,7 +94,7 @@ class WorkspaceMergeMaterialsTest {
       Long sourceThreadId, Long sourceHead, Long targetThreadId, Long targetHead) {}
 
   @Test
-  void packagesStructuredJsonFixedVersionsPreviousAndBoundedSnapshots() {
+  void packagesStructuredJsonFixedVersionsAndBoundedSnapshots() {
     Heads heads = stubLineage();
     stubPlacement();
     String oddPath = "src/weird\nname`x`.java";
@@ -114,9 +110,6 @@ class WorkspaceMergeMaterialsTest {
     when(ws.diff(host, sessionId, BASE_COMMIT, SOURCE_COMMIT)).thenReturn(sourceChanges);
     when(ws.diff(host, sessionId, BASE_COMMIT, TARGET_COMMIT))
         .thenReturn(List.of(new Change("src/TargetOnly.java", "ADDED")));
-    Previous previous = new Previous(PREV_SOURCE, PREV_BEFORE, PREV_AFTER, "PARTIAL_ADOPTED");
-    when(ws.diff(host, sessionId, PREV_SOURCE, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/AddedAfterLast.java", "ADDED")));
 
     when(ws.read(host, sessionId, SOURCE_COMMIT, "src/App.java", MAX_BYTES_READ))
         .thenReturn("class App {}".getBytes(StandardCharsets.UTF_8));
@@ -137,16 +130,10 @@ class WorkspaceMergeMaterialsTest {
                 SOURCE_COMMIT,
                 heads.targetThreadId(),
                 heads.targetHead(),
-                TARGET_COMMIT,
-                "只采纳已验证优化",
-                previous);
+                TARGET_COMMIT);
 
     assertThat(result.baseCommit()).isEqualTo(BASE_COMMIT);
     assertThat(result.manifestPath()).isEqualTo("/managed-temp/merge-manifest.json");
-    assertThat(result.prompt())
-        .contains(result.manifestPath(), SOURCE_COMMIT, TARGET_COMMIT, "只采纳已验证优化", "非授权", "共同基线")
-        .doesNotContain(target.cwd(), "secret system prompt");
-    assertThat(result.prompt().length()).isLessThan(1200);
 
     Manifest manifest = manifest();
     assertThat(manifest.baseCommit()).isEqualTo(BASE_COMMIT);
@@ -156,10 +143,6 @@ class WorkspaceMergeMaterialsTest {
         .containsExactly(new Change("src/TargetOnly.java", "ADDED"));
     assertThat(manifest.sourceChanges().stream().map(Change::path))
         .doesNotContain("src/TargetOnly.java");
-    assertThat(manifest.previous()).isEqualTo(previous);
-    assertThat(manifest.sourceChangesSincePrevious())
-        .containsExactly(new Change("src/AddedAfterLast.java", "ADDED"));
-    assertThat(manifest.previousComparisonUnavailableReason()).isNull();
 
     Map<String, SourceFileMaterial> byRepoPath = new LinkedHashMap<>();
     for (SourceFileMaterial material : manifest.sourceSnapshots()) {
@@ -194,7 +177,9 @@ class WorkspaceMergeMaterialsTest {
     // Real git diff(target, source) reports a source-only file as added; the reverse diff would
     // call it deleted.
     when(ws.diff(host, sessionId, TARGET_COMMIT, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/OnlyInSource.md", "ADDED")));
+        .thenReturn(
+            List.of(
+                new Change("src/OnlyInSource.md", "ADDED"), new Change("target.txt", "DELETED")));
     when(ws.diff(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT))
         .thenReturn(List.of(new Change("src/OnlyInSource.md", "DELETED")));
     when(ws.read(host, sessionId, SOURCE_COMMIT, "src/OnlyInSource.md", MAX_BYTES_READ))
@@ -210,22 +195,19 @@ class WorkspaceMergeMaterialsTest {
                 SOURCE_COMMIT,
                 heads.targetThreadId(),
                 heads.targetHead(),
-                TARGET_COMMIT,
-                "整合",
-                null);
+                TARGET_COMMIT);
 
     assertThat(result.baseCommit()).isNull();
-    assertThat(result.prompt()).contains("无共同基线");
     Manifest manifest = manifest();
     assertThat(manifest.crossComparison()).isNotNull();
     assertThat(manifest.crossComparison().fromCommit()).isEqualTo(TARGET_COMMIT);
     assertThat(manifest.crossComparison().toCommit()).isEqualTo(SOURCE_COMMIT);
     assertThat(manifest.crossComparison().incremental()).isFalse();
     assertThat(manifest.crossComparison().changes())
-        .containsExactly(new Change("src/OnlyInSource.md", "ADDED"));
+        .containsExactly(
+            new Change("src/OnlyInSource.md", "ADDED"), new Change("target.txt", "TARGET_ONLY"));
     assertThat(manifest.sourceChanges()).isEmpty();
     assertThat(manifest.targetChanges()).isEmpty();
-    assertThat(manifest.previous()).isNull();
     assertThat(manifest.notes()).anyMatch(note -> note.contains("No common baseline"));
     assertThat(manifest.sourceSnapshots())
         .singleElement()
@@ -258,9 +240,7 @@ class WorkspaceMergeMaterialsTest {
             SOURCE_COMMIT,
             heads.targetThreadId(),
             heads.targetHead(),
-            TARGET_COMMIT,
-            "merge",
-            null);
+            TARGET_COMMIT);
 
     verify(ws, times(WorkspaceMergeMaterials.MAX_FILE_ATTEMPTS))
         .read(eq(host), eq(sessionId), eq(SOURCE_COMMIT), anyString(), eq(MAX_BYTES_READ));
@@ -283,53 +263,14 @@ class WorkspaceMergeMaterialsTest {
   }
 
   @Test
-  void previousMissingReferenceDegradesOnlyThatComparisonAndKeepsFullMaterials() {
-    Heads heads = stubLineage();
-    stubPlacement();
-    when(ws.mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT)).thenReturn(BASE_COMMIT);
-    when(ws.diff(host, sessionId, BASE_COMMIT, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/App.java", "MODIFIED")));
-    when(ws.diff(host, sessionId, BASE_COMMIT, TARGET_COMMIT))
-        .thenReturn(List.of(new Change("src/Target.java", "MODIFIED")));
-    when(ws.read(host, sessionId, SOURCE_COMMIT, "src/App.java", MAX_BYTES_READ))
-        .thenReturn("app".getBytes(StandardCharsets.UTF_8));
-    when(ws.diff(host, sessionId, PREV_SOURCE, SOURCE_COMMIT))
-        .thenThrow(
-            DomainException.conflict("WORKSPACE_COMMIT_UNAVAILABLE", "previous commit missing"));
-
-    Previous previous = new Previous(PREV_SOURCE, PREV_BEFORE, null, "STOPPED");
-    service()
-        .prepare(
-            target,
-            host,
-            heads.sourceThreadId(),
-            heads.sourceHead(),
-            SOURCE_COMMIT,
-            heads.targetThreadId(),
-            heads.targetHead(),
-            TARGET_COMMIT,
-            "merge",
-            previous);
-
-    Manifest manifest = manifest();
-    assertThat(manifest.previous()).isEqualTo(previous);
-    assertThat(manifest.sourceChangesSincePrevious()).isNull();
-    assertThat(manifest.previousComparisonUnavailableReason()).isNotBlank();
-    assertThat(manifest.sourceChanges()).containsExactly(new Change("src/App.java", "MODIFIED"));
-    assertThat(manifest.targetChanges()).containsExactly(new Change("src/Target.java", "MODIFIED"));
-    assertThat(manifest.sourceSnapshots()).hasSize(1);
-    assertThat(manifest.historyPath()).isNotBlank();
-  }
-
-  @Test
-  void propagatesMergeBaseReadAndPreviousNonMissingGitFailuresWithoutSwallowing() {
+  void propagatesMergeBaseReadAndGitFailuresWithoutSwallowing() {
     Heads heads = stubLineage();
     stubPlacement();
     DomainException mergeFault =
         DomainException.upstream("workspace", "commit object missing on host");
     when(ws.mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT)).thenThrow(mergeFault);
 
-    assertThatThrownBy(() -> prepareDefault(heads, null)).isSameAs(mergeFault);
+    assertThatThrownBy(() -> prepareDefault(heads)).isSameAs(mergeFault);
     assertThat(publishedByName).isEmpty();
 
     doReturn(BASE_COMMIT).when(ws).mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT);
@@ -340,20 +281,8 @@ class WorkspaceMergeMaterialsTest {
         DomainException.conflict("WORKSPACE_BUSY", "workspace is busy, not too large");
     when(ws.read(host, sessionId, SOURCE_COMMIT, "src/App.java", MAX_BYTES_READ))
         .thenThrow(otherReason);
-    assertThatThrownBy(() -> prepareDefault(heads, null)).isSameAs(otherReason);
+    assertThatThrownBy(() -> prepareDefault(heads)).isSameAs(otherReason);
     assertThat(publishedByName).isEmpty();
-
-    doReturn("ok".getBytes(StandardCharsets.UTF_8))
-        .when(ws)
-        .read(host, sessionId, SOURCE_COMMIT, "src/App.java", MAX_BYTES_READ);
-    DomainException previousFault = DomainException.conflict("GIT_DIFF_FAILED", "corrupt object");
-    when(ws.diff(host, sessionId, PREV_SOURCE, SOURCE_COMMIT)).thenThrow(previousFault);
-    assertThatThrownBy(
-            () ->
-                prepareDefault(
-                    heads, new Previous(PREV_SOURCE, PREV_BEFORE, PREV_AFTER, "COMPLETED")))
-        .isSameAs(previousFault);
-    assertThat(publishedByName).doesNotContainKey(WorkspaceMergeMaterials.MANIFEST_FILENAME);
   }
 
   @Test
@@ -373,31 +302,13 @@ class WorkspaceMergeMaterialsTest {
                           bad,
                           heads.targetThreadId(),
                           heads.targetHead(),
-                          TARGET_COMMIT,
-                          "merge",
-                          null))
+                          TARGET_COMMIT))
           .isInstanceOf(DomainException.class);
     }
-    assertThatThrownBy(
-            () ->
-                service()
-                    .prepare(
-                        target,
-                        host,
-                        heads.sourceThreadId(),
-                        heads.sourceHead(),
-                        SOURCE_COMMIT,
-                        heads.targetThreadId(),
-                        heads.targetHead(),
-                        TARGET_COMMIT,
-                        "merge",
-                        new Previous(PREV_SOURCE, "bad", null, "OK")))
-        .isInstanceOf(DomainException.class);
-
     // Invalid non-null merge base from host fails explicitly instead of being treated as valid or
     // null.
     when(ws.mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT)).thenReturn("not-a-commit");
-    assertThatThrownBy(() -> prepareDefault(heads, null))
+    assertThatThrownBy(() -> prepareDefault(heads))
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(DomainErrorCode.UPSTREAM_FAILED);
@@ -420,9 +331,7 @@ class WorkspaceMergeMaterialsTest {
                         SOURCE_COMMIT,
                         heads.targetThreadId(),
                         heads.targetHead(),
-                        TARGET_COMMIT,
-                        "merge",
-                        null))
+                        TARGET_COMMIT))
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).reason())
         .isEqualTo("WORKSPACE_MERGE_CUT_STALE");
@@ -438,7 +347,7 @@ class WorkspaceMergeMaterialsTest {
     ThreadHistory nonRootHistory = new ThreadHistory(fakeNonRoot, new EntryPath(sourcePath));
     doReturn(nonRootHistory).when(runtime).getThreadHistory(heads.sourceThreadId());
 
-    assertThatThrownBy(() -> prepareDefault(heads, null))
+    assertThatThrownBy(() -> prepareDefault(heads))
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).reason())
         .isEqualTo("WORKSPACE_MERGE_SCOPE_MISMATCH");
@@ -447,7 +356,7 @@ class WorkspaceMergeMaterialsTest {
 
   private final Map<Long, List<Entry>> sourceEntries = new LinkedHashMap<>();
 
-  private Prepared prepareDefault(Heads heads, Previous previous) {
+  private Prepared prepareDefault(Heads heads) {
     return service()
         .prepare(
             target,
@@ -457,14 +366,12 @@ class WorkspaceMergeMaterialsTest {
             SOURCE_COMMIT,
             heads.targetThreadId(),
             heads.targetHead(),
-            TARGET_COMMIT,
-            "merge",
-            previous);
+            TARGET_COMMIT);
   }
 
   private Heads stubLineage() {
     Long sourceThreadId = nextId();
-    Long targetThreadId = nextId();
+    Long targetThreadId = target.rootThread();
     List<Entry> common = commonPrefix();
     List<Entry> sourceCut = appendTurn(common, sourceThreadId, "source-only change", 100);
     Entry cutHead = sourceCut.getLast();

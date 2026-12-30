@@ -89,6 +89,8 @@ class EnvironmentHostWorkspaceAdapterTest {
     assertSent("FORK", 25, "\"commit\":\"" + COMMIT_A + "\"");
 
     reply(false, "{\"commit\":\"" + COMMIT_A + "\"}");
+    assertEquals(COMMIT_A, adapter.captureReadOnly(TARGET, OPERATION));
+    assertSent("CAPTURE_READ_ONLY", 25, "\"operationId\":\"" + OPERATION + "\"");
     assertEquals(COMMIT_A, adapter.snapshot(TARGET, OPERATION));
     assertSent("SNAPSHOT", 25, "\"operationId\":\"" + OPERATION + "\"");
 

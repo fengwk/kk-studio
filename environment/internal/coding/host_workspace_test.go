@@ -152,6 +152,18 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dirA, "notes.txt"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var capture struct {
+		Commit string `json:"commit"`
+	}
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "CAPTURE_READ_ONLY", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": wsOpOne,
+	}), &capture)
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "INSPECT", "sessionId": wsSessionID, "threadId": wsThreadA,
+	}), &status)
+	if capture.Commit == initialCommit || len(capture.Commit) != 40 || status.Commit == nil || *status.Commit != initialCommit {
+		t.Fatal("capture must include live changes without publishing them to the branch")
+	}
 	baseCommit := wsSnapshot(t, p, wsThreadA, wsOpOne)
 
 	// Zero-byte material serializes with explicit empty string data and size 0.
@@ -451,6 +463,8 @@ func TestHostWorkspaceRelativePathAndArgumentShapes(t *testing.T) {
 		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": "9223372036854775808"},
 		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": wsThreadA, "commit": commit},
 		{"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": "abc"},
+		{"op": "CAPTURE_READ_ONLY", "sessionId": wsSessionID, "threadId": wsThreadA},
+		{"op": "CAPTURE_READ_ONLY", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": "bad"},
 		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA},
 		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": "bad"},
 		{"op": "REBUILD", "sessionId": wsSessionID},

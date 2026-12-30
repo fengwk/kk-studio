@@ -21,14 +21,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
 import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
-import fun.fengwk.kkstudio.studio.http.ChatSpaceMergeController;
 import fun.fengwk.kkstudio.studio.http.ChatSpaceWorkspaceController;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
@@ -43,7 +38,6 @@ class ChatSpaceWorkspaceHttpTest {
   private static final UUID CONFIRMATION = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
 
   private final ChatSpaceWorkspaces workspaces = mock(ChatSpaceWorkspaces.class);
-  private final ChatSpaceMerges merges = mock(ChatSpaceMerges.class);
   private MockMvc mvc;
 
   @BeforeEach
@@ -51,8 +45,7 @@ class ChatSpaceWorkspaceHttpTest {
     var conversion = new DefaultFormattingConversionService();
     new HttpBoundaryConfiguration(StrictHttpJsonMapperTestSupport.get()).addFormatters(conversion);
     mvc =
-        MockMvcBuilders.standaloneSetup(
-                new ChatSpaceWorkspaceController(workspaces), new ChatSpaceMergeController(merges))
+        MockMvcBuilders.standaloneSetup(new ChatSpaceWorkspaceController(workspaces))
             .setControllerAdvice(
                 new HttpBoundaryConfiguration.CanonicalUuidBinding(),
                 new ProblemAdvice(new MessageService()))
@@ -103,7 +96,6 @@ class ChatSpaceWorkspaceHttpTest {
     }
     mvc.perform(get(WORKSPACE + "/checkpoints/0", SPACE, THREAD))
         .andExpect(status().isBadRequest());
-    mvc.perform(get(WORKSPACE + "/merge", SPACE, 0)).andExpect(status().isBadRequest());
     for (String body : List.of("{\"confirm\":true}", "{\"confirmation\":true}", "{}")) {
       mvc.perform(
               post(WORKSPACE + "/rebuild", SPACE, THREAD)
@@ -111,31 +103,6 @@ class ChatSpaceWorkspaceHttpTest {
                   .content(body))
           .andExpect(status().isBadRequest());
     }
-    verifyNoInteractions(workspaces, merges);
-  }
-
-  @Test
-  void mergeBindsBothHeadsAndTheUuidIdempotencyKey() throws Exception {
-    Long source = 9_007_199_254_740_994L;
-    Long sourceHead = 9_007_199_254_740_997L;
-    Long targetHead = 9_007_199_254_740_999L;
-    var request = new ChatSpaceMergeCreateDTO(source, sourceHead, targetHead, "Merge");
-    when(merges.start(ACTOR.userId(), SPACE, THREAD, CONFIRMATION, request))
-        .thenReturn(
-            new ChatSpaceMergeDTO(
-                4L, source, THREAD, ChatSpaceMergeStatus.PREPARING, null, null, null, null));
-    mvc.perform(
-            post(WORKSPACE + "/merge", SPACE, THREAD)
-                .header("Idempotency-Key", CONFIRMATION.toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    """
-                    {"sourceThreadId":"%d","sourceHeadEntryId":"%d","targetHeadEntryId":"%d","instructions":"Merge"}
-                    """
-                        .formatted(source, sourceHead, targetHead)))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.sourceThreadId").isString())
-        .andExpect(jsonPath("$.sourceThreadId").value(source.toString()))
-        .andExpect(jsonPath("$.status").value("PREPARING"));
+    verifyNoInteractions(workspaces);
   }
 }

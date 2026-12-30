@@ -110,8 +110,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -126,6 +126,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadHistoryOperation;
@@ -137,7 +138,6 @@ import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
@@ -210,7 +210,7 @@ class ChatSpacePostgresIntegrationTest {
         SpaceAccess.class,
         HarnessPlacementQuery.class,
         ChatSpaceThreadWorkspaces.class,
-        WorkspaceMergeRuntimeQuery.class,
+        WorkspaceThreadHeads.class,
         BuiltinActiveRoots.class,
         LocalActiveRoots.class,
         LiveJobThreads.class,
@@ -1064,7 +1064,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void mergeAdmissionRequiresSourceInRequestedSpaceBeforeComparingSessions() {
+  void comparisonRequiresSourceInRequestedSpaceBeforeComparingSessions() {
     var target = managedFixture("merge-target");
     Long otherSpace = spaces.create(target.actor(), "Other merge space").id();
     var request =
@@ -1079,34 +1079,37 @@ class ChatSpacePostgresIntegrationTest {
     var foreign = sessionCreation.create(target.actor(), otherSpace, UUID.randomUUID(), request);
     var sameSpace =
         sessionCreation.create(target.actor(), target.space(), UUID.randomUUID(), request);
-    var merges = context.getBean(ChatSpaceMerges.class);
-    Long targetHead = harness().findThreadState(target.threadId()).orElseThrow().headEntryId();
-    Long foreignHead = harness().findThreadState(foreign.threadId()).orElseThrow().headEntryId();
-    Long sameSpaceHead =
-        harness().findThreadState(sameSpace.threadId()).orElseThrow().headEntryId();
-
+    var workspaces = context.getBean(ChatSpaceWorkspaces.class);
+    var execution =
+        new Execution(
+            ChatSpaceTestIds.nextId(),
+            target.actor(),
+            target.sessionId(),
+            target.sessionId(),
+            target.threadId(),
+            target.space(),
+            target.environment(),
+            workspaces.requireVisible(target.actor(), target.space(), target.threadId()).cwd(),
+            target.agent());
+    var input =
+        new ExecutionRequest(
+            execution, ChatSpaceTestIds.nextId(), List.of(), "inv", null, () -> true);
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
-        "thread",
+        null,
         () ->
-            merges.start(
-                target.actor(),
-                target.space(),
-                target.threadId(),
-                UUID.randomUUID(),
-                new ChatSpaceMergeCreateDTO(foreign.threadId(), foreignHead, targetHead, "Merge")));
+            workspaces.comparisonCut(
+                input,
+                new WorkspaceOperationArgs.Compare(foreign.threadId(), ChatSpaceTestIds.nextId())));
     var differentSession =
         assertThrows(
             DomainException.class,
             () ->
-                merges.start(
-                    target.actor(),
-                    target.space(),
-                    target.threadId(),
-                    UUID.randomUUID(),
-                    new ChatSpaceMergeCreateDTO(
-                        sameSpace.threadId(), sameSpaceHead, targetHead, "Merge")));
-    assertEquals("WORKSPACE_MERGE_UNSUPPORTED", differentSession.reason());
+                workspaces.comparisonCut(
+                    input,
+                    new WorkspaceOperationArgs.Compare(
+                        sameSpace.threadId(), ChatSpaceTestIds.nextId())));
+    assertEquals("WORKSPACE_COMPARE_UNSUPPORTED", differentSession.reason());
   }
 
   private record ManagedFixture(
@@ -1975,7 +1978,6 @@ class ChatSpacePostgresIntegrationTest {
 
   /** Revocation waits for admission, then stops the queued turn of a departing borrower. */
   @Test
-  void memberRemovalStopsQueuedTurnOfTheDepartingBorrower() throws Exception {
     Long spaceOwner = user("revocation-space-owner", false);
     Long assetOwner = user("revocation-asset-owner", false);
     Long borrower = user("revocation-turn-actor", false);

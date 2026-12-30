@@ -128,6 +128,14 @@ public final class EnvironmentNodeRpc {
               WorkspaceCommitResponse.class,
               WORKSPACE_REQUEST_BYTES,
               WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceSnapshotRequest, WorkspaceCommitResponse>
+      WORKSPACE_CAPTURE_READ_ONLY =
+          procedure(
+              "environment.host.workspace.capture-read-only",
+              WorkspaceSnapshotRequest.class,
+              WorkspaceCommitResponse.class,
+              WORKSPACE_REQUEST_BYTES,
+              WORKSPACE_SMALL_RESPONSE_BYTES);
   static final NodeRpc.Procedure<WorkspaceTargetRequest, WorkspaceTicketResponse>
       WORKSPACE_ARM_REBUILD =
           procedure(

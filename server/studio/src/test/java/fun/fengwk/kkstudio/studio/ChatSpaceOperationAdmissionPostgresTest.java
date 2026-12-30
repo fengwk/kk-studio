@@ -84,8 +84,8 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -193,7 +193,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         HarnessTurnAuthorization.class,
         TurnStartProbe.class,
         ThreadOperationAdmission.class,
-        WorkspaceMergeRuntimeQuery.class);
+        WorkspaceThreadHeads.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);

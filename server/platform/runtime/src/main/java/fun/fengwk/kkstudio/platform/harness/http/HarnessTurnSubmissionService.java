@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -30,7 +29,6 @@ import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 /** Takes all product locks before the Harness admission and attachment transaction. */
@@ -72,20 +70,6 @@ public class HarnessTurnSubmissionService {
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  /**
-   * Trusted acceptance boundary for a persisted workspace merge. The callback runs inside the
-   * acceptance transaction and must lock/check the lease, merge row and occupancy, then invoke
-   * {@code submission} (or skip it for an already-recorded receipt) before returning.
-   */
-  @FunctionalInterface
-  public interface MergeAcceptance {
-    void acceptInTransaction(Supplier<TurnReceipt> submission);
-  }
-
-  /**
-   * Ordinary user submission path guarded by ThreadOperationAdmission; never accepts a
-   * MergeAcceptance or merge operation identity.
-   */
   public TurnReceipt submit(Long actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
     return submit(actorId, input, null, null);
   }
@@ -143,69 +127,12 @@ public class HarnessTurnSubmissionService {
                             append, imageLimits.resolve(agent.ownerId(), agent.model()), target));
               }));
     }
-    return start(actorId, input, CommandKeyKind.EXTERNAL, beforeAccept, afterAccept);
+    return start(actorId, input, beforeAccept, afterAccept);
   }
-
-  /**
-   * Dedicated merge-only start path, independent of ordinary {@code submit}. Its only admission is
-   * wrapped by {@link MergeAcceptance} inside the acceptance transaction, which locks and verifies
-   * the lease and merge operation before atomically recording the dispatch control reference.
-   */
-  public void submitWorkspaceMerge(
-      Long actorId,
-      Long threadId,
-      UUID key,
-      Long expectedHeadEntryId,
-      Long agentId,
-      @Nullable ExecutionSelection modelOverride,
-      AgentMessage message,
-      MergeAcceptance mergeAcceptance) {
-    Objects.requireNonNull(mergeAcceptance, "mergeAcceptance");
-    Objects.requireNonNull(message, "message");
-    if (expectedHeadEntryId == null) {
-      throw DomainException.validation("expectedHeadEntryId", "Merge start requires a head");
-    }
-    var input =
-        new HarnessRuntimeRequestMapper.TurnSubmission(
-            threadId, key, expectedHeadEntryId, agentId, modelOverride, null, message);
-    MergeProbe probe =
-        Objects.requireNonNull(
-            writes.execute(
-                status -> {
-                  var selection = selectMessage(actorId, input);
-                  boolean replay =
-                      startProbe.replayOrCheckHead(
-                          input.threadId(),
-                          CommandKeyKind.MERGE,
-                          input.key(),
-                          input.expectedHeadEntryId());
-                  return new MergeProbe(selection, replay);
-                }));
-    if (probe.replay()) {
-      writes.executeWithoutResult(
-          status -> {
-            var current = selectMessage(actorId, input);
-            mergeAcceptance.acceptInTransaction(
-                () -> accept(actorId, input, current, null, CommandKeyKind.MERGE));
-          });
-      return;
-    }
-    var prepared = turnPreparation.prepare(probe.selection());
-    writes.executeWithoutResult(
-        status -> {
-          var current = selectMessage(actorId, input);
-          String preparation = turnPreparation.freeze(prepared, current);
-          mergeAcceptance.acceptInTransaction(
-              () -> accept(actorId, input, current, preparation, CommandKeyKind.MERGE));
-        });
-  }
-
-  private record MergeProbe(TurnPreparation.Selection selection, boolean replay) {}
 
   private TurnReceipt start(
       Long actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
-      CommandKeyKind keyKind,
       @Nullable Runnable beforeAccept,
       @Nullable Runnable afterAccept) {
     Probe probe =
@@ -215,14 +142,17 @@ public class HarnessTurnSubmissionService {
                   var selection = selectMessage(actorId, input);
                   boolean replay =
                       startProbe.replayOrCheckHead(
-                          input.threadId(), keyKind, input.key(), input.expectedHeadEntryId());
+                          input.threadId(),
+                          CommandKeyKind.EXTERNAL,
+                          input.key(),
+                          input.expectedHeadEntryId());
                   return new Probe(
                       selection,
                       replay
                           ? withHooks(
                               beforeAccept,
                               afterAccept,
-                              () -> accept(actorId, input, selection, null, keyKind))
+                              () -> accept(actorId, input, selection, null))
                           : null);
                 }));
     if (probe.replay() != null) {
@@ -237,9 +167,7 @@ public class HarnessTurnSubmissionService {
               threadOperations.requireFree(input.threadId());
               String preparation = turnPreparation.freeze(prepared, current);
               return withHooks(
-                  beforeAccept,
-                  afterAccept,
-                  () -> accept(actorId, input, current, preparation, keyKind));
+                  beforeAccept, afterAccept, () -> accept(actorId, input, current, preparation));
             }));
   }
 
@@ -399,8 +327,7 @@ public class HarnessTurnSubmissionService {
       Long actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
       TurnPreparation.Selection selection,
-      @Nullable String preparationJson,
-      CommandKeyKind keyKind) {
+      @Nullable String preparationJson) {
     AgentRuntime agent = selection.agent();
     return acceptance.submitTurn(
         new TurnCommand.Start(
@@ -414,7 +341,7 @@ public class HarnessTurnSubmissionService {
             selection.placement(),
             selection.spaceId(),
             preparationJson,
-            keyKind),
+            CommandKeyKind.EXTERNAL),
         imageLimits.resolve(agent.ownerId(), agent.model()),
         null);
   }

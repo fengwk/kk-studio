@@ -7,8 +7,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces.Resolved;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
@@ -21,11 +19,9 @@ import java.util.UUID;
 @Service
 final class ExecutionWorkspaces {
   private final ChatSpaceWorkspaces workspaces;
-  private final ChatSpaceMerges merges;
 
-  ExecutionWorkspaces(ChatSpaceWorkspaces workspaces, ChatSpaceMerges merges) {
+  ExecutionWorkspaces(ChatSpaceWorkspaces workspaces) {
     this.workspaces = workspaces;
-    this.merges = merges;
   }
 
   ChatSpaceThreadWorkspaceDTO inspect(
@@ -61,18 +57,6 @@ final class ExecutionWorkspaces {
       throw DomainException.validation("entry", "Expected turn ends on the target Thread path");
     }
     return target;
-  }
-
-  Optional<ChatSpaceMergeDTO> merge(
-      Execution execution,
-      @Nullable Long executionId,
-      Long target,
-      UUID key,
-      ChatSpaceMergeCreateDTO request) {
-    return admitWrite(execution, executionId)
-        .map(
-            recheck ->
-                merges.start(execution.actor(), execution.space(), target, key, request, recheck));
   }
 
   Optional<ChatSpaceWorkspaceRebuildPreviewDTO> preview(

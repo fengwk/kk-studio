@@ -67,6 +67,24 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
   }
 
   @Test
+  void routesReadOnlyCaptureWithExactOperationAndHostFence() throws IOException {
+    when(routes.route(STAMP))
+        .thenReturn(ClusterOwnerRoute.local(OWNER), ClusterOwnerRoute.remote(OWNER));
+    when(local.captureReadOnly(TARGET, TICKET)).thenReturn(COMMIT);
+    assertEquals(COMMIT, service.captureReadOnly(TARGET, TICKET));
+    verify(routes).requireLocal(STAMP);
+    var request =
+        new EnvironmentNodeRpc.WorkspaceSnapshotRequest(
+            STAMP.environmentId().value(), STAMP.daemonInstanceId(), SESSION, THREAD, TICKET);
+    when(rpc.call(
+            OWNER, EnvironmentNodeRpc.WORKSPACE_CAPTURE_READ_ONLY, request, Duration.ofSeconds(28)))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceCommitResponse(COMMIT));
+    assertEquals(COMMIT, service.captureReadOnly(TARGET, TICKET));
+    verify(routes).requireCurrent(STAMP);
+    verify(local, never()).snapshot(any(), any());
+  }
+
+  @Test
   void localOwnerUsesLocalAdapterAndRechecksFenceWithoutNodeRpc() {
     var checkout = new HostWorkspace.Checkout("/managed/dir", COMMIT);
     when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.local(OWNER));

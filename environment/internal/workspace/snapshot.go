@@ -369,6 +369,16 @@ func (m *Manager) writeSnapshotRefs(ctx context.Context, sessionID, threadID int
 }
 
 func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, operationKey string) (SnapshotResult, error) {
+	return m.snapshot(ctx, sessionID, threadID, operationKey, false)
+}
+
+// CaptureReadOnly pins the live tree only in a managed operation ref. The branch,
+// worktree and user index remain untouched, even when the index has staged edits.
+func (m *Manager) CaptureReadOnly(ctx context.Context, sessionID, threadID int64, operationKey string) (SnapshotResult, error) {
+	return m.snapshot(ctx, sessionID, threadID, operationKey, true)
+}
+
+func (m *Manager) snapshot(ctx context.Context, sessionID, threadID int64, operationKey string, readOnly bool) (SnapshotResult, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return SnapshotResult{}, err
 	}
@@ -394,6 +404,9 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, opera
 		return SnapshotResult{}, fmt.Errorf("%w: Thread branch is missing", ErrWorkspaceUnhealthy)
 	}
 	opRef := snapshotRef(threadID, operationKey)
+	if readOnly {
+		opRef = "refs/kk-studio/captures/" + filepath.Base(opRef)
+	}
 	if result, err := m.snapshotReplay(ctx, sessionID, threadID, opRef); err != nil || result.ReusedOperation {
 		return result, err
 	}
@@ -418,6 +431,13 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, opera
 		if err != nil {
 			return SnapshotResult{}, err
 		}
+	}
+	if readOnly {
+		input := "verify " + branchRef(threadID) + " " + head + "\nverify " + pendingIndexRef(threadID) + "\ncreate " + opRef + " " + commit + "\n"
+		if _, err := m.runGit(ctx, m.root, nil, strings.NewReader(input), 4096, m.bareArgs(sessionID, "update-ref", "--no-deref", "--stdin")...); err != nil {
+			return m.handleSnapshotRefError(ctx, sessionID, threadID, opRef, err)
+		}
+		return SnapshotResult{Commit: commit, ReusedTree: reusedTree}, nil
 	}
 	if reusedTree {
 		if err := m.writeSnapshotRefs(ctx, sessionID, threadID, commit, head, opRef, false); err != nil {

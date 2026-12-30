@@ -52,7 +52,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 
@@ -190,7 +190,7 @@ class ChatSpaceWorkspacesPostgresTest {
                     .update();
                 return UUID.randomUUID();
               });
-      var service = new ExecutionWorkspaces(issuer, mock(ChatSpaceMerges.class));
+      var service = new ExecutionWorkspaces(issuer);
       var failure =
           assertThrows(
               DomainException.class, () -> service.rebuild(execution, executionId, THREAD, token));
@@ -396,18 +396,19 @@ class ChatSpaceWorkspacesPostgresTest {
   @Test
   void threadOperationsAcquireInNumericOrderRollbackConflictsAndReleaseByOperationId() {
     assertDoesNotThrow(() -> threadOperations.requireFree(THREAD));
-    Long mergeOperation = ChatSpaceTestIds.nextId();
-    // WORKSPACE_MERGE is accepted and occupies both threads (inserted in numeric order internally).
+    Long firstOperation = ChatSpaceTestIds.nextId();
+    // WORKSPACE_REBUILD is accepted and occupies both threads (inserted in numeric order
+    // internally).
     threadOperations.acquire(
         ACTOR,
         SPACE,
-        mergeOperation,
-        ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE,
+        firstOperation,
+        ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
         List.of(THREAD_B, THREAD));
     assertEquals(2L, operationCount());
     assertThrows(DomainException.class, () -> threadOperations.requireFree(THREAD));
 
-    // Rebuild occupancy on an already merge-occupied Thread conflicts and leaves prior rows intact.
+    // Rebuild occupancy on an already occupied Thread conflicts and leaves prior rows intact.
     assertThrows(
         DomainException.class,
         () ->
@@ -431,15 +432,15 @@ class ChatSpaceWorkspacesPostgresTest {
                 ACTOR,
                 SPACE,
                 conflictingOperation,
-                ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE,
+                ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
                 List.of(THREAD, freeThread)));
     assertEquals(2L, operationCount());
     assertDoesNotThrow(() -> threadOperations.requireFree(freeThread));
 
     threadOperations.release(conflictingOperation);
     assertEquals(2L, operationCount());
-    threadOperations.release(mergeOperation);
-    threadOperations.release(mergeOperation);
+    threadOperations.release(firstOperation);
+    threadOperations.release(firstOperation);
     assertEquals(0L, operationCount());
     assertDoesNotThrow(() -> threadOperations.requireFree(THREAD_B));
   }
@@ -465,7 +466,7 @@ class ChatSpaceWorkspacesPostgresTest {
         ChatSpaceThreadOperations.class,
         ThreadOperationAdmission.class,
         PostgresqlWorkspaceVersions.class,
-        WorkspaceMergeRuntimeQuery.class,
+        WorkspaceThreadHeads.class,
         ChatSpaceRebuildRecovery.class,
         ChatSpaceRebuildConfirmations.class,
         ChatSpaceWorkspaces.class);

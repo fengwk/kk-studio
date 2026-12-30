@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.studio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -22,13 +20,11 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 class WorkspaceOperationsTest {
   private static final Long EXECUTION_ID = ChatSpaceTestIds.nextId();
@@ -38,8 +34,7 @@ class WorkspaceOperationsTest {
   private static final Long TO = ChatSpaceTestIds.nextId();
 
   private final ChatSpaceWorkspaces workspaces = mock(ChatSpaceWorkspaces.class);
-  private final ChatSpaceMerges merges = mock(ChatSpaceMerges.class);
-  private final ExecutionWorkspaces service = new ExecutionWorkspaces(workspaces, merges);
+  private final ExecutionWorkspaces service = new ExecutionWorkspaces(workspaces);
   private final ObjectMapper json = new ObjectMapper();
   private final WorkspaceInspectOperation inspect = new WorkspaceInspectOperation(service, json);
   private final WorkspaceCheckpointOperation checkpoint =
@@ -84,38 +79,19 @@ class WorkspaceOperationsTest {
   }
 
   @Test
-  void mergeRequiresLiveScopeAndPassesBothHeadsAndKeyToWebService() {
-    var merge = new WorkspaceMergeOperation(service, json);
-    UUID key = UUID.randomUUID();
-    var args =
-        List.of(
-            "--to",
-            TO.toString(),
-            "--message",
-            "merge changes",
-            "--from",
-            FROM.toString(),
-            "--to-head",
-            ENTRY.toString(),
-            "--key",
-            key.toString(),
-            "--from-head",
-            "12");
+  void comparisonRequiresOnlyCanonicalSourceAndHead() {
     assertEquals(
-        ExecutionErrorCode.EXECUTION_FORBIDDEN, merge.execute(request(args)).getErrorCode());
-    verify(merges, never()).start(any(), any(), any(), any(), any(), any());
-    when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
-    when(merges.start(any(), any(), any(), any(), any(), any()))
-        .thenThrow(new IllegalStateException("unknown"));
-    assertThrows(IllegalStateException.class, () -> merge.execute(request(args)));
-    verify(merges)
-        .start(
-            eq(execution.actor()),
-            eq(execution.space()),
-            eq(TO),
-            eq(key),
-            eq(new ChatSpaceMergeCreateDTO(FROM, 12L, ENTRY, "merge changes")),
-            any());
+        new WorkspaceOperationArgs.Compare(FROM, ENTRY),
+        WorkspaceOperationArgs.compare(List.of(FROM.toString(), "--head", ENTRY.toString())));
+    for (var args :
+        List.of(
+            List.of("1"),
+            List.of("01", "--head", "2"),
+            List.of("1", "--head", "0"),
+            List.of("1", "--to", "2"),
+            List.of("1", "--head", "2", "--to", "3"))) {
+      assertEquals(null, WorkspaceOperationArgs.compare(args));
+    }
   }
 
   @Test

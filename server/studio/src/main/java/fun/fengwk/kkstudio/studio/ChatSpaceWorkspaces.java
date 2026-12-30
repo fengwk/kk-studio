@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
@@ -377,10 +378,15 @@ public class ChatSpaceWorkspaces {
    * the chain.
    */
   boolean validExecutionScope(Execution execution, @Nullable Long executionId) {
+    return validExecutionScope(execution, executionId, false);
+  }
+
+  private boolean validExecutionScope(
+      Execution execution, @Nullable Long executionId, boolean publicOnly) {
     if (executionId == null) {
       return false;
     }
-    // Merge and rebuild invoke this callback while holding target locks. The source execution
+    // Compare and rebuild invoke this callback while holding target locks. The source execution
     // and its current grants must be read together, outside that READ COMMITTED transaction.
     return Boolean.TRUE.equals(
         executionChecks.execute(
@@ -390,10 +396,92 @@ public class ChatSpaceWorkspaces {
                 return false;
               }
               var turn = active.turn();
+              if (publicOnly
+                  && (!turn.delegationPath().isEmpty()
+                      || !active.rootThreadId().equals(execution.rootThread())
+                      || !active.sessionId().equals(execution.rootSession())
+                      || !active.environmentId().value().equals(execution.environment()))) {
+                return false;
+              }
               return turn.controlId().equals(execution.controlId())
                   && turn.actorId().equals(execution.actor())
                   && turn.spaceId().equals(execution.space())
                   && !access.revoked(turn);
+            }));
+  }
+
+  record ComparisonCut(Resolved source, HostStamp host, Long targetHead) {}
+
+  // Short admission snapshots bracket host I/O. The running target need not be idle.
+  ComparisonCut comparisonCut(ExecutionRequest input, WorkspaceOperationArgs.Compare request) {
+    Execution execution = input.execution();
+    Long actor = execution.actor();
+    Long space = execution.space();
+    Long session = execution.rootSession();
+    Long targetId = execution.rootThread();
+    if (session == null
+        || !session.equals(execution.session())
+        || targetId == null
+        || !input.authorized().getAsBoolean()) {
+      throw DomainException.forbidden("EXECUTION_FORBIDDEN", "Expected an active public execution");
+    }
+    return Objects.requireNonNull(
+        transactions.execute(
+            status -> {
+              access.lockUse(
+                  actor,
+                  space,
+                  List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, execution.environment())),
+                  false);
+              relations.lockPlacement(space, session).orElseThrow(ChatSpaceWorkspaces::notFound);
+              var source = requireVisible(actor, space, request.source());
+              var target = requireVisible(actor, space, targetId);
+              if (source.threadId().equals(targetId)
+                  || source.mode() != WorkspaceMode.MANAGED
+                  || target.mode() != WorkspaceMode.MANAGED
+                  || !session.equals(source.sessionId())
+                  || !session.equals(target.sessionId())
+                  || !execution.environment().equals(target.environmentId())
+                  || !execution.environment().equals(source.environmentId())
+                  || !execution.cwd().equals(target.cwd())) {
+                throw DomainException.conflict(
+                    "WORKSPACE_COMPARE_UNSUPPORTED",
+                    "Expected two managed branches in the current Session");
+              }
+              admission.lockOwnedThreads(List.of(source.threadId(), targetId));
+              threadOperations.requireFree(source.threadId());
+              threadOperations.requireFree(targetId);
+              var runtime = runtimes.getObject();
+              var sourceState =
+                  runtime
+                      .findThreadState(source.threadId())
+                      .orElseThrow(ChatSpaceWorkspaces::notFound);
+              if (!request.head().equals(sourceState.headEntryId())) {
+                throw DomainException.conflict(
+                    "TURN_HEAD_CHANGED", "Source head no longer matches");
+              }
+              if (versions.isPending(source.threadId())
+                  || !runtime.isTreeConverged(source.threadId())) {
+                throw DomainException.conflict(
+                    "WORKSPACE_THREAD_BUSY", "Source workspace is not stable");
+              }
+              var targetHead =
+                  runtime
+                      .findThreadState(targetId)
+                      .orElseThrow(ChatSpaceWorkspaces::notFound)
+                      .headEntryId();
+              if (targetHead == null
+                  || !validExecutionScope(execution, input.executionId(), true)) {
+                throw DomainException.forbidden(
+                    "EXECUTION_FORBIDDEN", "Execution is no longer authorized");
+              }
+              HostStamp stamp =
+                  hosts
+                      .ready(EnvironmentId.of(target.environmentId()))
+                      .orElseThrow(
+                          () ->
+                              DomainException.unavailable(HOST_OFFLINE, "Environment is offline"));
+              return new ComparisonCut(source, stamp, targetHead);
             }));
   }
 

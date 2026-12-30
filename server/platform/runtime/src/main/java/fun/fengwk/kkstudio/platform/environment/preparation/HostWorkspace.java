@@ -55,6 +55,11 @@ public interface HostWorkspace {
   String snapshot(Target target, UUID operationId);
 
   /**
+   * Pins live files for replay without publishing to the branch or modifying the worktree or index.
+   */
+  String captureReadOnly(Target target, UUID operationId);
+
+  /**
    * Issues a fresh random one-shot rebuild ticket on the target host; replaces prior tickets for
    * that target only.
    */

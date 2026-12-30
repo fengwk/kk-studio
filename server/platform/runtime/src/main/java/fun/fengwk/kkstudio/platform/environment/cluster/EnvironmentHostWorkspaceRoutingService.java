@@ -132,18 +132,31 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
 
   @Override
   public String snapshot(Target target, UUID operationId) {
+    return snapshot(target, operationId, false);
+  }
+
+  @Override
+  public String captureReadOnly(Target target, UUID operationId) {
+    return snapshot(target, operationId, true);
+  }
+
+  private String snapshot(Target target, UUID operationId, boolean readOnly) {
     Target checked = EnvironmentHostWorkspaceAdapter.requireTarget(target);
     UUID checkedOperation = EnvironmentHostWorkspaceAdapter.requireUuid(operationId);
     return onOwner(
         checked.host(),
         route -> {
           if (route.local()) {
-            return local.snapshot(checked, checkedOperation);
+            return readOnly
+                ? local.captureReadOnly(checked, checkedOperation)
+                : local.snapshot(checked, checkedOperation);
           }
           EnvironmentNodeRpc.WorkspaceCommitResponse response =
               call(
                   route,
-                  EnvironmentNodeRpc.WORKSPACE_SNAPSHOT,
+                  readOnly
+                      ? EnvironmentNodeRpc.WORKSPACE_CAPTURE_READ_ONLY
+                      : EnvironmentNodeRpc.WORKSPACE_SNAPSHOT,
                   new EnvironmentNodeRpc.WorkspaceSnapshotRequest(
                       checked.host().environmentId().value(),
                       checked.host().daemonInstanceId(),

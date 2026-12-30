@@ -5,7 +5,7 @@ import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces.RebuildScope;
 
 import java.nio.charset.StandardCharsets;
@@ -15,9 +15,9 @@ import java.util.UUID;
 @Repository
 class ChatSpaceRebuildConfirmations {
   private final JdbcClient jdbc;
-  private final WorkspaceMergeRuntimeQuery threads;
+  private final WorkspaceThreadHeads threads;
 
-  ChatSpaceRebuildConfirmations(JdbcClient jdbc, WorkspaceMergeRuntimeQuery threads) {
+  ChatSpaceRebuildConfirmations(JdbcClient jdbc, WorkspaceThreadHeads threads) {
     this.jdbc = jdbc;
     this.threads = threads;
   }
