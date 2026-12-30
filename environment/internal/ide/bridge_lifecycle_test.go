@@ -89,6 +89,57 @@ func TestBridgeSnapshotPayloadValidation(t *testing.T) {
 	}
 }
 
+func TestBridgeSnapshotDraftReferences(t *testing.T) {
+	root := t.TempDir()
+	path, _ := json.Marshal(filepath.Join(root, "shared.txt"))
+	native, _ := json.Marshal(filepath.Join(root, "native.txt"))
+	parse := func(documents string) (BridgeResult, error) {
+		return bridgeResultFromJSON(map[string]json.RawMessage{"documents": json.RawMessage("[" + documents + "]")})
+	}
+	ref := `{"path":` + string(path) + `,"revision":"18446744073709551615"}`
+	result, err := parse(ref + `,{"path":` + string(native) + `,"text":""}`)
+	if err != nil || len(result.Documents) != 2 || result.Documents[0].Text != nil || result.Documents[0].Revision != ^uint64(0) ||
+		result.Documents[1].Text == nil || *result.Documents[1].Text != "" || result.Documents[1].Revision != 0 {
+		t.Fatalf("mixed snapshot did not preserve the text/reference distinction: %v", err)
+	}
+	for name, fields := range map[string]string{
+		"missing":          "",
+		"null revision":    `,"revision":null`,
+		"null text":        `,"text":null`,
+		"both":             `,"text":"x","revision":"1"`,
+		"both with null":   `,"text":null,"revision":"1"`,
+		"numeric revision": `,"revision":1`,
+		"empty revision":   `,"revision":""`,
+		"zero":             `,"revision":"0"`,
+		"negative":         `,"revision":"-1"`,
+		"leading zero":     `,"revision":"01"`,
+		"plus sign":        `,"revision":"+1"`,
+		"exponent":         `,"revision":"1e2"`,
+		"overflow":         `,"revision":"18446744073709551616"`,
+		"duplicate key":    `,"revision":"1","revisi\u006fn":"2"`,
+		"unknown key":      `,"revision":"1","other":"x"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parse(`{"path":` + string(path) + fields + `}`); err == nil {
+				t.Fatal("accepted invalid draft reference")
+			}
+		})
+	}
+	noncanonical, _ := json.Marshal(root + string(filepath.Separator) + "." + string(filepath.Separator) + "shared.txt")
+	for name, documents := range map[string]string{
+		"noncanonical reference": `{"path":` + string(noncanonical) + `,"revision":"1"}`,
+		"duplicate reference":    ref + `,` + ref,
+		"conflicting revisions":  ref + `,{"path":` + string(path) + `,"revision":"1"}`,
+		"mixed same path":        ref + `,{"path":` + string(path) + `,"text":"native"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parse(documents); err == nil {
+				t.Fatal("accepted ambiguous draft evidence")
+			}
+		})
+	}
+}
+
 // Verifies bridge requests reject stale, cancelled, oversized, and conflicting work before enqueue.
 func TestBridgeRequestAdmissionFailures(t *testing.T) {
 	bridge, err := NewBridge()

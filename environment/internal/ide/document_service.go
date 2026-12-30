@@ -1,6 +1,7 @@
 package ide
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -40,6 +41,18 @@ func newDocumentService(dataDir, ideDir string) (*documentService, error) {
 		return nil, err
 	}
 	return &documentService{hub: documents.New(store), store: store}, nil
+}
+
+// recoveryDraft consumes proof from the bound host only for local recovery, not as a document session.
+func (d *documentService) recoveryDraft(path string, revision uint64) ([]byte, bool) {
+	if d == nil || !d.store.AllowsPath(path) {
+		return nil, false
+	}
+	draft, err := d.store.Read(path)
+	if err != nil || draft.Path != path || draft.Revision != revision || !draft.Dirty {
+		return nil, false
+	}
+	return bytes.TrimPrefix(draft.Draft, []byte("\ufeff")), true
 }
 
 // documentViewLocked applies the actual Service registry and lease, not the identity in a JSON frame.
