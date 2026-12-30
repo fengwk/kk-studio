@@ -125,6 +125,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             Map.of(
                 "DAEMON_REGISTRATION_TEST_MODE", "temp",
                 "DAEMON_REGISTRATION_ENVIRONMENT_ID", environment.toString(),
+                "DAEMON_REGISTRATION_DEPLOYMENT_ID", noise.deploymentId().toString(),
                 "DAEMON_REGISTRATION_STUDIO_URL", origin,
                 "DAEMON_REGISTRATION_INSTANCE_ID", UUID.randomUUID().toString(),
                 "DAEMON_REGISTRATION_TOKEN", token,
@@ -186,6 +187,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
               cwd.toString()));
       Path entry =
           cwd.resolve(".kk-studio/temp")
+              .resolve(noise.deploymentId().toString())
               .resolve(environment.toString())
               .resolve(managedEntry(receipt));
       assertTrue(Files.isRegularFile(entry.resolve("attachment.txt")));
@@ -196,36 +198,22 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       Path attachment = entry.getParent().resolve(managedEntry(draftReceipt)).resolve("draft.txt");
       byte[] original = Files.readAllBytes(attachment);
       String cookie = browser.get("KK_TEMP_INTEROP_COOKIE");
-      String existingSessionPath = "/api/chat-spaces/" + space + "/sessions/" + session;
-      String wrongArchivePath =
-          existingSessionPath + "/temp-attachments/" + draftReceipt + "/archive";
       Long createdSession = nextId();
-      String sessionPath = "/api/chat-spaces/" + space + "/sessions/" + createdSession;
-      String archivePath = sessionPath + "/temp-attachments/" + draftReceipt + "/archive";
+      String archivePath = archivePath(space, createdSession, draftReceipt);
+      String wrongArchivePath = archivePath(space, session, draftReceipt);
+      String wrongSpacePath = archivePath(otherSpace, createdSession, draftReceipt);
+      String downloadPath = archivePath + "/download";
       Long blob;
       try (var http = HttpClient.newHttpClient()) {
-        assertArchiveScopeDenied(
-            http,
-            origin,
-            cookie,
-            existingSessionPath + "/temp-attachments/" + receipt + "/archive");
+        assertArchiveScopeDenied(http, origin, cookie, archivePath(space, session, receipt));
         // A published creation receipt is not yet usable by an existing Session in the same space.
         assertArchiveScopeDenied(http, origin, cookie, wrongArchivePath);
         createSessionWithTemp(actor, space, environment, cwd, createdSession, draftReceipt);
         // With identical space, Environment and cwd, only the consuming Session may save it.
         assertArchiveScopeDenied(http, origin, cookie, wrongArchivePath);
-        assertEquals(
-            404,
-            request(
-                    http,
-                    origin,
-                    cookie,
-                    "POST",
-                    archivePath.replace(space.toString(), otherSpace.toString()))
-                .statusCode());
-        var pending = request(http, origin, cookie, "GET", archivePath);
-        assertEquals(200, pending.statusCode());
-        assertFalse(json.readTree(pending.body()).hasNonNull("blobId"));
+        assertEquals(404, request(http, origin, cookie, "POST", wrongSpacePath).statusCode());
+        assertArchiveStatus(request(http, origin, cookie, "GET", archivePath), false);
+        assertEquals(404, request(http, origin, cookie, "GET", downloadPath).statusCode());
         // The archive must still verify the bytes against the receipt after real admission.
         byte[] changed = original.clone();
         changed[0] ^= 1;
@@ -242,14 +230,13 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                 Integer.class,
                 createdSession));
         Files.write(attachment, original);
-        blob = archiveConcurrently(http, origin, cookie, archivePath, draftReceipt);
-        assertEquals(
-            blob,
+        archiveConcurrently(http, origin, cookie, archivePath, draftReceipt);
+        blob =
             jdbc.queryForObject(
                 "select blob_id from temp_upload_archive where session_id = ? and temp_upload_id = ?",
                 Long.class,
                 createdSession,
-                draftReceipt));
+                draftReceipt);
         assertEquals(
             TempRelayAuthorization.creationKeyHash(actor, space, CREATE_KEY),
             jdbc.queryForObject(
@@ -299,32 +286,43 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         runBrowser(root, files, browser, "expired", draftReceipt.toString());
         holder.rollback();
       }
-      jdbc.update("delete from storage_upload where id = ?", draftReceipt);
+      jdbc.update("delete from temp_upload where id = ?", draftReceipt);
       try (var http = HttpClient.newHttpClient()) {
-        var archived = request(http, origin, cookie, "GET", archivePath);
-        assertEquals(200, archived.statusCode());
-        assertEquals(blob.toString(), json.readTree(archived.body()).get("blobId").asString());
-        var download =
-            request(http, origin, cookie, "GET", sessionPath + "/blobs/" + blob + "/download");
+        assertArchiveStatus(request(http, origin, cookie, "GET", archivePath), true);
+        var download = request(http, origin, cookie, "GET", downloadPath);
         assertEquals(200, download.statusCode());
         assertArrayEquals(original, download.body());
-        var wrongSession =
+        assertEquals(401, request(http, origin, null, "GET", downloadPath).statusCode());
+        assertArchiveStatus(request(http, origin, cookie, "GET", wrongArchivePath), false);
+        assertEquals(
+            404, request(http, origin, cookie, "GET", wrongArchivePath + "/download").statusCode());
+        assertEquals(
+            404, request(http, origin, cookie, "GET", wrongSpacePath + "/download").statusCode());
+        assertEquals(
+            404,
             request(
-                http,
-                origin,
-                cookie,
-                "GET",
-                "/api/chat-spaces/"
-                    + otherSpace
-                    + "/sessions/"
-                    + otherSession
-                    + "/blobs/"
-                    + blob
-                    + "/download");
-        assertEquals(404, wrongSession.statusCode());
-        var replay = request(http, origin, cookie, "POST", archivePath);
-        assertEquals(200, replay.statusCode());
-        assertEquals(blob.toString(), json.readTree(replay.body()).get("blobId").asString());
+                    http,
+                    origin,
+                    cookie,
+                    "GET",
+                    archivePath(space, createdSession, blob) + "/download")
+                .statusCode());
+        assertEquals(
+            404,
+            request(
+                    http,
+                    origin,
+                    cookie,
+                    "GET",
+                    "/api/chat-spaces/"
+                        + space
+                        + "/sessions/"
+                        + createdSession
+                        + "/blobs/"
+                        + blob
+                        + "/download")
+                .statusCode());
+        assertArchiveStatus(request(http, origin, cookie, "POST", archivePath), true);
       }
     }
   }
@@ -335,7 +333,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         .toString();
   }
 
-  private Long archiveConcurrently(
+  private void archiveConcurrently(
       HttpClient http, String origin, String cookie, String path, Long receipt) throws Exception {
     var input = httpRequest(origin, cookie, "POST", path);
     var handler = HttpResponse.BodyHandlers.ofByteArray();
@@ -363,19 +361,8 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
           "both archive requests should wait for the Temp receipt lock",
           () -> "first=" + responseDiagnostic(first) + ", second=" + responseDiagnostic(second));
       gate.rollback();
-      var a = first.get(10, TimeUnit.SECONDS);
-      assertEquals(
-          200,
-          a.statusCode(),
-          () -> "First archive response: " + new String(a.body(), StandardCharsets.UTF_8));
-      var b = second.get(10, TimeUnit.SECONDS);
-      assertEquals(
-          200,
-          b.statusCode(),
-          () -> "Second archive response: " + new String(b.body(), StandardCharsets.UTF_8));
-      Long blobId = Long.valueOf(json.readTree(a.body()).get("blobId").asString());
-      assertEquals(blobId.toString(), json.readTree(b.body()).get("blobId").asString());
-      return blobId;
+      assertArchiveStatus(first.get(10, TimeUnit.SECONDS), true);
+      assertArchiveStatus(second.get(10, TimeUnit.SECONDS), true);
     }
   }
 
@@ -406,7 +393,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
               acceptance
                   .createSession(
                       session,
-                      UUID.randomUUID(),
+                      nextId(),
                       "Archive draft",
                       new BranchSettings(agent.agentId(), agent.executionOverride()),
                       opening,
@@ -425,6 +412,22 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             });
   }
 
+  private static String archivePath(Long space, Long session, Long receipt) {
+    return "/api/chat-spaces/"
+        + space
+        + "/sessions/"
+        + session
+        + "/temp-attachments/"
+        + receipt
+        + "/archive";
+  }
+
+  private void assertArchiveStatus(HttpResponse<byte[]> response, boolean archived) {
+    assertEquals(
+        200, response.statusCode(), () -> new String(response.body(), StandardCharsets.UTF_8));
+    assertEquals(json.createObjectNode().put("archived", archived), json.readTree(response.body()));
+  }
+
   private void assertArchiveScopeDenied(HttpClient http, String origin, String cookie, String path)
       throws Exception {
     var response = request(http, origin, cookie, "POST", path);
@@ -439,12 +442,15 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static HttpRequest httpRequest(String origin, String cookie, String method, String path) {
-    return HttpRequest.newBuilder(URI.create(origin + path))
-        .timeout(Duration.ofSeconds(20))
-        .header("Cookie", cookie)
-        .header("Origin", origin)
-        .method(method, HttpRequest.BodyPublishers.noBody())
-        .build();
+    var request =
+        HttpRequest.newBuilder(URI.create(origin + path))
+            .timeout(Duration.ofSeconds(20))
+            .header("Origin", origin)
+            .method(method, HttpRequest.BodyPublishers.noBody());
+    if (cookie != null) {
+      request.header("Cookie", cookie);
+    }
+    return request.build();
   }
 
   private void verifyRtc(Path root, Path files, Map<String, String> browser) throws Exception {
