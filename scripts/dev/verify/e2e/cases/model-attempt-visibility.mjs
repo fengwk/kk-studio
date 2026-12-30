@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
+import { isAbsolute } from 'node:path'
 
-import { assert, cid, sleep } from '../lib/http.mjs'
+import { assert, canonicalId, cid, sleep } from '../lib/http.mjs'
 import {
   getThreadSnapshot,
   createChatSpaceSession,
@@ -30,7 +31,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；App 在
   // distributed 容器内无法回连宿主 loopback，因此必须排除 host-mock capability。
   requires: ['host-mock', 'tools'],
-  docs: '本地 node:http OpenAI Chat Completions SSE mock：ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon；先经 /ws/client 的 Mux events 流建立 Thread 订阅并收到 ack，首次 Provider attempt 在 checkpoint 窗口内输出确定性 partial 后断连，未提交尾部只冻结到 modelAttemptFailures、不作为活动 MODEL_DELTA 发布；后续自动重试成功，首条 live text 来自 attempt 2。断言 MODEL_ATTEMPT_FAILURE durable 顺序/精确 payload、失败 partial 不拼入 assistant，第二 turn 的 Provider messages 排除失败 partial/thinking/error',
+  docs: '本地 node:http OpenAI Chat Completions SSE mock：ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon；先经 /ws/client 的 Mux events 流建立 Thread 订阅并收到 ack，首次 Provider attempt 在 checkpoint 窗口内输出确定性 partial 后断连，未提交尾部只冻结到 generationFailures、不作为活动 MODEL_DELTA 发布；后续自动重试成功，首条 live text 来自 attempt 2。断言 MODEL_ATTEMPT_FAILURE durable 顺序/精确 payload、失败 partial 不拼入 assistant，第二 turn 的 Provider messages 排除失败 partial/thinking/error',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const initialMarker = `ATTEMPT-VISIBILITY-FIRST-${suffix}`
@@ -51,14 +52,11 @@ registerCase({
     let firstFinalSnapshot = null
     let secondFinalSnapshot = null
     let primaryError = null
-    let activeFailurePromise = null
-    let rejectActiveFailure
-    const activeFailureGuard = new Promise((_, reject) => { rejectActiveFailure = reject })
-    activeFailureGuard.catch(() => {})
-    const activeFailureAbort = new AbortController()
 
     try {
       const environment = await requireReadyEnvironment(ctx)
+      const cwd = process.env.DAEMON_ENV_ROOT
+      assert(cwd && isAbsolute(cwd), 'E2E requires an absolute DAEMON_ENV_ROOT from lib.sh')
       await provisionMockCatalog(ctx, catalog, mock, {
         name: `attempt-${suffix}`,
         systemPrompt: 'Reply with the exact mock response. Do not call tools.',
@@ -69,42 +67,31 @@ registerCase({
         idempotencyKey: cid(),
         title: `e2e-attempt-visibility-${suffix}`,
         environmentId: environment.id,
-        cwd: environment.homeDirectory,
+        cwd,
         agentId: catalog.agent.id,
       })
       sessionId = created.sessionId
-      threadId = String(created.threadId)
+      threadId = created.threadId
       const idleThread = await waitForQuiescentThread(ctx, threadId, {
         timeoutMs: 60_000,
         intervalMs: 100,
       })
 
-      const deltaWait = waitForModelTextDeltaAfterEventSubscribed(
+      const { signal: firstPublishedDelta, startResult, activeResult } = await observeAttemptRecovery(
         ctx,
         threadId,
-        async () => {
-          activeFailurePromise = waitForActiveAttemptFailure(ctx, threadId, {
-            initialMarker,
-            partialText: PARTIAL_TEXT,
-            signal: activeFailureAbort.signal,
-          }).catch((error) => {
-            rejectActiveFailure(error)
-            return { error }
-          })
-          const receipt = await submitTurn(ctx, threadId, {
-            idempotencyKey: cid(),
-            expectedHeadEntryId: idleThread.headEntryId,
-            agentId: catalog.agent.id,
-            contents: [{ type: 'TEXT', text: initialMarker }],
-          })
-          return receipt
-        },
-        { timeoutMs: 30_000 },
+        (signal) => waitForActiveAttemptFailure(ctx, threadId, {
+          initialMarker,
+          partialText: PARTIAL_TEXT,
+          signal,
+        }),
+        () => submitTurn(ctx, threadId, {
+          idempotencyKey: cid(),
+          expectedHeadEntryId: idleThread.headEntryId,
+          agentId: catalog.agent.id,
+          contents: [{ type: 'TEXT', text: initialMarker }],
+        }),
       )
-      const { signal: firstPublishedDelta, startResult } = await Promise.race([
-        deltaWait,
-        activeFailureGuard,
-      ])
       assert(
         startResult?.threadId === threadId
           && startResult.sessionId === sessionId
@@ -118,9 +105,6 @@ registerCase({
         `failed-attempt uncommitted tail must not publish before recovered attempt: ${JSON.stringify(firstPublishedDelta)}`,
       )
 
-      assert(activeFailurePromise != null, 'active failure observation was not started')
-      const activeResult = await activeFailurePromise
-      if (activeResult.error) throw activeResult.error
       activeSnapshot = activeResult.snapshot
       const activeFailure = activeSnapshot.generationFailures[0]
       assert(
@@ -243,14 +227,6 @@ registerCase({
     } catch (error) {
       primaryError = error
     } finally {
-      activeFailureAbort.abort()
-      if (activeFailurePromise != null) {
-        try {
-          await activeFailurePromise
-        } catch {
-          // ignore aborted background poll
-        }
-      }
       const cleanupError = await cleanupMockCatalog(ctx, catalog, {
         spaceId: space?.id,
         sessionId,
@@ -274,6 +250,26 @@ registerCase({
     if (primaryError != null) throw primaryError
   },
 })
+
+/** Both observers must finish before the case tears down its Session and mock catalog. */
+export async function observeAttemptRecovery(ctx, threadId, observeFailure, startWork) {
+  const controller = new AbortController()
+  // The failure observer starts after the subscription ack, but must be able to fail the delta wait.
+  const failureObserved = Promise.withResolvers()
+  let failureWait
+  const deltaWait = waitForModelTextDeltaAfterEventSubscribed(ctx, threadId, () => {
+    failureWait = observeFailure(controller.signal)
+    failureObserved.resolve(failureWait)
+    return startWork()
+  }, { timeoutMs: 30_000, signal: controller.signal })
+  try {
+    const [result, activeResult] = await Promise.all([deltaWait, failureObserved.promise])
+    return { ...result, activeResult }
+  } finally {
+    controller.abort()
+    await Promise.allSettled([deltaWait, failureWait])
+  }
+}
 
 async function waitForQuiescentSnapshot(ctx, threadId) {
   await waitForQuiescentThread(ctx, threadId, {
@@ -346,7 +342,7 @@ function assertActiveFailure(snapshot, failure, { partialText, thinking }) {
     ['turnStartEntryId', failure.turnStartEntryId],
     ['requestHeadEntryId', failure.requestHeadEntryId],
   ]) {
-    assertUuid(value, field)
+    canonicalId(value, field)
   }
   assert(
     failure.generationId === snapshot.activeAssistantOutput.generationId,
@@ -369,7 +365,7 @@ function assertFirstTurnDurable(
   assert(snapshot.queuedCommands.length === 0, JSON.stringify(snapshot.queuedCommands))
 
   const entries = snapshot.entries
-  // bootstrap turn 使用不可用执行配置失败；本断言只覆盖 initialMarker 之后的 mock retry turn。
+  // 只检查 initialMarker 之后的 mock retry turn。
   const userIndex = findUserEntryIndex(entries, initialMarker)
   assert(userIndex >= 0, JSON.stringify(entries))
   const turnEntries = entries.slice(userIndex)
@@ -478,14 +474,6 @@ function parsePayload(entry) {
   const payload = entry?.payload ?? {}
   assert(payload && typeof payload === 'object' && !Array.isArray(payload), JSON.stringify(entry))
   return payload
-}
-
-function assertUuid(value, field) {
-  assert(
-    typeof value === 'string'
-      && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value),
-    `${field} must be a canonical UUID: ${JSON.stringify(value)}`,
-  )
 }
 
 function assertInstant(value, field) {

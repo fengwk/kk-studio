@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-const PROJECT_NAME = 'kk-studio-reliability'
 const COMPOSE_FILE = 'deploy/test/compose.yaml'
 const COMMAND_OUTPUT_LIMIT = 2 * 1024 * 1024
 
@@ -172,13 +171,13 @@ export class DockerCaseHarness {
       [
         'compose',
         '--project-name',
-        PROJECT_NAME,
+        process.env.RELIABILITY_PROJECT_NAME || 'kk-studio-reliability',
         '--file',
         path.join(this.repoRoot, COMPOSE_FILE),
         'exec',
         '--no-TTY',
         '--user',
-        `${process.getuid()}:${process.getgid()}`,
+        '10001:10001',
         '--workdir',
         testCase.casePath,
         'daemon',

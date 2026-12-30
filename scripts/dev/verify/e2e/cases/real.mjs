@@ -3,6 +3,7 @@ import path from 'node:path'
 import {
   assert,
   assertExactFields,
+  canonicalId,
   expectHttpError,
   listResults,
   sleep,
@@ -12,9 +13,11 @@ import {
   approveToolInvocation,
   archiveChatSpace,
   assertChatSpaceSessionPlacement,
+  assertRootYoloEnabled,
   canonicalUuid,
   createChatSpaceSession,
   createChatSpaceBranch,
+  deleteChatSpaceSession,
   getThread,
   getThreadSnapshot,
   listEnvironments,
@@ -508,17 +511,17 @@ export function sanitizeArtifact(data) {
 async function cleanupChatSpaceSession(ctx, spaceId, sessionId) {
   if (!spaceId) return
   try {
-    if (sessionId) {
-      const tree = (await ctx.call('GET', `/api/chat-spaces/${spaceId}/tree`)).json
-      await ctx.call(
-        'DELETE',
-        `/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
-      )
-    }
+    if (sessionId) await deleteChatSpaceSession(ctx, spaceId, sessionId)
   } catch {
     // Best-effort cleanup must not replace the case result.
   }
   await archiveChatSpace(ctx, spaceId).catch(() => undefined)
+}
+
+function realWorkspaceRoot() {
+  const root = process.env.DAEMON_ENV_ROOT
+  assert(root && path.isAbsolute(root), 'E2E requires an absolute DAEMON_ENV_ROOT from lib.sh')
+  return root
 }
 
 async function createRealChatSpaceSession(ctx, title, agent, message, { environmentId = null } = {}) {
@@ -531,7 +534,7 @@ async function createRealChatSpaceSession(ctx, title, agent, message, { environm
     idempotencyKey: cid(),
     title,
     environmentId: environment.id,
-    cwd: '/',
+    cwd: realWorkspaceRoot(),
     agentId: agent.id,
     contents: [{ type: 'TEXT', text: message }],
   })
@@ -935,7 +938,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           idempotencyKey: cid(),
           title: name,
           environmentId: environment.id,
-          cwd: '/',
+          cwd: realWorkspaceRoot(),
           agentId: agent.id,
           contents: message,
         })
@@ -993,11 +996,8 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           subagentIds: [],
           launchArgs: [],
         })).json
-        const envRoot = process.env.DAEMON_ENV_ROOT
-        assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
-        const resolvedEnvRoot = path.resolve(envRoot)
-        fixturePath = path.resolve(resolvedEnvRoot, `${name}.png`)
-        assert(path.isAbsolute(fixturePath), `fixture path must be absolute: ${fixturePath}`)
+        const envRoot = realWorkspaceRoot()
+        fixturePath = path.join(envRoot, `${name}.png`)
         writeFileSync(fixturePath, RED_PNG)
         space = { id: await ctx.createSpace(name) }
         const message = [{
@@ -1014,7 +1014,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           idempotencyKey: cid(),
           title: name,
           environmentId: environment.id,
-          cwd: resolvedEnvRoot,
+          cwd: envRoot,
           agentId: agent.id,
           contents: message,
         })
@@ -1094,12 +1094,12 @@ registerCase({
               'You delegate at most once per conversation: the only request you ever delegate is the very first '
               + `human instruction. Call task exactly once with subagent_type="${childAgent.name}" and title="Return marker" and prompt `
               + `"Return exactly ${marker}". After the task starts, do not call task again and do not claim the `
-              + 'marker is available yet. When a <job_result> block arrives for that task, answer with the '
-              + 'marker from that report.',
+              + 'marker is available yet. Do not poll; a job wait reminder is not a result. '
+              + 'When a <job_result> block arrives for that task, answer with the marker from its report.',
             driver: 'builtin',
             defaultModelId: model.model.id,
             variant: model.variant,
-            tools: [],
+            tools: ['task'],
             skillIds: [],
             useProjectSkills: false,
             allowDelegation: false,
@@ -1126,7 +1126,7 @@ registerCase({
       })
       assert(finalThread.status === 'IDLE', safeDiagnosticJson(finalThread))
       // 第一段（即时回执）快照先落盘：后续任何断言失败都必须留下持久证据，cleanup 会删除测试会话。
-      let parentSnapshot = await getThreadSnapshot(ctx, parentThreadId)
+      const parentSnapshot = await getThreadSnapshot(ctx, parentThreadId)
       ctx.writeArtifact(
         'task-delegation-acceptance.json',
         JSON.stringify(
@@ -1157,7 +1157,8 @@ registerCase({
       const details = taskResultDetails(taskResult)
       const taskId = details.threadId
       assert(taskText.includes(details.jobId), `task result missing jobId: ${taskText}`)
-      assert(taskText.includes(taskId), `task result missing thread_id: ${taskText}`)
+      assert(taskText.includes(`thread_id: ${taskId}.`), `task result missing thread_id: ${taskText}`)
+      assert(taskText.includes('Results will be delivered automatically. Do not poll.'), `task result missing wait guidance: ${taskText}`)
 
       const completions = subagentResults(parentSnapshot.entries || [])
       assert(
@@ -1169,7 +1170,6 @@ registerCase({
       )
       const completion = completions[0]
       assert(completion.sourceThreadId === taskId, safeDiagnosticJson(completion))
-      assert(completion.notificationId.length > 0, safeDiagnosticJson(completion))
       assert(completion.job.jobId === details.jobId && completion.job.childThreadId === taskId, safeDiagnosticJson(completion))
       assert(completion.job.title === details.title && completion.job.agent === childAgent.name, safeDiagnosticJson(completion))
       assert(completion.job.status === 'COMPLETED' && completion.job.report?.trim() === marker, safeDiagnosticJson(completion))
@@ -1259,7 +1259,7 @@ registerCase({
         idempotencyKey: cid(),
         title: `e2e-stop-partial-${suffix}`,
         environmentId: environment.id,
-        cwd: '/',
+        cwd: realWorkspaceRoot(),
         agentId: tempAgent.id,
         contents: null,
       })
@@ -1495,7 +1495,7 @@ registerCase({
         idempotencyKey: cid(),
         title: `branch ${suffix}`,
         environmentId: environment.id,
-        cwd: '/',
+        cwd: realWorkspaceRoot(),
         agentId: agent.id,
         contents: [{ type: 'TEXT', text: `Reply with word OK: ${mainMarker}` }],
       })
@@ -1537,9 +1537,9 @@ registerCase({
       }
       const branched = await createChatSpaceBranch(ctx, space.id, mainTid, branchInput)
       assert(String(branched.sessionId) === String(sessionId), safeDiagnosticJson(branched))
-      const branchThreadId = canonicalUuid(branched.threadId, 'branched.threadId')
+      const branchThreadId = canonicalId(branched.threadId, 'branched.threadId')
       assert(/^[1-9]\d*$/.test(String(branched.commandSequence)), safeDiagnosticJson(branched))
-      canonicalUuid(branched.controlId, 'branched.controlId')
+      canonicalId(branched.controlId, 'branched.controlId')
       const branchThread = await getThread(ctx, branchThreadId)
       assert(
         String(branchThread.sessionId) === String(sessionId)
@@ -1605,7 +1605,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影全部 capability（find 映射到 fs.find-files；内部能力含 fs.edit.preview、fs.write.preview、agent.context、host.directories 与 host.workspace，均非模型工具）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment id 是规范正十进制字符串和路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影全部 capability（find 映射到 fs.find-files；内部能力含 fs.edit.preview、fs.write.preview、agent.context、host.directories 与 host.workspace，均非模型工具）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(
@@ -1618,7 +1618,7 @@ registerCase({
       )
     }
     assert(match?.status === 'READY', safeDiagnosticJson(match))
-    canonicalUuid(match.id, 'match.id')
+    canonicalId(match.id, 'match.id')
     assert(
       typeof match.userName === 'string' && match.userName.length > 0,
       safeDiagnosticJson(match),
@@ -1714,11 +1714,9 @@ registerCase({
           && JSON.stringify(toolAgent.subagentIds) === JSON.stringify([]),
         `temporary tool Agent must include tools=[read], skillIds=[], useProjectSkills=false, subagentIds=[]: ${safeDiagnosticJson(toolAgent)}`,
       )
-      const envRoot = process.env.DAEMON_ENV_ROOT
-      assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
+      const envRoot = realWorkspaceRoot()
       // 文件工具只接受目标 Daemon 上的绝对 path，不携带 workdir。
-      const fixturePath = path.resolve(envRoot, 'e2e-resource.txt')
-      assert(path.isAbsolute(fixturePath), `fixture path must be absolute: ${fixturePath}`)
+      const fixturePath = path.join(envRoot, 'e2e-resource.txt')
       const fixtureLines = Array.from(
         { length: 32 },
         (_, index) => `E2E-RESOURCE-FIXTURE-${String(index).padStart(2, '0')} ${'x'.repeat(512)}`,
@@ -1753,6 +1751,7 @@ registerCase({
       sessionId = created.sessionId
       tid = created.threadId
       const createdThread = await getThread(ctx, tid)
+      assertRootYoloEnabled(createdThread, false)
       assertExactFields(createdThread.branchSettings, ['agentId', 'agentName', 'driver', 'execution', 'modelName', 'variant'], 'thread branchSettings')
       await assertChatSpaceSessionPlacement(ctx, space.id, sessionId, placement)
       let waiting = null
@@ -2020,8 +2019,8 @@ export function taskResultDetails(content) {
     assert(false, 'task result detailsJson must be valid JSON')
   }
   assert(details.kind === 'job.started', `task result kind mismatch: ${JSON.stringify(details)}`)
-  canonicalUuid(details.jobId, 'task result jobId')
-  canonicalUuid(details.threadId, 'task result threadId')
+  canonicalId(details.jobId, 'task result jobId')
+  canonicalId(details.threadId, 'task result threadId')
   assert(
     typeof details.title === 'string' && details.title.trim().length > 0,
     `task result title missing: ${JSON.stringify(details)}`,
@@ -2034,7 +2033,7 @@ export function taskResultDetails(content) {
 /**
  * 提取 Thread Entry 中 kind=JOB_RESULT 的完成通知。
  *
- * <p>普通 `CUSTOM_MESSAGE` 与 `TASK_BUDGET` 提醒不属于完成通知。
+ * `JOB_WAIT_REMINDER` 只提供等待状态，不属于完成通知。
  */
 export function subagentResults(entries) {
   const results = []
@@ -2043,6 +2042,9 @@ export function subagentResults(entries) {
     const payload = parseEntryPayload(entry)
     if (payload.kind !== 'JOB_RESULT' || payload.job?.kind !== 'SUBAGENT') continue
     assertExactFields(payload, ['notificationId', 'kind', 'sourceThreadId', 'job'], 'task notification')
+    canonicalUuid(payload.notificationId, 'notificationId')
+    canonicalId(payload.sourceThreadId, 'sourceThreadId')
+    canonicalId(payload.job.childThreadId, 'job.childThreadId')
     results.push(payload)
   }
   return results
