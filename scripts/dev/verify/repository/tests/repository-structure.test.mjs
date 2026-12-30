@@ -42,7 +42,15 @@ function createRepositoryMirror() {
     recursive: true,
     filter: (source) => path.basename(source) !== 'target',
   }
-  cpSync(path.join(REPOSITORY_ROOT, 'server'), path.join(mirrorRoot, 'server'), copyOptions)
+  // TMPDIR can be under server/target; copy server entries individually to avoid copying a directory into itself.
+  const serverRoot = path.join(REPOSITORY_ROOT, 'server')
+  const mirrorServer = path.join(mirrorRoot, 'server')
+  mkdirSync(mirrorServer)
+  for (const name of readdirSync(serverRoot)) {
+    if (name !== 'target') {
+      cpSync(path.join(serverRoot, name), path.join(mirrorServer, name), copyOptions)
+    }
+  }
   cpSync(path.join(REPOSITORY_ROOT, 'docs'), path.join(mirrorRoot, 'docs'), copyOptions)
 
   return mirrorRoot
@@ -717,15 +725,15 @@ test('schema column and reference description guards fail closed on drift or bar
     // 1. Renaming a column in a documented SQL table fails with both missing and unknown column diagnostics.
     const dataModelPath = path.join(mirrorRoot, 'docs/server/chat-space/data-model.md')
     const original = readFileSync(dataModelPath, 'utf8')
-    const mutatedColumn = original.replace('| `tree_version` |', '| `tree_version_typo` |')
-    assert.notEqual(mutatedColumn, original)
+    const columnRow = /^\| `default_for_user_id` \| `bigint` \|/gmu
+    assert.equal([...original.matchAll(columnRow)].length, 1, 'expected exactly one chat_space default-space user column')
+    const mutatedColumn = original.replace(columnRow, '| `default_for_user_id_typo` | `bigint` |')
     writeFileSync(dataModelPath, mutatedColumn)
     assert.throws(check, (error) => {
-      const stderr = error.stderr || ''
-      return (
-        stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' missing columns from V1__schema.sql: tree_version") &&
-        stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' lists unknown columns not in V1__schema.sql: tree_version_typo")
-      )
+      assert.equal(error.status, 1)
+      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' missing columns from V1__schema.sql: default_for_user_id"))
+      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' lists unknown columns not in V1__schema.sql: default_for_user_id_typo"))
+      return true
     })
 
     // 2. Removing the purpose description after a ## 参考文档 link fails closed.
