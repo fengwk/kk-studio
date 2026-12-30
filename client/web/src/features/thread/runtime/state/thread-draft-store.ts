@@ -200,7 +200,7 @@ export function applyStopReceipt(
   return enqueueWrite(userId, receipt.threadId, async (database) =>
     updateRecord(database, receipt.threadId, (current) => {
       if (current.appliedStopRequestIds.includes(receipt.stopRequestId)) {
-        return current
+        return null
       }
       const cancelledInputs = receipt.cancelledInputs ?? []
       return {
