@@ -153,9 +153,6 @@ public class ProviderService {
   }
 
   private ProviderDTO insertProvider(Long ownerUserId, Mutation mutation, String credential) {
-    String normalizedCredential = editableSupport.trimToNull(credential);
-    editableSupport.validateMaxLength(
-        RESOURCE, "credential", normalizedCredential, CREDENTIAL_MAX_LENGTH);
     Provider provider =
         Provider.builder()
             .id(idGenerator.nextId())
@@ -164,7 +161,7 @@ public class ProviderService {
             .description(mutation.description())
             .providerType(mutation.providerType())
             .baseUrl(mutation.baseUrl())
-            .credential(normalizedCredential)
+            .credential(credential)
             .modelCallTimeoutMillis(mutation.modelCallTimeoutMillis())
             .modelCallIdleTimeoutMillis(mutation.modelCallIdleTimeoutMillis())
             .httpRetryPolicy(mutation.httpRetryPolicy())
@@ -229,7 +226,7 @@ public class ProviderService {
     return switch (update.operation()) {
       case KEEP -> current;
       case CLEAR -> null;
-      case SET -> update.value();
+      case SET -> validateCredential(update.value());
     };
   }
 
@@ -241,7 +238,17 @@ public class ProviderService {
     if (update.operation() != SecretUpdate.Operation.SET) {
       throw DomainException.validation(RESOURCE, "credential must use the SET operation on create");
     }
-    return update.value();
+    return validateCredential(update.value());
+  }
+
+  /** SecretUpdate.SET 已保证非空且无首尾空白；此处校验 Provider 的列宽。 */
+  private static String validateCredential(String value) {
+    if (value.codePointCount(0, value.length()) > CREDENTIAL_MAX_LENGTH) {
+      String reason = "must not exceed " + CREDENTIAL_MAX_LENGTH + " characters";
+      throw DomainException.validationFields(
+          RESOURCE, "credential " + reason, Map.of("credential", reason));
+    }
+    return value;
   }
 
   private static DomainException typeConflict(

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.catalog.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
@@ -21,8 +23,9 @@ public class ProviderUpdateDTO {
   /** 可空模型 API base URL（≤512 字符）。 */
   private @Nullable String baseUrl;
 
-  /** 必填凭据更新：KEEP 保留、SET 覆盖、CLEAR 清除。 */
-  private SecretUpdate credential;
+  /** 缺省或 KEEP 保留；SET 覆盖（最多 512 字符），CLEAR 清除。 */
+  @JsonProperty(isRequired = OptBoolean.FALSE)
+  private SecretUpdate credential = SecretUpdate.keep();
 
   /** 必填模型调用总超时（毫秒，正数）。 */
   private Long modelCallTimeoutMillis;
