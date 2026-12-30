@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -248,8 +249,13 @@ public final class ExecutionExitLedger {
     return !Objects.requireNonNull(tx, "tx").exits().loadAbandoned(threadId).isEmpty();
   }
 
-  /** 在确认事务的第一个操作中锁定执行树、祖先 Session 与 Thread。确认失败或 Thread 未停止时，这些锁不产生额外写入。 */
-  public static void lockAncestorChain(HarnessStore.Transaction tx, Long threadId) {
+  /**
+   * 在确认事务的第一个操作中锁定执行树、祖先 Session 与 Thread。确认失败或 Thread 未停止时，这些锁不产生额外写入。
+   *
+   * @return 目标 Thread 的加锁读结果，未取得该行则为空；仅可在当前事务且该行未被后续修改时复用
+   */
+  public static Optional<ThreadState> lockAncestorChain(
+      HarnessStore.Transaction tx, Long threadId) {
     Objects.requireNonNull(tx, "tx");
     ThreadTreeLocks.lockForThread(tx, threadId);
     List<Long> chain = tx.threads().findAncestorChain(threadId);
@@ -266,9 +272,15 @@ public final class ExecutionExitLedger {
     for (Long sessionId : sessionIds.stream().sorted().toList()) {
       tx.sessions().lockForKeyShare(sessionId);
     }
-    snapshots.stream()
-        .sorted((left, right) -> left.id().compareTo(right.id()))
-        .forEach(snapshot -> tx.threads().lock(snapshot.id()));
+    snapshots.sort(Comparator.comparing(ThreadState::id));
+    Optional<ThreadState> target = Optional.empty();
+    for (ThreadState snapshot : snapshots) {
+      var locked = tx.threads().lock(snapshot.id());
+      if (snapshot.id().equals(threadId)) {
+        target = locked;
+      }
+    }
+    return target;
   }
 
   /**
