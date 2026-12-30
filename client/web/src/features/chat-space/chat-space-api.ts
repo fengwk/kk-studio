@@ -20,8 +20,7 @@ export const renameChatSpace = (spaceId: string, body: ChatSpacePatchDTO) =>
   request('PATCH /api/chat-spaces/{spaceId}', { path: { spaceId }, body })
 export const setChatSpaceArchived = (spaceId: string, body: ChatSpaceArchiveDTO) =>
   request('PUT /api/chat-spaces/{spaceId}/archive', { path: { spaceId }, body })
-export const listChatSpaceSchedules = (spaceId: string, signal?: AbortSignal) =>
-  request('GET /api/chat-spaces/{spaceId}/schedules', { path: { spaceId } }, { signal })
+export const listSchedules = (signal?: AbortSignal) => request('GET /api/schedules', {}, { signal })
 export const getChatSpaceTree = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId } }, { signal })
 

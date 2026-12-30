@@ -14,8 +14,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 function renderPanel(tree: ChatSpaceTreeDTO, onOpenThread = vi.fn()) {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const panel = (id = spaceId, collapsed = false) => <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
-    <QueryClientProvider client={query}><SchedulesPanel writable spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} onOpenThread={onOpenThread} /></QueryClientProvider>
+  const panel = (id = userId, collapsed = false) => <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
+    <QueryClientProvider client={query}><SchedulesPanel spaces={[{ id: spaceId, title: 'Team' }, { id: '42', title: 'Other' }]} currentSpaceId={spaceId} userId={id} tree={tree} collapsed={collapsed} drawerOpen={false} onOpenThread={onOpenThread} /></QueryClientProvider>
   </MemoryRouter>
   return { ...render(panel()), panel, query }
 }
@@ -24,7 +24,7 @@ const emptyTree = { groups: [], sessions: [] }
 const dailySchedule = {
   id: id(20), chatSpaceId: spaceId, title: 'Daily', message: 'Check', enabled: true,
   trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
-  ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '1',
+  ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', spaceId, environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '1',
 }
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const problem = (status: number, reason: string) => new Response(JSON.stringify({ title: 'Rejected', reason }), {
@@ -37,14 +37,13 @@ function stubScheduleRequests(postPath: string, schedules: unknown[], rejection?
     .mockImplementationOnce(() => { throw new TypeError('response lost') })
   if (rejection) post.mockImplementationOnce(rejection)
   post.mockImplementation(() => json({}))
-  const schedulesPath = `/api/chat-spaces/${spaceId}/schedules`
+  const schedulesPath = '/api/schedules'
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost')
     if (pathname === postPath && init?.method === 'POST') return post(init)
     if (pathname === schedulesPath) return json(schedules)
-    if (pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
     if (pathname.endsWith('/workspace-capability')) return json({ available: true })
-    if (pathname === `/api/chat-spaces/${spaceId}/environments` || pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+    if (pathname === '/api/platform/environments') return json([{ id: id(90), name: 'Owned', status: 'READY' }])
     if (pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
     throw new Error('Unexpected request: ' + pathname)
   }))
@@ -96,18 +95,17 @@ describe('SchedulesPanel', () => {
     expect(listing).toHaveBeenCalledTimes(3)
   })
 
-  it('waits through a long timer, pauses while hidden, and drops old timers on space switch or unmount', async () => {
+  it('waits through a long timer, pauses while hidden, and drops old timers on user switch or unmount', async () => {
     vi.useFakeTimers()
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const longDelay = 2 ** 31 - 1
     const firstList = vi.fn(() => json([{ ...dailySchedule, nextDueAt: due }]))
     const secondList = vi.fn(() => json([{ ...dailySchedule, nextDueAt: Date.now() + 8_000 }]))
     const due = Date.now() + longDelay + 1_000
-    const otherSpace = id(30)
+    const otherUser = id(30)
     vi.stubGlobal('fetch', vi.fn(async input => {
       const path = new URL(String(input), 'http://localhost').pathname
-      if (path === `/api/chat-spaces/${spaceId}/schedules`) return firstList()
-      if (path === `/api/chat-spaces/${otherSpace}/schedules`) return secondList()
+      if (path === '/api/schedules') return firstList.mock.calls.length < 2 ? firstList() : secondList()
       return json([])
     }))
     const { panel, rerender, unmount } = renderPanel(emptyTree)
@@ -118,7 +116,7 @@ describe('SchedulesPanel', () => {
     fireEvent(document, new Event('visibilitychange'))
     await advance(2_000)
     expect(firstList).toHaveBeenCalledTimes(1)
-    rerender(panel(spaceId, true))
+    rerender(panel(userId, true))
     visibility.mockReturnValue('visible')
     fireEvent(document, new Event('visibilitychange'))
     await advance(1_000)
@@ -126,7 +124,7 @@ describe('SchedulesPanel', () => {
     rerender(panel())
     await advance(2)
     expect(firstList).toHaveBeenCalledTimes(2)
-    rerender(panel(otherSpace))
+    rerender(panel(otherUser))
     await advance(6_000)
     expect(firstList).toHaveBeenCalledTimes(2)
     expect(secondList).toHaveBeenCalledTimes(1)
@@ -141,7 +139,7 @@ describe('SchedulesPanel', () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
       const path = new URL(String(input), 'http://localhost').pathname
       if (path === '/api/platform/agents') return agents
-      if (['agents', 'environments', 'schedules', 'members'].some(resource => path === `/api/chat-spaces/${spaceId}/${resource}`)) return json([])
+      if (['/api/platform/environments', '/api/schedules'].includes(path)) return json([])
       throw new Error('Unexpected read: ' + path)
     }))
     renderPanel({ groups: [], sessions: [] })
@@ -162,12 +160,10 @@ describe('SchedulesPanel', () => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments/${environmentId}/directories`) return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname === '/api/schedules' && init?.method === 'POST') return json({})
+      if (url.pathname === '/api/schedules') return json([])
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/environments') return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     })
@@ -197,7 +193,7 @@ describe('SchedulesPanel', () => {
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
       title: 'Morning check', message: 'Review updates', agentId,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' },
-      target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/project', groupId },
+      target: { type: 'NEW_SESSION', spaceId, environmentId, workspaceMode: 'EXISTING', cwd: '/project', groupId },
     })
     expect(new Headers(call?.[1]?.headers).get('Idempotency-Key')).toBeTruthy()
   })
@@ -205,7 +201,7 @@ describe('SchedulesPanel', () => {
   // A lost creation response freezes the original POST until success or a definitive rejection.
   it.each(['success', 'rejection'])('retries a frozen creation until %s', async outcome => {
     const rejected = outcome === 'rejection'
-    const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules`, [],
+    const post = stubScheduleRequests('/api/schedules', [],
       rejected ? () => problem(409, 'IDEMPOTENCY_KEY_REUSED') : undefined)
     renderPanel({ ...emptyTree, sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
 
@@ -253,7 +249,7 @@ describe('SchedulesPanel', () => {
   // Manual run retries are scoped to the affected schedule and release the key on a known outcome.
   it.each(['success', 'rejection'])('retries a manual run until %s', async outcome => {
     const other = { ...dailySchedule, id: id(21), title: 'Other schedule' }
-    const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules/${dailySchedule.id}/runs`, [dailySchedule, other],
+    const post = stubScheduleRequests(`/api/schedules/${dailySchedule.id}/runs`, [dailySchedule, other],
       outcome === 'rejection' ? () => problem(403, 'SCHEDULE_OWNER_REQUIRED') : undefined)
     const { panel, rerender } = renderPanel(emptyTree)
 
@@ -286,17 +282,52 @@ describe('SchedulesPanel', () => {
     sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }],
   }
 
+  it('clears an invalid folder without selecting root, and requires explicit repair', async () => {
+    vi.stubGlobal('fetch', vi.fn(async input => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === '/api/schedules') return json([{ ...dailySchedule, enabled: false, chatSpaceId: null,
+        target: { type: 'NEW_SESSION', spaceId: null, groupId: null } }])
+      return json([])
+    }))
+    renderPanel(emptyTree)
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' }))
+    expect(screen.getByRole('button', { name: 'Target space' })).toHaveAttribute('data-value', '')
+    expect(screen.getByRole('button', { name: 'Folder' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('clears the old thread on space change and excludes borrowed environments in a collaborative space', async () => {
+    const bodies = stubCreate()
+    const { dialog } = await openValidCreateForm()
+    fireEvent.click(dialog.getByRole('button', { name: 'Target space' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Other' }))
+    const source = dialog.getByRole('button', { name: 'Source thread' })
+    expect(source).toHaveAttribute('data-value', '')
+    fireEvent.click(source)
+    const allowed = await screen.findByRole('option', { name: 'Team / main' })
+    expect(screen.queryByRole('option', { name: 'Borrowed / main' })).toBeNull()
+    fireEvent.click(allowed)
+    fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(JSON.parse(bodies[0]).target).toEqual({ type: 'CONTINUE', threadId: '80' })
+  })
+
   function stubCreate(rejection?: Response) {
     const bodies: string[] = []
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
       const path = new URL(String(input), 'http://localhost').pathname
-      if (path === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') {
+      if (path === '/api/schedules' && init?.method === 'POST') {
         bodies.push(String(init.body))
         return rejection ?? json({ ...dailySchedule, id: id(21) })
       }
-      if (path === `/api/chat-spaces/${spaceId}/schedules`) return json([])
-      if (path === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (path === `/api/chat-spaces/${spaceId}/environments` || path === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (path === '/api/schedules') return json([])
+      if (path === '/api/chat-spaces/42/tree') return json({ groups: [], sessions: [
+        { ...threadTree.sessions[0], title: 'Team', threads: [{ id: '80', title: 'main' }] },
+        { ...threadTree.sessions[0], title: 'Borrowed', environmentId: '91' },
+      ] })
+      if (path === '/api/platform/environments') return json([{ id: id(90), name: 'Owned', status: 'READY' }])
       if (path === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       throw new Error('Unexpected request: ' + path)
     }))
@@ -374,12 +405,10 @@ describe('SchedulesPanel', () => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments/${environmentId}/directories`) return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname === '/api/schedules' && init?.method === 'POST') return json({})
+      if (url.pathname === '/api/schedules') return json([])
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/environments') return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     })
@@ -418,10 +447,9 @@ describe('SchedulesPanel', () => {
   it('offers all repeat schedules with only the fields each timing variant needs', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname === '/api/schedules') return json([])
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments` || url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/environments') return json([{ id: id(90), name: 'Owned', status: 'READY' }])
       if (url.pathname === '/api/platform/agents') return json([])
       return json({}, 404)
     })
@@ -486,7 +514,7 @@ describe('SchedulesPanel', () => {
     await screen.findByText('Skipped')
 
     failing = true
-    await act(() => query.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }))
+    await act(() => query.invalidateQueries({ queryKey: chatSpaceKeys.schedules(userId) }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
     expect(screen.queryAllByText(row)).toHaveLength(kept ? 1 : 0)
 
@@ -494,7 +522,7 @@ describe('SchedulesPanel', () => {
     if (list === 'schedules') {
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     } else {
-      await act(() => query.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }))
+      await act(() => query.invalidateQueries({ queryKey: chatSpaceKeys.schedules(userId) }))
     }
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     expect(screen.getByText('Daily')).toBeVisible()
@@ -504,14 +532,13 @@ describe('SchedulesPanel', () => {
     const schedule = dailySchedule
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}/runs`) {
+      if (url.pathname === `/api/schedules/${schedule.id}/runs`) {
         const before = url.searchParams.get('before')
         return json(before ? { items: [{ id: id(22), scheduledAt: 1700000000000, actorUserId: userId, result: 'SKIPPED', reason: 'BUSY' }], olderCursor: null } : {
           items: [{ id: id(21), scheduledAt: 1700000000000, startedAt: 1700000001000, actorUserId: userId, result: 'SUBMITTED', reason: null, outputThreadId: id(23) }], olderCursor: 'older-cursor',
         })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === '/api/schedules') return json([schedule])
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -522,7 +549,7 @@ describe('SchedulesPanel', () => {
     fireEvent.click(history)
     await screen.findByText('Submitted')
     fireEvent.click(screen.getByRole('button', { name: 'Open session' }))
-    expect(onOpenThread).toHaveBeenCalledWith(id(23))
+    expect(onOpenThread).toHaveBeenCalledWith(spaceId, id(23))
     fireEvent.click(screen.getByRole('button', { name: 'Older' }))
     const skipped = await screen.findByText('Skipped')
     expect(skipped.parentElement).toHaveTextContent(/the session was still running$/)
@@ -543,20 +570,19 @@ describe('SchedulesPanel', () => {
     const schedule = {
       id: id(30), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
-      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '1',
+      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', spaceId, environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '1',
     }
     let scheduleReads = 0
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+      if (url.pathname === `/api/schedules/${schedule.id}` && init?.method === 'PATCH') {
         if (code === 'transport') throw new TypeError('offline')
         return new Response(JSON.stringify({ title: 'Conflict', code }), { status, headers: { 'Content-Type': 'application/problem+json' } })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents` || url.pathname === '/api/platform/agents') return json([])
+      if (url.pathname === '/api/schedules') { scheduleReads += 1; return json([schedule]) }
+      if (url.pathname === '/api/platform/environments') return json([])
+      if (url.pathname === '/api/platform/agents') return json([])
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -572,7 +598,7 @@ describe('SchedulesPanel', () => {
     const schedule = {
       id: id(31), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00', catchUpMinutes: 10 }, timeZone: 'UTC',
-      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '2',
+      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', spaceId, environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '2',
     }
     const reads: number[] = []
     let earlierSignal: AbortSignal | null | undefined
@@ -585,7 +611,7 @@ describe('SchedulesPanel', () => {
     const pending = new Promise<void>(resolve => { finish = resolve })
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+      if (url.pathname === `/api/schedules/${schedule.id}` && init?.method === 'PATCH') {
         patches.push(JSON.parse(String(init.body)))
         if (patches.length > 1) {
           await pending
@@ -599,7 +625,7 @@ describe('SchedulesPanel', () => {
         return new Response(JSON.stringify({ title: 'Conflict', code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) {
+      if (url.pathname === '/api/schedules') {
         reads.push(patches.length)
         const snapshot = json([schedule])
         if (earlierRead && reads.length === 2) {
@@ -608,9 +634,7 @@ describe('SchedulesPanel', () => {
         }
         return snapshot
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/environments') return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     })
@@ -624,10 +648,10 @@ describe('SchedulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Local (Yours)' }))
     expect(screen.getByRole('combobox', { name: 'Working directory' })).toHaveValue('/')
-    const key = chatSpaceKeys.schedules(spaceId)
+    const key = chatSpaceKeys.schedules(userId)
     if (earlierRead) {
       // Model A's metadata invalidation without waiting for its list response.
-      act(() => { void query.invalidateQueries({ queryKey: chatSpaceKeys.space(spaceId) }) })
+      act(() => { void query.invalidateQueries({ queryKey: key }) })
       expect(reads).toEqual([0, 0])
       expect(query.getQueryState(key)?.fetchStatus).toBe('fetching')
     }
@@ -674,14 +698,12 @@ describe('SchedulesPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') {
+      if (url.pathname === '/api/schedules' && init?.method === 'POST') {
         bodies.push(JSON.parse(String(init.body)))
         return json({})
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/schedules') return json([])
+      if (url.pathname === '/api/platform/environments') return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     })
@@ -705,7 +727,7 @@ describe('SchedulesPanel', () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     expect((bodies[0] as { target: unknown }).target).toEqual({
-      type: 'NEW_SESSION', environmentId, workspaceMode: 'MANAGED',
+      type: 'NEW_SESSION', spaceId, environmentId, workspaceMode: 'MANAGED',
     })
   })
 
@@ -718,14 +740,13 @@ describe('SchedulesPanel', () => {
     const patches: { target?: unknown }[] = []
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+      if (url.pathname === `/api/schedules/${schedule.id}` && init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body)) as { target: unknown }
         patches.push(body)
         return json({ ...schedule, ...body })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments` || url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/schedules') return json([schedule])
+      if (url.pathname === '/api/platform/environments') return json([{ id: id(90), name: 'Owned', status: 'READY' }])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     }))
@@ -742,21 +763,19 @@ describe('SchedulesPanel', () => {
   it('does not assume MANAGED or overwrite the old cwd when editing a NEW_SESSION target without workspaceMode', async () => {
     const schedule = {
       ...dailySchedule,
-      target: { type: 'NEW_SESSION', environmentId, cwd: '/existing-kept' },
+      target: { type: 'NEW_SESSION', spaceId, environmentId, cwd: '/existing-kept' },
     }
     const patches: Array<{ target?: unknown }> = []
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+      if (url.pathname === `/api/schedules/${schedule.id}` && init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body)) as { target: unknown }
         patches.push(body)
         return json({ ...schedule, ...body })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/schedules') return json([schedule])
+      if (url.pathname === '/api/platform/environments') return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     }))
@@ -778,7 +797,7 @@ describe('SchedulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(patches).toHaveLength(1))
     expect(patches[0]?.target).toEqual({
-      type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/existing-kept',
+      type: 'NEW_SESSION', spaceId, environmentId, workspaceMode: 'EXISTING', cwd: '/existing-kept',
     })
   })
 })

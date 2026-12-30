@@ -207,7 +207,7 @@ it('confirms archiving without loading or changing schedules', async () => {
     return json([])
   })
   const client = mount(memberView(owner.userId), fetcher)
-  const schedulesKey = chatSpaceKeys.schedules(space.id)
+  const schedulesKey = chatSpaceKeys.schedules(owner.userId)
   client.setQueryData(schedulesKey, [{ id: '39', title: 'Nightly build', enabled: true }])
   fireEvent.click(await screen.findByRole('button', { name: 'Archive space' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Archive space' })

@@ -17,7 +17,7 @@ it('pins a Local Agent to its bound Environment for new sessions and disables cr
       target: { type: 'NEW_SESSION', environmentId: 'other', workspaceMode: 'EXISTING', cwd: '/old' },
       trigger: repeatTrigger('DAILY', 0),
     })
-    return <ScheduleEditor spaceId="room" draft={draft} edit loading={false} unavailable={false} busy={false} error=""
+    return <ScheduleEditor spaceId="room" spaces={[{ value: 'room', label: 'Team' }]} draft={draft} edit loading={false} unavailable={false} busy={false} error=""
       agents={{
         status: 'success',
         options: [{ value: 'local', label: 'Local Agent' }, { value: 'builtin', label: 'Builtin Agent' }],
@@ -56,7 +56,7 @@ it('drops the old placement and timing fields when changing the target and trigg
       target: { type: 'NEW_SESSION', environmentId: 'host', workspaceMode: 'EXISTING', cwd: '/work', groupId: 'folder' },
       trigger: repeatTrigger('WEEKLY', 0),
     })
-    return <ScheduleEditor spaceId="room" draft={draft} edit loading={false} unavailable={false} busy={false} error=""
+    return <ScheduleEditor spaceId="room" spaces={[{ value: 'room', label: 'Team' }]} draft={draft} edit loading={false} unavailable={false} busy={false} error=""
       agents={{ status: 'success', options: [{ value: 'agent', label: 'Agent A' }] }}
       environments={{ status: 'success', options: [{ value: 'host', label: 'Host' }] }}
       groups={[{ value: 'folder', label: 'Folder' }]} threads={[{ value: 'thread', label: 'Thread A' }]}
@@ -85,7 +85,7 @@ it('drops the old placement and timing fields when changing the target and trigg
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(save.mock.lastCall?.[0]).toEqual({
     title: 'Check', message: 'Run', enabled: true, agentId: 'agent', timeZone: 'Asia/Shanghai',
-    target: { type: 'BRANCH', threadId: 'thread' },
+    target: { type: 'BRANCH', spaceId: 'room', threadId: 'thread' },
     trigger: { type: 'REPEAT', frequency: 'CRON', cron: '15 8 * * *', catchUpMinutes: 0 },
   })
 })
