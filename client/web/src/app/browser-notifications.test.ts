@@ -19,8 +19,8 @@ describe('notification eligibility', () => {
   it('requires a fresh root interaction belonging to the current actor', () => {
     const select = (items = [item], threads = [thread], since = 10, seen = new Set<string>()) => newNotificationInteractions(seen, items, threads, 'me', since)
     expect(select()).toHaveLength(1)
-    expect(select([item], [thread], 20)).toEqual([])
-    expect(select([item], [thread], 10, new Set(['invocation:tool']))).toEqual([])
+    expect(select([item], [thread], 21)).toEqual([])
+    expect(select([item], [thread], 20, new Set(['invocation:tool']))).toEqual([])
     expect(select([item], [{ ...thread, currentActorId: 'other' }])).toEqual([])
     expect(select([{ ...item, threadId: 'child' } as InteractionDTO])).toEqual([])
     expect(select([{ type: 'ENVIRONMENT_WAIT' } as InteractionDTO])).toEqual([])
@@ -49,6 +49,25 @@ describe('notification eligibility', () => {
     expect(notification.close).toHaveBeenCalled()
     expect(window.focus).toHaveBeenCalled()
     expect(open).toHaveBeenCalledOnce()
+  })
+  it('does not claim or display an observation invalidated while waiting for the browser lock', async () => {
+    const create = browser()
+    setNotificationEnabled('me', true)
+    let acquire!: () => void
+    const lock = vi.spyOn(navigator.locks, 'request').mockImplementationOnce((_name, callback) => new Promise(resolve => {
+      acquire = () => resolve((callback as LockGrantedCallback)(null))
+    }))
+    let current = true
+    const send = () => showBrowserNotification('me', 'event', 'Title', 'Body', vi.fn(), () => current)
+    const pending = send()
+    current = false
+    acquire()
+    await pending
+    expect(create).not.toHaveBeenCalled()
+    lock.mockRestore()
+    current = true
+    await send()
+    expect(create).toHaveBeenCalledOnce()
   })
   it('only sends outside a focused visible page with permission and preference', async () => {
     const create = browser()

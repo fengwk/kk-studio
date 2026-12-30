@@ -53,7 +53,7 @@ export function newNotificationInteractions(
   previous: ReadonlySet<string>, items: InteractionDTO[], threads: HarnessActorThreadDTO[], userId: string, since: number,
 ): { item: Exclude<InteractionDTO, { type: 'ENVIRONMENT_WAIT' }>; thread: HarnessActorThreadDTO }[] {
   return items.flatMap(item => {
-    if (item.type === 'ENVIRONMENT_WAIT' || item.threadId !== item.rootThreadId || item.createdAt <= since
+    if (item.type === 'ENVIRONMENT_WAIT' || item.threadId !== item.rootThreadId || item.createdAt < since
       || previous.has(interactionIdentity(item)) || (item.type === 'LOCAL_QUESTION' && item.answerStatus !== 'UNANSWERED')) return []
     const thread = threads.find(thread => thread.threadId === item.threadId && thread.currentActorId === userId)
     return thread ? [{ item, thread }] : []
@@ -61,10 +61,14 @@ export function newNotificationInteractions(
 }
 
 /** The lock serializes the persistent claim; unavailable storage means no notification. */
-export async function showBrowserNotification(userId: string, eventId: string, title: string, body: string, open: () => void): Promise<void> {
-  if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
+export async function showBrowserNotification(
+  userId: string, eventId: string, title: string, body: string, open: () => void, isCurrent = () => true,
+): Promise<void> {
+  const canShow = () => isCurrent() && notificationEnabled(userId) && notificationSupport() === 'granted'
+    && (document.hidden || !document.hasFocus())
+  if (!canShow()) return
   await navigator.locks.request(notificationStorageKey(userId), () => {
-    if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
+    if (!canShow()) return
     const claim = `${notificationStorageKey(userId)}:events`
     try {
       let recent: string[] = []

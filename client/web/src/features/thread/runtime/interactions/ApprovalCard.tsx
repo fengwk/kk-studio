@@ -8,7 +8,7 @@ import { extractApprovalEditReview } from '@/features/thread/runtime/state/mutat
 import { asRecord } from '@/features/thread/runtime/thread-timeline/payload-json'
 import { parseToolArguments, previewForToolCall } from '@/features/thread/runtime/thread-panel/messages/tool-previews'
 import { ToolCallPreview } from '@/features/thread/runtime/thread-panel/messages/ToolCallPreview'
-import { useApprovalDecision } from '@/features/thread/runtime/interactions/useApprovalDecision'
+import { approvalTarget, useApprovalDecision } from '@/features/thread/runtime/interactions/useApprovalDecision'
 import { useRegisterApprovalReview } from '@/features/thread/runtime/interactions/approval-review-context'
 import './interaction-cards.css'
 import './interaction-card-content.css'
@@ -25,7 +25,12 @@ export interface ApprovalCardProps {
   onSuccess?: () => void
 }
 
-export function ApprovalCard({
+export function ApprovalCard(props: ApprovalCardProps) {
+  const { threadId, invocationId, local } = props
+  return <ApprovalCardForTarget key={approvalTarget(threadId, invocationId, local)} {...props} />
+}
+
+function ApprovalCardForTarget({
   threadId,
   invocationId,
   toolName,

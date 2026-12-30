@@ -65,7 +65,7 @@ it('ignores initial/recovery snapshots; sends fresh hints once and navigates', a
   expect(mocks.show).toHaveBeenCalledOnce()
 })
 it('silently baselines a paged backlog and notifies new items beyond the first page', async () => {
-  const approval = (createdAt: number) => ({ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt, toolInvocationId: `approval-${createdAt}`, toolName: 'read' })
+  const approval = (id: number, createdAt = id) => ({ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt, toolInvocationId: `approval-${id}`, toolName: 'read' })
   const tail = [approval(101)]
   mocks.list.mockReset()
   mocks.list.mockImplementation(async (_root, cursor) => cursor === null
@@ -74,7 +74,8 @@ it('silently baselines a paged backlog and notifies new items beyond the first p
   render(<BrowserNotifications />)
   await act(async () => { mocks.listeners.onSubscribed() })
   expect(mocks.show).not.toHaveBeenCalled()
-  tail.push(approval(102))
+  // Different cursor IDs can share the same millisecond as the baselined item.
+  tail.push(approval(102, 101))
   await act(async () => { changed() })
   await act(async () => { changed() })
   expect(mocks.show).toHaveBeenCalledOnce()
@@ -98,6 +99,29 @@ it('does not fetch while disabled and invalidates in-flight responses on reconne
   await act(async () => { resolve({ items: [] }) })
   expect(mocks.show).not.toHaveBeenCalled()
 })
+it('discards pending actor data on resource access loss and baselines again', async () => {
+  render(<BrowserNotifications />)
+  await act(async () => { mocks.listeners.onSubscribed() })
+  let resolveThreads!: (value: unknown[]) => void
+  mocks.request.mockReturnValueOnce(new Promise(resolve => { resolveThreads = resolve }))
+  await act(async () => { changed() })
+  expect(resolveThreads).toBeTypeOf('function')
+  await act(async () => {
+    mocks.executions.onError('RESOURCE_NOT_FOUND' as never)
+    resolveThreads([{ threadId: 'root', currentActorId: 'me', name: 'Stale title', chatSpaceId: 'old' }])
+  })
+  expect(mocks.show).not.toHaveBeenCalled()
+  mocks.list.mockResolvedValueOnce({ items: [] })
+  await act(async () => { mocks.listeners.onSubscribed() })
+  mocks.list.mockResolvedValueOnce({ items: [{
+    type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: 200,
+    toolInvocationId: 'new', toolName: 'read',
+  }] })
+  await act(async () => { changed() })
+  expect(mocks.show).toHaveBeenCalledOnce()
+  expect(mocks.show.mock.calls[0].slice(1, 3)).toEqual(['invocation:new', 'Title'])
+})
+
 it('renders question status and resets after failed reads', async () => {
   render(<BrowserNotifications />)
   act(() => { mocks.connection({ status: 'ready' }); mocks.listeners.onEvent('other' as never); mocks.listeners.onSubscribed() })

@@ -4,6 +4,7 @@ import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/platform/app-events'
 import type { HarnessActorThreadDTO } from '@/shared/api/generated/contracts'
 import { request } from '@/shared/api/client'
+import { pageIdentity } from '@/shared/api/session-expiry'
 import { interactionService } from '@/shared/api/interaction-service'
 import { translate as t } from '@/shared/i18n'
 import { interactionIdentity } from '@/shared/lib/interactions'
@@ -15,6 +16,8 @@ export function BrowserNotifications() {
   const navigate = useNavigate()
   useEffect(() => {
     if (!user || expired) return
+    const account = pageIdentity
+    const enabled = () => account === pageIdentity && notificationEnabled(user.id)
     let interactionsGen = 0
     let interactionsBaselineReady = false
     let since = 0
@@ -54,22 +57,23 @@ export function BrowserNotifications() {
       invalidateExecutions()
     }
     const readExecutions = (baseline = false) => {
-      if (!notificationEnabled(user.id)) return
+      if (!enabled()) return
       const epoch = executionsGen
+      const active = () => epoch === executionsGen && enabled()
       executionQueue = executionQueue.then(async () => {
-        if (epoch !== executionsGen || !notificationEnabled(user.id)) return
+        if (!active()) return
         const isBaseline = baseline || !executionsBaselineReady
         const threads = await threadsRead()
-        if (epoch !== executionsGen || !notificationEnabled(user.id)) return
+        if (!active()) return
         const result = newExecutionNotifications(isBaseline ? new Map() : executions, threads, user.id)
         executions = result.next
         executionsBaselineReady = true
         for (const thread of result.notify) {
-          if (epoch !== executionsGen || !notificationEnabled(user.id)) return
+          if (!active()) return
           const last = thread.lastExecution!
           await showBrowserNotification(user.id, `execution:${last.endEntryId}`, thread.name,
             t(last.outcome === 'FAILED' ? 'settings.notifications.failed' : 'settings.notifications.completed'),
-            () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) })
+            () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) }, active)
         }
       }).catch(error => {
         if (epoch === executionsGen) invalidateExecutions()
@@ -77,12 +81,12 @@ export function BrowserNotifications() {
       })
     }
     const readInteractions = (baseline = false) => {
-      if (!notificationEnabled(user.id)) return
+      if (!enabled()) return
       const epoch = interactionsGen
+      const active = () => epoch === interactionsGen && enabled()
       queue = queue.then(async () => {
-        if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
+        if (!active()) return
         const isBaseline = baseline || !interactionsBaselineReady
-        const active = () => epoch === interactionsGen && notificationEnabled(user.id)
         const [firstPage, threads] = await Promise.all([
           interactionService.listInteractions(null, cursor, 100), threadsRead(),
         ])
@@ -92,12 +96,13 @@ export function BrowserNotifications() {
         while (active()) {
           const fresh = isBaseline ? [] : newNotificationInteractions(seen, page.items, threads, user.id, since)
           if (isBaseline) since = Math.max(since, ...page.items.map(item => item.createdAt))
-          page.items.forEach(item => seen.add(interactionIdentity(item)))
+          // A rolling tail can turn over indefinitely without filling a page.
+          seen = new Set(page.items.map(interactionIdentity))
           for (const { item, thread } of fresh) {
             if (!active()) return
             await showBrowserNotification(user.id, interactionIdentity(item), thread.name,
               item.type === 'APPROVAL' ? `${t('settings.notifications.approval')}: ${item.toolName}` : t('settings.notifications.question'),
-              () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) })
+              () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) }, active)
           }
           if (!active()) return
           if (!page.nextCursor || page.nextCursor === cursor) break
@@ -114,15 +119,15 @@ export function BrowserNotifications() {
     const resetInteractions = () => {
       invalidateInteractions()
       pendingThreads = null
-      if (notificationEnabled(user.id)) readInteractions(true)
+      if (enabled()) readInteractions(true)
     }
     const resetExecutions = () => {
       invalidateExecutions()
       pendingThreads = null
-      if (notificationEnabled(user.id)) readExecutions(true)
+      if (enabled()) readExecutions(true)
     }
     const onPreferenceChanged = () => {
-      if (disconnected || !notificationEnabled(user.id)) {
+      if (disconnected || !enabled()) {
         invalidateAll()
         return
       }
@@ -141,13 +146,16 @@ export function BrowserNotifications() {
     const dispose = events.subscribe({ kind: 'interactions' }, {
       onSubscribed: () => { disconnected = false; resetInteractions() },
       onResync: resetInteractions,
-      onError: invalidateInteractions,
+      onError: () => {
+        pendingThreads = null
+        invalidateInteractions()
+      },
       onEvent: name => { if (name === 'changed') readInteractions() },
     })
     const disposeExecutions = events.subscribe({ kind: 'actor-threads' }, {
       onSubscribed: () => { disconnected = false; resetExecutions() },
       onResync: resetExecutions,
-      onError: invalidateExecutions,
+      onError: invalidateAll,
       onEvent: name => { if (name === 'changed') readExecutions() },
     })
     return () => {
