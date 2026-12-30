@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.daemon.IdeCall;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
@@ -29,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,10 +42,10 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
 
   @Autowired private IdeCommandTransport transport;
 
-  /** 真正到期后，编辑器草稿应有本机备份，旧视图和 Cookie 均不可复用。 */
+  /** 租约到期后，当前用户可通过环境 API 读取草稿，但不能复用旧视图和 Cookie。 */
   @Test
   @EnabledIfSystemProperty(named = "kk-studio.it.ide.lease-expiry", matches = "true")
-  void preservesDirtyTextForLocalRecoveryWhenLeaseReclaimsView() throws Exception {
+  void preservesDirtyTextForRecoveryWhenLeaseReclaimsView() throws Exception {
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
 
@@ -137,6 +139,28 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
           assertEquals("VIEW_GONE", problem.path("reason").asText());
         }
       }
+      String recovery = "/api/ide/environments/" + environmentId + "/recovery";
+      var mapper = JsonMapper.builder().build();
+      var list = new IdeRecoveryRequestDTO("", "", "", 0, 0, false);
+      var entries = postJson(recovery, mapper.writeValueAsString(list), 200).path("entries");
+      assertEquals(1, entries.size());
+      var entry = entries.get(0);
+      assertTrue(entry.path("complete").asBoolean());
+      assertEquals(1, entry.path("documents").asInt());
+      String key = entry.path("key").asText();
+      String version = entry.path("version").asText();
+      var read = new IdeRecoveryRequestDTO("", key, version, 0, 0, false);
+      var draft = postJson(recovery, mapper.writeValueAsString(read), 200);
+      assertEquals(document.path("path"), draft.path("path"));
+      assertFalse(draft.path("more").asBoolean());
+      assertEquals(
+          document.path("text").asText(),
+          new String(
+              Base64.getDecoder().decode(draft.path("content").asText()), StandardCharsets.UTF_8));
+      var delete = new IdeRecoveryRequestDTO("", key, version, 0, 0, true);
+      postJson(recovery, mapper.writeValueAsString(delete), 200);
+      assertFalse(Files.exists(backupPath));
+      assertEquals(initialText, Files.readString(workspace.resolve("editable.txt")));
       browserDriver.proceed();
       browserDriver.await("done");
       browserDriver.finish();

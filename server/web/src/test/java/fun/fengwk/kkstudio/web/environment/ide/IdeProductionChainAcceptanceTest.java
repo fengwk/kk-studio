@@ -22,7 +22,6 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jetty.JettyWebServer;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
-import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,7 +30,6 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
-import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.io.IOException;
@@ -81,8 +79,6 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
   @Autowired private ServletWebServerApplicationContext webContext;
 
   @Autowired private IdeBootstrapTicketService bootstrapTickets;
-
-  @Autowired private JdbcTemplate jdbc;
 
   /**
    * 完整链路（浏览器入口口径）：注册意图 → REST 领取视图 → bootstrap → Path 限定 HttpOnly cookie → workbench HTML → 静态资源 →
@@ -1230,8 +1226,8 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
     String environmentId = startEnvironmentAndDaemon();
-    String firstSpace = createBrowserChatSpace("IDE benchmark", environmentId);
-    String otherSpace = createBrowserChatSpace("IDE other scope", environmentId);
+    String firstSpace = createBrowserChatSpace("IDE benchmark");
+    String otherSpace = createBrowserChatSpace("IDE other scope");
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
     Path nativeActionDirectory =
         Files.createDirectory(daemon.workspaceDirectory().resolve("r4-ide-native-action-folder"));
@@ -1459,46 +1455,13 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     }
   }
 
-  private String createBrowserChatSpace(String title, String environmentId) throws IOException {
-    return createChatSpace(title, environmentId, defaultAgentId());
-  }
-
-  private String createChatSpace(String title, String environmentId, Long agentId)
-      throws IOException {
-    String chatSpaceId =
-        postJson(
-                "/api/chat-spaces",
-                JsonMapper.builder().build().writeValueAsString(Map.of("title", title)),
-                200)
-            .path("id")
-            .asText();
-    shareChatSpaceAsset(chatSpaceId, "environments", environmentId);
-    shareChatSpaceAsset(chatSpaceId, "agents", agentId.toString());
-    return chatSpaceId;
-  }
-
-  private Long defaultAgentId() {
-    Long adminId =
-        jdbc.queryForObject(
-            "select id from user_account where username = ?",
-            Long.class,
-            WebAccountTestFixture.ADMIN_USERNAME);
-    return jdbc.queryForObject(
-        "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-        Long.class,
-        adminId);
-  }
-
-  private void shareChatSpaceAsset(String chatSpaceId, String assetPath, String assetId)
-      throws IOException {
-    Request request =
-        new Request.Builder()
-            .url(baseUrl() + "/api/chat-spaces/" + chatSpaceId + "/" + assetPath + "/" + assetId)
-            .put(RequestBody.create("", JSON))
-            .build();
-    try (Response response = browser.newCall(request).execute()) {
-      assertEquals(200, response.code(), "fixture must share ChatSpace " + assetPath);
-    }
+  private String createBrowserChatSpace(String title) throws IOException {
+    return postJson(
+            "/api/chat-spaces",
+            JsonMapper.builder().build().writeValueAsString(Map.of("title", title)),
+            200)
+        .path("id")
+        .asText();
   }
 
   private static Map<String, String> nativeEntry(

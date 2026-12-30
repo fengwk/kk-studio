@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -58,6 +59,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.dto.IdeRecoveryRequestDTO;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeDataGrantService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
@@ -79,6 +81,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeRecoveryResponse;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
@@ -250,6 +253,14 @@ class NodeMuxConnectionsJettyTest {
       IdeViewService localService = mock(IdeViewService.class);
       IdeOwnerRouter router =
           new IdeOwnerRouter(a.ownerRoutes, new IdeClusterClient(clientRpc), localService);
+      var recovery =
+          router.recovery(
+              environment, new IdeRecoveryRequestDTO("", "", "", 0, 0, false), principal);
+      assertTrue(recovery.entries().isEmpty());
+      IdeCommand query = ownerTransport.commands.getLast();
+      assertEquals(IdeAction.RECOVERY, query.getAction());
+      assertEquals(userId.longValue(), query.getActorId());
+      assertTrue(query.hasRecovery());
 
       String firstView = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
       String firstClaim = "99999999-9999-4999-8999-999999999999";
@@ -305,8 +316,7 @@ class NodeMuxConnectionsJettyTest {
                   firstClaim,
                   "1",
                   daemonId.toString(),
-                  "7",
-                  null),
+                  "7"),
               principal,
               digest,
               studioOrigin,
@@ -1467,8 +1477,7 @@ class NodeMuxConnectionsJettyTest {
         connectionId.toString(),
         claimId,
         "1",
-        directory,
-        null);
+        directory);
   }
 
   private static long countAction(List<IdeCommand> commands, IdeAction action) {
@@ -1524,6 +1533,7 @@ class NodeMuxConnectionsJettyTest {
           new IdeViewSnapshotStore(transport),
           Duration.ofSeconds(2),
           allowedChatSpaceAccess(),
+          TransactionOperations.withoutTransaction(),
           allowedGrants());
     }
 
@@ -1558,7 +1568,7 @@ class NodeMuxConnectionsJettyTest {
 
   private static SpaceAccess allowedChatSpaceAccess() {
     SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(any(), any(), any())).thenReturn(true);
+    when(access.canUseEnvironment(any(), any())).thenReturn(true);
     return access;
   }
 
@@ -1589,6 +1599,12 @@ class NodeMuxConnectionsJettyTest {
     }
 
     private IdeResult replyFor(IdeCommand command) {
+      if (command.getAction() == IdeAction.RECOVERY) {
+        return IdeResult.newBuilder()
+            .setOk(true)
+            .setRecovery(IdeRecoveryResponse.getDefaultInstance())
+            .build();
+      }
       if (command.getAction() == IdeAction.OPEN_VIEW) {
         IdeViewSummary.Builder summary =
             IdeViewSummary.newBuilder()

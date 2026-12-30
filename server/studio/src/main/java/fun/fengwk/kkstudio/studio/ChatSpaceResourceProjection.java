@@ -62,6 +62,10 @@ public class ChatSpaceResourceProjection {
 
   public List<ChatSpaceEnvironmentDTO> environments(Long actor, Long spaceId) {
     spaces.requireMember(actor, spaceId);
+    return environments(actor);
+  }
+
+  public List<ChatSpaceEnvironmentDTO> environments(Long actor) {
     return shares.environments(actor).stream()
         .map(
             environment -> {
@@ -81,6 +85,10 @@ public class ChatSpaceResourceProjection {
 
   public List<ChatSpaceAgentDTO> agents(Long actor, Long spaceId) {
     spaces.requireMember(actor, spaceId);
+    return agents(actor);
+  }
+
+  public List<ChatSpaceAgentDTO> agents(Long actor) {
     Set<Long> environments =
         shares.environments(actor).stream()
             .map(SpaceDirectoryInputs.Environment::id)

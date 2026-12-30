@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.environment.ide;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,11 +69,10 @@ class IdeCrossNodeFixtureTest {
                 "1",
                 "create",
                 directory,
-                2L,
                 null,
                 null));
     assertEquals("ide-use", frame.path("type").asText());
-    assertEquals("2", put.path("chatSpaceId").asText());
+    assertFalse(put.has("chatSpaceId"));
     for (var action : List.of(frame.path("views").get(0), put)) {
       assertEquals("create", action.path("action").asText());
       assertEquals(directory, action.path("directory").asText());

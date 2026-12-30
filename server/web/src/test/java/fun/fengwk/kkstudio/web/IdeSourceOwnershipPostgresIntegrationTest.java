@@ -56,7 +56,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Autowired private StudioAccountService accounts;
   @Autowired private ChatSpaceService spaces;
-  @Autowired private EnvironmentShareService environmentShares;
+  @Autowired private EnvironmentShareService shares;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private SpaceAccess chatSpaceAccess;
 
@@ -72,10 +72,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
     IdeViewSnapshotStore snapshots = new IdeViewSnapshotStore(environmentId -> Optional.of(DAEMON));
     createEnvironment(ENV.value(), first.userId());
-    Long spaceId = spaces.create(first.userId(), "IDE sharing").id();
-    snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A, null), view(VIEW_B, spaceId)));
-    spaces.putMember(first.userId(), spaceId, second.userId());
-    environmentShares.share(first.userId(), ENV.value(), second.userId());
+    snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A), view(VIEW_B)));
+    shares.share(first.userId(), ENV.value(), second.userId());
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
             tickets,
@@ -87,7 +85,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
     String firstToken = accounts.login("ide-owner-a", PASSWORD).token();
     String firstCookie =
-        bootstrap(handler, tickets, first, firstToken, VIEW_A, "/workspaces/first", null);
+        bootstrap(handler, tickets, first, firstToken, VIEW_A, "/workspaces/first");
     String secondCookie =
         bootstrap(
             handler,
@@ -95,8 +93,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
             second,
             accounts.login("ide-owner-b", PASSWORD).token(),
             VIEW_B,
-            "/workspaces/second",
-            spaceId);
+            "/workspaces/second");
+
     assertNotEquals(firstCookie, secondCookie);
 
     assertSession(handler, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
@@ -104,7 +102,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     assertSession(handler, VIEW_A, secondCookie, HttpServletResponse.SC_UNAUTHORIZED);
     assertSession(handler, VIEW_B, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
 
-    environmentShares.unshare(first.userId(), ENV.value(), second.userId());
+    shares.unshare(first.userId(), ENV.value(), second.userId());
     assertSession(handler, VIEW_B, secondCookie, HttpServletResponse.SC_FORBIDDEN);
     assertSession(handler, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
 
@@ -140,7 +138,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     assertFalse(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
     spaces.putMember(first.userId(), space.id(), second.userId());
     assertTrue(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
-    assertFalse(chatSpaceAccess.canUseEnv(second.userId(), environmentId, space.id()));
+    assertFalse(chatSpaceAccess.canUseEnvironment(second.userId(), environmentId));
   }
 
   private void createEnvironment(Long id, Long owner) {
@@ -156,7 +154,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     return accounts.authenticate(token).orElseThrow();
   }
 
-  private static IdeViewSnapshotStore.View view(UUID viewId, Long spaceId) {
+  private static IdeViewSnapshotStore.View view(UUID viewId) {
     return new IdeViewSnapshotStore.View(
         viewId,
         UUID.randomUUID(),
@@ -168,8 +166,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         viewId.equals(VIEW_A) ? "/workspaces/first" : "/workspaces/second",
         IdeViewState.OPEN,
         false,
-        false,
-        spaceId);
+        false);
   }
 
   private static String bootstrap(
@@ -178,8 +175,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       StudioPrincipal principal,
       String studioSessionToken,
       UUID viewId,
-      String workspacePath,
-      Long spaceId)
+      String workspacePath)
       throws IOException {
     String ticket =
         tickets.issue(
@@ -188,7 +184,6 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
             1L,
             workspacePath,
             principal.userId(),
-            spaceId,
             StudioAccountService.sessionDigest(studioSessionToken),
             "https://studio.example.test",
             "https://ide.example.test");
