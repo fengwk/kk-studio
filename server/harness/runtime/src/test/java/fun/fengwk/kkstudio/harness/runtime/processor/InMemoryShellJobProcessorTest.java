@@ -49,6 +49,33 @@ class InMemoryShellJobProcessorTest extends ShellJobProcessorTest {
   }
 
   @Test
+  void expiredClaimDropsStaleResultButRecordsExit() {
+    var original = claim();
+    assertEquals(ProcessResult.STARTED, processor.process(original));
+    var oldListener = remote.listener;
+    var handle = remote.handle;
+    var leaseUntil =
+        store.transaction(tx -> tx.work().find(original.target()).orElseThrow().leaseUntil());
+    memoryStore().setNow(leaseUntil.plusMillis(1));
+    heartbeatTick.run();
+    assertFalse(processor.cancel(jobId), "expired execution must leave the local claim registry");
+    var replacement = claim();
+    assertEquals(original.target(), replacement.target());
+    assertNotEquals(original.leaseToken(), replacement.leaseToken());
+
+    remote.result(0, "EXITED");
+    oldListener.onExitConfirmed();
+
+    assertFalse(handle.cancelled);
+    assertFalse(handle.terminated);
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    assertNull(job().deliveryCommandSequence());
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
   void offlineReadySweepExpiresWithoutClaim() {
     memoryStore().setNow(job().deadlineAt().plusSeconds(120));
     var sweep = new ShellJobSweep(store);
