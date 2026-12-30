@@ -10,13 +10,17 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @EnabledOnOs(OS.LINUX)
@@ -65,20 +69,24 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
               UUID.randomUUID().toString(),
               200);
       String turn = receipt.path("controlId").asString();
-      await(
-          () -> {
-            var view = request(thread, null, null, 200);
-            if (view.path("thread").path("status").asString().equals("IDLE")) {
-              throw new AssertionError(view.toString());
-            }
-            return view.path("jobs").size() == 2 ? view : null;
-          },
-          "two native jobs");
-      request(
-          thread + "/jobs/job-1/cancel",
-          json.writeValueAsString(Map.of("controlId", turn)),
-          null,
-          204);
+      var active =
+          await(
+              () -> {
+                var view = request(thread, null, null, 200);
+                if (view.path("thread").path("status").asString().equals("IDLE")) {
+                  throw new AssertionError(view.toString());
+                }
+                return view.path("jobs").size() == 2 ? view : null;
+              },
+              "two native jobs");
+      Set<String> jobIds = new HashSet<>();
+      for (JsonNode job : active.required("jobs")) {
+        assertEquals(JobSource.NATIVE.name(), job.required("source").asString());
+        jobIds.add(job.required("jobId").asString());
+      }
+      assertEquals(Set.of("job-1", "job-2"), jobIds);
+      String cancel = json.writeValueAsString(new HarnessJobCancelDTO(turn, JobSource.NATIVE));
+      request(thread + "/jobs/job-1/cancel", cancel, null, 204);
       await(
           () -> {
             var view = request(thread, null, null, 200);
@@ -94,11 +102,7 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
                 return view.path("thread").path("status").asString().equals("IDLE") ? view : null;
               },
               "native session finishes other job");
-      request(
-          thread + "/jobs/job-1/cancel",
-          json.writeValueAsString(Map.of("controlId", turn)),
-          null,
-          404);
+      request(thread + "/jobs/job-1/cancel", cancel, null, 404);
       var history = request(thread, null, null, 200).path("entries");
       assertEquals(1, receipts(history, "job-1", "CANCELLED"));
       assertEquals(1, receipts(history, "job-2", "COMPLETED"));
@@ -128,7 +132,9 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
 
   private static int receipts(JsonNode node, String jobId, String status) {
     int count =
-        jobId.equals(node.path("jobId").asString()) && status.equals(node.path("status").asString())
+        jobId.equals(node.path("jobId").asString())
+                && status.equals(node.path("status").asString())
+                && JobSource.NATIVE.name().equals(node.path("source").asString())
             ? 1
             : 0;
     for (JsonNode child : node) {
