@@ -11,7 +11,7 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 | Linux / macOS | [daemon/install.sh](daemon/install.sh) | Bash、curl、SHA-256 工具（Daemon 作为独立可执行文件发行，无需宿主安装 Go、Node 或 JDK；code-server 另带 Node 运行时）；Linux 需 `systemctl --user`，macOS 需当前用户 GUI 登录域 |
 | Windows 10/11 | [daemon/install.ps1](daemon/install.ps1) | PowerShell 5.1/7、ScheduledTasks、可用的 Bash（Daemon 作为独立可执行文件发行，无需宿主安装 Go、Node 或 JDK；code-server 另带 Node 运行时）；当前用户交互登录期间运行 AtLogOn 计划任务，不是 Windows Service |
 
-从 Studio 的安装弹窗复制命令，在目标主机运行即可绑定卡片、安装对应的官方发行版并启动受管服务。安装器按卡片 UUID 提供 `install` / `update` / `status` / `uninstall`，以及 `help`。安装和更新都使用明确的发行版本并校验归档 SHA256；`install` 还需要 Studio origin 和环境变量 `KK_STUDIO_BIND_CODE`，安装器只通过 stdin 把绑定码交给 `kk-cli daemon bind`。`update` 保留现有绑定。详情与三平台排错见 [Environment Daemon 安装与运行](../docs/operations/environment-daemon.md)。
+从 Studio 的安装弹窗复制命令，在目标主机运行即可绑定卡片、安装对应的官方发行版并启动受管服务。安装器按完整卡片选择器 `<部署 UUID>.<环境数字 ID>` 提供 `install` / `update` / `status` / `uninstall`，以及 `help`。安装和更新都使用明确的发行版本并校验归档 SHA256；`install` 还需要 Studio origin 和环境变量 `KK_STUDIO_BIND_CODE`，安装器只通过 stdin 把绑定码交给 `kk-cli daemon bind`。`update` 保留现有绑定。详情与三平台排错见 [Environment Daemon 安装与运行](../docs/operations/environment-daemon.md)。
 
 `status` 检查本机服务或计划任务，不证明已连接 Studio。服务处于 active、已加载或任务正在运行时返回 `0`，不存在返回 `1`，已安装但未处于上述状态返回 `3`。`uninstall` 默认删除该卡片的本机服务、程序和技能目录，保留配置、凭据及其他用户数据。只有显式传入 `--delete-card-data`（Windows 为 `-DeleteCardData`）才删除整张卡片的本机目录，均不删除 Studio 中的卡片。
 
