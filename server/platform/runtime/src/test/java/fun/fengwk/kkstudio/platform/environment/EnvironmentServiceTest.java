@@ -60,6 +60,34 @@ import java.util.Optional;
 import java.util.UUID;
 
 class EnvironmentServiceTest {
+  @Test
+  void bindingReturnsDeploymentOnlyForSuccessfulCanonicalRedemption() {
+    var repo = mock(EnvironmentRepository.class);
+    var keys = mock(StudioNoiseKeys.class);
+    var service =
+        new EnvironmentService(
+            repo,
+            mock(EnvironmentRegistry.class),
+            CLOCK,
+            keys,
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
+    var code = RegistrationTokens.generate();
+    for (String invalid : List.of("0", "-1", "0123", "+123", "9223372036854775808")) {
+      assertTrue(service.redeemBindCode(invalid, code).isEmpty());
+    }
+    verifyNoInteractions(repo, keys);
+    assertTrue(service.redeemBindCode("123", code).isEmpty());
+    verifyNoInteractions(keys);
+    var deployment = UUID.randomUUID();
+    when(keys.deploymentId()).thenReturn(deployment);
+    when(keys.publicKey()).thenReturn(new byte[32]);
+    when(repo.redeemBindCode(eq(123L), eq(RegistrationTokens.hash(code)), any()))
+        .thenReturn(Optional.of("host"));
+    var response = service.redeemBindCode("123", code).orElseThrow();
+    assertEquals("123", response.getEnvironmentId());
+    assertEquals(deployment.toString(), response.getDeploymentId());
+  }
 
   private static final Long ENV_ID = TestIds.id(129);
   private static final Long OWNER_ID = TestIds.id(130);

@@ -8,13 +8,14 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.daemon.server.ExecutionOwnership;
 
 import java.util.List;
 import java.util.Optional;
 
 /** Joins the frozen Harness identity with current space authorization in one read snapshot. */
 @Component
-public class HarnessExecutionLookup implements ExecutionLookup {
+public class HarnessExecutionLookup implements ExecutionLookup, ExecutionOwnership {
   // HarnessRuntime 通过 Shell 作业处理器依赖执行查询。
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
@@ -36,6 +37,22 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<Execution> find(Long executionId) {
     return runtimes.getObject().findActiveExecution(executionId).flatMap(this::authorize);
+  }
+
+  @Override
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public boolean ownsEnvironment(Long executionId, Long controlId, Long environmentId) {
+    // authorize rechecks membership and the frozen environment owner against current grants.
+    return runtimes
+        .getObject()
+        .findActiveExecution(executionId)
+        .filter(active -> active.turn().controlId().equals(controlId))
+        .filter(active -> active.environmentId().value().equals(environmentId))
+        .filter(active -> authorize(active).isPresent())
+        .filter(
+            active ->
+                active.turn().actorId().equals(active.turn().placement().environmentOwnerId()))
+        .isPresent();
   }
 
   public Optional<Execution> authorize(ActiveExecution active) {

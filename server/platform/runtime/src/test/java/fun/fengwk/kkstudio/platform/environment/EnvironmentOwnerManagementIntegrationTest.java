@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifi
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -31,13 +32,13 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** Owner-scoped environment management and one-time binding against the real PostgreSQL schema. */
 class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationTestSupport {
 
   @Autowired private EnvironmentService service;
+  @Autowired private StudioNoiseKeys keys;
   @Autowired private EnvironmentRepository repository;
   @Autowired private JdbcClient jdbc;
 
@@ -104,10 +105,10 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentBindCodeDTO current = service.issueBindCode(owner, id, created.getVersion());
     assertThat(current.getCode()).isNotEqualTo(prior.getCode());
     assertThat(service.redeemBindCode(created.getId(), prior.getCode())).isEmpty();
-    assertThat(service.redeemBindCode(created.getId().toUpperCase(Locale.ROOT), current.getCode()))
-        .isEmpty();
+    assertThat(service.redeemBindCode("0" + created.getId(), current.getCode())).isEmpty();
     var redeemed = service.redeemBindCode(created.getId(), current.getCode()).orElseThrow();
 
+    assertThat(redeemed.getDeploymentId()).isEqualTo(keys.deploymentId().toString());
     assertThat(redeemed.getDaemonToken()).isNotEqualTo(oldToken);
     assertThat(service.redeemBindCode(created.getId(), current.getCode())).isEmpty();
     assertThat(repository.getById(id.value()).getRegistrationTokenHash())

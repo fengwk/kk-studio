@@ -397,7 +397,8 @@ class PluginCliDaemonPeerInteropTest {
         Runnable::run,
         (environmentId, invocationId) -> false,
         Clock.systemUTC(),
-        calls);
+        calls,
+        (execution, control, environment) -> false);
   }
 
   private Path buildGoArtifact(String name, List<String> goCommand)
