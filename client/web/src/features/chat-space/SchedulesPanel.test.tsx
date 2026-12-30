@@ -203,7 +203,7 @@ describe('SchedulesPanel', () => {
     const rejected = outcome === 'rejection'
     const post = stubScheduleRequests('/api/schedules', [],
       rejected ? () => problem(409, 'IDEMPOTENCY_KEY_REUSED') : undefined)
-    renderPanel({ ...emptyTree, sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
+    renderPanel(threadTree)
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Create schedule' }))
@@ -279,7 +279,7 @@ describe('SchedulesPanel', () => {
 
   const threadTree: ChatSpaceTreeDTO = {
     groups: [],
-    sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }],
+    sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work', headEntryId: '101', canCompare: true }] }],
   }
 
   it('clears an invalid folder without selecting root, and requires explicit repair', async () => {
@@ -324,7 +324,7 @@ describe('SchedulesPanel', () => {
       }
       if (path === '/api/schedules') return json([])
       if (path === '/api/chat-spaces/42/tree') return json({ groups: [], sessions: [
-        { ...threadTree.sessions[0], title: 'Team', threads: [{ id: '80', title: 'main' }] },
+        { ...threadTree.sessions[0], title: 'Team', threads: [{ ...threadTree.sessions[0]!.threads[0], id: '80' }] },
         { ...threadTree.sessions[0], title: 'Borrowed', environmentId: '91' },
       ] })
       if (path === '/api/platform/environments') return json([{ id: id(90), name: 'Owned', status: 'READY' }])
@@ -454,7 +454,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ groups: [], sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
+    renderPanel(threadTree)
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
@@ -732,7 +732,7 @@ describe('SchedulesPanel', () => {
   })
 
   it.each(['CONTINUE', 'BRANCH'] as const)('never sends directory mode or cwd for %s schedule targets', async type => {
-    const branchId = id(15)
+    const branchId = threadTree.sessions[0]!.threads[0]!.id
     const schedule = {
       ...dailySchedule, title: 'Continue run',
       target: { type, threadId: branchId, workspaceMode: 'EXISTING', cwd: '/stale-path' },
@@ -750,7 +750,7 @@ describe('SchedulesPanel', () => {
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
       return json({}, 404)
     }))
-    renderPanel({ ...emptyTree, sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: branchId, title: 'main', cwd: '/work' }] }] })
+    renderPanel(threadTree)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
     const save = await screen.findByRole('button', { name: 'Save' })
