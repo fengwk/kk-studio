@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.sp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -868,22 +869,30 @@ public final class ThreadProcessorTestSupport {
         });
   }
 
+  private static final Duration THREAD_LEASE = Duration.ofSeconds(60);
+
   public static ClaimedWork claimThreadWork(InMemoryBuiltinHarnessStore store, Long threadId) {
-    return claimThreadWork(store, threadId, NOW);
+    return claimThreadWork(store, threadId, THREAD_LEASE);
   }
 
   public static ClaimedWork claimThreadWork(
-      InMemoryBuiltinHarnessStore store, Long threadId, Instant now) {
-    return claimThreadWork(store, threadId, now, Duration.ofSeconds(60));
+      InMemoryBuiltinHarnessStore store, Long threadId, Instant expectedNow) {
+    ClaimedWork claim = claimThreadWork(store, threadId);
+    assertEquals(expectedNow.plus(THREAD_LEASE), claim.leaseUntil());
+    return claim;
   }
 
   public static ClaimedWork claimThreadWork(
-      InMemoryBuiltinHarnessStore store, Long threadId, Instant now, Duration leaseDuration) {
-    return store
-        .transaction(
-            tx ->
-                tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), leaseDuration, null))
-        .orElseThrow();
+      InMemoryBuiltinHarnessStore store, Long threadId, Duration leaseDuration) {
+    return store.transaction(
+        tx -> {
+          ClaimedWork claim =
+              tx.work()
+                  .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), leaseDuration, null)
+                  .orElseThrow();
+          assertEquals(new WorkTarget(WorkTargetType.THREAD, threadId), claim.target());
+          return claim;
+        });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -1468,9 +1477,9 @@ public final class ThreadProcessorTestSupport {
               new ThreadProcessorConfig(() -> RESOLVE_FAILURE_DELAY, configProvider));
     }
 
-    /** claim 并处理一次指定 Thread 的 THREAD claim（single-action），返回处理结果。 */
+    /** 认领下一条 THREAD Work，核对目标线程后处理一次（single-action）。 */
     public ThreadProcessResult nextClaim(Long threadId) {
-      return processor.process(claimThreadWork(store, threadId, clock.instant()));
+      return processor.process(claimThreadWork(store, threadId));
     }
   }
 

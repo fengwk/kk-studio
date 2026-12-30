@@ -58,6 +58,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -204,11 +205,8 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         new UserMessageCommandPayload(userMessage("from-b")),
         sharedIdentity);
     requestThreadWork(fixture.store, second.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
-    ClaimedWork bClaim = claimThreadWork(fixture.store, second.threadId());
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(bClaim));
-
-    // Thread A 后处理：自己的 normalization，不读取 B 的 descendant 结果。
+    // 两个邮箱同时可认领，B 的 availableAt 更早。
+    fixture.clock.advance(Duration.ofMillis(1));
     seedCommandWithIdentity(
         fixture.store,
         shared.threadId(),
@@ -216,6 +214,11 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         sharedIdentity);
     requestThreadWork(fixture.store, shared.threadId());
     fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
+    ClaimedWork bClaim = claimThreadWork(fixture.store, second.threadId());
+    assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(bClaim));
+
+    // Thread A 后处理：自己的 normalization，不读取 B 的 descendant 结果。
     ClaimedWork aClaim = claimThreadWork(fixture.store, shared.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(aClaim));
 

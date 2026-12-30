@@ -39,12 +39,13 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** TurnPlan 不可变快照校验：positive id、非负 cutoff、非空引用与 deferred user demand 推导。 */
+/** TurnPlan 不可变快照校验：非负 cutoff、非空引用与 deferred user demand 推导。 */
 class TurnPlanTest {
 
   @Test
@@ -52,27 +53,41 @@ class TurnPlanTest {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     EntryPath candidatePath = path(store, baseline.threadId());
-    List<Entry> entries = candidatePath.entries();
+    UUID commandId =
+        seedCommand(
+            store,
+            baseline.threadId(),
+            new UserMessageCommandPayload(TurnPlanTestSupport.userMessage("hi")));
+    ThreadCommand message = command(store, baseline.threadId(), commandId);
+    var planned = new ArrayList<>(List.of(message));
+    var consumed = new ArrayList<>(planned);
+    var applied = new HashMap<>(Map.of(message.sequence(), TestIds.id(100)));
+    List<Entry> entries = new ArrayList<>(candidatePath.entries());
     TurnPlan plan =
         new TurnPlan(
             baseline.threadId(),
             baseline.sessionId(),
             1L,
-            List.of(),
-            List.of(),
-            Map.of(),
+            planned,
+            consumed,
+            applied,
             entries,
             candidatePath,
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.INPUT,
             null);
+    planned.clear();
+    consumed.clear();
+    applied.clear();
+    entries.clear();
     assertEquals(baseline.threadId(), plan.threadId());
     assertEquals(TestIds.id(100), plan.candidateHeadEntryId());
     assertEquals(TurnStartReason.INPUT, plan.reason());
-    assertEquals(entries, plan.candidateEntries());
-    assertEquals(List.of(), plan.plannedCommands());
-    assertEquals(List.of(), plan.consumedCommands());
+    assertEquals(candidatePath.entries(), plan.candidateEntries());
+    assertEquals(List.of(message), plan.plannedCommands());
+    assertEquals(List.of(message), plan.consumedCommands());
+    assertEquals(Map.of(message.sequence(), TestIds.id(100)), plan.appliedEntryIds());
     assertFalse(plan.hasDeferredUserMessages());
   }
 
@@ -405,7 +420,7 @@ class TurnPlanTest {
   }
 
   @Test
-  void rejectsNonPositiveIdsAndNegativeCutoff() {
+  void rejectsNegativeCutoff() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     EntryPath candidatePath = path(store, baseline.threadId());
