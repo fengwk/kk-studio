@@ -182,7 +182,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
   private TurnResolution accepted(
       ThreadState thread, EntryPath candidatePath, TurnResolver.Resolved resolved) {
     try {
-      ResolvedRequestValidator.validate(candidatePath, resolved);
+      ResolvedRequestValidator.validate(thread, candidatePath, resolved);
     } catch (RuntimeException contractFailure) {
       throw new IllegalStateException(
           "builtin resolved request violated the contract", contractFailure);
