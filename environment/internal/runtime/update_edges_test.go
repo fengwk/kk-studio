@@ -13,37 +13,43 @@ import (
 
 // Validates update command framing, version idempotency, and protected-execution rejection.
 func TestRuntimeHandleUpdateAdmissionEdges(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
-	for _, envelope := range []*protocol.Envelope{
-		{},
-		{Payload: &protocol.Envelope_Update{Update: &protocol.Update{OperationId: stringPtr("bad"), TargetVersion: stringPtr("2.0.0")}}},
-	} {
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
+	handle := func(envelope *protocol.Envelope, want protocol.MessageType) *protocol.Envelope {
+		t.Helper()
+		before := len(connection.frames())
 		if err := r.handleUpdate(context.Background(), envelope); err != nil {
-			t.Fatalf("invalid update command should be reported on connection: %v", err)
+			t.Fatal(err)
+		}
+		frames := connection.frames()[before:]
+		if len(frames) != 1 || frames[0].MessageType != want {
+			t.Fatalf("want one %v, got %v", want, frames)
+		}
+		return frames[0]
+	}
+	unknown := updateEnvelope("123e4567-e89b-42d3-a456-426614174001", "2.0.0")
+	unknown.GetUpdate().ProtoReflect().SetUnknown([]byte{0x20, 0x01})
+	for _, envelope := range []*protocol.Envelope{{}, updateEnvelope("bad", "2.0.0"), unknown} {
+		if msg := handle(envelope, protocol.MessageType_ERROR).GetError().GetMessage(); msg != "invalid update command" {
+			t.Fatalf("invalid command %v: message = %q", envelope, msg)
 		}
 	}
 	valid := updateEnvelope(testUpdateOperationID, "1.0.0")
 	r.options.DaemonVersion = "1.0.0"
-	if err := r.handleUpdate(context.Background(), valid); err != nil {
-		t.Fatalf("same-version status request = %v", err)
+	if handle(valid, protocol.MessageType_RUNTIME_STATUS).GetRuntimeStatus().GetRuntimeStatus().GetStatus() == nil {
+		t.Fatal("same-version response missing status")
 	}
 	r.options.Update = &testUpdateRunner{}
 	r.options.DaemonVersion = "0.9.0"
 	r.callsMu.Lock()
 	r.calls["protected"] = &runningCall{cancel: func() {}}
 	r.callsMu.Unlock()
-	if err := r.handleUpdate(context.Background(), updateEnvelope(testUpdateOperationID, "2.0.0")); err != nil {
-		t.Fatalf("busy update should be rejected with receipt: %v", err)
+	result := handle(updateEnvelope(testUpdateOperationID, "2.0.0"), protocol.MessageType_UPDATE_RESULT).GetUpdateResult()
+	if result.GetOperationId() != testUpdateOperationID || result.GetPhase() != protocol.UpdatePhase_UPDATE_FAILED || result.GetMessage() != "update is busy: protected execution is still running" {
+		t.Fatalf("busy update receipt = %v", result)
 	}
 	r.callsMu.Lock()
 	delete(r.calls, "protected")
 	r.callsMu.Unlock()
-
-	unknown := updateEnvelope("123e4567-e89b-42d3-a456-426614174001", "2.0.0")
-	unknown.GetUpdate().ProtoReflect().SetUnknown([]byte{0x20, 0x01})
-	if err := r.handleUpdate(context.Background(), unknown); err != nil {
-		t.Fatalf("unknown update fields should be rejected on connection: %v", err)
-	}
 }
 
 // Exercises runner stop, error, and non-PREPARED completion paths.

@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -449,6 +449,9 @@ func jobFailureName(operationID string) string {
 
 const maxRetainedJobFailures = 8
 
+// mktemp's eight random characters or PowerShell's Guid.ToString("N").
+var jobFailureTempSuffix = regexp.MustCompile(`^\.tmp\.([a-zA-Z0-9]{8}|[0-9a-f]{32})$`)
+
 // pruneJobFailureFiles bounds retained outer failure diagnostics and removes temporary files
 // left behind by jobs killed between creation and rename. Only regular files with canonical
 // operation IDs are touched.
@@ -477,9 +480,13 @@ func pruneJobFailureFiles(environmentRoot string, keep int) error {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		if strings.HasSuffix(name, ".json") && uuid.Canonical(strings.TrimSuffix(strings.TrimPrefix(name, ".update-job-"), ".json")) {
+		id, suffix, found := strings.Cut(strings.TrimPrefix(name, ".update-job-"), ".json")
+		if !found || !uuid.Canonical(id) {
+			continue
+		}
+		if suffix == "" {
 			retained = append(retained, candidate{name: name, modTime: info.ModTime()})
-		} else if strings.Contains(name, ".json.tmp.") && now.Sub(info.ModTime()) > 24*time.Hour {
+		} else if jobFailureTempSuffix.MatchString(suffix) && now.Sub(info.ModTime()) > 24*time.Hour {
 			if removeErr := os.Remove(filepath.Join(environmentRoot, name)); removeErr != nil {
 				failures = append(failures, removeErr)
 			}

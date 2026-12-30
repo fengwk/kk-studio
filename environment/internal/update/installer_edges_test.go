@@ -379,17 +379,31 @@ func TestPruneJobFailureFilesBoundsRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	oldTmp := filepath.Join(root, prefix+"11111111-2222-4333-8444-000000000001.json.tmp.deadbeef")
-	if err := os.WriteFile(oldTmp, []byte("stale"), 0o600); err != nil {
-		t.Fatal(err)
+	const tmp = prefix + "11111111-2222-4333-8444-000000000001.json.tmp."
+	temps := []struct {
+		name        string
+		old, remove bool
+	}{
+		{tmp + "aBcD1234", true, true},
+		{tmp + "deadbeef", false, false},
+		{tmp + "123e4567e89b42d3a456426614174001", true, true},
+		{tmp + "123e4567e89b42d3a456426614174002", false, false},
+		{prefix + "note.json.tmp.deadbeef", true, false},
+		{tmp + "deadbeef.extra", true, false},
+		{tmp + "dead-bee", true, false},
+		{tmp + "123e4567e89b42d3a45642661417400z", true, false},
 	}
 	oldStamp := time.Now().Add(-25 * time.Hour)
-	if err := os.Chtimes(oldTmp, oldStamp, oldStamp); err != nil {
-		t.Fatal(err)
-	}
-	freshTmp := oldTmp + ".fresh"
-	if err := os.WriteFile(freshTmp, []byte("active"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, tc := range temps {
+		path := filepath.Join(root, tc.name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if tc.old {
+			if err := os.Chtimes(path, oldStamp, oldStamp); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if err := pruneJobFailureFiles(root, maxRetainedJobFailures); err != nil {
 		t.Fatal(err)
@@ -405,11 +419,11 @@ func TestPruneJobFailureFilesBoundsRetention(t *testing.T) {
 			t.Fatalf("old failure retained: %s", name)
 		}
 	}
-	if _, err := os.Stat(oldTmp); !os.IsNotExist(err) {
-		t.Fatalf("old tmp file remains: %v", err)
-	}
-	if _, err := os.Stat(freshTmp); err != nil {
-		t.Fatalf("recent tmp file was removed: %v", err)
+	for _, tc := range temps {
+		_, err := os.Stat(filepath.Join(root, tc.name))
+		if tc.remove && !os.IsNotExist(err) || !tc.remove && err != nil {
+			t.Errorf("%s: want removed=%t, stat error=%v", tc.name, tc.remove, err)
+		}
 	}
 }
 
