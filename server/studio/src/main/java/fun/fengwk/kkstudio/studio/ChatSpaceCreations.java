@@ -194,8 +194,8 @@ public class ChatSpaceCreations {
                   // The caller has locked current authorizations; never replay a hidden placement.
                   if (jdbc.sql(
                           """
-                      select 1 from space_session s join space_folder g on g.id=s.group_id
-                      where s.space_id=:space and s.session_id=:session and g.kind <> 'TRASH' for share of s
+                      select 1 from space_session s
+                      where s.space_id=:space and s.session_id=:session for share of s
                       """)
                       .param("space", spaceId)
                       .param("session", result.sessionId())

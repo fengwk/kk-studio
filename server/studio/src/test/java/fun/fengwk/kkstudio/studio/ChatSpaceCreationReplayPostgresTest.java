@@ -103,7 +103,6 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
@@ -268,7 +267,6 @@ class ChatSpaceCreationReplayPostgresTest {
         SessionCwdProbe.class,
         SessionDirectoryProbe.class,
         HarnessCommandAcceptanceOrchestrator.class,
-        SessionDeletionOrchestrator.class,
         StorageBlobRepository.class,
         StorageFileGrantRepository.class,
         StorageFileGrants.class,
@@ -361,10 +359,6 @@ class ChatSpaceCreationReplayPostgresTest {
         finish.countDown();
       }
       var created = first.get(10, TimeUnit.SECONDS);
-      var trash = context.getBean(ChatSpaceSessions.class);
-      trash.removeCurrent(actor, space, created.sessionId());
-      assertNotFound(() -> sessions.create(actor, space, key, request));
-      trash.restore(actor, space, new ChatSpaceSessions.Restore(created.sessionId(), null));
       var replay = sessions.create(actor, space, key, request);
       assertEquals(created, replay);
       var reserved = target(key, "ACCEPTED");
@@ -535,7 +529,7 @@ class ChatSpaceCreationReplayPostgresTest {
   }
 
   @Test
-  void forkRecoversLostHostReplyRetainsFormalFileAndHonorsTrashAndTombstone() {
+  void forkRecoversLostHostReplyRetainsFormalFileAndHonorsTombstone() {
     var source = sourceWithFile(WorkspaceMode.EXISTING);
     Long destination = context.getBean(ChatSpaceService.class).create(actor, "Destination").id();
     var key = UUID.randomUUID();
@@ -567,24 +561,14 @@ class ChatSpaceCreationReplayPostgresTest {
         List.of(source.created().sessionId(), created.sessionId()), fileHolders(source.blob()));
     assertEquals(2, blobCount(source.blob()));
     assertIdle(created.threadId());
-    var trash = context.getBean(ChatSpaceSessions.class);
-    trash.removeCurrent(actor, destination, created.sessionId());
     assertEquals(reserved, target(key, "ACCEPTED"));
-    assertNotFound(() -> forks.create(actor, destination, key, request));
-    trash.restore(actor, destination, new ChatSpaceSessions.Restore(created.sessionId(), null));
     assertEquals(created, forks.create(actor, destination, key, request));
     assertEquals(2, blobCount(source.blob()));
-    trash.removeCurrent(actor, destination, created.sessionId());
-    var confirmation = trash.prepareDelete(actor, destination, created.sessionId()).confirmation();
-    trash.deletePermanently(
-        actor,
-        destination,
-        new ChatSpaceSessions.ConfirmedDelete(created.sessionId(), confirmation));
+    tx.executeWithoutResult(
+        status ->
+            context.getBean(ChatSpaceCreations.class).markDeleted(List.of(created.sessionId())));
     assertEquals(reserved, target(key, "DELETED"));
     assertNotFound(() -> forks.create(actor, destination, key, request));
-    assertNoPlacement(reserved);
-    assertEquals(List.of(source.created().sessionId()), fileHolders(source.blob()));
-    assertEquals(1, blobCount(source.blob()));
     assertEquals(
         Optional.of(source.blob()),
         context.getBean(StorageFileGrants.class).resolve(source.token()));
@@ -801,10 +785,6 @@ class ChatSpaceCreationReplayPostgresTest {
     assertEquals(List.of(source.created().sessionId()), fileHolders(source.blob()));
     assertEquals(1, blobCount(source.blob()));
     harness.stopRoot(receipt.threadId());
-    var trash = context.getBean(ChatSpaceSessions.class);
-    trash.removeCurrent(actor, space, receipt.sessionId());
-    assertNotFound(() -> sessions.branch(actor, space, source.created().threadId(), key, request));
-    trash.restore(actor, space, new ChatSpaceSessions.Restore(receipt.sessionId(), null));
     assertEquals(receipt, sessions.branch(actor, space, source.created().threadId(), key, request));
     assertTrue(harness.getThreadSnapshot(receipt.threadId()).queuedCommands().isEmpty());
     verify(workspace).fork(unresolved, COMMIT);

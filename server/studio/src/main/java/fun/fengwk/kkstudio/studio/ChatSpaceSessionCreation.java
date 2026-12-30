@@ -843,7 +843,7 @@ public class ChatSpaceSessionCreation {
         jdbc.sql(
                 """
         select coalesce(max(position) + 1, 0) from space_session
-        where space_id = :space and group_id = :group
+        where space_id = :space and folder_id is not distinct from :group
         """)
             .param("space", space)
             .param("group", targetGroup)
@@ -859,7 +859,7 @@ public class ChatSpaceSessionCreation {
         id ->
             jdbc.sql(
                     """
-            insert into space_session (space_id, group_id, position, session_id,
+            insert into space_session (space_id, folder_id, position, session_id,
               environment_id, cwd, workspace_mode, created_by_user_id)
             values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor)
             """)

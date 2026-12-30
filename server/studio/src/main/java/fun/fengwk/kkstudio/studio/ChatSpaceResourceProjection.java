@@ -50,10 +50,7 @@ public class ChatSpaceResourceProjection {
                 Collectors.toMap(
                     SpaceDirectoryInputs.User::id, SpaceDirectoryInputs.User::username));
     return members.stream()
-        .map(
-            member ->
-                new ChatSpaceMemberDTO(
-                    member.userId(), member.role(), usernames.get(member.userId())))
+        .map(member -> new ChatSpaceMemberDTO(member.userId(), usernames.get(member.userId())))
         .toList();
   }
 

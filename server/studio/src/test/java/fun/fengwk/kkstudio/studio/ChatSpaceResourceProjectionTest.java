@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMemberDTO;
 
@@ -32,10 +31,7 @@ class ChatSpaceResourceProjectionTest {
   @Test
   void resolvesUsernamesInOneBatchWithoutReorderingMembers() {
     when(spaces.members(1L, 2L))
-        .thenReturn(
-            List.of(
-                new ChatSpaceService.Member(1L, Role.OWNER),
-                new ChatSpaceService.Member(3L, Role.MEMBER)));
+        .thenReturn(List.of(new ChatSpaceService.Member(1L), new ChatSpaceService.Member(3L)));
     when(inputs.usersByIds(List.of(1L, 3L)))
         .thenReturn(
             List.of(
@@ -43,9 +39,7 @@ class ChatSpaceResourceProjectionTest {
                 new SpaceDirectoryInputs.User(1L, "bob")));
 
     assertEquals(
-        List.of(
-            new ChatSpaceMemberDTO(1L, Role.OWNER, "bob"),
-            new ChatSpaceMemberDTO(3L, Role.MEMBER, "alice")),
+        List.of(new ChatSpaceMemberDTO(1L, "bob"), new ChatSpaceMemberDTO(3L, "alice")),
         resources.members(1L, 2L));
     verify(inputs).usersByIds(List.of(1L, 3L));
     verifyNoMoreInteractions(inputs);

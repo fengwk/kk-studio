@@ -221,8 +221,9 @@ public class StudioAccountService {
           "KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD must contain 8 to 128 characters, cannot be blank,"
               + " and cannot be the disposable test password");
     }
-    repository.create(
-        idGenerator.nextId(), adminUsername, passwords.encode(password), StudioRole.ADMIN);
+    Long id = idGenerator.nextId();
+    repository.create(id, adminUsername, passwords.encode(password), StudioRole.ADMIN);
+    events.publishEvent(new PlatformAccountCreatedEvent(id));
   }
 
   @Transactional
@@ -234,11 +235,13 @@ public class StudioAccountService {
       throw DomainException.validationReason("INVALID_ARGUMENT", "Role is required");
     }
     repository.lockAdminMutations();
+    Long id = idGenerator.nextId();
     try {
-      repository.create(idGenerator.nextId(), username, passwords.encode(password), role);
+      repository.create(id, username, passwords.encode(password), role);
     } catch (DuplicateKeyException ex) {
       throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
     }
+    events.publishEvent(new PlatformAccountCreatedEvent(id));
     return view(repository.byUsername(username).orElseThrow());
   }
 

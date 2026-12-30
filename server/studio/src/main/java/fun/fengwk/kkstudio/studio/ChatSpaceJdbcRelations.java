@@ -70,42 +70,32 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
-  public boolean isActive(Long spaceId) {
-    return jdbc.sql("select archived_at is null from space where id = :space")
-        .param("space", spaceId)
-        .query(Boolean.class)
-        .optional()
-        .orElse(false);
-  }
-
-  @Override
-  public Optional<Role> membership(Long spaceId, Long userId) {
+  public boolean membership(Long spaceId, Long userId) {
     return member(spaceId, userId, "");
   }
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public Optional<Membership> lockMembership(Long spaceId, Long userId, boolean exclusiveSpace) {
-    var archived =
+  public boolean lockMembership(Long spaceId, Long userId, boolean exclusiveSpace) {
+    boolean locked =
         jdbc.sql(
-                "select archived_at is not null from space where id = :space"
+                "select id from space where id = :space"
                     + (exclusiveSpace ? " for update" : " for share"))
             .param("space", spaceId)
-            .query(Boolean.class)
-            .optional();
-    if (archived.isEmpty()) {
-      return Optional.empty();
-    }
-    return member(spaceId, userId, " for share").map(role -> new Membership(role, archived.get()));
+            .query(Long.class)
+            .optional()
+            .isPresent();
+    return locked && member(spaceId, userId, " for share");
   }
 
-  private Optional<Role> member(Long spaceId, Long userId, String lock) {
+  private boolean member(Long spaceId, Long userId, String lock) {
     return jdbc.sql(
-            "select role from space_member where space_id = :space and user_id = :user" + lock)
+            "select user_id from space_member where space_id = :space and user_id = :user" + lock)
         .param("space", spaceId)
         .param("user", userId)
-        .query((rs, row) -> Role.valueOf(rs.getString(1)))
-        .optional();
+        .query(Long.class)
+        .optional()
+        .isPresent();
   }
 
   @Override
@@ -260,7 +250,6 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
             """
             select i.session_id, i.space_id, i.environment_id, i.cwd
             from space_session i
-            join space_folder g on g.id = i.group_id and g.kind <> 'TRASH'
             join space_member m on m.space_id = i.space_id and m.user_id = :actor
             where i.session_id = any(:sessions)
             """)
@@ -296,7 +285,6 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   private static final String PLACEMENT =
       """
       select i.space_id, i.environment_id, i.cwd from space_session i
-      join space_folder g on g.id = i.group_id and g.kind <> 'TRASH'
       where i.session_id = :session
       """;
 
