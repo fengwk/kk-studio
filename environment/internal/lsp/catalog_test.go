@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -262,15 +263,79 @@ func TestLocalInstallFailuresDoNotPublish(t *testing.T) {
 			}
 			err := <-done
 			if err == nil || mode == "cancel" && !errors.Is(err, context.Canceled) || mode == "checksum" && !strings.Contains(err.Error(), "checksum") || mode == "archive path" && !strings.Contains(err.Error(), "extraction") {
-				t.Fatalf("install error = %v", err)
+				t.Fatalf("%s: install error = %v", mode, err)
 			}
-			if info, _, err := s.StatusForPath(t.Context(), "Example.java"); err != nil || info.Status != notInstalled {
-				t.Fatalf("status = %+v %v", info, err)
-			}
-			if entries, err := os.ReadDir(filepath.Join(root, "lsp")); err != nil || len(entries) != 1 || entries[0].Name() != "jdtls" {
-				t.Fatalf("staging residue: %v %v", entries, err)
-			}
+			assertInstallNotPublished(t, s, root)
 		})
+	}
+}
+
+type downloadTransport struct{ body io.ReadCloser }
+
+func (tr downloadTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: tr.body, ContentLength: -1}, nil
+}
+
+type interruptedBody struct {
+	cancel  context.CancelFunc
+	readErr error
+	closed  bool
+}
+
+func (b *interruptedBody) Read(p []byte) (int, error) {
+	// Cancel after contextReader's pre-read check, before the transport returns.
+	n := copy(p, "partial")
+	if b.cancel != nil {
+		b.cancel()
+	}
+	return n, b.readErr
+}
+
+func (b *interruptedBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestLocalInstallInterruptedBody(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cancel  bool
+		readErr error
+	}{
+		{"cancel with read error", true, io.ErrUnexpectedEOF},
+		{"cancel with EOF", true, io.EOF},
+		{"read error without cancellation", false, io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			body := &interruptedBody{readErr: tc.readErr}
+			if tc.cancel {
+				body.cancel = cancel
+			}
+			root := t.TempDir()
+			client := &http.Client{Transport: downloadTransport{body}}
+			manifest := testManifest(&httptest.Server{URL: "https://lsp.invalid/package"}, "zip", []byte("complete"))
+			s := testLocal(t, LocalOptions{DataDir: root, HTTPClient: client}, nil, manifest)
+			_, changed, err := s.Install(ctx, "jdtls")
+			if changed || !body.closed || errors.Is(err, context.Canceled) != tc.cancel {
+				t.Errorf("install changed=%t closed=%t error=%v", changed, body.closed, err)
+			}
+			if tc.readErr != io.EOF && !errors.Is(err, tc.readErr) {
+				t.Errorf("lost body read error: %v", err)
+			}
+			assertInstallNotPublished(t, s, root)
+		})
+	}
+}
+
+func assertInstallNotPublished(t *testing.T, s *Service, root string) {
+	t.Helper()
+	if info, _, err := s.StatusForPath(t.Context(), "Example.java"); err != nil || info.Status != notInstalled {
+		t.Fatalf("status = %+v %v", info, err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(root, "lsp")); err != nil || len(entries) != 1 || entries[0].Name() != "jdtls" {
+		t.Fatalf("staging residue: %v %v", entries, err)
 	}
 }
 

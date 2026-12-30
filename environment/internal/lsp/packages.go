@@ -324,7 +324,12 @@ func (c *localCatalog) download(ctx context.Context, a asset, archive string) er
 	}
 	h := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(out, h), io.LimitReader(contextReader{ctx, response.Body}, maxDownload+1))
-	if err := errors.Join(copyErr, out.Close()); err != nil {
+	err = errors.Join(copyErr, out.Close())
+	// A body read interrupted after contextReader's check can return a transport error or EOF.
+	if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+		return errors.Join(err, ctxErr)
+	}
+	if err != nil {
 		return err
 	}
 	if n > maxDownload || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
