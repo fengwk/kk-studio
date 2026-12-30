@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /** Coordinates host preparation, immutable placement and Harness root admission. */
@@ -146,8 +147,8 @@ public class ChatSpaceSessionCreation {
       UUID space,
       UUID key,
       ChatSpaceSessionCreateDTO request,
-      @Nullable Runnable beforeAccept,
-      @Nullable Runnable afterAccept) {
+      @Nullable Consumer<UUID> beforeAccept,
+      @Nullable Consumer<UUID> afterAccept) {
     if (request == null || key == null) {
       throw DomainException.validation("session", "Session request and key are required");
     }
@@ -296,7 +297,7 @@ public class ChatSpaceSessionCreation {
                           grant.spaceId(),
                           preparation);
               if (beforeAccept != null) {
-                beforeAccept.run();
+                beforeAccept.accept(threadId);
               }
               var createdResult =
                   createLocked(
@@ -316,7 +317,7 @@ public class ChatSpaceSessionCreation {
                           ? null
                           : limits.resolve(currentAgent.ownerId(), currentAgent.model()));
               if (afterAccept != null) {
-                afterAccept.run();
+                afterAccept.accept(threadId);
               }
               return createdResult;
             }));
@@ -333,8 +334,8 @@ public class ChatSpaceSessionCreation {
       UUID source,
       UUID key,
       ChatSpaceBranchCreateDTO request,
-      @Nullable Runnable beforeAccept,
-      @Nullable Runnable afterAccept) {
+      @Nullable Consumer<UUID> beforeAccept,
+      @Nullable Consumer<UUID> afterAccept) {
     if (request == null
         || key == null
         || request.agentId() == null
@@ -528,7 +529,7 @@ public class ChatSpaceSessionCreation {
                       grant.spaceId(),
                       preparation);
               if (beforeAccept != null) {
-                beforeAccept.run();
+                beforeAccept.accept(branchThread);
               }
               var receipt =
                   acceptance.createExecutionBranch(
@@ -548,7 +549,7 @@ public class ChatSpaceSessionCreation {
                 spaces.directoryChanged(space);
               }
               if (afterAccept != null) {
-                afterAccept.run();
+                afterAccept.accept(branchThread);
               }
               return receipt;
             }));
