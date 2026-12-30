@@ -19,6 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -211,9 +213,10 @@ class InteractionControllerTest {
     verify(interactionService).submitInput(eq(PRINCIPAL), any());
   }
 
-  @Test
-  void missingAnswersAreRejectedBeforeSubmission() {
-    var failure = assertThrows(ServletException.class, () -> submitAnswer(""));
+  @ParameterizedTest
+  @ValueSource(strings = {"", ",\"answers\":[null,[null]]", ",\"answers\":[[\"first\",null]]"})
+  void missingAnswersOrNullOptionsAreRejectedBeforeSubmission(String answersField) {
+    var failure = assertThrows(ServletException.class, () -> submitAnswer(answersField));
     var invalid = assertInstanceOf(DomainException.class, failure.getCause());
     assertEquals(DomainErrorCode.VALIDATION, invalid.code());
     verifyNoInteractions(interactionService);
