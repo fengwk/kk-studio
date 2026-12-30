@@ -27,7 +27,10 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	if node == "" {
 		t.Skip("build the bridge and set KK_LOCALAGENT_TEST_NODE to the absolute path to Node 24")
 	}
-	cwd := t.TempDir()
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	bridgeDir := t.TempDir()
 	loginBin := filepath.Join(bridgeDir, "login-bin")
 	if err := os.Mkdir(loginBin, 0700); err != nil {
