@@ -346,6 +346,24 @@ function Assert-PrivateDirectory {
         (-not $ProgramChild -and -not $acl.AreAccessRulesProtected)) {
         Throw-Failure "managed directory must be current-user owned with protected ACL inheritance"
     }
+    if (-not $ProgramChild) {
+        # Match the native directory check exactly: one explicit full-control owner grant,
+        # either directory-only (Go) or inherited by children (installer).
+        $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+        $dacl = $descriptor.DiscretionaryAcl
+        if ($null -eq $dacl -or $dacl.Count -ne 1) {
+            Throw-Failure "managed directory ACL must contain exactly one owner grant"
+        }
+        $ace = $dacl[0]
+        if ($ace.AceType -ne [Security.AccessControl.AceType]::AccessAllowed -or
+            ($ace.AceFlags -ne [Security.AccessControl.AceFlags]::None -and
+             $ace.AceFlags -ne [Security.AccessControl.AceFlags]"ContainerInherit, ObjectInherit") -or
+            $ace.AccessMask -ne [int][Security.AccessControl.FileSystemRights]::FullControl -or
+            $ace.SecurityIdentifier.Value -ne $script:CurrentSid) {
+            Throw-Failure "managed directory ACL must grant full control only to its owner"
+        }
+        return
+    }
     $canWrite = $false
     foreach ($rule in $acl.GetAccessRules(
         $true, $true, [System.Security.Principal.SecurityIdentifier]
@@ -1333,6 +1351,7 @@ function Stage-WorkProgram {
     if (-not (Test-Path -LiteralPath (Join-Path $lib "kk-cli.exe") -PathType Leaf)) {
         Throw-Failure "暂存程序不完整。"
     }
+    Assert-BoundedManagedProgram -Path $lib
     return $lib
 }
 
@@ -1622,7 +1641,6 @@ function Refresh-ManagedCodeStateSnapshot {
 
 function Prepare-UpgradeTransaction {
     param([Parameter(Mandatory = $true)][string] $StagedLib)
-    Assert-BoundedManagedProgram -Path $StagedLib
     Assert-BoundedManagedProgram -Path $script:InstalledLib
     $script:Upgrade.OldVersion = Get-InstalledVersion
     if ($script:Upgrade.OldVersion -ceq $script:TargetVersion) {

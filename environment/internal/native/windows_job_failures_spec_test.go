@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -262,6 +263,64 @@ func TestWindowsJobProtocol_PollsUntilCommandExit(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"exitCode":19`) {
 		t.Fatalf("exit report = %q, %v", data, err)
 	}
+}
+
+type inFlightWindowsWaitAPI struct {
+	fakeWindowsJobProtocolAPI
+	waiting     chan struct{}
+	releaseWait chan struct{}
+	waits       int
+}
+
+func (api *inFlightWindowsWaitAPI) WaitForSingleObject(handle windows.Handle, timeout uint32) (uint32, error) {
+	api.waits++
+	if handle != 10 || timeout != 0 || api.waits != 1 {
+		return 0, errors.New("unexpected process wait")
+	}
+	// Pause the first poll at the syscall boundary to observe shutdown ordering.
+	close(api.waiting)
+	<-api.releaseWait
+	return uint32(windows.WAIT_TIMEOUT), nil
+}
+
+func TestWindowsJobProtocol_OwnerCloseJoinsWaitBeforeClosingHandles(t *testing.T) {
+	dir := stateTestDir(t)
+	if err := publishText(dir, permitFile, "permit"); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		api := &inFlightWindowsWaitAPI{
+			fakeWindowsJobProtocolAPI: fakeWindowsJobProtocolAPI{drainErr: context.DeadlineExceeded},
+			waiting:                   make(chan struct{}),
+			releaseWait:               make(chan struct{}),
+		}
+		ownerInput, ownerWriter := io.Pipe()
+		defer ownerInput.Close()
+		result := make(chan int, 1)
+		go func() {
+			result <- runWindowsJobProtocolWithAPI(dir, 5, windows.ProcessInformation{Process: 10, Thread: 11, ProcessId: 12}, ownerInput, api)
+		}()
+		<-api.waiting
+		_ = ownerWriter.Close()
+		synctest.Wait()
+		if !reflect.DeepEqual(api.calls, []string{"resume", "terminate", "await-empty"}) {
+			t.Errorf("API calls while wait is in flight = %v; must drain but not close handles", api.calls)
+		}
+		close(api.releaseWait)
+		if got := <-result; got != 1 {
+			t.Errorf("protocol result = %d, want failure on drain timeout", got)
+		}
+		synctest.Wait()
+		if api.waits != 1 || !reflect.DeepEqual(api.closed, []windows.Handle{11, 10, 5}) {
+			t.Errorf("wait count and closed handles = %d/%v, want 1/[11 10 5]", api.waits, api.closed)
+		}
+		if cleanup, err := readState(dir, cleanupFile); err != nil || string(cleanup) != "false" {
+			t.Errorf("cleanup = %q, %v; want false", cleanup, err)
+		}
+		if _, err := readState(dir, exitFile); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("exit record read = %v, want missing on owner disconnect", err)
+		}
+	})
 }
 
 type observedWindowsJobProtocolAPI struct {

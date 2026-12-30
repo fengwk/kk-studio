@@ -60,6 +60,9 @@ func ensurePrivateDirectory(path string) error {
 	return verifyPrivateDirectory(path)
 }
 
+// VerifyPrivateDirectory checks a Windows private directory without rewriting its ACL.
+func VerifyPrivateDirectory(path string) error { return verifyPrivateDirectory(path) }
+
 func verifyPrivateDirectory(path string) error {
 	st, err := os.Lstat(path)
 	if err != nil {
