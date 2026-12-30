@@ -201,7 +201,8 @@ class HarnessRuntimeConfigurationTest {
   void workersDisabledKeepsControlPlaneButDoesNotStartWorkers() {
     assertFalse(properties.isWorkersEnabled(), "web test profile must keep workers disabled");
     assertNotNull(harnessRuntime, "control/query plane must stay available");
-    assertFalse(harnessRuntimeLifecycle.isRunning());
+    assertTrue(
+        harnessRuntimeLifecycle.isRunning(), "Spring must drain the active runtime on close");
     assertFalse(applicationContext.containsBean("shellJobExpiryTimer"));
     assertTrue(
         notificationBus.isRunning(),

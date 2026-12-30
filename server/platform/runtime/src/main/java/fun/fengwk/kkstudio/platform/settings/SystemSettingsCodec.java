@@ -213,8 +213,10 @@ public class SystemSettingsCodec {
     if (dto == null) {
       throw new IllegalArgumentException("aiRuntime is required");
     }
-    InvocationRetryBackoffStrategy strategy =
-        Objects.requireNonNull(dto.getRetryBackoffStrategy(), "aiRuntime.retryBackoffStrategy");
+    InvocationRetryBackoffStrategy strategy = dto.getRetryBackoffStrategy();
+    if (strategy == null) {
+      throw new IllegalArgumentException("aiRuntime.retryBackoffStrategy is required");
+    }
     return new SystemSettings.AiRuntime(
         requiredInt(dto.getRetryMaxRetries(), "aiRuntime.retryMaxRetries"),
         strategy,
