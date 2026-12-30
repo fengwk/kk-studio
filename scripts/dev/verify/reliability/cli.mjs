@@ -62,7 +62,7 @@ export function usage() {
     'Options:',
     '  --list                     List the frozen case matrix without HTTP or model calls.',
     '  --only <case-id>           Select one case; may be repeated.',
-    `  --base-url <url>           Backend URL (default: ${DEFAULT_BASE_URL}).`,
+    `  --base-url <url>           Backend HTTP(S) origin (default: ${DEFAULT_BASE_URL}).`,
     `  --daemon-env <name>        Environment name (default: ${DEFAULT_DAEMON_ENV}).`,
     '  --report-root <path>       Report root (default: reports/reliability).',
     `  --max-cost-usd <amount>    Stop before later cases after this cap is reached (0-${MAX_HARD_COST_USD}).`,
@@ -106,7 +106,10 @@ function parseBaseUrl(value) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`--base-url must use http or https: ${value}`)
   }
-  return value.replace(/\/$/, '')
+  if (url.href !== `${url.origin}/`) {
+    throw new Error('--base-url must be an HTTP(S) origin without credentials, path, query or fragment')
+  }
+  return url.origin
 }
 
 function parseDaemonEnv(value) {

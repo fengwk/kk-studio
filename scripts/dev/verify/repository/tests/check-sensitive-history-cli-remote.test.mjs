@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import childProcess, { spawnSync } from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
 import test from 'node:test'
 
 import * as history from '../check-sensitive-history.mjs'
@@ -180,7 +181,7 @@ test('test intent: the absence of PR refs is recorded', () => {
   })
 })
 
-test('test intent: a report only ever labels the remote origin and never carries its URL', () => {
+test('test intent: a report only ever labels the remote origin and never carries its URL', (t) => {
   // A remote URL can embed a query token, userinfo or a local filesystem path.
   withTempDir((directory) => {
     const consumer = seedOrigin(directory, 'clean', null)
@@ -191,7 +192,27 @@ test('test intent: a report only ever labels the remote origin and never carries
     assert.ok(!payload.includes('origin.git'))
 
     git(consumer, 'remote', 'set-url', 'origin', 'https://user' + ':' + 'password' + '@private.invalid/owner/repo.git?token=querytokenvalue')
-    const covered = history.remoteCoverage(consumer, history.listRefs(consumer))
+    const refs = history.listRefs(consumer)
+    const run = spawnSync
+    const lookup = t.mock.method(childProcess, 'spawnSync', (command, args, options) => {
+      assert.equal(command, 'git')
+      assert.equal(options.cwd, consumer)
+      if (args[0] === 'remote') {
+        assert.deepEqual(args, ['remote', 'get-url', 'origin'])
+        return run(command, args, options)
+      }
+      assert.deepEqual(args, ['ls-remote', '--refs', 'origin', 'refs/heads/*', 'refs/tags/*'])
+      return { status: 128, stdout: Buffer.alloc(0) }
+    })
+    let covered
+    try {
+      syncBuiltinESMExports()
+      covered = history.remoteCoverage(consumer, refs)
+      assert.deepEqual(lookup.mock.calls.map(({ arguments: [, args] }) => args[0]), ['remote', 'ls-remote'])
+    } finally {
+      lookup.mock.restore()
+      syncBuiltinESMExports()
+    }
     const coveredPayload = JSON.stringify(covered)
     for (const leaked of ['private.invalid', 'password', 'querytokenvalue', 'user']) {
       assert.ok(!coveredPayload.includes(leaked), leaked)
