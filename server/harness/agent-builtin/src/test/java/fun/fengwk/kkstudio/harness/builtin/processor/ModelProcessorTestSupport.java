@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.sp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -815,6 +816,12 @@ abstract class ModelProcessorTestSupport {
   }
 
   static ClaimedWork claim(HarnessStore store, Long invocationId, UUID token) {
+    ClaimedWork claimed = claimNextModel(store, token);
+    assertEquals(invocationId, claimed.target().id());
+    return claimed;
+  }
+
+  static ClaimedWork claimNextModel(HarnessStore store, UUID token) {
     return store
         .transaction(
             tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, Duration.ofSeconds(60), null))

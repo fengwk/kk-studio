@@ -46,9 +46,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -179,19 +182,28 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
         execution -> {
           inAdmit.countDown();
           try {
-            release.await(5, TimeUnit.SECONDS);
+            assertTrue(release.await(15, TimeUnit.SECONDS));
           } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
+            throw new AssertionError(failure);
           }
         };
     fixture.gateway.queueControlled();
     ClaimedWork claimed = claim(fixture.store, fixture.invocationId);
 
-    assertEquals(ProcessResult.STARTED, fixture.processor.process(claimed));
-    assertTrue(inAdmit.await(5, TimeUnit.SECONDS));
-    assertEquals(ProcessResult.LOST_OWNERSHIP, fixture.processor.process(claimed));
-
-    release.countDown();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = executor.submit(() -> fixture.processor.process(claimed));
+      try {
+        assertTrue(inAdmit.await(5, TimeUnit.SECONDS));
+        assertEquals(
+            ProcessResult.LOST_OWNERSHIP,
+            executor.submit(() -> fixture.processor.process(claimed)).get(5, TimeUnit.SECONDS));
+        assertFalse(first.isDone());
+      } finally {
+        release.countDown();
+      }
+      assertEquals(ProcessResult.STARTED, first.get(5, TimeUnit.SECONDS));
+    }
     ControlledRun run = fixture.gateway.controlled(fixture.invocationId);
     assertEquals(1, fixture.gateway.admitCalls);
     assertEquals(
@@ -1312,10 +1324,13 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
             Runnable::run,
             newExecutionExecutor(),
             TestExecutionLifecycle.create(fixture.store, fixture.clock))) {
+      Set<Long> targets = new HashSet<>();
       for (int i = 0; i < 2; i++) {
-        ClaimedWork claimed = claim(fixture.store, fixture.invocationId, UUID.randomUUID());
+        ClaimedWork claimed = claimNextModel(fixture.store, UUID.randomUUID());
+        assertTrue(targets.add(claimed.target().id()));
         assertEquals(ProcessResult.RESCHEDULED, nextOwner.process(claimed));
       }
+      assertEquals(Set.of(fixture.invocationId, secondInvocationId), targets);
     }
     for (Long invocationId : List.of(fixture.invocationId, secondInvocationId)) {
       ModelInvocation retrying = model(fixture.store, invocationId);

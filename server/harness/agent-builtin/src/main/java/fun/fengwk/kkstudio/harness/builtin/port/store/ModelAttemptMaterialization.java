@@ -78,6 +78,8 @@ public final class ModelAttemptMaterialization {
         || attempt.sequence() != expected.sequence()
         || !attempt.text().equals(expected.text())
         || !attempt.thinking().equals(expected.thinking())
+        || !actual.model().equals(expected.model())
+        || !Objects.equals(actual.requestedAt(), expected.requestedAt())
         || !entry.createdAt().equals(expected.failedAt())
         || !actual.retryAt().equals(expected.retryAt())
         || !actual.error().code().equals(expected.error().kind().name())

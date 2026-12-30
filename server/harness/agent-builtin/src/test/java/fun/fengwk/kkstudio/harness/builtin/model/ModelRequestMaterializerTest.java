@@ -112,7 +112,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -644,12 +643,14 @@ class ModelRequestMaterializerTest {
     }
     List<ProviderMessage> messages =
         MATERIALIZER.materialize(new EntryPath(entries), spec).messages();
-    List<String> assistantEfforts =
-        messages.stream()
-            .filter(message -> message.role() == ProviderMessageRole.ASSISTANT)
-            .map(ProviderMessage::reasoningEffort)
-            .toList();
-    assertEquals(Arrays.asList("high", null, "high", null, null), assistantEfforts);
+    assertEquals(Arrays.asList("high", null, "high", null, null), assistantEfforts(messages));
+  }
+
+  private static List<String> assistantEfforts(List<ProviderMessage> messages) {
+    return messages.stream()
+        .filter(message -> message.role() == ProviderMessageRole.ASSISTANT)
+        .map(ProviderMessage::reasoningEffort)
+        .toList();
   }
 
   private static MessagePayload assistantWithModel(Long model, String variant) {
@@ -693,7 +694,7 @@ class ModelRequestMaterializerTest {
                 entry(1, 0, new RootPayload(SETTINGS)),
                 entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(3, 2, user("removed")),
-                entry(4, 3, assistantWithModel(id(102), "old")),
+                entry(4, 3, assistantWithModelAndEffort(id(102), "old", "high")),
                 entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(7, 6, user("retained")),
@@ -705,8 +706,12 @@ class ModelRequestMaterializerTest {
                     12,
                     11,
                     new CompactionEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null))));
+    EntryPath before = new EntryPath(path.entries().subList(0, 9));
+    assertEquals(
+        List.of("high", "max"),
+        assistantEfforts(MATERIALIZER.materialize(before, spec).messages()));
     List<ProviderMessage> messages = MATERIALIZER.materialize(path, spec).messages();
-    assertTrue(messages.stream().noneMatch(m -> "high".equals(m.reasoningEffort())));
+    assertEquals(List.of("max"), assistantEfforts(messages));
     assertEquals("max", messages.getLast().reasoningEffort());
     assertTrue(messages.stream().noneMatch(m -> textOf(m).equals("removed")));
   }
@@ -735,26 +740,15 @@ class ModelRequestMaterializerTest {
   }
 
   @Test
-  void encodedSpecSizeIsIndependentOfOrdinaryHistoryLength() {
-    // 两条独立构造的等价 spec：模拟 resolver 只冻结 systemInstruction/bindings，不把普通历史写入 durable spec。
-    EntryPath shortPath = conversationPath(1);
-    EntryPath longPath = conversationPath(32);
-    ModelRequestSpec shortSpec = specFromFrozenInputs(shortPath, bashBinding());
-    ModelRequestSpec longSpec = specFromFrozenInputs(longPath, bashBinding());
-    String shortEncoded = CODEC.encode(shortSpec);
-    String longEncoded = CODEC.encode(longSpec);
-
-    ProviderRequest shortRequest = MATERIALIZER.materialize(shortPath, shortSpec);
-    ProviderRequest longRequest = MATERIALIZER.materialize(longPath, longSpec);
-
-    assertEquals(shortSpec, longSpec);
-    assertEquals(shortEncoded, longEncoded);
+  void replaysOrdinaryHistoryFromPathWithOneFrozenSpec() {
+    ModelRequestSpec spec = CODEC.decode(CODEC.encode(liveSpec(bashBinding())));
+    ProviderRequest shortRequest = MATERIALIZER.materialize(conversationPath(1), spec);
+    ProviderRequest longRequest = MATERIALIZER.materialize(conversationPath(32), spec);
     assertEquals("Test system instruction.", shortRequest.systemInstruction());
     assertEquals("Test system instruction.", longRequest.systemInstruction());
-    assertFalse(shortEncoded.contains("user-1"));
-    assertFalse(longEncoded.contains("user-32"));
-    assertFalse(longEncoded.contains("reply-32"));
-    assertTrue(longRequest.messages().size() > shortRequest.messages().size());
+    assertEquals(shortRequest.messages(), longRequest.messages().subList(0, 2));
+    assertEquals("user-32", textOf(longRequest.messages().get(62)));
+    assertEquals("reply-32", textOf(longRequest.messages().getLast()));
     assertEquals(2, shortRequest.messages().size());
     assertEquals(64, longRequest.messages().size());
   }
@@ -1233,15 +1227,6 @@ class ModelRequestMaterializerTest {
       parent = end;
     }
     return new EntryPath(entries);
-  }
-
-  /**
-   * Resolver 只把 systemInstruction/bindings 冻进 spec；path 上的普通历史不得进入编码。参数保留以证明调用方即使看到长 path 也不会把它写进
-   * spec。
-   */
-  private static ModelRequestSpec specFromFrozenInputs(EntryPath path, ToolBinding binding) {
-    Objects.requireNonNull(path, "path");
-    return liveSpec(binding);
   }
 
   private static ModelRequestSpec liveSpec(ToolBinding binding) {

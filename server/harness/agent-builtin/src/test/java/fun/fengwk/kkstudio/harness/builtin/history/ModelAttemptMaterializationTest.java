@@ -101,6 +101,26 @@ class ModelAttemptMaterializationTest {
   }
 
   @Test
+  void checksFailedAttemptRequestIdentity() {
+    ModelInvocation stored = failedInvocation(List.of(failure("v1", T1)));
+    Entry result =
+        assistantError(id(5L), id(4L), stored.error(), stored.terminalAttemptSnapshot(), T6);
+    ModelInvocation attached = stored.attachResultEntry(result.id(), T6);
+    for (ModelAttemptFailure candidate :
+        List.of(failure("v1", T1), failure("v2", T1), failure("v1", T2), failure())) {
+      Entry entry = failureEntry(id(4L), id(3L), candidate, candidate.failedAt(), candidate.text());
+      EntryPath path = inputPath(List.of(entry, result));
+      if (candidate.equals(stored.failedAttempts().getFirst())) {
+        assertDoesNotThrow(() -> ModelAttemptMaterialization.validate(stored, attached, path));
+      } else {
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> ModelAttemptMaterialization.validate(stored, attached, path));
+      }
+    }
+  }
+
+  @Test
   void rejectsMissingTamperedOrMisdatedFailedAttempt() {
     ModelAttemptFailure failure = failure();
     ModelInvocation stored = failedInvocation(List.of(failure));
@@ -762,13 +782,17 @@ class ModelAttemptMaterializationTest {
   }
 
   private static ModelAttemptFailure failure() {
+    return failure("v1", null);
+  }
+
+  private static ModelAttemptFailure failure(String variant, Instant requestedAt) {
     return new ModelAttemptFailure(
         1,
         3,
         "retry partial",
         "retry thinking",
-        ModelSelection.model(id(102), "v1"),
-        null,
+        ModelSelection.model(id(102), variant),
+        requestedAt,
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "temporary outage"),
         T3,
         T4);

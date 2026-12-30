@@ -69,6 +69,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -1478,6 +1479,26 @@ class DatabaseTurnResolverTest {
     assertEquals(
         "invalid model configuration: broken model config",
         invalid.rejected(invalid.path(), preparation).error().message());
+  }
+
+  @Test
+  void ordinaryHistoryChangesMessagesButNotEncodedRequestSpec() {
+    Fixture fixture = new Fixture(List.of());
+    EntryPath longer = conversationHistory();
+    EntryPath shorter = new EntryPath(longer.entries().subList(0, 4));
+    ModelRequestSpec first = fixture.resolved(shorter);
+    ModelRequestSpec next = fixture.resolved(longer);
+    ModelRequestSpecJsonCodec codec = new ModelRequestSpecJsonCodec();
+    String encoded = codec.encode(next);
+    assertEquals(codec.encode(first), encoded);
+    assertFalse(encoded.contains("first user"));
+    assertFalse(encoded.contains("partial text"));
+    assertFalse(encoded.contains("custom note"));
+    ModelRequestMaterializer materializer = new ModelRequestMaterializer();
+    assertEquals(List.of("first user"), messageTexts(materializer.materialize(shorter, first)));
+    assertEquals(
+        List.of("first user", "partial text", "custom note"),
+        messageTexts(materializer.materialize(longer, next)));
   }
 
   @Test

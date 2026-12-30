@@ -346,7 +346,7 @@ class ModelResponsePlannerTest {
         IllegalArgumentException.class,
         () ->
             new ModelResponsePlan.ToolSlot(
-                call, binding, ToolInvocationStatus.READY, truncationError()));
+                call, binding, ToolInvocationStatus.RUNNING, truncationError()));
   }
 
   // -----------------------------------------------------------------------------------------------
