@@ -48,18 +48,24 @@ test.describe('Composer Focus Menu Real React Browser Regression', () => {
     await page.keyboard.press('End')
     const navigated = pane.getByRole('option', { name: 'gpt-4o' })
     await expect(navigated).toHaveAttribute('aria-selected', 'true')
-    await page.keyboard.press('Tab')
-    const focused = pane.getByRole('option', { name: 'MiniMax-M2.7' })
-    await expect(focused).toBeFocused()
+    // 搜索框保留实际焦点，aria-activedescendant 指示键盘正在浏览的选项。
+    const activeId = await navigated.evaluate(element => element.id)
+    expect(activeId).not.toBe('')
+    const expectNavigation = async () => {
+      await expect(search).toBeFocused()
+      await expect(search).toHaveAttribute('aria-activedescendant', activeId)
+      await expect(navigated).toHaveAttribute('id', activeId)
+      await expect(navigated).toHaveAttribute('aria-selected', 'true')
+      await expect(navigated).toHaveAttribute('tabindex', '-1')
+    }
+    await expectNavigation()
 
     await page.evaluate(() => window.dispatchEvent(new Event('command-revision')))
     await expect(page.locator('.harness-container')).toHaveAttribute('data-command-revision', '1')
-    await expect(navigated).toHaveAttribute('aria-selected', 'true')
-    await expect(focused).toBeFocused()
+    await expectNavigation()
     await togglePending.dispatchEvent('click')
     await expect(send).toBeEnabled()
-    await expect(focused).toBeFocused()
-    await expect(navigated).toHaveAttribute('aria-selected', 'true')
+    await expectNavigation()
     await expect(submitCount).toHaveText('0')
 
     await page.keyboard.press('Escape')
@@ -67,6 +73,18 @@ test.describe('Composer Focus Menu Real React Browser Regression', () => {
     await expect(editor).toHaveText('next draft')
     await page.keyboard.press('Enter')
     await expect(submitCount).toHaveText('1')
+  })
+
+  test('Tab leaves the model menu without selecting an option', async ({ page }) => {
+    const pane = page.getByTestId('pane-1')
+    const model = pane.getByRole('button', { name: /模型与预设/ })
+    await model.click()
+    await expect(pane.getByRole('searchbox')).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(pane.getByRole('option', { name: 'gpt-4o' })).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Tab')
+    await expect(pane.getByRole('listbox')).toHaveCount(0)
+    await expect(model).toContainText('MiniMax-M2.7')
   })
 
   test('连续 2 次 Esc：第 1 次 blur 收起菜单且保留草稿，第 2 次 focusOnEscape 聚焦并自动重开 /th 菜单', async ({

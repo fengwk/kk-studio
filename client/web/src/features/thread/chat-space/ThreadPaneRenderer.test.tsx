@@ -1371,7 +1371,7 @@ describe('ThreadPaneRenderer', () => {
         const dialog = await screen.findByRole('alertdialog')
         expect(dialog).toHaveTextContent('TURN_BUSY')
         expect(send.mock.calls).toEqual([original])
-        await user.click(within(dialog).getByRole('button', { name: '重试' }))
+        await user.click(await within(dialog).findByRole('button', { name: '重试' }))
       }
       await waitFor(() => expect(screen.queryByRole('button', { name: '重试' })).toBeNull())
       expect(send.mock.calls).toEqual(entry === 'retained turn conflict' ? [original, original] : [original])
