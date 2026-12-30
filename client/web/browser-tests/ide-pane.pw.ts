@@ -1,4 +1,4 @@
-import '@/test-support/deployment-fixture'
+import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
 import { spawn } from 'node:child_process'
@@ -125,10 +125,13 @@ async function mockIde(page: Page, options: {
       activeSend = send
       if (message.type === 'subscribe') {
         const resource = message.resource as { kind?: string }
-        const cursor = resource.kind === 'chat-space-tree' ? '1' : '0'
-        send({ type: 'subscribed', resource, cursor })
         if (resource.kind === 'chat-space-tree') {
-          send({ type: 'event', resource, name: 'snapshot', cursor, data: { groups: [], sessions: [] } })
+          const { subscriptionId } = message
+          if (typeof subscriptionId !== 'string') return
+          send({ type: 'subscribed', resource, subscriptionId })
+          send({ type: 'event', resource, subscriptionId, name: 'snapshot', data: { groups: [], sessions: [] } })
+        } else {
+          send({ type: 'subscribed', resource, cursor: '0' })
         }
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]
@@ -578,7 +581,7 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { allTabs: true })
-  await context.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } }))
+  await context.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } }))
   await context.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await context.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1' }] }))
@@ -624,7 +627,7 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   // Model Chromium's Duplicate Tab by seeding only the two copied tab-local records.
   const copied = await page.evaluate(({ paneKey, sessionKey }) => [
     [paneKey, sessionStorage.getItem(paneKey)], [sessionKey, sessionStorage.getItem(sessionKey)],
-  ], { paneKey: `kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['101', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('101') })
+  ], { paneKey: `kk-studio:${TEST_DEPLOYMENT}:chat-space-panes:${JSON.stringify(['101', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('101') })
   const duplicate = await context.newPage()
   await duplicate.addInitScript(records => {
     for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)
@@ -652,7 +655,7 @@ test('blocks editor input during membership recheck without reloading the iframe
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { environmentOwnerId: '102', sharedInSpace: true })
-  await page.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } }))
+  await page.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } }))
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false

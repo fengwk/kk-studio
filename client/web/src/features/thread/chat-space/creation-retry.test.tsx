@@ -16,7 +16,7 @@ it.each(['fork', 'branch'])('replays the exact %s until a rejection permits edit
   const outcomes = [0, 429, 401, 408, 503, 409]
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), 'http://localhost').pathname
-    if (path.endsWith('/tree')) return Response.json({ treeVersion: '1', sessions: [], groups: [] })
+    if (path.endsWith('/tree')) return Response.json({ sessions: [], groups: [] })
     if (path.endsWith('/environments')) return Response.json([{ id: 'env', name: 'Host', status: 'READY' }])
     if (path.endsWith('/workspace-capability')) return Response.json({ available: true })
     if (init?.method !== 'POST') throw new Error(path)
@@ -27,7 +27,7 @@ it.each(['fork', 'branch'])('replays the exact %s until a rejection permits edit
     return Response.json({ threadId: 'created' })
   })
   const onCreated = vi.fn()
-  const space = { id: 'space', title: 'Space', version: '1', treeVersion: '1' }
+  const space = { id: 'space', title: 'Space', version: '1' }
   const dialog = (sourceThreadId: string) => <QueryClientProvider client={client}>
     {kind === 'fork'
       ? <ForkSessionDialog space={space} sourceThreadId={sourceThreadId} sourceSessionId="session" title="Original"

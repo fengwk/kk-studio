@@ -1,8 +1,8 @@
+import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import type { Route } from '@playwright/test'
 import type {
   AgentDTO,
   ChatSpaceEnvironmentDTO,
-  ChatSpaceDTO,
   ChatSpaceForksCreated,
   ChatSpaceMergeStateDTO,
   ChatSpaceForksRequest,
@@ -15,6 +15,7 @@ import {
   LOCAL_COMPOSER_GENERATION_ID,
   LOCAL_COMPOSER_SESSION_ID,
   LOCAL_COMPOSER_SNAPSHOT,
+  LOCAL_COMPOSER_SPACE,
   LOCAL_COMPOSER_THREAD_ID,
   LOCAL_COMPOSER_THREAD_TREE,
   LOCAL_COMPOSER_TURN_END_ID,
@@ -25,7 +26,7 @@ import { routeApplicationEvents } from './application-events-mux'
 import { expect, test } from './fixture'
 
 const HARNESS_URL = '/browser-tests/composer-local-harness.html'
-const SOURCE_SPACE_ID = '257'
+const SOURCE_SPACE_ID = LOCAL_COMPOSER_SPACE.id
 const SOURCE_ENVIRONMENT_ID = LOCAL_COMPOSER_ENVIRONMENT_ID
 const THREAD_ID = LOCAL_COMPOSER_THREAD_ID
 const USER_ID = '256'
@@ -33,13 +34,6 @@ const account: StudioAccountDTO = { id: USER_ID, username: 'browser-test', role:
 const emptyInteractions: InteractionPageDTO = { items: [], nextCursor: null }
 const SOURCE_CWD = '/work/local-project'
 const TARGET_CWD = '/work/fork-destination'
-const SOURCE_SPACE: ChatSpaceDTO = {
-  id: SOURCE_SPACE_ID,
-  title: 'Local source space',
-  version: '1',
-  treeVersion: '1',
-}
-const spaces = [SOURCE_SPACE]
 const sourceEnvironment: ChatSpaceEnvironmentDTO = {
   id: SOURCE_ENVIRONMENT_ID,
   name: 'Local source environment',
@@ -83,8 +77,7 @@ const localAgent: AgentDTO = {
   createdAt: 1767225600000,
   updatedAt: 1767225600000,
 }
-const threadTree: ChatSpaceTreeDTO = {
-  treeVersion: '1',
+const directory: ChatSpaceTreeDTO = {
   groups: [],
   sessions: [{
       workspaceMode: 'EXISTING',
@@ -114,8 +107,10 @@ test('renders the active Local turn and forks a completed turn to an online envi
     if (frame.type !== 'subscribe' || frame.resource == null) return
     const resource = frame.resource as { kind?: string; id?: string }
     if (resource.kind === 'chat-space-tree' && resource.id === SOURCE_SPACE_ID) {
-      send({ type: 'subscribed', resource, cursor: threadTree.treeVersion })
-      send({ type: 'event', resource, name: 'snapshot', cursor: threadTree.treeVersion, data: threadTree })
+      const { subscriptionId } = frame
+      if (typeof subscriptionId !== 'string') return
+      send({ type: 'subscribed', resource, subscriptionId })
+      send({ type: 'event', resource, subscriptionId, name: 'snapshot', data: directory })
       return
     }
     if (resource.kind === 'thread-tree' && resource.id === THREAD_ID) {
@@ -150,13 +145,13 @@ test('renders the active Local turn and forks a completed turn to an online envi
     const { pathname } = new URL(request.url())
     const method = request.method()
 
-    if (pathname === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
+    if (pathname === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } })
     if (method === 'GET' && pathname === '/api/auth/me') {
       await route.fulfill({ json: account })
       return
     }
     if (method === 'GET' && pathname === '/api/chat-spaces') {
-      await route.fulfill({ json: spaces })
+      await route.fulfill({ json: [LOCAL_COMPOSER_SPACE] })
       return
     }
     const environmentMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/environments$/)
@@ -177,7 +172,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
       return
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/tree`) {
-      await route.fulfill({ json: threadTree })
+      await route.fulfill({ json: directory })
       return
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/agents`) {
@@ -219,7 +214,6 @@ test('renders the active Local turn and forks a completed turn to an online envi
       const response: ChatSpaceForksCreated = {
         sessionId: '278',
         threadId: '279',
-        treeVersion: '2',
       }
       await route.fulfill({ json: response })
       return
