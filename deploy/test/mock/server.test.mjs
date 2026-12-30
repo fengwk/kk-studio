@@ -119,7 +119,8 @@ const TOKEN = 'synthetic-opencli-key'
 test('test intent: the health check requires no auth', async () => {
   const mock = await startMock(TOKEN)
   try {
-    const { status, payload } = await mock.request('GET', '/health')
+    const { status, headers, payload } = await mock.request('GET', '/health')
+    assert.equal(headers.get('content-length'), String(payload.length))
     assert.equal(status, 200)
     assert.deepEqual(JSON.parse(payload), { status: 'ok' })
   } finally {
@@ -183,7 +184,7 @@ test('test intent: route with bodyIncludes takes precedence over built-in chat c
           method: 'POST',
           path: '/v1/chat/completions',
           bodyIncludes: '"role":"tool"',
-          headers: { 'Content-Type': 'text/event-stream' },
+          headers: { 'Content-Type': 'text/event-stream', 'X-Trace': 'tool', 'content-Length': '1' },
           body: 'data: {"custom":"tool-result-response"}\n\ndata: [DONE]\n\n',
         },
         {
@@ -207,8 +208,10 @@ test('test intent: route with bodyIncludes takes precedence over built-in chat c
     })
     assert.equal(res.status, 200)
     assert.equal(res.headers.get('content-type'), 'text/event-stream')
+    assert.equal(res.headers.get('x-trace'), 'tool')
+    assert.equal(res.headers.get('content-length'), null)
     let body = await res.text()
-    assert.ok(body.includes('"custom":"tool-result-response"'))
+    assert.equal(body, 'data: {"custom":"tool-result-response"}\n\ndata: [DONE]\n\n')
 
     // 2. Matches second route with call-tool-trigger
     res = await fetch(`${base}/v1/chat/completions`, {

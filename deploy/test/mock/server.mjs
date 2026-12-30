@@ -108,12 +108,15 @@ class Mock {
   }
 
   /** Stream a body without Content-Length: the connection closes afterwards, so clients read until EOF. */
-  sendSse(response, request, status, body) {
-    response.writeHead(status, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'close',
-    })
+  sendSse(response, request, status, body, headers = {}) {
+    response.setHeader('Content-Type', 'text/event-stream')
+    response.setHeader('Cache-Control', 'no-cache')
+    for (const [name, value] of Object.entries(headers)) {
+      if (!['connection', 'content-length', 'transfer-encoding'].includes(name.toLowerCase())) {
+        response.setHeader(name, value)
+      }
+    }
+    response.writeHead(status, { Connection: 'close' })
     response.end(request.method === 'HEAD' ? undefined : body)
   }
 
@@ -183,7 +186,7 @@ class Mock {
       const contentType =
         Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || ''
       if (typeof contentType === 'string' && contentType.startsWith('text/event-stream')) {
-        this.sendSse(response, request, status, routeBody.toString('utf8'))
+        this.sendSse(response, request, status, routeBody, headers)
       } else {
         this.sendBytes(response, request, status, headers, routeBody)
       }

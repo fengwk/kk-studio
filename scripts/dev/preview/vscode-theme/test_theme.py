@@ -56,14 +56,24 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
             tmp_path = Path(tmp)
             fake_repo = tmp_path / "repo"
             (fake_repo / "client" / "web" / "src").mkdir(parents=True)
-            (fake_repo / "client" / "web" / "src" / "styles.css").write_text(
+            css = fake_repo / "client" / "web" / "src" / "styles.css"
+            css.write_text(
                 ":root {\n  --bg: not-a-color;\n  --focus-offset: 1px;\n}\n",
                 encoding="utf-8",
             )
             fake_theme = tmp_path / "theme"
             shutil.copytree(theme_root_dir(), fake_theme)
-            with self.assertRaises(ThemeCompileError):
+            mapping_path = fake_theme / "src" / "kk-studio-dark.tokens.json"
+            mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
+            mapping["colors"] = {"editor.background": "var(--bg)"}
+            mapping_path.write_text(json.dumps(mapping), encoding="utf-8")
+            with self.assertRaisesRegex(ThemeCompileError, "Unsupported CSS color expression: not-a-color"):
                 compile_theme(fake_repo, fake_theme)
+
+            css.write_text(css.read_text(encoding="utf-8").replace("not-a-color", "#101412"), encoding="utf-8")
+            compiled = compile_theme(fake_repo, fake_theme)
+            self.assertEqual(compiled.resolved_tokens, {"--bg": "#101412"})
+            self.assertEqual(compiled.theme["colors"], {"editor.background": "#101412"})
 
     def test_rejects_relative_build_output(self) -> None:
         # Test intent: build script enforces explicit absolute --output directories.

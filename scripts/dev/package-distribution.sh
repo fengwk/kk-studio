@@ -40,7 +40,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-JAVA_HOME_RESOLVED=$(resolve_java_home)
+JAVA_HOME_RESOLVED=$(resolve_build_jdk)
 
 # 1) 暂存或复用受管 IDE 核心静态资源（不改 code-server 清单时直接命中缓存，零重复下载）
 MANIFEST_FILE="$REPO_ROOT/environment/runtime-manifest.json"
