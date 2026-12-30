@@ -32,20 +32,29 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 
 ## 验证入口
 
-先选择要验证的能力，而不是一次运行所有入口。默认 E2E 不调用付费模型；真实模型、工具、UI 与分布式栈通过显式开关启用，开关并不都能组合。
+只改一个模块时，先跑[定向测试](../docs/dev/testing-and-ci.md#按意图选择本地检查)。需要跨端验证时，先区分要观察的是页面、节点接管，还是模型的真实回答。启动 Daemon 不等于调用付费模型。
+
+### 端到端测试（E2E）与隔离栈
+
+`run.sh --list` / `--docs` 只列出 [API 矩阵](dev/verify/e2e/run-matrix.mjs)注册的用例，不启动测试栈。UI 用例 ID 查[页面入口](dev/verify/e2e/ui-smoke.mjs)和 [Composer 用例集](dev/verify/e2e/ui/composer-matrix.mjs)，用 `run.sh --ui --only CASE_ID` 选择。报告、筛选与复现见[测试、E2E 与 CI](../docs/dev/testing-and-ci.md#e2e)。
 
 | 任务 | 入口 | 前置条件与影响 |
 | --- | --- | --- |
-| 默认免费 L1 API 用例集 | [dev/verify/e2e/run.sh](dev/verify/e2e/run.sh) | JDK 21（`JAVA_HOME_21` 或 `JAVA_HOME`）、Maven、Node/npm、curl、lsof 和 Docker Compose；入口启动本次专用的 Backend/Vite 与依赖栈，退出时清理；报告在 `reports/e2e` |
-| 真模型、Tool、Branch、UI 扩展 | 同一 E2E 入口：`--real`、`--real-model <idSuffix>`、`--with-tools`、`--with-branch`、`--ui` | `--real` 会向真实 Provider 发请求，可能计费；默认需 4 组 `TEST_*` URL/key。`--real-model` 隐含 `--real`，只需所选模型的凭据对；`--with-branch` 也隐含 `--real`。真实模型、工具和 UI 模式都启动 Daemon，需 Go；UI 另需 Playwright。真实图片用例需 `--real --with-storage`，真实附件工具用例还需 `--with-tools`。 |
-| 免费双节点用例集 | 同一 E2E 入口：`--distributed` | 需 Docker；不能与 real/tools/branch/UI/storage 组合，结束清理隔离栈与数据卷 |
-| 双节点栈生命周期 | [dev/verify/e2e/distributed.sh](dev/verify/e2e/distributed.sh) | Docker Engine 与 Compose v2；创建/删除容器、网络和数据卷 |
+| 默认免费 L1 API 用例集 | [dev/verify/e2e/run.sh](dev/verify/e2e/run.sh) | JDK 21（`JAVA_HOME_21` 或 `JAVA_HOME`）、Maven、Node 24/npm、前端依赖、curl、lsof 和 Docker Compose；入口启动本次专用的 Backend/Vite 与依赖栈，退出时清理；报告在 `reports/e2e` |
+| 真模型、Tool、Branch、UI 扩展 | 同一 E2E 入口：`--real`、`--real-model <idSuffix>`、`--with-tools`、`--with-branch`、`--ui` | `--real` 会向真实 Provider 发请求，可能计费；默认需 4 组 `TEST_*` URL/key。`--real-model` 隐含 `--real`，只需所选模型的凭据对；`--with-branch` 也隐含 `--real`。真实模型、工具和 UI 模式都启动 Daemon，需 Go 1.27.4；UI 另需 Playwright。真实图片用例需 `--real --with-storage`，真实附件工具用例还需 `--with-tools`。 |
+| 免费双节点用例集 | 同一 E2E 入口：`--distributed` | 本机 Docker Unix socket、Compose v2、OpenSSL、`JAVA_HOME` 指向 JDK 21、Node 24、前端依赖与 Chromium；不能与 real/tools/branch/UI/storage 组合。退出清卷；[同提交制品复验](../docs/dev/distributed-e2e.md#复验同一批发行制品)另有入口 |
+| 双节点栈生命周期 | [dev/verify/e2e/distributed.sh](dev/verify/e2e/distributed.sh) | 同上，单独管理栈时用 `up` 启动、`down --volumes` 删除容器、网络和数据卷；不执行用例 |
 | 本机免费性能基线 | [dev/verify/performance/run.sh](dev/verify/performance/run.sh) | Docker、Node；构建隔离测试镜像、短时压测，报告在 `reports/performance`，不是无 Docker 的纯离线构建 |
-| 确定性可靠性回归 | [dev/verify/reliability/regression.sh](dev/verify/reliability/regression.sh) | JDK 21、Maven、realpath、setsid、Docker（PostgreSQL Testcontainers）；反复执行指定 JUnit 集合，报告在 `reports/reliability` |
-| 可靠性隔离栈 | [dev/verify/reliability/stack.sh](dev/verify/reliability/stack.sh) | Docker、curl、Node；snapshot 需 `PI_ANCHOR` 与 `PI_BASE_ANCHOR` 指向干净的 Git 工作树，创建/删除隔离栈与数据卷 |
-| Agent 可靠性用例集 | [dev/verify/reliability/run-agent-matrix.mjs](dev/verify/reliability/run-agent-matrix.mjs) | Node、Docker、可靠性栈与 `TEST_MINIMAX_*`；真实付费模型调用 |
+| 确定性可靠性回归 | [dev/verify/reliability/regression.sh](dev/verify/reliability/regression.sh) | JDK 21、Maven、realpath、setsid、Python 3（ElementTree）、Docker（PostgreSQL Testcontainers）；反复执行指定 JUnit 集合，报告在 `reports/reliability` |
+| 可靠性隔离栈 | [dev/verify/reliability/stack.sh](dev/verify/reliability/stack.sh) | 本机 Docker Unix socket、Compose v2、curl、Node、OpenSSL、JDK 21；[启动与隔离检查](../deploy/test/README.md#可靠性栈预检)不调用模型。snapshot 需 `PI_ANCHOR` 与 `PI_BASE_ANCHOR` 指向干净的 Git 工作树，创建/删除隔离栈与数据卷 |
+| Agent 可靠性用例集 | [dev/verify/reliability/run-agent-matrix.mjs](dev/verify/reliability/run-agent-matrix.mjs) | `--list` 离线列出用例；实际运行需已配置 MiniMax 的可靠性栈和快照，调用付费模型；`--max-cost-usd` 只在各用例启动前检查 |
 | SBOM、依赖与镜像漏洞检查 | [dev/verify/supply-chain/run.sh](dev/verify/supply-chain/run.sh) `sbom` / `audit` / `image` / `all` | 按子命令需 JDK 21/Maven、Node/npm、Docker、git 与网络；访问 registry、NVD/漏洞库，报告在 `reports/supply-chain`；`test` 只运行脚本测试 |
 | 隔离栈应用 smoke | [dev/verify/smoke/offline-workspace.sh](dev/verify/smoke/offline-workspace.sh) | Docker；构建测试镜像并检查媒体工具、PostgreSQL、MinIO 与 HTTP mock，`--with-app`（另需 Node）启动应用并覆盖 Blob 预签名上传与 create-only 保护、OpenCLI 插件连通、部署与用户身份、Chat Space 创建与无版本目录读取；`--with-session`（隐含 `--with-app`）再覆盖 Daemon 驱动的 Chat Space Session 对话，需要已就绪 Environment；创建/删除栈与数据卷 |
+
+### 仓库、契约与互操作
+
+| 任务 | 入口 | 前置条件与影响 |
+| --- | --- | --- |
 | 文档与仓库结构 | [dev/verify/repository/check.mjs](dev/verify/repository/check.mjs) | Node，只读 |
 | 主题映射与 VSIX 结构 | [dev/preview/vscode-theme/check.py](dev/preview/vscode-theme/check.py) | Python 3.10+ 标准库，临时目录双次构建；检查 token、语法高亮、包结构与基础对比度，不启动 VS Code |
 | [传输契约与运行时清单](dev/verify/generated-contracts/README.md) | [dev/verify/generated-contracts/check.sh](dev/verify/generated-contracts/check.sh)（更新用 [write.sh](dev/verify/generated-contracts/write.sh)） | Go 1.27.4、JDK 21、Maven、Node、前端依赖、`protoc` 和 `protoc-gen-go`；检查 HTTP 类型、协议代码与样例、能力 Schema 与版本、本地运行时和数据库约束。`write.sh` 会改写生成物，须审阅差异。Maven `verify` 不执行该脚本或 Go 测试 |
@@ -54,7 +63,7 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 | 当前代码树敏感数据门禁 | [dev/verify/repository/check-sensitive-data.mjs](dev/verify/repository/check-sensitive-data.mjs) | Node、git，只读；命中只报告规则与位置，不回显敏感值 |
 | Git 历史敏感数据审计 | [dev/verify/repository/check-sensitive-history.mjs](dev/verify/repository/check-sensitive-history.mjs) | Node、git；扫描本地可见 refs 与当前树，可选抓取公开 PR refs 到隔离临时仓库；`--baseline` 只让门禁忽略该 revision 已可达对象里的命中，报告仍完整；Daemon Release 同时检查公开 PR refs，以上一个发布 tag 为基线，之后新出现的高置信度命中或扫描不完整时停止，脱敏报告留在 runner 临时目录；超过 2 MiB 的内容与 LFS 指针只计数、不读取扫描内容，不影响退出码 |
 
-`run.sh --list` / `--docs` 只列出 API case，不启动测试栈。UI case ID 查阅 [UI runner](dev/verify/e2e/ui-smoke.mjs) 和 [Composer 用例集](dev/verify/e2e/ui/composer-matrix.mjs)，用 `run.sh --ui --only CASE_ID` 选择。分类与执行方式见[测试、E2E 与 CI](../docs/dev/testing-and-ci.md#e2e)。
+本地脚本通过不等于发布通过。按[流水线触发条件](../docs/dev/testing-and-ci.md#ci-流水线与报告目录)区分 `dev` 镜像构建、手动只验证和 `main` 发布；下方归档暂存也不会触发发布。
 
 ## 发布与数据库维护
 

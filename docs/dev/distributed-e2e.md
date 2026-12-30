@@ -1,10 +1,10 @@
 # 端到端验收矩阵
 
-验收以用户能看到的结果和实际副作用为准。HTTP 200、进程存活、数据库有记录，各自都不足以证明一次操作成功。跨节点请求要核对接收请求的节点、拥有连接的节点和操作对象；跨客户端操作要核对每个会话的可见结果及持久化后的唯一事实。
+如果请求在 A 成功，但连接在 B，怎样证明两端看到的是同一次操作？先按下表选择能复现这种分离的环境，再核对用户能看到的结果和实际副作用。HTTP 200、进程存活、数据库有记录，各自都不足以证明一次操作成功。跨节点请求要核对接收请求的节点、拥有连接的节点和操作对象；跨客户端操作要核对每个会话的可见结果及持久化后的唯一事实。
 
 ## 执行入口与范围
 
-从仓库根目录执行。用独立工作目录、空数据库、测试账号与临时宿主目录，不接入实际部署。使用 JDK 21、仓库指定的 Node 和 Go、Docker Compose、OpenSSL、Chromium。容器用例使用受控模型响应；不指定真实模型、真实分支或付费参数。
+从仓库根目录执行。用独立工作目录、空数据库、测试账号与临时宿主目录，不接入实际部署。准备 JDK 21、Node 24、Go 1.27.4、Docker Compose v2、OpenSSL 和前端 Playwright 的 Chromium。双节点栈要求本机 Docker Unix socket；设置 `export JAVA_HOME="$JAVA_HOME_21"` 供 `keytool` 创建临时信任库。容器用例使用受控模型响应；不指定真实模型、真实分支或付费参数。
 
 | 入口 | 实际边界 | 不证明什么 |
 | --- | --- | --- |
@@ -46,9 +46,47 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 
 ## 容器故障与恢复
 
+### 本地定位失败项
+
+双节点指两台应用，不是两台 Daemon。[启动脚本](../../scripts/dev/verify/e2e/distributed.sh)先等两个应用健康，再初始化独立工作区、经 TLS 入口绑定三张卡片。箭头表示启动时在哪个应用上检查就绪状态。
+
+```mermaid
+---
+title: 就绪检查
+---
+flowchart TD
+  A["Daemon A"] --> X["应用 A"]
+  C["Daemon C"] --> X
+  B["Daemon B"] --> Y["应用 B"]
+  X --> R["三个环境均就绪后运行用例"]
+  Y --> R
+```
+
+C 参与目标切换、节点接管和进程恢复测试。判断实际归属仍须读当前租约。
+
+```bash
+# 定位数据库断连；复验整个双节点矩阵时去掉 --only 和 ID
+./scripts/dev/verify/e2e/run.sh --distributed --only distributed.db_loss_fail_closed
+```
+
+本地只在工作树干净且两个镜像的提交标签都匹配 HEAD 时复用镜像，否则重新构建。`--rebuild` 控制单实例 JAR，不控制这里的镜像。默认矩阵还运行适用的免费 API 用例，排除依赖宿主回环模拟服务的 `host-mock` 用例和前端代理用例。仅筛 `--level L5` 会漏掉其他级别。
+
+### 复验同一批发行制品
+
 本地复验制品时，把 `RUNNER_TEMP` 指向当前用户独占、路径短且 Docker 可直接挂载的真实临时目录。过长的路径会使 Chromium 无法创建 Unix socket；`/proc/<pid>/cwd` 一类进程路径不能用作容器的 TLS 挂载路径。
 
-完整 CI 由[制品验收脚本](../../scripts/dev/ci/distributed-e2e.sh)启用 `DISTRIBUTED_REQUIRE_PREBUILT=1`。工作树不干净、任一镜像缺失或提交标签与 HEAD 不符时，启动前即报错，不回退到源码构建。脚本按默认双节点选择规则核对报告；每个选入用例必须恰好有一次通过结果。
+在 Linux amd64 上准备同一运行下载并解包的应用目录和 Daemon 的 `linux-amd64` 子目录。用 [CI 制品验收脚本](../../scripts/dev/ci/distributed-e2e.sh)复验：
+
+```bash
+env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/ci/distributed-e2e.sh \
+  "$RUNNER_TEMP/verified-app" "$RUNNER_TEMP/daemon-release/linux-amd64"
+```
+
+1. 拒绝不干净的工作树或与 HEAD 不符的 `GITHUB_SHA`。核对版本、提交、应用清单、Daemon 归档及摘要、元数据和可执行文件。
+2. 用 Buildx 将已验证制品装入本轮独占的镜像，设置 `DISTRIBUTED_REQUIRE_PREBUILT=1`。此时再遇工作树改动、镜像缺失或提交标签不符，`run.sh` 返回 3，不回退到源码构建。
+3. 按[默认选择规则](../../scripts/dev/verify/e2e/run-matrix.mjs)核对 `latest/summary.json`。至少选入 10 个要求 `distributed` 的用例；所有选入项都必须恰好通过一次，额外、重复、缺失、失败或跳过均不通过。执行和清理也必须成功。脚本退出时删除本轮临时目录（含报告）和自建镜像，定位失败看输出的计数与用例 ID。异常分支见[制品验收测试](../../scripts/dev/verify/e2e/tests/distributed-artifacts.test.mjs)。
+
+### 故障与业务断言
 
 以下用例 ID 均带 `distributed.` 前缀。A、B 表示不同应用实例，Daemon 的连接归属以数据库当前 READY 租约为准，不能从容器名推断。故障注入只作用于本次测试栈。
 
@@ -58,8 +96,8 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 | `lease_routing` | 两台 Daemon 各连一个 App，分别经两个 App 读取两台环境 | 两端 READY，身份、版本、宿主事实和能力一致，不能遗漏非本机连接 |
 | `db_loss_fail_closed` | 只切断 A 到数据库的网络，保留其 Daemon 连接；随后恢复网络 | 依赖数据库的读取必须失败，不能用本机连接冒充权威结果。恢复后两端在限定时间内回到 READY，宿主事实不变 |
 | `host_preparation_non_owner` | 验明租约属 A，从 B 创建空会话，再从 B 提交回合 | 两端读到同一分支 `IDLE` 与 `TURN_END`，原租约代次不变 |
-| `z0_browser_daemon_rtc` | 从 A 经 Chromium 向 B 上传：直连、协商失败后中继、受理后断开事件路由 | 分别核对传输路径、一次签发与唯一结果或失败、实际 Temp 文件和数字回执；受理后断开不能重传 |
-| `z0_browser_target_change` | 已签发但尚未打开 FILE 时，C 接替 B | 旧请求 `TARGET_CHANGED`，无 FILE 和 Temp 回执。新操作号重新签发，目标为新实例，上传成功 |
+| `z0_browser_daemon_rtc` | Chromium 经应用 A 向 Daemon B 上传：直连、协商失败后中继、受理后断开事件路由 | 分别核对传输路径、一次签发与唯一结果或失败、实际 Temp 文件和数字回执；受理后断开不能重传 |
+| `z0_browser_target_change` | 已签发但尚未打开 FILE 时，Daemon C 接替 Daemon B | 旧请求 `TARGET_CHANGED`，无 FILE 和 Temp 回执。新操作号重新签发，目标为新实例，上传成功 |
 | `z0_cli_env_exec_cp` | 跨两个 READY 环境执行真实命令与复制 | 命令只执行一次，复制 `COMPLETE`，目标字节相同且源保留；不从 CLI 成功反推传输路径 |
 | `graceful_drain_handover` | 工具进入 `RUNNING` 后向持有节点发 `SIGTERM` | 对端挂接并交付 `SUCCEEDED`，`attempt=1`，无 `UNKNOWN`，未确认执行最终为空 |
 | `crash_failover` | 相同阶段向持有节点发 `SIGKILL` | 租约到期后对端接管并成功，原节点未确认的 TOOL 退出事实不能被伪造为已确认 |
