@@ -21,7 +21,7 @@ public class PluginConfigurationRepository {
           new PluginConfigurationRow(
               rs.getString("plugin_id"),
               rs.getLong("version"),
-              JsonValues.write(JsonValues.readTree(rs.getString("config"))));
+              JsonValues.requireJsonObject(rs.getString("config"), "config"));
 
   private final JdbcClient jdbc;
 
@@ -68,7 +68,7 @@ public class PluginConfigurationRepository {
     jdbc.sql(
             "insert into plugin_configuration ("
                 + INSERT_COLUMNS
-                + ") values (:ownerUserId, :pluginId, 1, cast(:valuesJson as jsonb))"
+                + ") values (:ownerUserId, :pluginId, 1, cast(:valuesJson as json))"
                 + " on conflict (owner_user_id, plugin_id) do nothing")
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
@@ -80,7 +80,7 @@ public class PluginConfigurationRepository {
   public boolean update(
       Long ownerUserId, String pluginId, long expectedVersion, String valuesJson) {
     return jdbc.sql(
-                "update plugin_configuration set config = cast(:valuesJson as jsonb),"
+                "update plugin_configuration set config = cast(:valuesJson as json),"
                     + " version = version + 1, updated_at = current_timestamp"
                     + " where owner_user_id = :ownerUserId and plugin_id = :pluginId"
                     + " and version = :expectedVersion")

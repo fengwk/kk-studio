@@ -214,6 +214,66 @@ class PluginPersistencePostgresIntegrationTest {
         });
   }
 
+  private static String budgetObject(String marker) {
+    String prefix = "{\"nested\":{\"items\":[true,2.00]},\"text\":\"界" + marker;
+    return prefix + "x".repeat(65536 - prefix.getBytes(StandardCharsets.UTF_8).length - 2) + "\"}";
+  }
+
+  @Test
+  void configurationJsonBudgetSurvivesInsertAndReread() {
+    var first = new PluginConfig(1, budgetObject("a"));
+    var next = new PluginConfig(2, budgetObject("b"));
+    configurations.insertIfMissing(OWNER_2, OTHER, first.valuesJson());
+    var row = configurations.find(OWNER_2, OTHER).orElseThrow();
+    assertEquals(first, new PluginConfig(row.version(), row.valuesJson()));
+    assertTrue(configurations.update(OWNER_2, OTHER, 1L, next.valuesJson()));
+    credentials.upsertConnected(
+        OWNER_2, OTHER, "{}", PluginCredentialKind.STATIC_KEY, null, null, null);
+    assertEquals(
+        next.valuesJson(), credentials.findConfigured(OWNER_2, OTHER).orElseThrow().valuesJson());
+  }
+
+  @Test
+  void credentialJsonBudgetSurvivesUpsertAndRefresh() {
+    var first =
+        new PluginCredentialMaterial(
+            PluginCredentialKind.INTERACTIVE, "CN", at(60), at(-2), budgetObject("a"));
+    credentials.upsertConnected(
+        OWNER_1,
+        PLUGIN,
+        first.payloadJson(),
+        first.kind(),
+        first.region(),
+        first.expiresAt(),
+        first.nextRefreshAt());
+    var claimed = credentials.claimDue(List.of(PLUGIN), LEASE, lease("1")).orElseThrow();
+    assertTrue(first.payloadJson().equals(claimed.payloadJson()));
+    String next = budgetObject("b");
+    assertTrue(credentials.finalizeSuccess(claimed, next, "CN", at(600), at(300), NOW));
+    assertTrue(next.equals(credentials.find(OWNER_1, PLUGIN).orElseThrow().payloadJson()));
+  }
+
+  @Test
+  void jsonBudgetAndStrictObjectsAreEnforcedAtBothBoundaries() {
+    for (String invalid :
+        List.of(budgetObject("a") + " ", "[]", "null", "{\"nested\":{\"a\":1,\"a\":2}}")) {
+      assertThrows(IllegalArgumentException.class, () -> new PluginConfig(1, invalid));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new PluginCredentialMaterial(
+                  PluginCredentialKind.STATIC_KEY, null, null, null, invalid));
+      assertThrows(
+          DataIntegrityViolationException.class,
+          () -> configurations.update(OWNER_1, PLUGIN, 1L, invalid));
+      assertThrows(
+          DataIntegrityViolationException.class,
+          () ->
+              credentials.upsertConnected(
+                  OWNER_1, PLUGIN, invalid, PluginCredentialKind.STATIC_KEY, null, null, null));
+    }
+  }
+
   /** 默认值只在首次写入；保存以修订 CAS 推进。 */
   @Test
   void configurationSeedsOnceAndSavesWithRevisionCas() {

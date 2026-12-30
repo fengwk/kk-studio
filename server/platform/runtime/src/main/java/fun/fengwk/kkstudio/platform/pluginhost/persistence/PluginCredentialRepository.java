@@ -44,7 +44,7 @@ public class PluginCredentialRepository {
               rs.getObject("owner_user_id", Long.class),
               rs.getObject("generation", UUID.class),
               rs.getString("plugin_id"),
-              JsonValues.write(JsonValues.readTree(rs.getString("payload"))),
+              JsonValues.requireJsonObject(rs.getString("payload"), "payload"),
               PluginCredentialKind.valueOf(rs.getString("auth_kind")),
               rs.getString("region"),
               toInstant(rs.getObject("expires_at", OffsetDateTime.class)),
@@ -103,7 +103,7 @@ public class PluginCredentialRepository {
             (rs, row) ->
                 new ConfiguredCredential(
                     rs.getLong("config_version"),
-                    JsonValues.write(JsonValues.readTree(rs.getString("config"))),
+                    JsonValues.requireJsonObject(rs.getString("config"), "config"),
                     ROW_MAPPER.mapRow(rs, row)))
         .optional();
   }
@@ -124,7 +124,7 @@ public class PluginCredentialRepository {
             """
             insert into plugin_credential (
                 owner_user_id, plugin_id, payload, auth_kind, region, expires_at, next_refresh_at, status)
-            values (:ownerUserId, :pluginId, cast(:payloadJson as jsonb), :authKind, :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
+            values (:ownerUserId, :pluginId, cast(:payloadJson as json), :authKind, :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
             on conflict (owner_user_id, plugin_id) do update
             set generation = gen_random_uuid(),
                 payload = excluded.payload,
@@ -272,7 +272,7 @@ public class PluginCredentialRepository {
                 LOCK_REFRESH_LEASE
                     + """
                     update plugin_credential
-                    set payload = cast(:payloadJson as jsonb), region = :region, expires_at = :expiresAt,
+                    set payload = cast(:payloadJson as json), region = :region, expires_at = :expiresAt,
                         next_refresh_at = :nextRefreshAt, status = 'CONNECTED',
                         last_refreshed_at = :refreshedAt, last_refresh_error = null,
                         refresh_lease_token = null, refresh_lease_until = null,
