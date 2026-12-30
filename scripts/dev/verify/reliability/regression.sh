@@ -893,6 +893,9 @@ fi
 if [ -z "$preflight_error" ] && ! command -v setsid >/dev/null 2>&1; then
   preflight_error='missing command: setsid'
 fi
+if [ -z "$preflight_error" ] && ! python3 -c 'import xml.etree.ElementTree' >/dev/null 2>&1; then
+  preflight_error='python3 with xml.etree.ElementTree is required for Surefire reports'
+fi
 if [ -n "$preflight_error" ]; then
   FAILURE_REASON=$preflight_error
   finish_report

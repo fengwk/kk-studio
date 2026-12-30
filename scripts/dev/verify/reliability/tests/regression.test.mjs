@@ -261,6 +261,19 @@ test('regression CLI normalizes a dedicated report root before publishing latest
   })
 })
 
+test('regression fixture rejects unusable python3 before Maven', () => {
+  withFixture('valid', TARGET_CLASSES[0], (root, env) => {
+    writeFileSync(path.join(root, 'bin', 'python3'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const marker = path.join(root, 'maven-started')
+    writeFileSync(path.join(root, 'bin', 'mvn'), `#!/bin/sh\ntouch "${marker}"\nexit 1\n`)
+    const reportRoot = path.join(root, 'reports')
+    const result = runRunner(['--iterations', '1', '--report-root', reportRoot], env)
+    assert.equal(result.status, 1)
+    assert.equal(existsSync(marker), false)
+    assert.match(readLatestSummary(reportRoot).failureReason, /python3/)
+  })
+})
+
 test('regression fixture accepts all 13 targets only with real Surefire evidence', () => {
   // This all-valid fixture models the actual frozen class list and proves the
   // report gate still records every target as executed, not merely discovered.

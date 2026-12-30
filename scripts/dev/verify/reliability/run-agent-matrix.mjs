@@ -450,6 +450,18 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
   return result
 }
 
+function matchesSeedDiff(anchor, lines) {
+  // Match the changed array values, not Vitest's source coordinates or temporary root.
+  const values = lines.filter((line) => /^[+-]?\s*"/.test(line))
+    .map((line) => line.replace(/^([+-])\s*/, '$1').replace(/,$/, ''))
+  if (anchor === 'pi') {
+    return values.join(' ') === '"6" "4" "5" +"6" "7" "8"'
+  }
+  const root = values[3]?.match(/^"(\/.+\/pkg)"$/)?.[1]
+  return anchor === 'pi-base' && values.length === 4 && root !== undefined
+    && values[0] === '"--"' && values[1] === `-"${root}/src/*.ts"` && values[2] === '+"*/src/*.ts"'
+}
+
 export async function prepareCase(docker, testCase) {
   const reset = summarizeCommand(await docker.reset(testCase))
   const initialStatusResult = await docker.gitStatus(testCase)
@@ -505,16 +517,19 @@ export async function prepareCase(docker, testCase) {
   const targetTest = await docker.runTargetTest(testCase)
   precheck.targetTest = summarizeCommand(targetTest)
   const target = RegExp.escape(testCase.targetTestArgs.at(-1))
-  const header = new RegExp(`^${target} +> +\\S`)
+  const title = testCase.anchor === 'pi'
+    ? 'buildSessionContext > with compaction > buildContextEntries returns compaction-aware entries including custom entries'
+    : 'createFindToolDefinition native fd path > uses full-path matching for slash patterns and relativizes fd output'
+  const header = `${testCase.targetTestArgs.at(-1)} > ${title}`
   const frame = new RegExp(`^(?:❯|at) +(?:.*[/ (])?${target}:\\d+:\\d+`)
   const assertion = [targetTest.stdout, targetTest.stderr].some((output) => {
     const records = stripVTControlCharacters(output).split(/^[ \t]*FAIL[ \t]+/m).slice(1)
     return records.some((record) => {
       const [name, error, ...details] = record.split(/\r?\n/).map((line) => line.trim())
-      if (!header.test(name) || !/^AssertionError\b/.test(error)) return false
+      if (name !== header || !/^AssertionError:/.test(error)) return false
       // Only the first frame belongs to the assertion; later frames may just be callers.
-      const origin = details.find((line) => /^(?:❯ |at |\w*Error:)/.test(line))
-      return frame.test(origin)
+      const origin = details.findIndex((line) => /^(?:❯ |at |\w*Error:)/.test(line))
+      return frame.test(details[origin]) && matchesSeedDiff(testCase.anchor, details.slice(0, origin))
     })
   })
   if (targetTest.code !== 1 || targetTest.timedOut || targetTest.signal || !assertion) {
