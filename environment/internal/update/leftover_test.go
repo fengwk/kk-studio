@@ -11,11 +11,11 @@ import (
 	"time"
 )
 
-const otherEnvironmentID = "123e4567-e89b-42d3-a456-4266141740ff"
+const otherSelector = "123e4567-e89b-42d3-a456-4266141740ff.9007199254740993"
 
-func jobDirectory(t *testing.T, temp, environmentID, dataDir, ready string) string {
+func jobDirectory(t *testing.T, temp, selector, dataDir, ready string) string {
 	t.Helper()
-	work, _, err := prepareJobDirectory(temp, jobPrefix(environmentID, dataDir))
+	work, _, err := prepareJobDirectory(temp, jobPrefix(selector, dataDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,18 +37,18 @@ func requireJobDirectory(t *testing.T, path string, want bool) {
 // A job directory is removed only when this Environment owns it and no job process uses it.
 func TestCleanupJobDirectoriesKeepsRunningAndForeignJobs(t *testing.T) {
 	temp, dataDir := t.TempDir(), t.TempDir()
-	unstarted := jobDirectory(t, temp, installerTestEnvironmentID, dataDir, "")
-	running := jobDirectory(t, temp, installerTestEnvironmentID, dataDir, strconv.Itoa(os.Getpid()))
-	foreign := jobDirectory(t, temp, otherEnvironmentID, dataDir, "")
-	if err := CleanupJobDirectories(temp, installerTestEnvironmentID, dataDir); err != nil {
+	unstarted := jobDirectory(t, temp, installerTestSelector, dataDir, "")
+	running := jobDirectory(t, temp, installerTestSelector, dataDir, strconv.Itoa(os.Getpid()))
+	foreign := jobDirectory(t, temp, otherSelector, dataDir, "")
+	if err := CleanupJobDirectories(temp, installerTestSelector, dataDir); err != nil {
 		t.Fatal(err)
 	}
 	requireJobDirectory(t, unstarted, false)
 	requireJobDirectory(t, running, true)
 	requireJobDirectory(t, foreign, true)
 
-	invalid := jobDirectory(t, temp, installerTestEnvironmentID, dataDir, "invalid")
-	if err := CleanupJobDirectories(temp, installerTestEnvironmentID, dataDir); err == nil {
+	invalid := jobDirectory(t, temp, installerTestSelector, dataDir, "invalid")
+	if err := CleanupJobDirectories(temp, installerTestSelector, dataDir); err == nil {
 		t.Fatal("invalid job marker was not reported")
 	}
 	requireJobDirectory(t, invalid, true)
@@ -60,12 +60,12 @@ func TestCleanupJobDirectoriesFollowsUnixRunner(t *testing.T) {
 		t.Skip("the Unix runner requires Bash")
 	}
 	temp, dataDir := t.TempDir(), t.TempDir()
-	work := jobDirectory(t, temp, installerTestEnvironmentID, dataDir, "")
+	work := jobDirectory(t, temp, installerTestSelector, dataDir, "")
 	runner := filepath.Join(work, "run.sh")
 	if err := os.WriteFile(runner, []byte(unixRunner), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := exec.Command("bash", runner, work, filepath.Join(work, "install.sh"), dataDir, installerTestEnvironmentID, "2.0.0", "120")
+	job := exec.Command("bash", runner, work, filepath.Join(work, "install.sh"), dataDir, installerTestOperationID, "2.0.0", "120")
 	if err := job.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -88,12 +88,12 @@ func TestCleanupJobDirectoriesFollowsUnixRunner(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := CleanupJobDirectories(temp, installerTestEnvironmentID, dataDir); err != nil {
+	if err := CleanupJobDirectories(temp, installerTestSelector, dataDir); err != nil {
 		t.Fatal(err)
 	}
 	requireJobDirectory(t, work, true)
 	stop()
-	if err := CleanupJobDirectories(temp, installerTestEnvironmentID, dataDir); err != nil {
+	if err := CleanupJobDirectories(temp, installerTestSelector, dataDir); err != nil {
 		t.Fatal(err)
 	}
 	requireJobDirectory(t, work, false)

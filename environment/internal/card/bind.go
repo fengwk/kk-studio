@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -26,24 +25,23 @@ var ErrBindCodeInvalid = errors.New("BIND_CODE_INVALID: ask Studio for a new bin
 
 // Bind validates the channel and locks local environment operations before requesting the code.
 // A successful exchange creates the card or replaces its credentials.
-func (s Store) Bind(ctx context.Context, studio, number string, readCode func() (string, error)) error {
-	return s.bind(ctx, studio, number, readCode, true)
+func (s Store) Bind(ctx context.Context, studio, selector string, readCode func() (string, error)) error {
+	return s.bind(ctx, studio, selector, readCode, true)
 }
 
 // BindUnderInstallLock performs Bind when the caller already holds the outer install.lock on the
 // environments root directory (for example, installer-managed rebind).
-func (s Store) BindUnderInstallLock(ctx context.Context, studio, number string, readCode func() (string, error)) error {
-	return s.bind(ctx, studio, number, readCode, false)
+func (s Store) BindUnderInstallLock(ctx context.Context, studio, selector string, readCode func() (string, error)) error {
+	return s.bind(ctx, studio, selector, readCode, false)
 }
 
-func (s Store) bind(ctx context.Context, studio, number string, readCode func() (string, error), acquireLock bool) (err error) {
+func (s Store) bind(ctx context.Context, studio, selector string, readCode func() (string, error), acquireLock bool) (err error) {
 	origin, err := trustedOrigin(studio)
 	if err != nil {
 		return err
 	}
-	environmentID, err := id.Parse(number)
-	if err != nil {
-		return errors.New("environmentId must be a canonical positive decimal")
+	if !validSelector(selector) {
+		return errors.New("--env requires <deploymentUUID>.<positive int64 environmentId>")
 	}
 	root, err := s.root(true)
 	if err != nil {
@@ -57,24 +55,15 @@ func (s Store) bind(ctx context.Context, studio, number string, readCode func() 
 		defer func() { err = errors.Join(err, lock.Close()) }()
 	}
 
-	// Hold the existing card lock before consuming a one-time code when the issuer
-	// is already known. The authenticated response still determines the actual scope.
-	key, err := findCard(root, func(m Metadata) bool {
-		return m.EnvironmentID == environmentID && m.StudioOrigin == origin.String()
-	})
-	if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrAmbiguous) {
-		return err
-	}
-	var existing *Running
-	if key != "" {
-		existing, err = s.openID(root, key)
-		if errors.Is(err, ErrRunning) {
-			return fmt.Errorf("stop the daemon before rebinding: %w", err)
-		}
-		if err != nil {
-			return err
-		}
+	// Lock this exact card before consuming the one-time code.
+	existing, err := s.openID(root, selector)
+	switch {
+	case err == nil:
 		defer func() { err = errors.Join(err, existing.Close()) }()
+	case errors.Is(err, ErrRunning):
+		return fmt.Errorf("stop the daemon before rebinding: %w", err)
+	case !errors.Is(err, ErrNotFound):
+		return err
 	}
 	code, err := readCode()
 	if err != nil {
@@ -84,23 +73,14 @@ func (s Store) bind(ctx context.Context, studio, number string, readCode func() 
 		return errors.New("enter one non-empty binding code")
 	}
 
-	metadata, token, err := exchange(ctx, *origin, number, code)
+	metadata, token, err := exchange(ctx, *origin, selector, code)
 	if err != nil {
 		return err
 	}
-	if existing != nil && existing.Metadata.Selector() == metadata.Selector() {
+	if existing != nil {
 		return s.Replace(existing, metadata, token)
 	}
-	key = metadata.Selector()
-	target := filepath.Join(root, key)
-	current, err := s.openID(root, key)
-	if err == nil {
-		defer func() { err = errors.Join(err, current.Close()) }()
-		return s.Replace(current, metadata, token)
-	}
-	if !errors.Is(err, ErrNotFound) {
-		return err
-	}
+	target := filepath.Join(root, selector)
 	stage := filepath.Join(root, ".bind-"+uuid.New())
 	if err := makePrivateDirectory(stage); err != nil {
 		return fmt.Errorf("stage environment card: %w", err)
@@ -172,7 +152,7 @@ func trustedOrigin(value string) (*url.URL, error) {
 	return u, nil
 }
 
-func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, string, error) {
+func exchange(ctx context.Context, origin url.URL, selector, code string) (Metadata, string, error) {
 	dialer := net.Dialer{Timeout: 10 * time.Second}
 	if origin.Scheme == "http" {
 		// Do not trust name resolution (including hosts files) to keep localhost local.
@@ -191,6 +171,7 @@ func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, s
 	}
 	endpoint := origin
 	endpoint.Path = "/api/daemon/bind"
+	_, id, _ := strings.Cut(selector, ".")
 	body, err := json.Marshal(map[string]string{"environmentId": id, "bindCode": code})
 	if err != nil {
 		return Metadata{}, "", errors.New("cannot encode bind request")
@@ -232,7 +213,7 @@ func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, s
 	if number != id || !out.parseEnvironmentID(number) {
 		return Metadata{}, "", errors.New("invalid environmentId from Studio")
 	}
-	if err := out.validate(out.Selector()); err != nil {
+	if err := out.validate(selector); err != nil {
 		return Metadata{}, "", fmt.Errorf("bind response from Studio: %w", err)
 	}
 	if !validToken(token) {

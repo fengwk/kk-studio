@@ -238,11 +238,11 @@ case $action in
       [ -f "$state/restart-permitted" ] || exit 1
     fi
     printf '%s' "$((starts+1))" >"$starts_file"
-    [[ $service =~ ^kk-cli-([0-9a-f-]+)\.service$ ]] || exit 1
-    id=${BASH_REMATCH[1]}
-    root="$HOME/.kk-studio/environments/$id"
+    [[ $service =~ ^kk-cli-([0-9a-f-]{36}\.[1-9][0-9]{0,18})\.service$ ]] || exit 1
+    selector=${BASH_REMATCH[1]}
+    root="$HOME/.kk-studio/environments/$selector"
     # Unlike this shim, a real service manager does not inherit the installer's lock pipe.
-    nohup "$root/managed-launcher.sh" "$root" "$id" >>"$state/daemon.log" 2>&1 </dev/null 9>&- &
+    nohup "$root/managed-launcher.sh" "$root" "$selector" >>"$state/daemon.log" 2>&1 </dev/null 9>&- &
     echo "$!" >"$pidfile"
     sleep 0.2
     kill -0 "$(cat "$pidfile")" 2>/dev/null
@@ -279,8 +279,10 @@ chmod 0644 "$WORK/ca/ca.crt"
 compose=(docker compose --project-name "$PROJECT" --profile reliability --file "$REPO_ROOT/deploy/test/compose.yaml")
 # The loop intentionally expands only inside the daemon container.
 # shellcheck disable=SC2016
-daemon_id=$("${compose[@]}" exec -T daemon bash -c 'for p in /workspace/.kk-studio/environments/*; do if [ -d "$p" ]; then basename "$p"; fi; done' | tr -d '\r') || fail 'cannot read the bound Environment UUID from the Z0 daemon container'
-[[ $daemon_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail 'Z0 did not create exactly one bound environment UUID'
+daemon_selector=$("${compose[@]}" exec -T daemon bash -c 'for p in /workspace/.kk-studio/environments/*; do if [ -d "$p" ]; then basename "$p"; fi; done' | tr -d '\r') || fail 'cannot read the bound environment selector from the Z0 daemon container'
+[[ $daemon_selector =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]{0,18}$ ]] || fail 'Z0 did not create exactly one bound environment selector'
+environment_id=${daemon_selector#*.}
+[[ ${#environment_id} -lt 19 || $environment_id < 9223372036854775808 ]] || fail 'environment number exceeds int64'
 "${compose[@]}" stop daemon >/dev/null
 
 workspace_volume="${PROJECT}_daemon-workspace"
@@ -333,16 +335,16 @@ wait_not_ready() {
   fail "Environment remained READY after its daemon was stopped: $RELIABILITY_ENV_NAME"
 }
 
-card_dir="/workspace/.kk-studio/environments/$daemon_id"
+card_dir="/workspace/.kk-studio/environments/$daemon_selector"
 wait_not_ready
 
 printf '\n==> installer install using candidate A (version %s) and the real packaged kk-cli\n' "$VERSION_A"
-node "$REPO_ROOT/scripts/dev/verify/e2e/lib/stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$daemon_id" \
+node "$REPO_ROOT/scripts/dev/verify/e2e/lib/stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$environment_id" \
   | docker exec -i --user 10001:10001 "$RUNNER" /bin/bash -c '
     IFS= read -r KK_STUDIO_BIND_CODE || exit 1
     export KK_STUDIO_BIND_CODE
     exec /source/scripts/daemon/install.sh install --env "$1" --version "$2" --studio https://daemon-ingress:8443
-  ' _ "$daemon_id" "$VERSION_A"
+  ' _ "$daemon_selector" "$VERSION_A"
 wait_ready
 [ "$(docker exec --user 10001:10001 "$RUNNER" "$card_dir/lib/kk-cli" --version)" = "kk-cli $VERSION_A" ] || fail 'installed kk-cli version does not match candidate A'
 config_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)
@@ -359,7 +361,7 @@ docker exec --workdir /source/environment/internal/localagent --user 10001:10001
 grep -q '^--- PASS: TestNodeBridgeIntegration' "$WORK/a1-test.log" || fail 'A1 integration test did not report PASS'
 
 printf '\n==> installer update to candidate B (version %s)\n' "$VERSION_B"
-docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh update --env "$daemon_id" --version "$VERSION_B" >"$WORK/update.log" 2>&1 &
+docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh update --env "$daemon_selector" --version "$VERSION_B" >"$WORK/update.log" 2>&1 &
 update_pid=$!
 wait_not_ready
 docker exec --user 10001:10001 "$RUNNER" touch /tmp/x2a-candidate-manager/restart-permitted
@@ -369,7 +371,7 @@ installed_digest=$(docker exec "$RUNNER" sha256sum "$card_dir/lib/$DISTINCT_MEMB
 wait_ready
 
 printf '\n==> installer uninstall while preserving bound-card persistence\n'
-docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh uninstall --env "$daemon_id"
+docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh uninstall --env "$daemon_selector"
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)" = "$config_before" ] || fail 'uninstall changed bound card configuration'
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)" = "$token_before" ] || fail 'uninstall changed bound card credential'
 docker exec "$RUNNER" test ! -e "$card_dir/lib" || fail 'uninstall left the managed program directory'

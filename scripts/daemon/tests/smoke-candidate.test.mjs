@@ -50,6 +50,13 @@ test('smoke-candidate help and source expect different versions installed A then
   assert.doesNotMatch(help.stdout, /same-version/)
 
   const source = readScript()
+  assertIncludesOrdered(source, [
+    'environment_id=${daemon_selector#*.}',
+    'stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$environment_id"',
+    '_ "$daemon_selector" "$VERSION_A"',
+    'update --env "$daemon_selector"',
+    'uninstall --env "$daemon_selector"',
+  ])
   assertIncludesOrdered(source, ['"$VERSION_A"', '"$VERSION_B"'])
   assert.match(source, /install\.sh install[^\n]*--version "\$2"[^\n]*\n[^\n]*"\$VERSION_A"/)
   assert.match(source, /install\.sh update[^\n]*"\$VERSION_B"/)

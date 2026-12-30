@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Official-release-only, per-environment installer for the Environment Daemon.
 # One installation is one Studio card: every managed path and OS service is scoped by its
-# canonical environment UUID. Bash 3.2 / GNU and BSD utilities. Card semantics are validated by
+# canonical environment selector. Bash 3.2 / GNU and BSD utilities. Card semantics are validated by
 # the downloaded kk-cli daemon check command.
 # Keep the credential out of tracing and out of every child environment.
 set +xva
@@ -21,7 +21,7 @@ VERSION_PATTERN='^[0-9A-Za-z._+-]{1,64}$'
 
 ACTION=help
 ACTION_LABEL=安装
-ENV_ID=
+SELECTOR=
 DELETE_CARD_DATA=false
 CARD_DELETED=false
 VERSION=
@@ -76,14 +76,14 @@ LIVE_MARKER_MAX_AGE_SECONDS=10
 
 usage() {
   cat <<'EOF'
-Usage: bash install.sh install --env <UUID> --version <version> --studio <origin>
-       bash install.sh update --env <UUID> --version <version>
-       bash install.sh status --env <UUID>
-       bash install.sh uninstall --env <UUID> [--delete-card-data]
+Usage: bash install.sh install --env <deploymentUUID>.<environmentId> --version <version> --studio <origin>
+       bash install.sh update --env <deploymentUUID>.<environmentId> --version <version>
+       bash install.sh status --env <deploymentUUID>.<environmentId>
+       bash install.sh uninstall --env <deploymentUUID>.<environmentId> [--delete-card-data]
        bash install.sh help
 
 Installs, updates, inspects or removes the official Environment Daemon of exactly one Studio
-card. The canonical --env UUID scopes the installation directory and the OS service; two cards
+card. The canonical --env selector scopes the installation directory and the OS service; two cards
 of the same user never share a service or a program directory. All local installation, update,
 binding and uninstall operations are serialized by a single outer lock
 (~/.kk-studio/environments/install.lock).
@@ -97,10 +97,10 @@ The release must be named explicitly by --version; no mutable "latest" release i
 
 Fixed layout (0700 directories, 0600 files):
   ~/.kk-studio/environments/install.lock
-  ~/.kk-studio/environments/<environment-id>/{daemon.lock,lib/,ide/,.work/,
+  ~/.kk-studio/environments/<selector>/{daemon.lock,lib/,ide/,.work/,
   managed-launcher.sh,last-operation.json}
 
-Service logs on Linux: journalctl --user -u kk-cli-<environment-id>.service
+Service logs on Linux: journalctl --user -u kk-cli-<selector>.service
 Service logs on macOS: daemon.stdout.log and daemon.stderr.log in the environment directory.
 
 Installation operations are serialized by a kernel lock (install.lock) held through a separate
@@ -191,10 +191,15 @@ check_managed_paths() {
   done
 }
 
-validate_environment_id_value() {
-  [[ $1 =~ $UUID_PATTERN ]] ||
-    fail "--env must be a canonical lowercase UUID (value not echoed)"
-  ENV_ID=$1
+valid_selector() {
+  local LC_ALL=C number=${1#*.}
+  [[ $1 =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]{0,18}$ ]] &&
+    [[ ${#number} -lt 19 || $number < 9223372036854775808 ]]
+}
+validate_selector() {
+  valid_selector "$1" ||
+    fail "--env requires a lowercase deployment UUID and positive int64 environmentId separated by a dot (value not echoed)"
+  SELECTOR=$1
 }
 validate_version() { [[ $VERSION =~ $VERSION_PATTERN ]] || fail "invalid version"; }
 new_operation_id() {
@@ -347,7 +352,7 @@ report_outcome() {
     echo "${ACTION_LABEL}失败 [${PHASE}]：${failure:-该阶段操作未完成。}" >&2
     if [ "$RECOVERY_REQUIRED" = true ] && needs_program_restore; then
       echo "当前程序目录缺失，未清理恢复目录：$PREVIOUS_LIB" >&2
-      printf '下一步：修正恢复目录或其父目录的问题后，重新执行 bash install.sh update --env %s --version <version>；不要删除 .work。\n' "$ENV_ID" >&2
+      printf '下一步：修正恢复目录或其父目录的问题后，重新执行 bash install.sh update --env %s --version <version>；不要删除 .work。\n' "$SELECTOR" >&2
     elif [ "$UPDATE_ROLLED_BACK" = true ]; then
       echo "升级失败后已恢复旧程序；Studio 在线确认：$ROLLBACK_ONLINE。" >&2
     elif [ "$published" = true ]; then
@@ -412,7 +417,7 @@ ownership_conflict() {
   PHASE_CODE=ownership
   exit 1
 }
-# Ownership requires the current user, the exact marker and the UUID-scoped program/config paths;
+# Ownership requires the current user, the exact marker and the selector-scoped program/config paths;
 # a definition that merely shares the expected name is not claimable.
 require_ownership() {
   local fragment= marker owner mode
@@ -524,12 +529,12 @@ download_daemon() {
 }
 run_daemon_check() {
   local binary=$1
-  "$binary" daemon check "$ENV_ID" >"$BOOTSTRAP_DIR/preflight.log" 2>&1 ||
-    fail "kk-cli daemon check $ENV_ID failed; check the card configuration and rerun the command."
+  "$binary" daemon check "$SELECTOR" >"$BOOTSTRAP_DIR/preflight.log" 2>&1 ||
+    fail "kk-cli daemon check $SELECTOR failed; check the card configuration and rerun the command."
 }
 run_daemon_bind() {
   local output detail
-  local bind_args=(daemon bind --studio "$STUDIO" --env "$ENV_ID")
+  local bind_args=(daemon bind --studio "$STUDIO" --env "$SELECTOR")
   if [ "$HELPER_READY" = true ]; then
     bind_args+=(--install-lock-held)
   fi
@@ -701,13 +706,13 @@ escape_exec_argument() {
   printf '"%s"' "$value"
 }
 stage_service() {
-  local arguments=("$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID") argument line=
+  local arguments=("$INSTALL_LAUNCHER" "$ENV_ROOT" "$SELECTOR") argument line=
   if [ "$HOST_OS" = Linux ]; then
     for argument in "${arguments[@]}"; do line="$line $(escape_exec_argument "$argument")"; done
     cat >"$BOOTSTRAP_DIR/service" <<EOF
 $UNIT_MARKER
 [Unit]
-Description=kk-studio Environment Daemon ($ENV_ID)
+Description=kk-studio Environment Daemon ($SELECTOR)
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=300
@@ -723,7 +728,7 @@ TimeoutStopSec=30
 KillMode=mixed
 UMask=0077
 NoNewPrivileges=yes
-SyslogIdentifier=kk-cli-$ENV_ID
+SyslogIdentifier=kk-cli-$SELECTOR
 
 [Install]
 WantedBy=default.target
@@ -775,14 +780,14 @@ stage_recovery_launcher() {
 set -euo pipefail
 umask 077
 KK_MANAGED_RECOVERY_LAUNCHER
-  declare -f launchd_main_pid >>"$BOOTSTRAP_DIR/managed-launcher"
+  declare -f launchd_main_pid valid_selector >>"$BOOTSTRAP_DIR/managed-launcher"
   cat >>"$BOOTSTRAP_DIR/managed-launcher" <<'KK_MANAGED_RECOVERY_LAUNCHER'
 
 ROOT=${1:-}
-ENV_ID=${2:-}
+SELECTOR=${2:-}
 MODE=${3:-start}
 case "$ROOT" in /*) ;; *) exit 64 ;; esac
-[[ $ENV_ID =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || exit 64
+valid_selector "$SELECTOR" && [ "${ROOT##*/}" = "$SELECTOR" ] || exit 64
 WORK="$ROOT/.work"
 TXN="$WORK/managed-transaction"
 RESULT="$WORK/managed-transaction-result"
@@ -844,18 +849,18 @@ live_marker_ready() {
   kill -0 "$pid" 2>/dev/null || return 1
   case $(uname -s) in
     Linux)
-      actual_pid=$(systemctl --user show "kk-cli-$ENV_ID.service" --property=MainPID --value 2>/dev/null) || return 1
+      actual_pid=$(systemctl --user show "kk-cli-$SELECTOR.service" --property=MainPID --value 2>/dev/null) || return 1
       [ "$actual_pid" = "$pid" ] || return 1 ;;
     Darwin)
-      actual_pid=$(launchd_main_pid "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$ENV_ID") || return 1
+      actual_pid=$(launchd_main_pid "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$SELECTOR") || return 1
       [ "$actual_pid" = "$pid" ] || return 1 ;;
     *) return 1 ;;
   esac
 }
 restart_managed_service() {
   case $(uname -s) in
-    Linux) systemctl --user restart "kk-cli-$ENV_ID.service" >/dev/null 2>&1 ;;
-    Darwin) launchctl kickstart -k "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$ENV_ID" >/dev/null 2>&1 ;;
+    Linux) systemctl --user restart "kk-cli-$SELECTOR.service" >/dev/null 2>&1 ;;
+    Darwin) launchctl kickstart -k "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$SELECTOR" >/dev/null 2>&1 ;;
     *) return 1 ;;
   esac
 }
@@ -1068,7 +1073,7 @@ rollback() {
   write_txn rolled-back
 }
 start_daemon() {
-  exec "$LIB/kk-cli" daemon start "$ENV_ID" --runtime-dir "$LIB"
+  exec "$LIB/kk-cli" daemon start "$SELECTOR" --runtime-dir "$LIB"
 }
 
 if [ "$MODE" = start ] && [ ! -e "$TXN" ] && [ ! -L "$TXN" ]; then
@@ -1090,7 +1095,7 @@ case "$phase" in
     if [ "$MODE" = start ]; then
       acquire_lock || exit $?
       read_transaction || { release_lock || true; start_daemon; }
-      [ "$phase" = committed ] || { release_lock || true; exec "$0" "$ROOT" "$ENV_ID" start; }
+      [ "$phase" = committed ] || { release_lock || true; exec "$0" "$ROOT" "$SELECTOR" start; }
     fi
     rm -f "$TXN"
     rm -rf "$PREVIOUS" "$STATE_BACKUP" "$WORK/failed-lib" "$WORK/lib"
@@ -1102,7 +1107,7 @@ case "$phase" in
     if [ "$MODE" = start ]; then
       acquire_lock || exit $?
       read_transaction || { release_lock || true; start_daemon; }
-      [ "$phase" = prepared ] || { release_lock || true; exec "$0" "$ROOT" "$ENV_ID" start; }
+      [ "$phase" = prepared ] || { release_lock || true; exec "$0" "$ROOT" "$SELECTOR" start; }
     fi
     write_prepared_terminal || { [ "$MODE" = recover-only ] || release_lock || true; exit 1; }
     if [ "$MODE" = recover-only ]; then exit 0; fi
@@ -1116,7 +1121,7 @@ case "$phase" in
   candidate-pending)
     if [ "$MODE" = start ] && [ "$(boot_id)" = "$boot" ]; then
       write_txn candidate-started
-      nohup "$0" "$ROOT" "$ENV_ID" watch-candidate "$target" "$old" "$owner" "$boot" "$opid" "$started" \
+      nohup "$0" "$ROOT" "$SELECTOR" watch-candidate "$target" "$old" "$owner" "$boot" "$opid" "$started" \
         >/dev/null 2>&1 </dev/null &
       start_daemon
     fi
@@ -1210,7 +1215,7 @@ write_transaction_result() {
   chmod 0600 "$temporary" && mv -f "$temporary" "$WORK_DIR/managed-transaction-result" && sync
 }
 recover_with_launcher() {
-  [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only
+  [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$SELECTOR" recover-only
 }
 wait_old_version_online() {
   local attempt marker
@@ -1365,13 +1370,13 @@ cmd_install_or_update_arguments() {
     value=$2
     [ -n "$value" ] || [ "$option" = --studio ] || fail "missing value for $option"
     case "$option" in
-      --env) validate_environment_id_value "$value" ;;
+      --env) validate_selector "$value" ;;
       --version) VERSION=$value ;;
       --studio) STUDIO=$value ;;
     esac
     shift 2
   done
-  [ -n "$ENV_ID" ] && [ -n "$VERSION" ] || fail "$ACTION requires --env and --version"
+  [ -n "$SELECTOR" ] && [ -n "$VERSION" ] || fail "$ACTION requires --env and --version"
   validate_version
   if [ "$ACTION" = install ]; then
     [ -n "$BIND_CODE" ] || fail "缺少安装凭据。请在 Studio 中复制完整的安装命令后重新运行。"
@@ -1387,9 +1392,9 @@ cmd_uninstall_arguments() {
     option=$1
     case "$option" in
       --env)
-        [ -z "$ENV_ID" ] || fail "duplicate option: --env"
+        [ -z "$SELECTOR" ] || fail "duplicate option: --env"
         [ $# -ge 2 ] || fail "missing value for --env"
-        validate_environment_id_value "$2"
+        validate_selector "$2"
         shift 2 ;;
       --delete-card-data)
         [ "$DELETE_CARD_DATA" = false ] || fail "duplicate option: --delete-card-data"
@@ -1398,7 +1403,7 @@ cmd_uninstall_arguments() {
       *) fail "unknown option (value not echoed)" ;;
     esac
   done
-  [ -n "$ENV_ID" ] || fail "uninstall requires --env <UUID>"
+  [ -n "$SELECTOR" ] || fail "uninstall requires --env <deploymentUUID>.<environmentId>"
 }
 recover_pending_transaction() {
   local transaction="$WORK_DIR/managed-transaction" schema txn_phase txn_target owner boot txn_operation_id txn_started marker attempt txn_online=false pending_result
@@ -1698,8 +1703,8 @@ main() {
       ACTION=$action
       cmd_install_or_update_arguments "$@" ;;
     status)
-      [ $# -eq 2 ] && [ "$1" = --env ] || fail "$action requires exactly --env <UUID>"
-      validate_environment_id_value "$2"
+      [ $# -eq 2 ] && [ "$1" = --env ] || fail "$action requires exactly --env <deploymentUUID>.<environmentId>"
+      validate_selector "$2"
       ACTION=status ;;
     uninstall)
       ACTION=uninstall
@@ -1707,7 +1712,7 @@ main() {
   esac
   INSTALL_ROOT="$HOME/.kk-studio"
   ENVS_ROOT="$INSTALL_ROOT/environments"
-  ENV_ROOT="$ENVS_ROOT/$ENV_ID"
+  ENV_ROOT="$ENVS_ROOT/$SELECTOR"
   INSTALLED_LIB="$ENV_ROOT/lib"
   WORK_DIR="$ENV_ROOT/.work"
   PREVIOUS_LIB="$WORK_DIR/previous-lib"
@@ -1724,11 +1729,11 @@ main() {
   fi
   case "$HOST_OS" in
     Linux)
-      SERVICE_NAME="$SERVICE_PREFIX-$ENV_ID.service"
+      SERVICE_NAME="$SERVICE_PREFIX-$SELECTOR.service"
       SERVICE_PATH="$HOME/.config/systemd/user/$SERVICE_NAME"
       SERVICE_MARKER=$UNIT_MARKER ;;
     Darwin)
-      LAUNCHD_LABEL="$LAUNCHD_PREFIX.$ENV_ID"
+      LAUNCHD_LABEL="$LAUNCHD_PREFIX.$SELECTOR"
       LAUNCHD_DOMAIN="gui/$(id -u)"
       LAUNCHD_TARGET="$LAUNCHD_DOMAIN/$LAUNCHD_LABEL"
       SERVICE_PATH="$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist"
