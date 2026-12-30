@@ -374,9 +374,9 @@ func (c *localCwdRuntimeConnection) SendManagement(context.Context, *protocol.En
 	return nil
 }
 func (c *localCwdRuntimeConnection) SendBusiness(ctx context.Context, message *protocol.Envelope) error {
-	if call := message.GetExecutionCall(); call != nil && call.GetOperation() == "mcp.list" && len(call.Args) == 1 && call.Args[0] == "workspace" {
+	if call := message.GetExecutionCall(); call != nil && call.GetOperation() == "cli.capabilities" && len(call.Args) == 0 {
 		select {
-		case c.in <- &protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_RESULT, EnvironmentId: message.EnvironmentId, InvocationId: message.InvocationId, Payload: &protocol.Envelope_ExecutionResult{ExecutionResult: &protocol.ExecutionResult{Outcome: &protocol.ExecutionResult_ResultJson{ResultJson: `{"server":"workspace"}`}}}}:
+		case c.in <- &protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_RESULT, EnvironmentId: message.EnvironmentId, InvocationId: message.InvocationId, Payload: &protocol.Envelope_ExecutionResult{ExecutionResult: &protocol.ExecutionResult{Outcome: &protocol.ExecutionResult_ResultJson{ResultJson: `{"operations":["mcp.call","lsp.goto-definition"]}`}}}}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
