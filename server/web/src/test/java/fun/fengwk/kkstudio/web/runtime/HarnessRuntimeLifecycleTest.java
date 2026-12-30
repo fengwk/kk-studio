@@ -24,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.context.support.GenericApplicationContext;
 
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
@@ -197,7 +198,7 @@ class HarnessRuntimeLifecycleTest {
   }
 
   @Test
-  void workersDisabledRecoversJournalWithoutStartingDispatcher() {
+  void workersDisabledStillDrainsOnSpringContextClose() {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
     HarnessRuntimeLifecycle lifecycle =
@@ -209,9 +210,14 @@ class HarnessRuntimeLifecycleTest {
             mock(EnvironmentDaemonServer.class),
             DRAIN_TIMEOUT);
 
-    lifecycle.start();
+    try (GenericApplicationContext context = new GenericApplicationContext()) {
+      context.registerBean(HarnessRuntimeLifecycle.class, () -> lifecycle);
+      context.refresh();
+      verify(executionLifecycle).start();
+    }
 
-    verify(executionLifecycle).start();
+    verify(executionLifecycle, times(2)).awaitDrain(any());
+    verify(executionLifecycle).close();
     verifyNoInteractions(dispatcher);
     assertFalse(lifecycle.isRunning());
   }

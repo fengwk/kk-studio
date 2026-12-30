@@ -48,7 +48,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
 
   private final ReentrantLock lifecycleLock = new ReentrantLock();
   private boolean started;
-  private boolean running;
+  private boolean dispatcherRunning;
 
   /** {@code drainTimeout} 等待本地执行自然完成；关闭时使用当前租约时长作为剩余预算。 */
   HarnessRuntimeLifecycle(
@@ -85,15 +85,15 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
         executionLifecycle.start();
         started = true;
       }
-      if (!workersEnabled || running) {
+      if (!workersEnabled || dispatcherRunning) {
         return;
       }
-      running = true;
+      dispatcherRunning = true;
       try {
         dispatcher.start();
       } catch (RuntimeException failure) {
         RuntimeException rollbackFailure = stopDispatcher();
-        running = false;
+        dispatcherRunning = false;
         if (rollbackFailure != null) {
           failure.addSuppressed(rollbackFailure);
         }
@@ -111,10 +111,10 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
       if (!started) {
         return;
       }
-      if (running) {
+      if (dispatcherRunning) {
         // 停止失败时保持 running，允许上层重试；此时不开始新的排空窗口。
         dispatcher.stop();
-        running = false;
+        dispatcherRunning = false;
       }
       long stopStartedAt = System.nanoTime();
       Duration leaseDuration = Objects.requireNonNull(leaseDurationProvider.get(), "leaseDuration");
@@ -240,7 +240,8 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
   public boolean isRunning() {
     lifecycleLock.lock();
     try {
-      return running;
+      // 控制节点仍恢复了执行日志，Spring 停机时也必须调用 stop 排空。
+      return workersEnabled ? dispatcherRunning : started;
     } finally {
       lifecycleLock.unlock();
     }

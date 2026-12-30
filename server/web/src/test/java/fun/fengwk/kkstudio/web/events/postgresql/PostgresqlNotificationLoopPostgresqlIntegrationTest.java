@@ -15,11 +15,13 @@ import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -67,8 +69,46 @@ class PostgresqlNotificationLoopPostgresqlIntegrationTest {
             closeElapsedMillis < 1_000,
             "abort must release the five-second PostgreSQL poll without waiting for timeout");
         assertFalse(bus.isRunning());
+        try (Connection first = dataSource.getConnection();
+            Connection second = dataSource.getConnection()) {
+          assertNoSubscriptions(first);
+          assertNoSubscriptions(second);
+        }
       } finally {
         bus.close();
+      }
+    }
+  }
+
+  @Test
+  void pollFailureAfterListenReturnsAnUnsubscribedConnectionToThePool() throws Exception {
+    ThreadLocal<Boolean> controlListener = ThreadLocal.withInitial(() -> false);
+    AtomicBoolean failControlPoll = new AtomicBoolean();
+    CountDownLatch reconnecting = new CountDownLatch(1);
+    CountDownLatch realtimeReady = new CountDownLatch(1);
+
+    try (HikariDataSource dataSource = newDataSource();
+        PostgresNotificationBus bus =
+            new PostgresNotificationBus(
+                new JdbcTemplate(dataSource),
+                () ->
+                    controlListener.get() && failControlPoll.get()
+                        ? Duration.ZERO
+                        : Duration.ofMillis(20),
+                () -> {
+                  reconnecting.countDown();
+                  return Duration.ofMinutes(1);
+                })) {
+      bus.subscribe(CHANNEL, ignored -> {}, () -> controlListener.set(true));
+      bus.subscribe("harness_realtime", ignored -> {}, realtimeReady::countDown);
+      bus.start();
+
+      // Hold the realtime checkout before releasing control, so the next borrower gets control.
+      assertTrue(realtimeReady.await(5, TimeUnit.SECONDS));
+      failControlPoll.set(true);
+      assertTrue(reconnecting.await(5, TimeUnit.SECONDS));
+      try (Connection connection = dataSource.getConnection()) {
+        assertNoSubscriptions(connection);
       }
     }
   }
@@ -135,6 +175,13 @@ class PostgresqlNotificationLoopPostgresqlIntegrationTest {
     config.addDataSourceProperty("connectTimeout", "1");
     config.addDataSourceProperty("socketTimeout", "1");
     return new HikariDataSource(config);
+  }
+
+  private static void assertNoSubscriptions(Connection connection) throws SQLException {
+    try (Statement statement = connection.createStatement();
+        ResultSet channels = statement.executeQuery("select pg_listening_channels()")) {
+      assertFalse(channels.next(), "a business borrower must not inherit a listener subscription");
+    }
   }
 
   private static void notify(String payload) throws SQLException {

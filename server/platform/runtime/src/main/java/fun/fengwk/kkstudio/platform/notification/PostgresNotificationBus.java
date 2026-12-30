@@ -188,8 +188,6 @@ public final class PostgresNotificationBus
   private void shutdown(boolean permanent) {
     Thread controlThread;
     Thread realtimeThread;
-    Connection controlConnection;
-    Connection realtimeConnection;
     synchronized (lifecycleLock) {
       if (closed || (!running && !permanent)) {
         return;
@@ -198,11 +196,10 @@ public final class PostgresNotificationBus
       running = false;
       controlThread = control.thread;
       realtimeThread = realtime.thread;
-      controlConnection = control.connection;
-      realtimeConnection = realtime.connection;
+      // Abort only while the listener still owns the checkout.
+      abort(control.connection);
+      abort(realtime.connection);
     }
-    abort(controlConnection);
-    abort(realtimeConnection);
     join(controlThread);
     join(realtimeThread);
   }
@@ -242,15 +239,22 @@ public final class PostgresNotificationBus
             }
             connection = acquired;
           }
-          acquired.setAutoCommit(true);
-          listen(acquired, acquired.unwrap(PGConnection.class));
+          try {
+            acquired.setAutoCommit(true);
+            PGConnection pg = acquired.unwrap(PGConnection.class);
+            try {
+              listen(acquired, pg);
+            } finally {
+              clearSubscriptions(acquired, pg);
+            }
+          } finally {
+            synchronized (lifecycleLock) {
+              connection = null;
+            }
+          }
         } catch (SQLException | RuntimeException error) {
           if (running) {
             log.warn("PostgreSQL notification connection lost ({}); reconnecting", name, error);
-          }
-        } finally {
-          synchronized (lifecycleLock) {
-            connection = null;
           }
         }
         if (running) {
@@ -260,6 +264,19 @@ public final class PostgresNotificationBus
             Thread.currentThread().interrupt();
           }
         }
+      }
+    }
+
+    void clearSubscriptions(Connection acquired, PGConnection pg) {
+      // A pooled close does not reset session LISTEN state or discard queued notifications.
+      try (Statement statement = acquired.createStatement()) {
+        statement.execute("UNLISTEN *");
+        pg.getNotifications();
+      } catch (SQLException | RuntimeException error) {
+        if (running) {
+          log.warn("cannot clear PostgreSQL notification subscriptions ({})", name, error);
+        }
+        abort(acquired);
       }
     }
 
@@ -374,7 +391,7 @@ public final class PostgresNotificationBus
     try {
       connection.abort(Runnable::run);
     } catch (SQLException | RuntimeException error) {
-      log.warn("cannot abort PostgreSQL notification connection; interrupting listener", error);
+      log.warn("cannot abort PostgreSQL notification connection", error);
     }
   }
 
