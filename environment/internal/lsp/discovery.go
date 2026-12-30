@@ -211,7 +211,7 @@ type resolution struct {
 	ok   bool
 }
 
-func NewDiscovery(configured []config.LSPServerConfig, options ResolverOptions) (*Discovery, error) {
+func NewDiscovery(configured []ServerConfig, options ResolverOptions) (*Discovery, error) {
 	servers := make([]ServerConfig, len(configured))
 	for i, c := range configured {
 		servers[i] = ServerConfig{ID: c.ID, Command: c.Command, Extensions: c.Extensions, RootMarkers: c.RootMarkers, FirstMatchMarkers: c.FirstMatchMarkers, Env: cloneEnvironmentMap(c.Env)}

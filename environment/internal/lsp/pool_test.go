@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 )
 
 // Confirms repeated leases reuse one started process for the same key.
@@ -25,7 +24,7 @@ func TestPool_ReusesClient(t *testing.T) {
 	if err := os.WriteFile(file, []byte("package main\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	discovery, err := NewDiscovery([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
+	discovery, err := NewDiscovery([]ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

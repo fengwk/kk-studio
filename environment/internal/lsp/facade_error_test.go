@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
@@ -44,7 +43,7 @@ func TestQuery_ErrorMapping(t *testing.T) {
 			}
 			supervisor := &fakeSupervisor{}
 			facade := NewFacade(supervisor, PoolOptions{})
-			if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+			if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 				t.Fatal(err)
 			}
 			output, err := facade.Query(ctx, executionipc.LSPGotoDefinition, args)
@@ -62,7 +61,7 @@ func TestQuery_ErrorMapping(t *testing.T) {
 		}
 		supervisor := &fakeSupervisor{startErr: errors.New("secret spawn details")}
 		facade := NewFacade(supervisor, PoolOptions{})
-		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
 		output, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, args)
@@ -86,7 +85,7 @@ func TestQuery_ErrorMapping(t *testing.T) {
 		if err := os.WriteFile(executable, []byte("fake"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -133,7 +132,7 @@ func TestQuery_ErrorMapping(t *testing.T) {
 		}
 		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
 		facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
-		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)

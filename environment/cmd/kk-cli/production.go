@@ -203,7 +203,7 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager) (*lsp.Facade, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
 	loginEnvironmentSampled := err == nil
-	var servers []config.LSPServerConfig
+	var servers []lsp.ServerConfig
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if errors.Is(err, errLoginEnvironmentCleanup) {

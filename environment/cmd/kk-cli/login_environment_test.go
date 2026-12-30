@@ -53,7 +53,7 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 		return loadLoginEnvironment(ctx, processes, bash)
 	}
 	var loginPath localAgentPath
-	lspSettings := &lspConfigurationState{servers: []config.LSPServerConfig{{ID: "fixture", Command: []string{tool}, Extensions: []string{".fixture"}}}}
+	lspSettings := &lspConfigurationState{servers: []lsp.ServerConfig{{ID: "fixture", Command: []string{tool}, Extensions: []string{".fixture"}}}}
 	prepare := prepareProductionEnvironment(facade, nil, load, &loginPath, lspSettings, nil)
 	candidate := config.DaemonConfig{BashExecutable: &bash}
 	previous := candidate // Same proxy policy: no network resources are needed by this test.

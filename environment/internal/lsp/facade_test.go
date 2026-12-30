@@ -10,13 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
 // publishServers installs one configuration generation through the production entrypoints.
-func publishServers(t *testing.T, facade *Facade, servers []config.LSPServerConfig) error {
+func publishServers(t *testing.T, facade *Facade, servers []ServerConfig) error {
 	t.Helper()
 	prepared, err := facade.Prepare(servers, nil)
 	if err != nil {
@@ -41,7 +40,7 @@ func TestFacadeLaunchUsesLoginEnvironment(t *testing.T) {
 	facade := NewFacade(supervisor, PoolOptions{})
 	defer facade.Close()
 	environment := []string{"KK_LOGIN_GENERATION=one"}
-	prepared, err := facade.Prepare([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}, Env: map[string]string{"KK_LOGIN_GENERATION": "server", "A_OVERRIDE": "a", "Z_OVERRIDE": "z"}}}, environment)
+	prepared, err := facade.Prepare([]ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}, Env: map[string]string{"KK_LOGIN_GENERATION": "server", "A_OVERRIDE": "a", "Z_OVERRIDE": "z"}}}, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +93,7 @@ func TestQuery_SharedClient(t *testing.T) {
 	}
 	supervisor := &fakeSupervisor{events: make(chan fakeRequest, 32), symbolCount: 501}
 	facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
-	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "jdtls", Command: []string{binary}, Extensions: []string{".java"}}}); err != nil {
+	if err := publishServers(t, facade, []ServerConfig{{ID: "jdtls", Command: []string{binary}, Extensions: []string{".java"}}}); err != nil {
 		t.Fatal(err)
 	}
 	calls := []struct {

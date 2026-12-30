@@ -32,14 +32,3 @@ func (c DaemonConfig) ProtocolConfiguration() *protocol.DaemonConfiguration {
 		ProxyUrl:       cloneString(c.ProxyURL),
 	}
 }
-
-// LSPServerConfig contains one configured language server and its discovery rules.
-// Declaration order matters because the first matching server wins.
-type LSPServerConfig struct {
-	ID                string
-	Command           []string
-	Extensions        []string
-	RootMarkers       []string
-	FirstMatchMarkers []string
-	Env               map[string]string
-}
