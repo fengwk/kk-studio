@@ -23,8 +23,7 @@ public class TempUploadReceiptRepository {
       select id, managed_entry_id, owner_user_id, space_id, target_session_id, target_thread_id, creation_key_hash,
              consumed_session_id, consumed_thread_id, environment_id,
              cwd, filename, declared_media_type, size_bytes, sha256,
-             expires_at, consumed_at is not null as consumed,
-             expires_at > statement_timestamp() as active
+             expires_at, expires_at > statement_timestamp() as active
       from temp_upload
       """;
   private static final String BY_ID = SELECT_SQL + " where id = :id";
