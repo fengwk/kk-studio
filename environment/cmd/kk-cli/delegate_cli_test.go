@@ -40,7 +40,7 @@ func TestDelegateExecutionContract(t *testing.T) {
 		default:
 			return json.RawMessage(`{"accepted":true}`), nil
 		}
-	}, nil, nil, nil, nil, nil)
+	}, nil, nil, nil, nil, nil, nil)
 	server, err := executionipc.Listen(registry, handler, nil)
 	if err != nil {
 		t.Fatal(err)

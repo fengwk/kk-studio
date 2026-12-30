@@ -98,7 +98,7 @@ func newLocalService(options LocalOptions, processes native.Supervisor, pool Poo
 	for _, item := range manifest {
 		id := item.server.ID
 		selected := item.assets[currentPlatform]
-		if !validID(id) || catalog.entries[id] != nil || !selected.valid() {
+		if !validID(id) || catalog.entries[id] != nil || selected.Version != "" && !selected.valid() {
 			return nil, errors.New("invalid local LSP manifest")
 		}
 		system := options.System[id]

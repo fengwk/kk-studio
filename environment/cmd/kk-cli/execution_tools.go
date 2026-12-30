@@ -15,7 +15,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Facade, storage *temp.Manager) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Facade, local *lsp.Service, storage *temp.Manager) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error
@@ -42,8 +42,42 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 				return nil, executionipc.ErrInvalidArguments
 			}
 			result, err = forward(ctx, identity, request)
-		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.ResourceDownload:
-			// These operations need a daemon backend; never treat them as Studio calls.
+		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall:
+			if local == nil {
+				return nil, executionipc.ErrUnavailable
+			}
+			if request.Operation == executionipc.LSPUninstall && !identity.EnvironmentOwner {
+				return nil, executionipc.ErrForbidden
+			}
+			if request.Operation == executionipc.LSPList {
+				if len(request.Args) != 0 {
+					return nil, executionipc.ErrInvalidArguments
+				}
+				items, err := local.List(ctx)
+				if err != nil {
+					return nil, executionipc.Diagnostic(err.Error())
+				}
+				return json.Marshal(items)
+			}
+			if len(request.Args) != 1 || request.Args[0] == "" {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			var item lsp.ServerInfo
+			var changed bool
+			var err error
+			if request.Operation == executionipc.LSPInstall {
+				item, changed, err = local.Install(ctx, request.Args[0])
+			} else {
+				item, changed, err = local.Uninstall(ctx, request.Args[0])
+			}
+			if err != nil {
+				return nil, executionipc.Diagnostic(err.Error())
+			}
+			return json.Marshal(struct {
+				Info    lsp.ServerInfo `json:"info"`
+				Changed bool           `json:"changed"`
+			}{item, changed})
+		case executionipc.ResourceDownload:
 			return nil, executionipc.ErrUnavailable
 		default:
 			if _, studio := executionipc.StudioExecutionSyntax(string(request.Operation)); !studio {
