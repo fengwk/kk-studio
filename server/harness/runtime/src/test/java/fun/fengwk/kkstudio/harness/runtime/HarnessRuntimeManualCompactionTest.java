@@ -1386,7 +1386,7 @@ class HarnessRuntimeManualCompactionTest {
           tx.threads()
               .update(
                   StoreTestSupport.withReservedSequences(
-                      thread, 1, ThreadExecutionControl.STOPPED, NOW));
+                      thread, 1, ThreadExecutionControl.STOPPED, thread.updatedAt()));
         });
     return baseline;
   }
