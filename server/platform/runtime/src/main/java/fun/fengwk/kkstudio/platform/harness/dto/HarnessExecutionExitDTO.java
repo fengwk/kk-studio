@@ -12,7 +12,7 @@ import java.time.Instant;
 @Data
 public class HarnessExecutionExitDTO {
 
-  /** 具体执行代次：canonical UUID string。 */
+  /** 具体执行代次：规范正十进制字符串。 */
   private String executionId;
 
   /** 执行种类。 */

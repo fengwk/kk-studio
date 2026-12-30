@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 
 import java.util.UUID;
 
@@ -16,14 +17,15 @@ public class TurnStartProbe {
     this.jdbc = jdbc;
   }
 
-  public boolean replayOrCheckHead(UUID thread, UUID key, UUID head) {
+  public boolean replayOrCheckHead(Long thread, CommandKeyKind keyKind, UUID key, Long head) {
     return jdbc.sql(
             """
         select t.head_entry_id, exists (
-          select 1 from harness_thread_command c where c.thread_id = t.id and c.idempotency_key = :key
+          select 1 from harness_thread_command c where c.thread_id = t.id and c.key_kind = :kind and c.idempotency_key = :key
         ) as replay
         from harness_thread t where t.id = :thread
         """)
+        .param("kind", keyKind.name())
         .param("key", key)
         .param("thread", thread)
         .query(
@@ -31,7 +33,7 @@ public class TurnStartProbe {
               if (row.getBoolean("replay")) {
                 return true;
               }
-              if (!head.equals(row.getObject("head_entry_id", UUID.class))) {
+              if (!head.equals(row.getObject("head_entry_id", Long.class))) {
                 throw DomainException.conflict(
                     "TURN_HEAD_CHANGED", "thread head no longer matches");
               }

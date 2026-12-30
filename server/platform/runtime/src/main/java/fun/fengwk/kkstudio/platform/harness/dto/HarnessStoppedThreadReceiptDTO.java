@@ -16,14 +16,14 @@ import java.util.List;
 @Data
 public class HarnessStoppedThreadReceiptDTO {
 
-  /** 受影响 Thread 主键：canonical UUID string。 */
+  /** 受影响 Thread 主键：规范正十进制字符串。 */
   private String threadId;
 
   /** 该 Thread 上的稳定 stop 请求幂等键：canonical UUID string。 */
   private String stopRequestId;
 
   /**
-   * 该 Thread 自己停止边界 Entry（STOP 控制 Entry 或 STOPPED TURN_END）的主键：canonical UUID string；没有可写的停止边界时为
+   * 该 Thread 自己停止边界 Entry（STOP 控制 Entry 或 STOPPED TURN_END）的主键：规范正十进制字符串；没有可写的停止边界时为
    * null（{@code @JsonInclude(ALWAYS)}）。
    */
   @JsonInclude(JsonInclude.Include.ALWAYS)

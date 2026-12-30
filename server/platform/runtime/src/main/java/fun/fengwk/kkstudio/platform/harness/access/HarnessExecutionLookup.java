@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Joins the frozen Harness identity with current space authorization in one read snapshot. */
 @Component
@@ -35,7 +34,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
 
   @Override
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<Execution> find(UUID executionId) {
+  public Optional<Execution> find(Long executionId) {
     return runtimes.getObject().findActiveExecution(executionId).flatMap(this::authorize);
   }
 
@@ -55,10 +54,10 @@ public class HarnessExecutionLookup implements ExecutionLookup {
     if (directory == null || root == null) {
       return Optional.empty();
     }
-    UUID rootSession = directory.sessionId();
+    Long rootSession = directory.sessionId();
     var current = access.visiblePlacement(actor, rootSession).orElse(null);
     var frozen = turn.placement();
-    UUID environment = active.environmentId().value();
+    Long environment = active.environmentId().value();
     if (current == null
         || frozen == null
         || (turn.delegationPath().isEmpty() && !active.sessionId().equals(rootSession))

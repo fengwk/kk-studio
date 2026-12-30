@@ -7,10 +7,12 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -53,7 +55,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -116,7 +117,7 @@ public class HarnessThreadService {
   }
 
   /** Validate a public Thread resource before registering its event subscription. */
-  public void requireExistingThread(UUID threadId) {
+  public void requireExistingThread(Long threadId) {
     runtime
         .findThreadState(threadId)
         .orElseThrow(() -> new IllegalArgumentException("unknown thread: " + threadId));
@@ -124,7 +125,7 @@ public class HarnessThreadService {
 
   /** 读取一致快照；{@code afterEntryId} 为空时返回完整历史，否则返回该游标之后的增量。 */
   public HarnessThreadSnapshotDTO getSnapshot(
-      StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
+      StudioPrincipal actor, Long threadId, Long afterEntryId) {
     var captured =
         withVisibleThread(
             actor,
@@ -141,7 +142,7 @@ public class HarnessThreadService {
     return dto;
   }
 
-  public HarnessLocalModelsDTO getLocalModels(StudioPrincipal actor, UUID threadId, UUID agentId) {
+  public HarnessLocalModelsDTO getLocalModels(StudioPrincipal actor, Long threadId, Long agentId) {
     var query =
         Objects.requireNonNull(
             reads.execute(
@@ -195,11 +196,11 @@ public class HarnessThreadService {
 
   private record LocalModelsQuery(TurnIdentity.Placement placement, String runtime) {}
 
-  private ThreadSnapshot readCurrent(StudioPrincipal actor, UUID threadId) {
+  private ThreadSnapshot readCurrent(StudioPrincipal actor, Long threadId) {
     return withVisibleThread(actor, threadId, () -> runtime.getCurrentThreadSnapshot(threadId));
   }
 
-  public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, UUID threadId) {
+  public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, Long threadId) {
     return reads.execute(
         status -> {
           visibility.requireThread(actor, threadId);
@@ -211,17 +212,19 @@ public class HarnessThreadService {
           var result = HarnessRuntimeResponseMapper.toThreadTreeDtos(nodes, lookup);
           var names = treeActorQuery.agentEnvironmentNames(threadIds);
           result.forEach(
-              dto -> dto.setAgentEnvironmentName(names.get(UUID.fromString(dto.getThreadId()))));
+              dto ->
+                  dto.setAgentEnvironmentName(
+                      names.get(DecimalLongs.parsePositive(dto.getThreadId(), "threadId"))));
           return result;
         });
   }
 
-  public List<LocalSubagentDTO> getLocalSubagents(StudioPrincipal actor, UUID threadId) {
+  public List<LocalSubagentDTO> getLocalSubagents(StudioPrincipal actor, Long threadId) {
     return withVisibleThread(actor, threadId, () -> localSubagents.list(threadId));
   }
 
   public LocalSubagentContentDTO getLocalSubagentContent(
-      StudioPrincipal actor, UUID threadId, UUID runId, String subagentId, long afterRevision) {
+      StudioPrincipal actor, Long threadId, Long runId, String subagentId, long afterRevision) {
     return withVisibleThread(
         actor,
         threadId,
@@ -232,7 +235,7 @@ public class HarnessThreadService {
   }
 
   public HarnessManualCompactionDTO getCompactionAvailability(
-      StudioPrincipal actor, UUID threadId) {
+      StudioPrincipal actor, Long threadId) {
     return reads.execute(
         status -> {
           visibility.requireThread(actor, threadId);
@@ -308,7 +311,7 @@ public class HarnessThreadService {
    * <p>游标列表必须非 null，但允许其中元素为 null：null 返回完整历史，祖先游标返回其后增量，head 游标返回空增量，未知或非祖先游标回退为完整历史。空列表返回空列表。
    * 读取事务外按各快照的切片与 Entry 状态投影费用并合并结果，同时投影环境等待；两者均不构成该事务快照一致性的一部分。
    */
-  public List<HarnessThreadSnapshotDTO> getSnapshots(UUID threadId, List<UUID> afterEntryIds) {
+  public List<HarnessThreadSnapshotDTO> getSnapshots(Long threadId, List<Long> afterEntryIds) {
     List<SnapshotWithLocal> snapshots =
         reads.execute(
             status -> {
@@ -337,7 +340,7 @@ public class HarnessThreadService {
                 .flatMap(captured -> captured.snapshot().entrySlice().entries().stream())
                 .toList(),
             childThreadIds(snapshots.stream().map(captured -> captured.snapshot()).toList()));
-    Map<UUID, HarnessUsageCostDTO> usageCosts = new HashMap<>();
+    Map<Long, HarnessUsageCostDTO> usageCosts = new HashMap<>();
     for (var captured : snapshots) {
       var snapshot = captured.snapshot();
       usageCosts.putAll(
@@ -357,7 +360,7 @@ public class HarnessThreadService {
 
   /** 显式放弃一个执行代次；与读取快照使用相同的投影语义。 */
   public HarnessThreadSnapshotDTO abandonExecution(
-      StudioPrincipal actor, UUID threadId, UUID executionId, long expectedVersion) {
+      StudioPrincipal actor, Long threadId, Long executionId, long expectedVersion) {
     var target =
         runtime
             .findExecutionAbandonmentTarget(threadId, executionId)
@@ -417,8 +420,8 @@ public class HarnessThreadService {
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
   public HarnessThreadDTO updateYolo(
-      StudioPrincipal actor, SetThreadYoloCommand command, @Nullable UUID controlId) {
-    UUID threadId = command.threadId();
+      StudioPrincipal actor, SetThreadYoloCommand command, @Nullable Long controlId) {
+    Long threadId = command.threadId();
     ThreadState updated;
     if (controlId == null) {
       updated =
@@ -440,9 +443,10 @@ public class HarnessThreadService {
         HarnessRuntimeResponseMapper.toThreadDto(snapshot, lookup(snapshot)));
   }
 
-  public void cancelJob(StudioPrincipal actor, UUID threadId, String jobId, UUID controlId) {
+  public void cancelJob(
+      StudioPrincipal actor, Long threadId, JobSource source, String jobId, Long controlId) {
     visibility.requireThread(actor, threadId);
-    runtime.cancelJob(threadId, jobId, actor.userId(), controlId);
+    runtime.cancelJob(threadId, source, jobId, actor.userId(), controlId);
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
@@ -462,7 +466,7 @@ public class HarnessThreadService {
   }
 
   private <T> T withTurnLock(
-      StudioPrincipal actor, UUID threadId, TurnIdentity target, Supplier<T> action) {
+      StudioPrincipal actor, Long threadId, TurnIdentity target, Supplier<T> action) {
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(actor.userId(), threadId, target);
@@ -470,7 +474,7 @@ public class HarnessThreadService {
         });
   }
 
-  private <T> T withVisibleThread(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
+  private <T> T withVisibleThread(StudioPrincipal actor, Long threadId, Supplier<T> action) {
     return reads.execute(
         status -> {
           visibility.requireThread(actor, threadId);
@@ -482,7 +486,7 @@ public class HarnessThreadService {
       ThreadSnapshot snapshot, HarnessLocalRuntimeCapabilitiesDTO local) {}
 
   private HarnessThreadSnapshotDTO snapshotResponse(ThreadSnapshot snapshot) {
-    Map<UUID, HarnessUsageCostDTO> usageCosts =
+    Map<Long, HarnessUsageCostDTO> usageCosts =
         usageCostProjectionService.project(snapshot.entrySlice(), snapshot.entryState());
     HarnessThreadSnapshotDTO dto =
         HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts, lookup(snapshot));
@@ -498,7 +502,7 @@ public class HarnessThreadService {
         childThreadIds(List.of(snapshot)));
   }
 
-  private static List<UUID> childThreadIds(List<ThreadSnapshot> snapshots) {
+  private static List<Long> childThreadIds(List<ThreadSnapshot> snapshots) {
     return snapshots.stream()
         .flatMap(snapshot -> snapshot.jobs().stream())
         .map(JobView::childThreadId)
@@ -508,7 +512,7 @@ public class HarnessThreadService {
   }
 
   private HarnessThreadDTO withAgentEnvironment(HarnessThreadDTO dto) {
-    UUID id = UUID.fromString(dto.getThreadId());
+    Long id = DecimalLongs.parsePositive(dto.getThreadId(), "threadId");
     applyAgentEnvironment(dto, treeActorQuery.agentEnvironmentNames(List.of(id)).get(id));
     return dto;
   }

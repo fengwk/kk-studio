@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Pre
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** Prepares host dependencies between the journal's two short authorization transactions. */
 @Component
@@ -37,7 +36,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
   public Prepared<PreparedPlan> prepare(
       Execution execution,
       LocalTurnPlan plan,
-      UUID cut,
+      Long cut,
       String summary,
       List<LocalTurnPlan.Input> history) {
     if (plan.compact()) {
@@ -82,7 +81,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
   }
 
   @Override
-  public boolean lockAuthorization(TurnIdentity identity, UUID rootThreadId) {
+  public boolean lockAuthorization(TurnIdentity identity, Long rootThreadId) {
     return !authorization.lockLocalExecution(rootThreadId, identity);
   }
 

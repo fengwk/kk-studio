@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
@@ -43,7 +44,8 @@ public class HarnessToolGatewayConfiguration {
       StorageUploadService storageUploadService,
       SystemSettingsSnapshot systemSettingsSnapshot,
       @Qualifier("toolExecutionAdmission") ConcurrencyAdmission admission,
-      Clock clock) {
+      Clock clock,
+      IdGenerator idGenerator) {
     IntSupplier outputLimitBytes =
         () -> Math.multiplyExact(systemSettingsSnapshot.get().tool().maxOutputMib(), 1_048_576);
     return new ToolExecutionGateway(
@@ -56,6 +58,7 @@ public class HarnessToolGatewayConfiguration {
         () ->
             Duration.ofMillis(systemSettingsSnapshot.get().tool().toolGatewayOverloadRetryMillis()),
         clock,
-        admission);
+        admission,
+        idGenerator);
   }
 }

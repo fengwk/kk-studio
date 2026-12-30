@@ -13,9 +13,9 @@ import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
@@ -25,7 +25,7 @@ import java.util.UUID;
 /**
  * 平台侧 Session 资源内容读取器。
  *
- * <p>按 {@code resource://files/<uuid>} 读取当前 Session 已持有的全局 Blob：
+ * <p>按 {@code resource://files/<uuid>} 读取正式文件链接指向的全局 Blob：
  *
  * <ol>
  *   <li>会话身份由工具执行上下文给出；资源必须已由该 Session 持有，读取不会隐式建立持有关系；
@@ -48,18 +48,17 @@ public class PlatformResourceContentReader {
     record Media(ResourceRef resource) implements ResourceRead {}
   }
 
-  private final SessionBlobRefManager sessionBlobRefManager;
+  private final StorageFileGrants fileGrants;
   private final StorageBlobManager storageBlobManager;
   private final StorageBlobContentService storageBlobContentService;
   private final TransactionOperations metadataReads;
 
   public PlatformResourceContentReader(
-      SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
       StorageBlobContentService storageBlobContentService,
-      TransactionOperations metadataReads) {
-    this.sessionBlobRefManager =
-        Objects.requireNonNull(sessionBlobRefManager, "sessionBlobRefManager");
+      TransactionOperations metadataReads,
+      StorageFileGrants fileGrants) {
+    this.fileGrants = Objects.requireNonNull(fileGrants, "fileGrants");
     this.storageBlobManager = Objects.requireNonNull(storageBlobManager, "storageBlobManager");
     this.storageBlobContentService =
         Objects.requireNonNull(storageBlobContentService, "storageBlobContentService");
@@ -67,37 +66,33 @@ public class PlatformResourceContentReader {
   }
 
   /**
-   * 按工具执行上下文读取 Session 授权的 Blob：文本返回有界窗口；支持的媒体返回指向同一 Blob 的 durable 引用。
+   * 按工具执行上下文读取 正式文件链接授权的 Blob：文本返回有界窗口；支持的媒体返回指向同一 Blob 的 durable 引用。
    *
    * <p>媒体路径只用执行上下文中冻结的消费者媒体能力，绝不读取 live thread 当前 model 替代：模态/协议不支持、MIME 非法或超出内联预算时，在读取任何 Blob
    * 内容之前以明确英文错误拒绝。
    *
-   * @param sessionId 本次调用所属会话，非空
    * @param mediaCapabilities 本次调用 Turn 已冻结的消费者媒体能力，非空
-   * @param blobId 目标 Blob ID，非空
+   * @param fileToken 正式文件链接凭据，非空
    * @param deadline 绝对读取截止，非空
    * @return 文本窗口或媒体引用
    * @throws PlatformReadException 鉴权失败、媒体不受支持或超出预算、读取失败时抛出
    */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public ResourceRead readResource(
-      UUID sessionId,
       TurnMediaCapabilities mediaCapabilities,
-      UUID blobId,
+      UUID fileToken,
       Integer offset,
       Integer limit,
       Integer columnOffset,
       String displayPath,
       ReadDeadline deadline) {
-    if (sessionId == null) {
-      throw new PlatformReadException("sessionId must not be null");
-    }
     Objects.requireNonNull(mediaCapabilities, "mediaCapabilities must not be null");
-    if (blobId == null) {
-      throw new PlatformReadException("blobId must not be null");
+    if (fileToken == null) {
+      throw new PlatformReadException("fileToken must not be null");
     }
     Objects.requireNonNull(deadline, "deadline must not be null");
-    StorageBlob blob = metadataReads.execute(status -> requireAuthorizedBlob(sessionId, blobId));
+    StorageBlob blob = metadataReads.execute(status -> requireAuthorizedBlob(fileToken));
+    Long blobId = blob.getId();
     ModelInputModality modality = ModelInputModality.fromMediaType(blob.getMediaType());
     if (modality == null) {
       return new ResourceRead.Text(
@@ -142,28 +137,28 @@ public class PlatformResourceContentReader {
     }
     ResourceRef ref =
         new ResourceRef(
-            ResourceRef.sessionResourceUri(blobId),
+            ResourceRef.sessionResourceUri(fileToken),
             blob.getMediaType(),
-            blobId.toString(),
+            fileToken.toString(),
             sizeBytes,
             blob.getSha256());
     return new ResourceRead.Media(ref);
   }
 
-  private StorageBlob requireAuthorizedBlob(UUID sessionId, UUID blobId) {
-    // Check the relationship first so an arbitrary UUID cannot probe storage.
-    if (!sessionBlobRefManager.contains(sessionId, blobId)) {
-      throw new PlatformReadException("resource is not available: " + blobId);
-    }
+  private StorageBlob requireAuthorizedBlob(UUID fileToken) {
+    Long blobId =
+        fileGrants
+            .resolve(fileToken)
+            .orElseThrow(() -> new PlatformReadException("resource is not available"));
     StorageBlob blob = storageBlobManager.getBlob(blobId);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-      throw new PlatformReadException("resource is not available: " + blobId);
+      throw new PlatformReadException("resource is not available");
     }
     return blob;
   }
 
   private String readTextWindow(
-      UUID blobId,
+      Long blobId,
       Integer offset,
       Integer limit,
       Integer columnOffset,

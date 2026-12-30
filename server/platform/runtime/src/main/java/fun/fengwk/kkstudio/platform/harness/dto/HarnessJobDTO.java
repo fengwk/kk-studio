@@ -5,6 +5,7 @@ import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 
 import java.time.Instant;
@@ -15,6 +16,8 @@ public class HarnessJobDTO {
 
   /** 任务 ID：云端为工具调用 ID，本地为本机程序的任务 ID。 */
   private String jobId;
+
+  private JobSource source;
 
   /** 任务类型。 */
   private JobKind kind;
