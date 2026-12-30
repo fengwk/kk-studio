@@ -32,6 +32,8 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
@@ -52,6 +54,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.RevocationIdentityTestAccess;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -345,7 +348,9 @@ class HarnessExecutionEligibilityPostgresTest {
                   root,
                   identity,
                   !state.equals("COMPACTING"),
-                  state.equals("COMPACTED_CONTINUATION"));
+                  state.equals("COMPACTED_CONTINUATION")
+                      ? CompactionTrigger.THRESHOLD
+                      : CompactionTrigger.USER_REQUEST);
             }
             return null;
           });
@@ -685,6 +690,44 @@ class HarnessExecutionEligibilityPostgresTest {
     assertEquals(new HarnessRevocationQuery.Selection(Set.of(root), Set.of()), selection);
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = CompactionTrigger.class,
+      names = {"OVERFLOW", "USER_REQUEST"})
+  void selectsSettledCompactionOnlyWhileItsContinuationIsPending(CompactionTrigger trigger) {
+    var root = openTurn(false);
+    var identity = runtime.findActiveThreadTurn(root).orElseThrow();
+    boolean continues = trigger == CompactionTrigger.OVERFLOW;
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(root).orElseThrow();
+          Long start = thread.headEntryId();
+          Long parent = start;
+          for (EntryPayload payload :
+              List.of(
+                  StoreTestSupport.userMessagePayload(),
+                  new AssistantErrorPayload(
+                      new AssistantError(ProviderErrorKind.CONTEXT_LIMIT.name(), "context limit"),
+                      null),
+                  new TurnEndPayload(
+                      start, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED))) {
+            Long entry = tx.nextId();
+            tx.entries().insert(new Entry(entry, thread.sessionId(), parent, payload, tx.now()));
+            parent = entry;
+          }
+          tx.threads().update(thread.advanceHead(parent, tx.now()));
+          appendCompaction(tx, root, identity, true, trigger);
+          if (continues) {
+            tx.work().request(new WorkTarget(WorkTargetType.THREAD, root));
+          }
+          return null;
+        });
+
+    assertEquals(
+        new HarnessRevocationQuery.Selection(continues ? Set.of(root) : Set.of(), Set.of()),
+        revocations.select(RevokedDependencies.account(actor, List.of())));
+  }
+
   /** 已放弃等待的执行可能仍在运行；即使同一会话已由他人开始新回合，原回合失权时仍要选中它。 */
   @Test
   void selectsAbandonedExecutionOutlivingItsTurn() {
@@ -867,10 +910,10 @@ class HarnessExecutionEligibilityPostgresTest {
       Long root,
       TurnIdentity identity,
       boolean closed,
-      boolean continueModel) {
+      CompactionTrigger trigger) {
     var thread = tx.threads().lock(root).orElseThrow();
     Long start = tx.nextId();
-    var trigger = continueModel ? CompactionTrigger.THRESHOLD : CompactionTrigger.USER_REQUEST;
+    boolean continueModel = trigger != CompactionTrigger.USER_REQUEST;
     tx.entries()
         .insert(
             new Entry(
