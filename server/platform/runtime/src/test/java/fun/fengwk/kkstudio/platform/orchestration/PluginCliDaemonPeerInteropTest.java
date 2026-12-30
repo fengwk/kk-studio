@@ -254,12 +254,16 @@ class PluginCliDaemonPeerInteropTest {
                             downloadDigest))),
                 false));
     PluginRegistry pluginRegistry = registry("owned-plugin", "hidden-plugin");
-    var pluginCall = new PluginCallOperation(catalog, pluginRegistry, json, storage);
+    var ledger = new PluginTransferLedger(storage);
+    var pluginCall =
+        new PluginCallOperation(
+            new PluginCallService(catalog, pluginRegistry, json, storage, ledger), json);
     ExecutionCallHandler calls =
         new ExecutionOperations(
             id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
             List.of(
-                new PluginListOperation(catalog, pluginRegistry, environments, null, json),
+                new PluginListOperation(
+                    new PluginDiscoveryService(catalog, pluginRegistry, environments, null), json),
                 pluginCall));
     var leaseStore = new FakeLeaseStore();
     var server = environmentServer(calls, leaseStore);
@@ -401,7 +405,7 @@ class PluginCliDaemonPeerInteropTest {
       }
     } finally {
       storageServer.stop(0);
-      pluginCall.stop();
+      ledger.stop();
     }
   }
 
