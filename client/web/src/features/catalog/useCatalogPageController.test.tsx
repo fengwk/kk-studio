@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   useCatalogPageController,
   type CatalogPageScope,
 } from '@/features/catalog/useCatalogPageController'
 import { agentService } from '@/shared/api/agent-service'
-import { ResourceEditorDialog } from '@/app/ai-console/ai-extension'
+import { ResourceDeleteDialog, ResourceEditorDialog } from '@/app/ai-console/ai-extension'
 import { CatalogPage } from './CatalogPage'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { ApiError } from '@/shared/api/client'
@@ -214,26 +214,39 @@ describe('useCatalogPageController', () => {
     expect(result.current.agentPanelProps.agents).toHaveLength(1)
   })
 
+  it('does not leave a page alert or a reopened editor alert after a failed save is dismissed', async () => {
+    vi.mocked(agentService.createProvider).mockRejectedValueOnce(new ApiError('Failed to fetch', undefined, 'network_error'))
+    render(<CatalogPage scope="providers"><ResourceEditorDialog /></CatalogPage>, { wrapper: queryWrapper(new QueryClient(queryClientOptions)) })
+    const create = await screen.findByRole('button', { name: '新建提供商' })
+    fireEvent.click(create)
+    const dialog = within(await screen.findByRole('dialog', { name: '创建 提供商' }))
+    fireEvent.change(dialog.getByRole('textbox', { name: '名称' }), { target: { value: 'draft-provider' } })
+    fireEvent.click(dialog.getByRole('button', { name: '创建' }))
+    expect(await dialog.findByText('网络异常，请稍后重试')).toBeVisible()
+
+    fireEvent.click(dialog.getByRole('button', { name: '取消' }))
+    fireEvent.click(await screen.findByRole('button', { name: /放弃/ }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.click(create)
+    const reopened = within(await screen.findByRole('dialog', { name: '创建 提供商' }))
+    expect(reopened.getByRole('textbox', { name: '名称' })).toHaveValue('')
+    expect(reopened.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   // 删除失败发生在确认弹窗内：错误随弹窗就地呈现，不写入页面横幅。
   it('keeps a failed Agent delete inside its confirm modal instead of the page banner', async () => {
     vi.mocked(agentService.deleteAgent).mockRejectedValue(
       new ApiError('Conflict', 409),
     )
 
-    const { result } = renderHook(() => useCatalogPageController('agents'), {
-      wrapper: queryWrapper(new QueryClient(queryClientOptions)),
-    })
-    await waitFor(() => expect(result.current.agentPanelProps.agents).toHaveLength(1))
-
-    act(() => result.current.agentPanelProps.onDelete(agent()))
-    await act(async () => {
-      result.current.resourceDeleteConfirmModal.modal?.onConfirm()
-    })
-
-    await waitFor(() =>
-      expect(result.current.resourceDeleteConfirmModal.modal?.error).toBe('资源冲突，请刷新后重试'),
-    )
-    expect(result.current.mutationError).toBeNull()
+    render(<CatalogPage scope="agents"><ResourceDeleteDialog /></CatalogPage>, { wrapper: queryWrapper(new QueryClient(queryClientOptions)) })
+    fireEvent.click(await screen.findByRole('button', { name: `删除 ${agent().name}` }))
+    const dialog = within(screen.getByRole('alertdialog'))
+    fireEvent.click(dialog.getByRole('button', { name: '删除' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('资源冲突，请刷新后重试')
+    fireEvent.click(dialog.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('keeps provider/model/Agent delete interactions in the Catalog runtime', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { apiErrorDetail, isConflictError } from '@/shared/api/client'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
@@ -9,7 +9,6 @@ import type {
   ModelDraft,
   ModelGroupDraft,
   ProviderDraft,
-  ResourceModal,
 } from '@/features/catalog/ai-console-types'
 import {
   createAgentEditorPlan,
@@ -62,31 +61,32 @@ export function useResourceDrafts() {
   }
 }
 
-/** 编辑器内的表单错误：banner 文案与逐字段错误总是一起设置、一起清空。 */
-export function useResourceFormErrors(modal: ResourceModal | null) {
-  const [formError, setFormError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<ResourceFieldKey, string>>>({})
+type FormFeedback =
+  | { message: string; fields: Partial<Record<ResourceFieldKey, string>> }
+  | { error: unknown }
 
-  function clear() {
-    setFormError('')
-    setFieldErrors({})
+/** 表单反馈只属于当前编辑器，不从存留的 mutation 状态回填。 */
+export function useResourceFormErrors() {
+  const { locale } = useI18n()
+  const [feedback, setFeedback] = useState<FormFeedback | null>(null)
+  const { formError, fieldErrors } = useMemo(() => {
+    void locale
+    if (!feedback) {
+      return { formError: '', fieldErrors: {} }
+    }
+    if ('error' in feedback) {
+      const message = toUserFacingErrorMessage(feedback.error, 'ai.catalog.validation.saveForm')
+      return { formError: message, fieldErrors: { general: message } }
+    }
+    return { formError: feedback.message, fieldErrors: feedback.fields }
+  }, [feedback, locale])
+
+  return {
+    formError,
+    fieldErrors,
+    setFeedback,
+    clear: () => setFeedback(null),
   }
-
-  /** 打开/关闭编辑器时校验状态随之清空；错误只在一次打开会话内有意义。 */
-  useEffect(clear, [modal])
-
-  /**
-   * 保存失败只影响 banner；已有字段级错误时不再追加 general，避免重复提示。
-   *
-   * 身份必须稳定：写入错误 effect 以它为依赖，依赖每次渲染都变会让同一次失败
-   * 在用户逐字清空错误后的每次重渲染里重新落回 banner。
-   */
-  const showFailure = useCallback((message: string) => {
-    setFormError(message)
-    setFieldErrors((current) => (Object.keys(current).length > 0 ? current : { general: message }))
-  }, [])
-
-  return { formError, fieldErrors, setFormError, setFieldErrors, clear, showFailure }
 }
 
 /** 删除确认弹窗的文案、待确认动作与本次删除的失败。 */
@@ -131,17 +131,4 @@ export function useResourceDeleteConfirm() {
     failDelete,
     closeDeleteConfirm: () => setDeleteConfirm(null),
   }
-}
-
-/** 打开计划与草稿替换是同一步：计划为空表示目标已不存在，不改动当前编辑器。 */
-export function applyEditorPlan(
-  plan: ResourceEditorPlan | null,
-  openModal: (modal: ResourceModal) => void,
-  drafts: ReturnType<typeof useResourceDrafts>,
-) {
-  if (!plan) {
-    return
-  }
-  openModal(plan.modal)
-  drafts.applyPlan(plan)
 }

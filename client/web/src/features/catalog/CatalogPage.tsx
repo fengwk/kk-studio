@@ -37,7 +37,7 @@ export function CatalogPage({ scope, children }: PropsWithChildren<{ scope: Cata
       busy={controller.busy}
       showStaleList={controller.showStaleList}
       error={controller.error}
-      mutationError={controller.mutationError}
+      mutationError={null}
       onRetry={controller.retry}
       create={{ label: t(panel.createLabel), onClick: panel.onCreate }}
       content={panel.content}
