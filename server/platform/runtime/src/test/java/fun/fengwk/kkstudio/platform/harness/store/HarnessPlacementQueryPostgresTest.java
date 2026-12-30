@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
@@ -260,7 +261,7 @@ class HarnessPlacementQueryPostgresTest {
         queuedKey);
     assertEquals(
         Optional.of(new CommandProgress(1L, "QUEUED", null, queuedControl)),
-        query.commandByKey(owner, queuedKey));
+        query.commandByKey(owner, CommandKeyKind.EXTERNAL, queuedKey));
     assertEquals(
         Optional.of(new CommandProgress(1L, "QUEUED", null, queuedControl)),
         query.commandBySequence(owner, 1L));

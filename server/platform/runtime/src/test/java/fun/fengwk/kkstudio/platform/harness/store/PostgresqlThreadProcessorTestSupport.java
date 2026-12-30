@@ -162,12 +162,12 @@ final class PostgresqlThreadProcessorTestSupport {
     TurnIdentity identity = start.identity();
     BuiltinExecution.Selection selection = BuiltinExecution.parse(start.settings().execution());
     ModelDescriptor descriptor = base.model();
-    String encoded = selection.modelId().toString();
+
     return new ModelRequestSpec(
         base.providerType(),
         new ModelDescriptor(
             descriptor.providerRef(),
-            encoded,
+            selection.modelId(),
             descriptor.modelId(),
             descriptor.inputModalities(),
             descriptor.tools(),

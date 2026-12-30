@@ -448,7 +448,7 @@ class PostgresqlLocalTurnStorageTest {
             new TurnCommand.Append(
                 seed.threadId(),
                 seed.actor(),
-                nextFixtureId(),
+                UUID.randomUUID(),
                 controlId,
                 AgentMessage.user("second step")),
             AcceptancePreflight.IDENTITY);
@@ -822,7 +822,7 @@ class PostgresqlLocalTurnStorageTest {
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> runtime.abandonExecution(threadId, runId, UUID.randomUUID(), target, stopped))
+                () -> runtime.abandonExecution(threadId, runId, nextFixtureId(), target, stopped))
             .code());
     assertEquals(
         DomainErrorCode.NOT_FOUND,

@@ -181,7 +181,7 @@ class HarnessExecutionEligibilityPostgresTest {
                         WorkTargetType.THREAD,
                         UUID.randomUUID(),
                         Duration.ofMinutes(1),
-                        nextFixtureId())
+                        UUID.randomUUID())
                     .orElseThrow());
     assertEquals(old, claim.target().id());
 
@@ -323,7 +323,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   root,
                   tx.nextId(),
                   1,
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
@@ -379,7 +379,7 @@ class HarnessExecutionEligibilityPostgresTest {
                             sequence,
                             new UserMessageCommandPayload(
                                 AgentMessage.user("input"), childInputIdentity, null, null),
-                            tx.nextId(),
+                            UUID.randomUUID(),
                             "0".repeat(64),
                             null,
                             null,
@@ -573,7 +573,7 @@ class HarnessExecutionEligibilityPostgresTest {
                               1,
                               new UserMessageCommandPayload(
                                   AgentMessage.user("child"), childIdentity, null, null),
-                              tx.nextId(),
+                              UUID.randomUUID(),
                               "0".repeat(64),
                               null,
                               null,
@@ -706,7 +706,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   root,
                   tx.nextId(),
                   1,
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
@@ -857,7 +857,7 @@ class HarnessExecutionEligibilityPostgresTest {
           root,
           tx.nextId(),
           1,
-          tx.nextId(),
+          UUID.randomUUID(),
           ExecutionExitKind.LOCAL_EXECUTION,
           null,
           EnvironmentId.of(environment),
@@ -942,7 +942,7 @@ class HarnessExecutionEligibilityPostgresTest {
                       root,
                       tx.nextId(),
                       1,
-                      tx.nextId(),
+                      UUID.randomUUID(),
                       ExecutionExitKind.LOCAL_EXECUTION,
                       null,
                       EnvironmentId.of(environment),
