@@ -916,14 +916,17 @@ test('reconnects after an ordinary network disconnect with the same host identit
     await connected(context)
     const first = context.network.streams[0]
     const firstHostId = new URL(first.url).searchParams.get('hostId')
-    first.response.end()
+    // Valid JSON without a newline must neither execute nor prefix the next stream.
+    first.response.end(JSON.stringify({ type: 'command', id: 'old', op: 'refreshExplorer' }))
     await waitFor(() => context.network.streams.length >= 2)
     assert.equal(new URL(context.network.streams[1].url).searchParams.get('hostId'), firstHostId)
     // The reconnected stream can still deliver commands and receive their replies.
     const snapshot = await command(context, 'snapshot')
-    assert.equal(snapshot.ok, true)
-    assert.equal(snapshot.complete, true)
-    assert.deepEqual(snapshot.documents, [])
+    assert.deepEqual(snapshot, expectedReply(context, 'cmd-1', {
+      ok: true, documents: [], omitted: 0, complete: true,
+    }))
+    assert.deepEqual(context.fake.calls.commands, [])
+    assert.equal(context.network.posts.filter((post) => post.pathname === '/bridge/result').length, 1)
   } finally { context.host.dispose() }
 })
 

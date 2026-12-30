@@ -108,6 +108,44 @@ func TestIDERecoveryListMetadata(t *testing.T) {
 	}
 }
 
+func TestIDERecoveryListDefaultQuotaBoundary(t *testing.T) {
+	const quota = 16 << 20 // Default recovery budget in docs/server/ide/spec.md.
+	backup := seededBackup(recoveryViewA, true)
+	backup.BindingEpoch = "7"
+	backup.CreatedAt = "2025-02-03T04:05:06Z"
+	backup.Directory = "/workspace"
+	data, err := json.Marshal(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{quota, quota + 1} {
+		cfg := config.DaemonConfig{DataDir: t.TempDir()}
+		// The IDE writer adds a trailing newline. Allow the extra byte only to seed the oversized record.
+		backup.Documents[0].Text = recoveryDraft + strings.Repeat("x", size-len(data)-1)
+		if n, err := ide.WriteRecoveryBackup(cfg, backup, int64(size)); err != nil || n != int64(size) {
+			t.Fatalf("write %d bytes: got %d, %v", size, n, err)
+		}
+		code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", cfg.DataDir)
+		var listing struct {
+			Backups []ideRecoveryEntry `json:"backups"`
+		}
+		if code != 0 || stderr != "" || strings.Contains(stdout, recoveryDraft) || json.Unmarshal([]byte(stdout), &listing) != nil || len(listing.Backups) != 1 {
+			t.Fatalf("invalid listing for %d bytes: code=%d stderr=%q", size, code, stderr)
+		}
+		got := listing.Backups[0]
+		if got.ViewID != recoveryViewA || got.Bytes == nil || *got.Bytes != int64(size) {
+			t.Fatalf("metadata for %d bytes = %#v", size, got)
+		}
+		if size == quota {
+			if got.Complete == nil || !*got.Complete || got.Problem != "" {
+				t.Fatalf("at quota = %#v", got)
+			}
+		} else if got.Complete != nil || got.CreatedAt != "" || !strings.Contains(got.Problem, "exceeds the configured quota") {
+			t.Fatalf("over quota = %#v", got)
+		}
+	}
+}
+
 // A missing recovery directory and unreadable records stay non-fatal, path-free reports.
 func TestIDERecoveryListDegradedRecords(t *testing.T) {
 	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", t.TempDir())
