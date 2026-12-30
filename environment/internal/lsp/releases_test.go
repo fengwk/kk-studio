@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
@@ -123,7 +125,7 @@ func TestLinuxReleaseQueries(t *testing.T) {
 		{"typescript-language-server", "main.ts", "price.ts", "import { ZoomPrice } from './price';\nZoomPrice();\n", "export function ZoomPrice() { return 42; }\n", "tsconfig.json", `{"include":["*.ts"]}`},
 		{"pyright", "main.py", "price.py", "from price import ZoomPrice\nZoomPrice()\n", "def ZoomPrice():\n    return 42\n", "pyrightconfig.json", `{"include":["."]}`},
 		{"gopls", "main.go", "price/price.go", "package main\nimport \"example.com/probe/price\"\nfunc main() { price.ZoomPrice() }\n", "package price\nfunc ZoomPrice() int { return 42 }\n", "go.mod", "module example.com/probe\n\ngo 1.26.0\n"},
-		{"clangd", "main.cpp", "price.h", "#include \"price.h\"\nint main() { return ZoomPrice(); }\n", "inline int ZoomPrice() { return 42; }\n", "compile_flags.txt", "-xc++\n-std=c++17\n"},
+		{"clangd", "main.cpp", "price.h", "#include \"price.h\"\nint main() { return ZoomPrice(); }\n", "/* 😀 */ inline int ZoomPrice() { return 42; }\n\n", "compile_flags.txt", "-xc++\n-std=c++17\n"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
@@ -176,6 +178,32 @@ func TestLinuxReleaseQueries(t *testing.T) {
 				t.Fatalf("symbols: %q %v", symbols, err)
 			}
 			t.Logf("%s; %s", result, symbols)
+			if tc.id == "clangd" {
+				// The caller and header overlays are both open. Move the
+				// definition on disk without changing size or mtime, then
+				// require the first lookup to return the new exact position.
+				prefix, _, _ := strings.Cut(tc.definition, "ZoomPrice")
+				column := utf8.RuneCountInString(prefix) + 1
+				if want := fmt.Sprintf("%s:1:%d", target, column); result != want {
+					t.Fatalf("initial definition: %q, want %q", result, want)
+				}
+				before, err := os.Stat(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFixture(t, target, []byte("\n"+strings.TrimSuffix(tc.definition, "\n")))
+				if err := os.Chtimes(target, before.ModTime(), before.ModTime()); err != nil {
+					t.Fatal(err)
+				}
+				after, err := os.Stat(target)
+				if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+					t.Fatalf("fixture size/mtime changed: %v", err)
+				}
+				result, err = s.Query(ctx, executionipc.LSPGotoDefinition, args)
+				if want := fmt.Sprintf("%s:2:%d", target, column); err != nil || result != want {
+					t.Fatalf("definition after external edit: %q %v, want %q", result, err, want)
+				}
+			}
 			info, changed, err = s.Uninstall(ctx, tc.id)
 			if err != nil || !changed || info.Status != notInstalled || s.Support(main).Available {
 				t.Fatalf("uninstall: %+v %v", info, err)

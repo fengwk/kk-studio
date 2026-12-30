@@ -24,7 +24,7 @@ func (c *Client) syncDocumentLocked(ctx context.Context, abs string, allowMissin
 	data, err := os.ReadFile(abs)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			if closeErr := c.closeMissingLocked(ctx, abs); closeErr != nil {
+			if closeErr := c.closeDocumentLocked(ctx, abs, true); closeErr != nil {
 				return closeErr
 			}
 			if allowMissing {
@@ -38,37 +38,48 @@ func (c *Client) syncDocumentLocked(ctx context.Context, abs string, allowMissin
 		return &LspError{Message: "LSP request failed: the source file is not valid text", Cause: decodeErr}
 	}
 	text := string(decoded)
-	uri := pathURI(abs)
-	c.mu.Lock()
-	old, opened := c.documents[abs]
-	if opened && old.text == text {
-		c.mu.Unlock()
-		return nil
-	}
-	language := languageID(filepath.Ext(abs), c.server.ID)
+	c.mu.RLock()
+	doc, opened := c.documents[abs]
+	c.mu.RUnlock()
 	if !opened {
-		c.mu.Unlock()
-		if err := c.notifyLocked(ctx, "textDocument/didOpen", DidOpenTextDocumentParams{TextDocument: TextDocumentItem{LanguageID: language, Text: text, URI: uri, Version: 1}}); err != nil {
-			return err
-		}
-		c.mu.Lock()
-		c.documents[abs] = document{text: text, version: 1}
-		c.mu.Unlock()
+		return c.openDocumentLocked(ctx, abs, text)
+	}
+	if doc.text == text {
 		return nil
 	}
-	version := old.version + 1
-	c.mu.Unlock()
-	if err := c.notifyLocked(ctx, "textDocument/didChange", DidChangeTextDocumentParams{ContentChanges: []ContentChangeEvent{{Text: text}}, TextDocument: VersionedTextDocumentIdentifier{URI: uri, Version: version}}); err != nil {
+	uri := pathURI(abs)
+	doc.text, doc.version = text, doc.version+1
+	if err := c.notifyLocked(ctx, "textDocument/didChange", DidChangeTextDocumentParams{ContentChanges: []ContentChangeEvent{{Text: text}}, TextDocument: VersionedTextDocumentIdentifier{URI: uri, Version: doc.version}}); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.documents[abs] = document{text: text, version: version}
+	if c.server.managedClangd {
+		// A change invalidates the other overlays. It does not clear an
+		// invalidation this document already has from another dependency.
+		if doc.definitionRevision == c.documentRevision {
+			doc.definitionRevision++
+		}
+		c.documentRevision++
+	}
+	c.documents[abs] = doc
 	c.mu.Unlock()
 	return c.notifyLocked(ctx, "textDocument/didSave", DidSaveTextDocumentParams{TextDocument: TextDocumentIdentifier{URI: uri}})
 }
 
-// closeMissingLocked is only called after a missing-file error under the send gate.
-func (c *Client) closeMissingLocked(ctx context.Context, abs string) error {
+func (c *Client) openDocumentLocked(ctx context.Context, abs, text string) error {
+	language := languageID(filepath.Ext(abs), c.server.ID)
+	if err := c.notifyLocked(ctx, "textDocument/didOpen", DidOpenTextDocumentParams{TextDocument: TextDocumentItem{LanguageID: language, Text: text, URI: pathURI(abs), Version: 1}}); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.documents[abs] = document{text: text, version: 1, definitionRevision: c.documentRevision}
+	c.mu.Unlock()
+	return nil
+}
+
+// Closing a deleted file invalidates other definitions; a synthetic close for
+// rebuilding an overlay does not change the workspace contents.
+func (c *Client) closeDocumentLocked(ctx context.Context, abs string, deleted bool) error {
 	c.mu.RLock()
 	_, opened := c.documents[abs]
 	c.mu.RUnlock()
@@ -83,8 +94,31 @@ func (c *Client) closeMissingLocked(ctx context.Context, abs string) error {
 	}
 	c.mu.Lock()
 	delete(c.documents, abs)
+	if deleted && c.server.managedClangd {
+		c.documentRevision++
+	}
 	c.mu.Unlock()
 	return nil
+}
+
+// Called after syncing the dependencies and the target under the same send
+// gate. Failed close keeps the stale overlay; failed open leaves it closed so
+// the next query must open it from disk rather than use a stale overlay.
+func (c *Client) reopenStaleDefinitionLocked(ctx context.Context, abs string) error {
+	c.mu.RLock()
+	doc, opened := c.documents[abs]
+	stale := opened && doc.definitionRevision != c.documentRevision
+	c.mu.RUnlock()
+	if !stale {
+		return nil
+	}
+	if err := c.closeDocumentLocked(ctx, abs, false); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return contextFailure(ctx)
+	}
+	return c.openDocumentLocked(ctx, abs, doc.text)
 }
 
 // syncOpenDocumentsLocked refreshes only open overlays; the query may sync its target separately.
@@ -272,20 +306,32 @@ func (c *Client) Definition(ctx context.Context, path string, line, character in
 		return nil, &LspError{Message: fmt.Sprintf("LSP server '%s' does not advertise go-to-definition support.", c.server.ID)}
 	}
 	var result DefinitionResult
+	var revision uint64
 	err := c.callPrepared(ctx, "textDocument/definition", nil, &result, func() (any, error) {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return nil, &LspError{Message: "LSP request failed: the source file could not be read", Cause: err}
 		}
-		if err := c.syncDocumentLocked(ctx, abs, false); err != nil {
-			return nil, err
+		if !c.server.managedClangd {
+			if err := c.syncDocumentLocked(ctx, abs, false); err != nil {
+				return nil, err
+			}
 		}
 		if err := c.syncOpenDocumentsLocked(ctx, abs); err != nil {
 			return nil, err
 		}
+		if c.server.managedClangd {
+			if err := c.syncDocumentLocked(ctx, abs, false); err != nil {
+				return nil, err
+			}
+			if err := c.reopenStaleDefinitionLocked(ctx, abs); err != nil {
+				return nil, err
+			}
+		}
 		c.mu.RLock()
 		doc := c.documents[abs]
 		encoding := c.positionEncoding
+		revision = c.documentRevision
 		c.mu.RUnlock()
 		pos, err := documentPosition(doc.text, line, character, encoding)
 		if err != nil {
@@ -299,7 +345,18 @@ func (c *Client) Definition(ctx context.Context, path string, line, character in
 	if len(result) == 0 && c.projectImportFailed.Load() {
 		return nil, &LspError{Message: "LSP project import failed"}
 	}
-	return c.formatDefinitionLocations(result), nil
+	locations := c.formatDefinitionLocations(result)
+	if c.server.managedClangd {
+		// The gate is not held while waiting for the server. Do not return
+		// coordinates from a request superseded by another document sync.
+		c.mu.RLock()
+		stale := revision != c.documentRevision
+		c.mu.RUnlock()
+		if stale {
+			return nil, &LspError{Message: "LSP definition became stale while open documents changed"}
+		}
+	}
+	return locations, nil
 }
 func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int) ([]string, error) {
 	if !c.Supports("workspace/symbol") {

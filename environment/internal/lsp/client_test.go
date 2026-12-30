@@ -20,6 +20,7 @@ import (
 
 type fakeRequest struct {
 	Method string
+	ID     json.RawMessage
 	Params json.RawMessage
 }
 
@@ -212,7 +213,7 @@ func (p *fakeProcess) serve() {
 		}
 		if p.events != nil {
 			select {
-			case p.events <- fakeRequest{Method: req.Method, Params: append(json.RawMessage(nil), req.Params...)}:
+			case p.events <- fakeRequest{Method: req.Method, ID: req.ID, Params: append(json.RawMessage(nil), req.Params...)}:
 			default:
 			}
 		}
