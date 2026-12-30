@@ -62,18 +62,17 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
-import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 import fun.fengwk.kkstudio.web.CopyStagingFiles;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
-import fun.fengwk.kkstudio.web.environment.FakeLanguageServer;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -85,6 +84,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Timestamp;
@@ -125,6 +125,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   @Autowired private RealtimeEventSource realtime;
   @Autowired private StudioAccountService accounts;
+  @Autowired private StudioNoiseKeys noise;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
@@ -262,8 +263,26 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 run));
         Files.delete(hold);
         await(
-            () -> "REMOTE_ACKNOWLEDGED".equals(exitState(run)) && localCleaned(run) ? true : null,
-            "physical exit after crash");
+            () ->
+                json.readTree(Files.readString(daemonJournal(files, fixture.environment(), run)))
+                        .path("Exit")
+                        .path("confirmed")
+                        .asBoolean()
+                    ? Boolean.TRUE
+                    : null,
+            "Daemon's durable physical exit after crash");
+        try {
+          await(
+              () -> "REMOTE_ACKNOWLEDGED".equals(exitState(run)) && localCleaned(run) ? true : null,
+              "physical exit after crash");
+        } catch (AssertionError timeout) {
+          throw new AssertionError(
+              "Physical exit after crash: state="
+                  + exitState(run)
+                  + ", localCleaned="
+                  + localCleaned(run),
+              timeout);
+        }
         assertNoPendingQuestion(root.thread(), failed);
 
         String fresh = startAtHead(thread, fixture.agent());
@@ -315,39 +334,46 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   // A Local Agent reaches the same language servers through kk-cli in its own process tree.
   @Test
-  void localTurnQueriesTheConfiguredLanguageServer(@TempDir Path files) throws Exception {
+  void localTurnQueriesTheManagedLanguageServer(@TempDir Path files) throws Exception {
     Path workdir = Files.createDirectory(files.resolve("work"));
-    Path source = Files.writeString(workdir.resolve("Sample.java"), "class Sample {}\n");
-    var languageServer = new FakeLanguageServer(files, localAgentTestNode());
+    Files.writeString(workdir.resolve("tsconfig.json"), "{\"include\":[\"*.ts\"]}");
+    Path definition =
+        Files.writeString(
+            workdir.resolve("price.ts"), "export function price() { return 42; }\nprice();\n");
+    Path runtime = Files.createDirectories(files.resolve("distribution/runtime/code-server/lib"));
+    Files.copy(localAgentTestNode(), runtime.resolve("node"), StandardCopyOption.COPY_ATTRIBUTES);
     var fixture = registerLocalFixture("lsp-fixture");
     Long environment = fixture.environment();
-    jdbc.update(
-        "update environment set config = cast(? as jsonb) where id = ?",
-        json.writeValueAsString(languageServer.daemonConfig()),
-        environment);
     Path log = daemonLog(recordsDir(files), environment);
-    Process daemon =
-        launchDaemon(
-            DaemonBinary.repositoryRoot(), files, environment, fixture.token(), log, origin());
+    Path repo = DaemonBinary.repositoryRoot();
+    ProcessBuilder builder =
+        prepareDaemon(repo, files, environment, fixture.token(), log, origin());
+    stageTypeScriptPackage(repo, files, daemonCard(files, environment), runtime.resolve("node"));
+    Process daemon = builder.start();
     try {
-      awaitReady(daemon, environment, log, "local-agent", "lsp");
+      awaitReady(daemon, environment, log, "local-agent");
       workers.start();
       Root root = place(fixture.actor(), environment, workdir);
       String turn = startAtHead("/api/harness/threads/" + root.thread(), fixture.agent());
       question(root.thread(), turn);
 
-      CliResult result =
+      Path cli = files.resolve("distribution/kk-cli");
+      Path authorization =
+          workdir.resolve("fixture-cli-auth-" + activeNativeSession(turn) + ".json");
+      var listed = runAuthorizedCli(cli, workdir, authorization, "--json", "lsp", "list");
+      assertEquals(0, listed.exitCode());
+      var server =
+          json.readTree(listed.output())
+              .valueStream()
+              .filter(item -> "typescript-language-server".equals(item.required("ID").asString()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("MANAGED", server.required("Source").asString());
+      assertEquals("AVAILABLE", server.required("Status").asString());
+      var result =
           runAuthorizedCli(
-              files.resolve("distribution/kk-cli"),
-              workdir,
-              workdir.resolve("fixture-cli-auth-" + activeNativeSession(turn) + ".json"),
-              "lsp",
-              "goto-definition",
-              "Sample.java",
-              "1");
-
-      assertEquals(new CliResult(0, source.toRealPath() + ":1:1\n"), result);
-      assertEquals(List.of("0:0"), languageServer.queries());
+              cli, workdir, authorization, "lsp", "goto-definition", "price.ts", "--line", "2");
+      assertEquals(new CliResult(0, definition.toRealPath() + ":1:17\n"), result);
     } finally {
       workers.stop();
       stopDaemon(daemon);
@@ -465,7 +491,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           recordsDir, publicationEnvironment, launchedPublicationDaemon, publicationLog);
       Files.createFile(cwd.resolve("fixture-project-output"));
       workers.start();
-      Publication startAttachment =
+      Long startAttachment =
           publishAttachment(
               root, actor, environment, cwd, "start-note.txt", "start attachment bytes\n");
       var startResource = uploadResource("start-resource.txt", "start resource bytes\n");
@@ -532,7 +558,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
               .required("text")
               .asString());
       assertEquals("2.1.330 (Claude Code)", runtimeVersion(turn));
-      Publication steerAttachment =
+      Long steerAttachment =
           publishAttachment(
               root, actor, environment, cwd, "steer-note.txt", "steer attachment bytes\n");
       var steerResource = uploadResource("steer-resource.txt", "steer resource bytes\n");
@@ -648,12 +674,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       // Lose the real Mux reply, but only after the Daemon durably recorded the native result.
       link.holdDaemonReplies();
       Files.createFile(overrideCwd.resolve("fixture-release-native-answer"));
-      Path daemonJournal =
-          files
-              .resolve("home/.kk-studio/environments")
-              .resolve(environment.toString())
-              .resolve("local-turns")
-              .resolve(localRunId(overrideTurn) + ".json");
+      Path daemonJournal = daemonJournal(files, environment, localRunId(overrideTurn));
       await(
           () -> {
             String result =
@@ -784,7 +805,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       s3Storage.clearNetworkCalls();
       Files.write(
           cwd.resolve("fixture-expect-handoff"),
-          List.of(startResource.blobId().toString(), steerResource.blobId().toString()));
+          List.of("start-resource.txt", "steer-resource.txt"));
       // Simulate a settled binding whose head no longer covers the visible history.
       assertEquals(
           1,
@@ -942,7 +963,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private String startAndObserveRuntimeCapabilities(
-      Root root, String thread, String agent, Publication attachment, Long resource)
+      Root root, String thread, String agent, Long attachmentReceipt, Long resource)
       throws Exception {
     try (var socket =
         MuxWebSocketTestClient.connect(
@@ -960,7 +981,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           initial.path("localRuntimeCapabilities").isMissingNode(),
           "a Thread without a Local turn has no runtime capabilities yet");
       String turn =
-          startWithAttachment(thread, agent, root.head().toString(), attachment, resource);
+          startWithAttachment(thread, agent, root.head().toString(), attachmentReceipt, resource);
       JsonNode opened;
       try {
         opened =
@@ -1074,7 +1095,9 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                     sourceEnvironment.toString(),
                     "--to",
                     targetEnvironment.toString(),
+                    "--src",
                     stagedSource.toString(),
+                    "--dst",
                     destination.toString());
               } catch (Exception failure) {
                 throw new CompletionException(failure);
@@ -1249,8 +1272,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 throw new CompletionException(failure);
               }
             });
-    assertTrue(process.waitFor(60, TimeUnit.SECONDS), "authorized kk-cli env cp timed out");
-    return new CliResult(process.exitValue(), output.get(10, TimeUnit.SECONDS));
+    try {
+      assertTrue(process.waitFor(60, TimeUnit.SECONDS), "authorized kk-cli timed out");
+      return new CliResult(process.exitValue(), output.get(10, TimeUnit.SECONDS));
+    } finally {
+      if (process.isAlive()) {
+        process.destroyForcibly();
+      }
+    }
   }
 
   private static final class CopyOutputGate extends FilterOutputStream {
@@ -1324,14 +1353,21 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     await(
         () -> Files.exists(resultsFile) ? Boolean.TRUE : null, "all six in-turn kk-cli operations");
     JsonNode results = json.readTree(Files.readString(resultsFile));
-    JsonNode space = json.readTree(results.required("spaceInspect").asString());
+    JsonNode space = json.readTree(results.required("spaceShow").asString());
     assertEquals(root.space().toString(), space.required("space").required("id").asString());
-    assertEquals(environment.toString(), space.required("environmentId").asString());
-    assertEquals(cwd.toString(), space.required("cwd").asString());
-    JsonNode history = json.readTree(results.required("sessionHistory").asString());
-    assertEquals(root.thread().toString(), history.required("threadId").asString());
+    assertEquals(cwd.toString(), space.required("workspace").required("cwd").asString());
+    JsonNode history = json.readTree(results.required("threadHistory").asString());
+    assertEquals(
+        root.thread().toString(), history.required("items").get(0).required("threadId").asString());
+    var visibleEnvironments =
+        json.readTree(results.required("environmentList").asString())
+            .required("items")
+            .valueStream()
+            .map(item -> item.required("id").asString())
+            .toList();
     assertTrue(
-        results.required("environmentList").asString().contains(secondaryEnvironment.toString()));
+        visibleEnvironments.containsAll(
+            List.of(environment.toString(), secondaryEnvironment.toString())));
     assertTrue(results.required("environmentExec").asString().contains("fixture-remote-exec"));
     assertEquals(
         "COMPLETE",
@@ -1355,7 +1391,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 ? Boolean.TRUE
                 : null,
         "both remote execution exit receipts reconciled");
-    assertTrue(results.required("pluginList").isTextual());
+    assertTrue(json.readTree(results.required("mcpList").asString()).isContainer());
     assertEquals(
         "copied from local turn\n",
         Files.readString(secondaryCwd.resolve("fixture-copy-target.txt")));
@@ -1374,7 +1410,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             auth.required("address").asString(),
             auth.required("handle").asString(),
             "space",
-            "inspect");
+            "show");
     assertNotEquals(0, result.exitCode());
     assertTrue(result.output().contains("execution handle"));
   }
@@ -1415,17 +1451,19 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       String thread,
       String turn,
       Path cwd,
-      Publication attachment,
+      Long attachmentReceipt,
       Long startResource,
       UploadedResource resource)
       throws Exception {
     String key = UUID.randomUUID().toString();
     var accepted =
-        appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key);
+        appendWithAttachment(
+            thread, turn, "fixture steer", attachmentReceipt, resource.uploadId(), key);
     awaitSteerReceipt(turn, accepted.required("commandSequence").asLong(), "DELIVERED");
     assertEquals(
         accepted,
-        appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key));
+        appendWithAttachment(
+            thread, turn, "fixture steer", attachmentReceipt, resource.uploadId(), key));
     assertEquals(
         List.of(activeNativeSession(turn)), Files.readAllLines(cwd.resolve("fixture-steers")));
     assertEquals(
@@ -1452,7 +1490,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
     // Leave room for the Server's attachment label, but not the Daemon's resolved path.
     String text = "queued steer " + "x".repeat(16 * 1024 - 64);
-    Publication attachment =
+    Long attachmentReceipt =
         publishAttachment(root, actor, environment, cwd, "queued-note.txt", "queued bytes\n");
     long queued =
         request(
@@ -1460,7 +1498,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 """
                 {"controlId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"}]}
                 """
-                    .formatted(turn, text, attachment.entryId()),
+                    .formatted(turn, text, attachmentReceipt),
                 UUID.randomUUID().toString(),
                 200)
             .required("commandSequence")
@@ -1601,14 +1639,18 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private JsonNode daemonReceipts(Path files, Long environment, Long runId) throws Exception {
-    return json.readTree(
-            Files.readString(
-                files
-                    .resolve("home/.kk-studio/environments")
-                    .resolve(environment.toString())
-                    .resolve("local-turns")
-                    .resolve(runId + ".json")))
+    return json.readTree(Files.readString(daemonJournal(files, environment, runId)))
         .required("Requests");
+  }
+
+  private Path daemonJournal(Path files, Long environment, Long runId) {
+    return daemonCard(files, environment).resolve("local-turns").resolve(runId + ".json");
+  }
+
+  private Path daemonCard(Path files, Long environment) {
+    return files
+        .resolve("home/.kk-studio/environments")
+        .resolve(noise.deploymentId() + "." + environment);
   }
 
   private void awaitSteerReceipt(String turn, long sequence, String expected) throws Exception {
@@ -1755,14 +1797,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private JsonNode appendWithAttachment(
-      String thread, String turn, String text, Publication attachment, Long resource, String key)
+      String thread, String turn, String text, Long attachmentReceipt, Long resource, String key)
       throws Exception {
     return request(
         thread + "/turns",
         """
         {"controlId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"},{"type":"ATTACHMENT","uploadId":"%s"}]}
         """
-            .formatted(turn, text, attachment.entryId(), resource),
+            .formatted(turn, text, attachmentReceipt, resource),
         key,
         200);
   }
@@ -1827,7 +1869,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         select count(*) from harness_thread_join j
         join harness_execution_exit x on x.thread_id = j.child_thread_id and x.kind = 'LOCAL_EXECUTION'
         join harness_entry e on e.id = x.turn_start_entry_id
-        join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+        join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as bigint)
         where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'NOTIFY_PARENT'
           and j.final_answer_entry_id is not null and x.environment_id = ?
           and a.actor_id = ?
@@ -2141,25 +2183,30 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return new UploadedResource(Long.valueOf(uploadId), blobId);
   }
 
-  private Publication publishAttachment(
+  private Long publishAttachment(
       Root root, Long actor, Long environment, Path cwd, String filename, String text) {
-    byte[] contents = text.getBytes(StandardCharsets.UTF_8);
-    return tempPublisher.publish(
-        new TempExecutionTarget(
-            actor, root.space(), root.session(), root.thread(), environment, cwd.toString()),
-        filename,
-        contents);
+    var publication =
+        tempPublisher.publish(
+            new TempExecutionTarget(
+                actor, root.space(), root.session(), root.thread(), environment, cwd.toString()),
+            filename,
+            text.getBytes(StandardCharsets.UTF_8));
+    return jdbc.queryForObject(
+        "select id from temp_upload where environment_id = ? and managed_entry_id = ?",
+        Long.class,
+        environment,
+        publication.entryId());
   }
 
   private String startWithAttachment(
-      String thread, String agent, String head, Publication attachment, Long resource)
+      String thread, String agent, String head, Long attachmentReceipt, Long resource)
       throws Exception {
     return request(
             thread + "/turns",
             """
             {"agentId":"%s","expectedHeadEntryId":"%s","contents":[{"type":"TEXT","text":"fixture input"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"},{"type":"ATTACHMENT","uploadId":"%s"}]}
             """
-                .formatted(agent, head, attachment.entryId(), resource),
+                .formatted(agent, head, attachmentReceipt, resource),
             UUID.randomUUID().toString(),
             200)
         .required("controlId")
@@ -2381,10 +2428,46 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         StandardCharsets.UTF_8);
   }
 
+  private static void stageTypeScriptPackage(Path repo, Path files, Path card, Path node)
+      throws Exception {
+    var builder =
+        new ProcessBuilder(
+                System.getProperty("go.bin", "go"),
+                "test",
+                "-count=1",
+                "-timeout=5m",
+                "-run",
+                "^TestStageTypeScriptForLocalTurn$",
+                "./internal/lsp",
+                "-args",
+                "-lsp-local-turn-data-dir",
+                card.toString())
+            .directory(repo.resolve("environment").toFile())
+            .redirectErrorStream(true)
+            .redirectOutput(files.resolve("lsp-package.log").toFile());
+    builder.environment().put("KK_LSP_TEST_NODE", node.toString());
+    Process stage = builder.start();
+    try {
+      assertTrue(
+          stage.waitFor(6, TimeUnit.MINUTES), "managed TypeScript package staging timed out");
+      assertEquals(0, stage.exitValue(), "managed TypeScript package staging failed");
+    } finally {
+      if (stage.isAlive()) {
+        stage.destroyForcibly();
+      }
+    }
+  }
+
   private Process launchDaemon(
       Path repo, Path files, Long environment, String token, Path log, String daemonOrigin)
       throws Exception {
-    Path distribution = Files.createDirectory(files.resolve("distribution"));
+    return prepareDaemon(repo, files, environment, token, log, daemonOrigin).start();
+  }
+
+  private ProcessBuilder prepareDaemon(
+      Path repo, Path files, Long environment, String token, Path log, String daemonOrigin)
+      throws Exception {
+    Path distribution = Files.createDirectories(files.resolve("distribution"));
     Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
     // The fake native CLI echoes actual effort flags for OAR's startup readback.
     String fakeClaude =
@@ -2450,8 +2533,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                     if (command.type === 'answer') {"""));
     }
     DaemonBinary.build(repo, distribution.resolve("kk-cli"));
-    return daemonBuilder(files, distribution, environment, token, log, "home", daemonOrigin)
-        .start();
+    return daemonBuilder(files, distribution, environment, token, log, "home", daemonOrigin);
   }
 
   private JsonNode compact(String thread, String expectedHead, String cookie, int status)

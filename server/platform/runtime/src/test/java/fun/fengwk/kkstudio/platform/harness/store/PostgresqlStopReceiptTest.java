@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
@@ -36,6 +37,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
@@ -43,6 +45,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -67,13 +70,23 @@ class PostgresqlStopReceiptTest {
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+  private final AtomicInteger cancelledCommandReads = new AtomicInteger();
   private HarnessStore store;
   private JdbcTemplate jdbcTemplate;
 
   @BeforeEach
   void setUp() {
-    store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    jdbcTemplate = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    PostgresqlHarnessStoreFixture.reset();
+    var dataSource = PostgresqlHarnessStoreFixture.dataSource();
+    store =
+        PostgresqlHarnessStoreFixture.create(
+            PostgresqlEntryPathCteCounter.countingDataSource(
+                dataSource,
+                cancelledCommandReads,
+                sql ->
+                    sql.contains("from harness_thread_command")
+                        && sql.contains("stop_request_id")));
+    jdbcTemplate = new JdbcTemplate(dataSource);
   }
 
   /** 三层执行树：root -> child -> grandChild，共享同一 Session 与 head Entry。 */
@@ -290,10 +303,12 @@ class PostgresqlStopReceiptTest {
     List<StoppedThreadReceipt> expected =
         new ArrayList<>(List.of(rootReceipt, childReceipt, grandReceipt));
     expected.sort(Comparator.comparing(StoppedThreadReceipt::threadId));
+    cancelledCommandReads.set(0);
     assertEquals(
         expected,
         store.transaction(
             tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), rootStopRequestId)));
+    assertEquals(1, cancelledCommandReads.get(), "one command read for the whole stop subtree");
   }
 
   @Test
@@ -400,14 +415,33 @@ class PostgresqlStopReceiptTest {
     Tree tree = seedTree("multi-stop");
     UUID firstRootRequestId = UUID.randomUUID();
     UUID secondRootRequestId = UUID.randomUUID();
+    var settings = StoreTestSupport.branchSettings();
+    var agent =
+        new TurnIdentity.AgentRef(
+            settings.agentId(), TurnControlCommands.ACCOUNT_AGENT_OWNER, "builtin");
 
     StoppedThreadReceipt firstRoot =
         new StoppedThreadReceipt(
             tree.rootThreadId(),
             firstRootRequestId,
             null,
-            0,
-            List.of(),
+            1,
+            List.of(
+                new CancelledThreadInput(
+                    1,
+                    UUID.randomUUID(),
+                    new UserMessageCommandPayload(
+                        AgentMessage.user("first"),
+                        new TurnIdentity(
+                            nextFixtureId(),
+                            TurnControlCommands.ACCOUNT_ACTOR,
+                            nextFixtureId(),
+                            agent,
+                            null,
+                            List.of(),
+                            0),
+                        settings,
+                        null))),
             JobCancelReason.USER,
             null,
             null);
@@ -426,8 +460,23 @@ class PostgresqlStopReceiptTest {
             tree.rootThreadId(),
             secondRootRequestId,
             null,
-            0,
-            List.of(),
+            1,
+            List.of(
+                new CancelledThreadInput(
+                    2,
+                    UUID.randomUUID(),
+                    new UserMessageCommandPayload(
+                        AgentMessage.user("second"),
+                        new TurnIdentity(
+                            nextFixtureId(),
+                            TurnControlCommands.ACCOUNT_ACTOR,
+                            nextFixtureId(),
+                            agent,
+                            null,
+                            List.of(),
+                            0),
+                        settings,
+                        null))),
             JobCancelReason.USER,
             null,
             null);
@@ -470,6 +519,16 @@ class PostgresqlStopReceiptTest {
         expectedSecond,
         store.transaction(
             tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), secondRootRequestId)));
+
+    jdbcTemplate.update(
+        "update harness_thread_stop_receipt set created_at = timestamptz '2000-01-01 00:00:00Z' where thread_id = ? and stop_request_id = ?",
+        tree.rootThreadId(),
+        firstRootRequestId);
+    cancelledCommandReads.set(0);
+    assertEquals(
+        List.of(firstRoot, secondRoot),
+        store.transaction(tx -> tx.stops().loadByThread(tree.rootThreadId())));
+    assertEquals(1, cancelledCommandReads.get(), "one command read for the whole thread history");
   }
 
   @Test

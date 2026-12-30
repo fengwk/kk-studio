@@ -206,7 +206,7 @@ func (r *EnvironmentConfigRuntime) admitSubmissionLocked(version int64, wire *pr
 	if r.closed {
 		return submissionOutcome{result: ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"}, settled: true}
 	}
-	if version == r.current.ConfigVersion && !matchesAccepted(r.accepted, wire, r.initialized) {
+	if version == r.current.ConfigVersion && !matchesAccepted(r.accepted, wire) {
 		return submissionOutcome{mismatch: true}
 	}
 	if result, decided := r.answerFromAcceptedLocked(version); decided {
@@ -332,7 +332,7 @@ func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResu
 		return ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"}
 	}
 	if request.version == acceptedVersion {
-		if !matchesAccepted(accepted, request.wire, initialized) {
+		if !matchesAccepted(accepted, request.wire) {
 			return ConfigApplyResult{Kind: ConfigFatal, Message: "the same environment config version must not change its content"}
 		}
 		if initialized {
@@ -504,7 +504,7 @@ func (r *EnvironmentConfigRuntime) Close() {
 	r.cleanupWG.Wait()
 }
 
-func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration, _ bool) bool {
+func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration) bool {
 	return proto.Equal(accepted, incoming)
 }
 

@@ -220,41 +220,29 @@ export function useThreadStopOperation({
           await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
           return
         }
-        // Stop 成功（或服务器重放了完全相同的先前 Stop）：完整受影响集合的持久回执
-        // 按 (threadId, stopRequestId) 原子幂等合并；子 Thread 草稿只写它自己的记录。
-        const receipts = result.stoppedThreads ?? []
-        if (applyStopReceipts != null) {
-          // Stop 已成功：即便回执合并失败也只报「草稿未恢复」，绝不把它当成 Stop 失败。
-          await applyStopReceipts(receipts, operationThreadId, operationEpoch, operationUserId)
-        }
-        // await 期间宿主可能已强制重绑：A 的 late completion 只能清理 A 自己的 sidecar，
-        // 绝不改动当前绑定的待决标记（那可能已经是 B 刚发起、结果未知的 Stop）。
-        clearPendingStop(operationUserId, operationThreadId)
-        if (isCurrentBound()) {
+        // HTTP 已确认 Stop：先结束未知结果状态，再等草稿回填。Activity 恢复时
+        // 不能从 sidecar 重新加载已成功的操作，迟到的回填也不能清理下一绑定的操作。
+        if (pendingStopRef.current?.stopRequestId === operation.stopRequestId) {
+          clearPendingStop(operationUserId, operationThreadId)
           pendingStopRef.current = null
           setStopReplayPending(false)
-          if (discardPendingMessage) {
-            await discardPendingMessage()
-            if (!isCurrentBound()) {
-              await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
-              return
-            }
-          }
-          const cachedSnapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(
-            queryKeys.threads.snapshot(operationThreadId),
-          )
-          const liveThread = cachedSnapshot?.thread ?? latestThreadRef.current
-          if (
-            liveThread == null
-            || compareDecimal(liveThread.version, result.thread.version) < 0
-          ) {
-            setAcceptedStop({
-              key: operationBindingKey,
-              expectedVersion: result.thread.version,
-            })
-          } else {
-            setAcceptedStop((current) => (current?.key === operationBindingKey ? null : current))
-          }
+        }
+        const cachedSnapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(
+          queryKeys.threads.snapshot(operationThreadId),
+        )
+        const liveThread = cachedSnapshot?.thread ?? latestThreadRef.current
+        if (liveThread == null || compareDecimal(liveThread.version, result.thread.version) < 0) {
+          setAcceptedStop({ key: operationBindingKey, expectedVersion: result.thread.version })
+        } else {
+          setAcceptedStop((current) => (current?.key === operationBindingKey ? null : current))
+        }
+
+        // Stop 已成功：即便回执合并失败也只报「草稿未恢复」。
+        if (applyStopReceipts != null) {
+          await applyStopReceipts(result.stoppedThreads ?? [], operationThreadId, operationEpoch, operationUserId)
+        }
+        if (isCurrentBound() && discardPendingMessage) {
+          await discardPendingMessage()
         }
         await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
       })

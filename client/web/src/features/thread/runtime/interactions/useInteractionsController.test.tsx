@@ -170,8 +170,8 @@ describe('useInteractionsController', () => {
     expect(listSpy).toHaveBeenCalledTimes(2)
   })
 
-  it('handles refresh by resetting cursor and invalidating queries', async () => {
-    vi.spyOn(interactionService, 'listInteractions')
+  it('handles refresh by fetching the first page once and resetting the cursor', async () => {
+    const list = vi.spyOn(interactionService, 'listInteractions')
       .mockResolvedValueOnce(mockPage([mockItem1], 'cursor-1'))
       .mockResolvedValueOnce(mockPage([mockItem2], null))
 
@@ -186,6 +186,7 @@ describe('useInteractionsController', () => {
 
     expect(toolInvocationId(result.current.items[0])).toBe('int-2')
     expect(result.current.hasMore).toBe(false)
+    expect(list.mock.calls).toEqual([[null, null, 10], [null, null, 10]])
   })
 
   it('discards stale loadMore responses and does not reset state across refresh generation fence', async () => {
@@ -406,24 +407,25 @@ describe('useInteractionsController', () => {
     expect(result.current.error).toBeNull()
   })
 
-  it('resets in-flight loadMore when external invalidate returns structurally identical first page', async () => {
-    // 测试意图：验证当 React Query structural sharing 导致外部 invalidate 返回 same object（initialPage 引用未变但 dataUpdatedAt 推进）时，
-    // 也能正确触发更新并 reset in-flight 状态，且原有已加载的分页不丢失。
-    const samePage = mockPage([mockItem1], 'cursor-page-2')
+  it('drops already loaded later pages when external invalidation returns an unchanged first page', async () => {
+    const firstPage = mockPage([mockItem1], 'cursor-page-2')
+    const updatedItem = { ...mockItem2, toolInvocationId: 'new-int-2' }
     vi.spyOn(interactionService, 'listInteractions')
-      .mockResolvedValue(samePage)
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce(mockPage([mockItem2], null))
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce(mockPage([updatedItem], null))
 
     const { result } = renderHook(() => useInteractionsController(null, 10), { wrapper })
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
-    expect(result.current.items).toHaveLength(1)
+    await waitFor(() => expect(result.current.nextCursor).toBe('cursor-page-2'))
+    await act(async () => { await result.current.loadMore() })
+    expect(result.current.items.map(toolInvocationId)).toEqual(['int-1', 'int-2'])
 
-    // 触发外部 invalidate
-    await act(async () => {
-      await queryClient.invalidateQueries()
-    })
-
-    expect(result.current.isFetchingMore).toBe(false)
-    expect(result.current.items).toHaveLength(1)
+    await act(async () => { await queryClient.invalidateQueries() })
+    await waitFor(() => expect(result.current.nextCursor).toBe('cursor-page-2'))
+    expect(result.current.items.map(toolInvocationId)).toEqual(['int-1'])
+    await act(async () => { await result.current.loadMore() })
+    expect(result.current.items.map(toolInvocationId)).toEqual(['int-1', 'new-int-2'])
   })
 
   it('same object + 两个延迟 nextPage 乱序：cursor/flag 严格由新代拥有，旧响应不污染', async () => {

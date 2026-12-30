@@ -6,15 +6,20 @@ import { serve } from './protocol.mjs';
 
 // OAR projects a prompt request as turn_started before the admission response.
 // Use its actual record projection; refusal has no native turn_ended.
-test('a refused idle prompt does not resume a waiting turn or prevent convergence', { timeout: 3000 }, async () => {
+for (const receiptGrace of [false, true]) test(`a refused idle prompt converges during ${receiptGrace ? 'receipt grace' : 'background waiting'}`, { timeout: 3000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const graceMillis = 50;
   const input = new PassThrough();
+  t.after(() => input.destroy());
   const settled = Promise.withResolvers();
-  const waiting = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const refused = Promise.withResolvers();
   const frames = [];
   const output = new Writable({ write(chunk, _, done) {
     const frame = JSON.parse(chunk);
     frames.push(frame);
-    if (frame.type === 'waiting') waiting.resolve();
+    if (frame.type === 'result' && frame.id === 1) started.resolve();
+    if (frame.type === 'result' && frame.id === 2) refused.resolve();
     done();
   } });
   const rawObservers = new Set();
@@ -38,21 +43,29 @@ test('a refused idle prompt does not resume a waiting turn or prevent convergenc
       async prompt() {
         frame({ kind: 'task_started', taskId: 'child', taskType: 'agent', background: true });
         frame({ kind: 'turn_ended', outcome: { kind: 'completed' } });
+        if (receiptGrace) frame({ kind: 'task_ended', taskId: 'child', status: 'completed' });
         return { kind: 'accepted' };
       },
       async deliver(text, { inputId }) {
         append({ kind: 'request', id: 'prompt-2', direction: 'toRuntime', body: { kind: 'prompt', input: text, inputId } });
         append({ kind: 'response', requestId: 'prompt-2', body: refusal });
-        frame({ kind: 'task_ended', taskId: 'child', status: 'cancelled' });
+        if (!receiptGrace) frame({ kind: 'task_ended', taskId: 'child', status: 'cancelled' });
         return { landed: 'rejected', result: refusal };
       },
       async dispose() { rawObservers.clear(); },
     };
-  }, { input, output, onSettled: settled.resolve });
+  }, { input, output, graceMillis, onSettled: settled.resolve });
   const send = command => input.write(`${JSON.stringify(command)}\n`);
   send({ type: 'start', id: 1, streamEpoch: 'epoch', plan: { runId: '9007199254740993', nativeSessionId: '00042', runtime: 'claude', input: 'start' } });
-  await waiting.promise;
+  await started.promise;
+  assert(frames.some(frame => frame.type === 'waiting'));
+  if (receiptGrace) t.mock.timers.tick(graceMillis - 1);
   send({ type: 'steer', id: 2, requestId: 'steer-2', input: 'offline' });
+  await refused.promise;
+  if (receiptGrace) {
+    assert(!frames.some(frame => frame.type === 'ended'));
+    t.mock.timers.tick(graceMillis);
+  }
   await settled.promise;
   assert.deepEqual(frames.filter(f => f.type === 'result').map(({ id, outcome }) => [id, outcome]), [
     [1, { kind: 'accepted' }], [2, refusal],

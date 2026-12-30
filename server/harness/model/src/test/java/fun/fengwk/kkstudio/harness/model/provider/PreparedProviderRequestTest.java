@@ -64,6 +64,20 @@ class PreparedProviderRequestTest {
   }
 
   @Test
+  void isolatesMeasuredAndSendableBodyFromCallerMutations() {
+    byte[] input = {1, 2, 3};
+    PreparedProviderRequest prepared =
+        PreparedProviderRequest.prepare(request(), input, RequestLimitsPresets.unknown());
+
+    input[0] = 4;
+    byte[] firstRead = prepared.body();
+    assertArrayEquals(new byte[] {1, 2, 3}, firstRead);
+    firstRead[1] = 5;
+
+    assertArrayEquals(new byte[] {1, 2, 3}, prepared.body());
+  }
+
+  @Test
   void bodyOverTheKnownLimitIsARequestBodyLimit() {
     PreparedProviderRequest prepared =
         PreparedProviderRequest.prepare(

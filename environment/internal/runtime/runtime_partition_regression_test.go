@@ -25,7 +25,6 @@ type blockingIDEAdmission struct {
 	leaseApplied    chan ideLeaseEvent
 	commandReceived chan *protocol.IdeCommand
 	calls           atomic.Int32
-	hasViews        atomic.Bool
 	canUpdate       bool
 }
 
@@ -52,7 +51,6 @@ func (s *blockingIDEAdmission) ApplyLease(view string, epoch uint64) {
 	}
 }
 func (s *blockingIDEAdmission) CanStartUpdate() bool { return s.canUpdate }
-func (s *blockingIDEAdmission) HasActiveViews() bool { return s.hasViews.Load() }
 
 // Confirms an inconsistent bootstrap configuration terminates instead of reconnecting.
 func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {

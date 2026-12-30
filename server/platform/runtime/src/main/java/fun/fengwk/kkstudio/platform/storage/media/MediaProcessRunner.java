@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.storage.media;
 
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,22 +32,22 @@ final class MediaProcessRunner {
       throw new IllegalStateException("Failed to start media process: " + command.get(0), e);
     }
 
-    boolean completed;
     try {
-      completed = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      if (!process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
+        process.destroyForcibly();
+        process.waitFor(1, TimeUnit.SECONDS);
+        throw new IllegalStateException("Media process timed out: " + command.get(0));
+      }
     } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      process.destroyForcibly();
-      throw new IllegalStateException("Media process interrupted: " + command.get(0), e);
-    }
-    if (!completed) {
       process.destroyForcibly();
       try {
-        process.waitFor();
-      } catch (InterruptedException e) {
+        process.waitFor(1, TimeUnit.SECONDS);
+      } catch (InterruptedException cleanup) {
+        e.addSuppressed(cleanup);
+      } finally {
         Thread.currentThread().interrupt();
       }
-      throw new IllegalStateException("Media process timed out: " + command.get(0));
+      throw new StorageReadInterruptedException("Media process interrupted: " + command.get(0), e);
     }
     if (process.exitValue() != 0) {
       throw new IllegalArgumentException(

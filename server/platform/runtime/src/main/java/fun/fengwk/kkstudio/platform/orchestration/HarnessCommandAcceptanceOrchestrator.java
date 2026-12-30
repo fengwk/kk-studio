@@ -74,27 +74,6 @@ public class HarnessCommandAcceptanceOrchestrator {
             grants);
   }
 
-  /** Joins the product transaction; placement is inserted through the hook under pre-held locks. */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public Optional<TurnReceipt> createSession(
-      Long sessionId,
-      Long threadId,
-      String name,
-      BranchSettings initialSettings,
-      OpeningTurn firstTurn,
-      Consumer<Long> insertPlacement,
-      Integer protocolMaxImages) {
-    return createSession(
-        sessionId,
-        threadId,
-        name,
-        initialSettings,
-        firstTurn,
-        insertPlacement,
-        protocolMaxImages,
-        null);
-  }
-
   /** Consumes creation-bound Temp receipts under the caller's locked space placement. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<TurnReceipt> createSession(
@@ -106,8 +85,9 @@ public class HarnessCommandAcceptanceOrchestrator {
       Consumer<Long> insertPlacement,
       Integer protocolMaxImages,
       Long spaceId) {
+    Objects.requireNonNull(spaceId, "spaceId");
     Binding binding = null;
-    if (spaceId != null && firstTurn != null && firstTurn.placement() != null) {
+    if (firstTurn != null && firstTurn.placement() != null) {
       var placement = firstTurn.placement();
       binding =
           new Binding(

@@ -13,6 +13,8 @@ import { browseHostDirectories } from './chat-space-api'
 import { workspaceCapabilityQuery } from './queries'
 import './host-directory.css'
 
+const MAX_AUTOMATIC_DIRECTORY_PAGES = 10
+
 function folderPrefix(input: string) {
   // Only Windows paths treat a backslash as a separator.
   const text = /^(?:[A-Za-z]:|\\\\)/.test(input) ? input.replaceAll('\\', '/') : input
@@ -75,8 +77,9 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
     ...folders,
   ] : folders
   const uniqueMatch = Boolean(prefix) && options.length === 1 && !listing.hasNextPage
-  // Hosts list names in byte order, so dot folders can fill whole pages before a typed match.
+  // Byte order can put whole pages before a match. After bounded auto-fetching, offer manual continuation.
   const seeking = visible && Boolean(prefix) && !folders.length && listing.hasNextPage && !listing.isError
+    && (listing.data?.pages.length ?? 0) < MAX_AUTOMATIC_DIRECTORY_PAGES
   const { fetchNextPage, isFetchingNextPage } = listing
   useEffect(() => {
     if (seeking && !isFetchingNextPage) void fetchNextPage()

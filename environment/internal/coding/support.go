@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -160,124 +159,13 @@ func classifyFileSystemError(err error) (string, string) {
 	}
 }
 
-const windowsSeparator = "\x5c"
-
-func isAbsolutePath(path string) bool {
-	if strings.HasPrefix(path, "/") {
-		return true
-	}
-	return hasWindowsDriveRoot(path) || strings.HasPrefix(path, windowsSeparator+windowsSeparator)
-}
-
-func hasWindowsDriveRoot(path string) bool {
-	return len(path) >= 3 && isASCIIAlpha(path[0]) && path[1] == ':' && isPathSeparator(path[2])
-}
-
-func isASCIIAlpha(value byte) bool {
-	return value >= 'A' && value <= 'Z' || value >= 'a' && value <= 'z'
-}
-
-func isPathSeparator(value byte) bool {
-	return value == '/' || value == windowsSeparator[0]
-}
-
-func normalizePath(path string) string {
-	if hasWindowsDriveRoot(path) || strings.HasPrefix(path, windowsSeparator) || strings.Contains(path, windowsSeparator) && !strings.HasPrefix(path, "/") {
-		return normalizeWindowsPath(path)
-	}
-	return pathpkg.Clean(path)
-}
-
-// windowsRoot is the parsed volume of a Windows path: its spelling, whether the path is rooted
-// above the remainder, and whether the volume is a UNC share.
-type windowsRoot struct {
-	display   string
-	rooted    bool
-	unc       bool
-	remainder string
-}
-
-func normalizeWindowsPath(path string) string {
-	root := splitWindowsRoot(strings.ReplaceAll(path, "/", windowsSeparator))
-	clean := strings.Join(cleanWindowsParts(root.remainder, root.rooted), windowsSeparator)
-	return joinWindowsRoot(root, clean)
-}
-
-// splitWindowsRoot separates the volume prefix of a Windows path from its unresolved remainder.
-func splitWindowsRoot(value string) windowsRoot {
-	switch {
-	case strings.HasPrefix(value, windowsSeparator+windowsSeparator):
-		return splitUNC(value)
-	case hasWindowsDriveRoot(value):
-		return windowsRoot{display: value[:2] + windowsSeparator, rooted: true, remainder: value[3:]}
-	case strings.HasPrefix(value, windowsSeparator):
-		return windowsRoot{display: windowsSeparator, rooted: true, remainder: value[1:]}
-	default:
-		return windowsRoot{remainder: value}
-	}
-}
-
-// splitUNC separates the server and share of a UNC path from the rest of the path.
-func splitUNC(value string) windowsRoot {
-	parts := strings.Split(strings.TrimLeft(value, windowsSeparator), windowsSeparator)
-	if len(parts) < 2 {
-		return windowsRoot{display: windowsSeparator + windowsSeparator, rooted: true, remainder: strings.Join(parts, windowsSeparator)}
-	}
-	display := windowsSeparator + windowsSeparator + parts[0] + windowsSeparator + parts[1]
-	return windowsRoot{display: display, rooted: true, unc: true, remainder: strings.Join(parts[2:], windowsSeparator)}
-}
-
-// cleanWindowsParts resolves the dot segments of a remainder, never climbing above a rooted path.
-func cleanWindowsParts(remainder string, rooted bool) []string {
-	var parts []string
-	for _, part := range strings.Split(remainder, windowsSeparator) {
-		switch part {
-		case "", ".":
-			continue
-		case "..":
-			if len(parts) > 0 && parts[len(parts)-1] != ".." {
-				parts = parts[:len(parts)-1]
-			} else if !rooted {
-				parts = append(parts, part)
-			}
-		default:
-			parts = append(parts, part)
-		}
-	}
-	return parts
-}
-
-// joinWindowsRoot attaches the cleaned segments to their volume, keeping the trailing separator a
-// bare volume or a bare UNC share spells with.
-func joinWindowsRoot(root windowsRoot, clean string) string {
-	if root.display == "" {
-		if clean == "" {
-			return "."
-		}
-		return clean
-	}
-	if clean == "" {
-		if root.unc {
-			return root.display + windowsSeparator
-		}
-		return root.display
-	}
-	if strings.HasSuffix(root.display, windowsSeparator) {
-		return root.display + clean
-	}
-	return root.display + windowsSeparator + clean
-}
-
-func toPosix(path string) string {
-	return strings.ReplaceAll(path, windowsSeparator, "/")
-}
-
+// displayPath reports paths on the daemon host, using the same path syntax as the filesystem.
 func displayPath(target, rawPath *string) string {
-	if rawPath != nil && strings.TrimSpace(*rawPath) != "" && isAbsolutePath(*rawPath) {
-		return toPosix(normalizePath(*rawPath))
+	if rawPath != nil && filepath.IsAbs(*rawPath) {
+		return filepath.ToSlash(filepath.Clean(*rawPath))
 	}
 	if target != nil {
-		return toPosix(*target)
+		return filepath.ToSlash(*target)
 	}
 	if rawPath == nil {
 		return "<missing>"

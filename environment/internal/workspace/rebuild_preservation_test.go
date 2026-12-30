@@ -73,6 +73,15 @@ func TestRebuildPreservesOriginalStagedVersion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if damage == "missing branch" {
+				admins, err := os.ReadDir(filepath.Dir(admin))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(admins) != 1 || admins[0].Name() != filepath.Base(admin) {
+					t.Fatalf("rebuild did not reuse the only worktree admin: %v", admins)
+				}
+			}
 			if got := gitRaw(t, wt, "show", ":f.txt"); got != "staged version" {
 				t.Fatalf("rebound index does not point to original staged content: %q", got)
 			}

@@ -42,10 +42,6 @@ public class SessionCwdProbe {
     return stamp;
   }
 
-  public void requireCurrent(HostStamp stamp) {
-    queries.requireCurrent(stamp);
-  }
-
   private static DomainException invalidCwd() {
     return DomainException.validation("cwd", "Expected an existing absolute directory");
   }

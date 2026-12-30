@@ -57,6 +57,9 @@ public class WorkspaceMergeRuntimeQuery {
       @Nullable Long appliedEntryId,
       @Nullable UUID stopRequestId) {}
 
+  public record StopBoundary(
+      Long entryId, @Nullable Long parentEntryId, String kind, @Nullable String reason) {}
+
   /**
    * A STOP, TURN_END, COMPACTION_END or NATIVE_TERMINAL boundary on the target branch's current
    * canonical path.
@@ -117,31 +120,31 @@ public class WorkspaceMergeRuntimeQuery {
   }
 
   /** Resolves a Stop receipt's boundary only when that boundary lies on the target current path. */
-  public Optional<PathBoundary> findStopBoundary(Long targetThreadId, UUID stopRequestId) {
+  public Optional<StopBoundary> findStopBoundary(Long targetThreadId, UUID stopRequestId) {
     return jdbc.sql(
             PATH_CTE
                 + """
-                select b.id as entry_id, b.kind,
-                       case when b.kind = 'TURN_END' then b.payload ->> 'outcome' else 'STOPPED' end as outcome,
-                       b.payload ->> 'reason' as reason, cp.checkpoint_entry_id
+                select b.id, b.parent_entry_id, b.kind, b.payload ->> 'reason' as reason
                 from harness_thread_stop_receipt r
                 join path b on b.id = r.stop_boundary_entry_id
-                left join lateral (
-                    select t.id as checkpoint_entry_id from path t
-                    where t.kind = 'TURN_END' and t.sequence <= b.sequence
-                    order by t.sequence desc limit 1
-                ) cp on true
                 where r.thread_id = :target and r.stop_request_id = :stopRequest
                 """)
         .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
         .param("stopRequest", Objects.requireNonNull(stopRequestId, "stopRequestId"))
-        .query(WorkspaceMergeRuntimeQuery::mapBoundary)
+        .query(
+            (rs, row) ->
+                new StopBoundary(
+                    rs.getObject("id", Long.class),
+                    rs.getObject("parent_entry_id", Long.class),
+                    rs.getString("kind"),
+                    rs.getString("reason")))
         .optional();
   }
 
   /**
    * Latest merge control boundary on the target current path only. Continuation turns share the
    * accepted control identity, and later non-model STOP entries outrank earlier TURN_END results.
+   * The checkpoint candidate must be a TURN_END of this control, never a pre-merge boundary.
    * Unrelated branches' CANCELLED/HISTORY_CUT entries are excluded by the path CTE.
    */
   public Optional<PathBoundary> findLatestControlBoundary(Long targetThreadId, Long controlId) {
@@ -178,13 +181,10 @@ public class WorkspaceMergeRuntimeQuery {
                     where s.kind = 'STOP'
                       and s.sequence > (select min(m.sequence) from merge_starts m)
                 )
-                select b.entry_id, b.kind, b.outcome, b.reason, cp.checkpoint_entry_id
+                select b.entry_id, b.kind, b.outcome, b.reason,
+                       (select t.entry_id from candidates t where t.kind = 'TURN_END'
+                        order by t.seq desc limit 1) as checkpoint_entry_id
                 from candidates b
-                left join lateral (
-                    select t.id as checkpoint_entry_id from path t
-                    where t.kind = 'TURN_END' and t.sequence <= b.seq
-                    order by t.sequence desc limit 1
-                ) cp on true
                 order by b.seq desc limit 1
                 """)
         .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))

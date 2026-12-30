@@ -1,3 +1,5 @@
+//go:build !android
+
 package card
 
 import "golang.org/x/sys/unix"

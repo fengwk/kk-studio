@@ -30,6 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -40,8 +41,10 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -59,6 +62,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /** Cross-space Fork HTTP contract against the real PostgreSQL-backed runtime and storage refs. */
 class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
@@ -104,7 +108,8 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
             sourceSession,
             sourceThread,
             blob,
-            nextId());
+            nextId(),
+            token -> ResourceMessageContent.media(token, "source.png"));
     UUID key = UUID.randomUUID();
     String body = forkBody(sourceSession, sourceThread, turnEnd, targetEnvironment);
 
@@ -187,7 +192,14 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     Long blob = nextId();
     Long tempReceipt = nextId();
     Long turnEnd =
-        seedSource(sourceSpace, sourceEnvironment, sourceSession, sourceThread, blob, tempReceipt);
+        seedSource(
+            sourceSpace,
+            sourceEnvironment,
+            sourceSession,
+            sourceThread,
+            blob,
+            tempReceipt,
+            token -> new TextMessageContent("See " + ResourceRef.sessionResourceUri(token)));
 
     assertTrue(access.isMember(actorId, sourceSpace));
     assertTrue(access.isMember(actorId, targetSpace));
@@ -368,7 +380,8 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
       Long session,
       Long thread,
       Long blob,
-      Long tempReceipt) {
+      Long tempReceipt,
+      Function<UUID, AgentMessageContent> sourceContent) {
     jdbc.update(
         "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
@@ -410,9 +423,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
             session,
             start,
             new MessagePayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(ResourceMessageContent.media(fileToken, "source.png"))),
+                new AgentMessage(AgentMessageRole.USER, List.of(sourceContent.apply(fileToken))),
                 null,
                 null),
             1);

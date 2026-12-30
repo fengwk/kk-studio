@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -57,6 +58,7 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -74,6 +76,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -89,6 +92,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -119,6 +123,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore harnessStore;
   @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private RealtimeBus realtime;
 
   @TestConfiguration(proxyBeanMethods = false)
   static class HookConfiguration {
@@ -331,6 +336,60 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
               + "\"}}");
       assertEquals(
           "RESOURCE_NOT_SUBSCRIBED", MAPPER.readTree(collector.nextText()).path("code").asText());
+    }
+  }
+
+  @Test
+  void realtimeFrameRechecksMembershipWithoutAnAccessNotice() throws Exception {
+    String username = "removed-before-realtime";
+    String password = "test-member-password";
+    Long memberId = accounts.create(username, password, StudioRole.USER).id();
+    String token = accounts.login(username, password).token();
+    Long spaceId = chatSpaces.create(adminId, "Realtime access").id();
+    chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
+    String threadId = createChatSpaceThread(spaceId, "before realtime delta");
+    var collector = new FrameCollector();
+    try (var socket = connect(collector, token)) {
+      assertConnected(collector);
+      socket.sendText(subscribeThreadFrame(threadId));
+      assertEquals(subscribedFrame(threadId), collector.nextText());
+      assertEquals("snapshot", MAPPER.readTree(collector.nextText()).path("name").asText());
+
+      Long invocationId = nextId();
+      realtime.append(
+          new RealtimeEvent.ModelDelta(
+              Long.valueOf(threadId),
+              invocationId,
+              1,
+              1,
+              new ProviderStreamEvent.TextDelta("before"),
+              Instant.EPOCH));
+      assertEquals("realtime", MAPPER.readTree(collector.nextText()).path("name").asText());
+
+      // Commit the fixture change without publishing a LISTEN hint: only send-time admission
+      // should observe it, rather than the independent notification review.
+      assertEquals(
+          1,
+          jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :member")
+              .param("space", spaceId)
+              .param("member", memberId)
+              .update());
+      realtime.append(
+          new RealtimeEvent.ModelDelta(
+              Long.valueOf(threadId),
+              invocationId,
+              1,
+              2,
+              new ProviderStreamEvent.TextDelta("after"),
+              Instant.EPOCH));
+      JsonNode denied = MAPPER.readTree(collector.nextText());
+      assertEquals("RESOURCE_NOT_FOUND", denied.path("code").asText());
+      assertEquals(threadId, denied.path("resource").path("id").asText());
+
+      socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}");
+      JsonNode marker = MAPPER.readTree(collector.nextText());
+      assertEquals("subscribed", marker.path("type").asText());
+      assertEquals("environments", marker.path("resource").path("kind").asText());
     }
   }
 

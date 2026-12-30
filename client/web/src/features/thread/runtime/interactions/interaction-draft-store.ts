@@ -28,9 +28,13 @@ export const interactionDraftStore = {
     publish(interactionId, { questionDrafts: { ...questionDrafts, [questionIndex]: next } })
   },
 
-  startSubmission(interactionId: string, { id, answers }: Pick<Submission, 'id' | 'answers'>) {
+  startSubmission(
+    interactionId: string,
+    { id, answers }: Pick<Submission, 'id' | 'answers'>,
+    localAnswerRequestId?: string | null,
+  ) {
     const { questionDrafts } = drafts.get(interactionId) ?? emptyDraft
-    const submission: Submission = { id, answers, status: 'submitting' }
+    const submission: Submission = { id, answers, status: 'submitting', localAnswerRequestId }
     publish(interactionId, { questionDrafts, submission })
     return submission
   },
@@ -38,7 +42,7 @@ export const interactionDraftStore = {
   finishSubmission(
     interactionId: string,
     submission: Submission,
-    outcome: 'retryable' | 'readonly' | 'discard' | 'resolved',
+    outcome: Exclude<Submission['status'], 'submitting'> | 'discard' | 'resolved',
     error?: string,
   ) {
     const draft = drafts.get(interactionId)
