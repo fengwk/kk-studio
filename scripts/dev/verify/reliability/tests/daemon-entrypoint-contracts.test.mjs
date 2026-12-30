@@ -94,7 +94,12 @@ test('reliability stack stages before bind, guards existing projects, and cleans
   assert.ok(stack.indexOf('stack_bind_environment') < stack.indexOf('compose up --detach daemon'))
   assert.match(stack, /RELIABILITY_PROJECT_NAME/)
   assert.match(stack, /--skip-build/)
-  assert.match(stack, /already has containers/)
+  const guard = 'stack_require_empty_project "$PROJECT_NAME"'
+  const build = stack.indexOf('compose build reliability-app daemon')
+  const ownership = stack.indexOf('UP_OWNED_STACK=true')
+  assert.ok(stack.indexOf(guard) >= 0 && stack.indexOf(guard) < build)
+  assert.ok(build < stack.lastIndexOf(guard) && stack.lastIndexOf(guard) < ownership)
+  assert.ok(ownership < appStart)
   assert.match(stack, /stack_delete_tls/)
   assert.match(stack, /--sync-minimax/)
   assert.match(stack, /if \[ "\$sync_minimax" = true \]/)

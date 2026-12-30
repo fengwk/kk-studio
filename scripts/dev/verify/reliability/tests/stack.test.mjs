@@ -123,7 +123,7 @@ for (const mode of ['query-error', 'container', 'volume', 'network', 'after-buil
       assert.match(calls, / down --volumes/)
     } else {
       assert.doesNotMatch(calls, / (up|down) /)
-      assert.match(result.stderr, mode === 'query-error' ? /cannot check/ : /already has/)
+      assert.match(result.stderr, mode === 'query-error' ? /cannot check Compose project/ : /Compose project already has resources/)
     }
   })
 }
