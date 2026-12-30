@@ -179,18 +179,41 @@ func helperStartCommand(dir string, launch *launchSpec) (*exec.Cmd, int) {
 		publishQuietly(dir, cleanupFile, "true")
 		return nil, 1
 	}
+	// The helper does not write to stderr after launch. Keep only the
+	// command's copy so its stderr EOF is independent of helper exit.
+	_ = os.Stderr.Close()
 	return command, 0
 }
 
-func helperWaitCommand(command *exec.Cmd, ownerClosed <-chan struct{}) error {
+func helperWaitCommand(command *exec.Cmd, ownerClosed <-chan struct{}) (error, error) {
 	commandDone := make(chan error, 1)
 	go func() { commandDone <- command.Wait() }()
 	select {
 	case waitErr := <-commandDone:
-		return waitErr
+		return waitErr, nil
 	case <-ownerClosed:
-		_ = convergeSessionExcept(context.Background(), os.Getpid(), helperGracePeriod, os.Getpid())
-		return <-commandDone
+	}
+	// setsid does not change parentage. Include descendants of this
+	// helper, not all processes in a SID read from the command's PID.
+	scope := sampledScope{sid: os.Getpid(), snapshot: allProcessMembers}
+	cleanupErr := scope.converge(context.Background(), helperGracePeriod, nativePOSIXConvergenceAPI())
+	select {
+	case waitErr := <-commandDone:
+		return waitErr, cleanupErr
+	default:
+	}
+	// Even if scope discovery failed, use the original process handle to
+	// stop the direct child without signaling a recycled PID.
+	if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		cleanupErr = errors.Join(cleanupErr, err)
+	}
+	timer := time.NewTimer(posixForceKillBudget)
+	defer timer.Stop()
+	select {
+	case waitErr := <-commandDone:
+		return waitErr, cleanupErr
+	case <-timer.C:
+		return nil, errors.Join(cleanupErr, errors.New("command was not reaped after owner close"))
 	}
 }
 
@@ -246,7 +269,12 @@ func helperMainWithSubreaper(args []string, goos string, enableSubreaper func() 
 		}
 		return 0
 	}
-	waitErr := helperWaitCommand(command, ownerClosed)
+	waitErr, cleanupErr := helperWaitCommand(command, ownerClosed)
+	if cleanupErr != nil {
+		publishQuietly(dir, cleanupFile, "false")
+		publishQuietly(dir, errorFile, "helper-posix-failure")
+		return 1
+	}
 	publishExit, err := helperPublishExit(dir, waitErr)
 	if err != nil {
 		publishQuietly(dir, errorFile, "helper-posix-failure")

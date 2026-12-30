@@ -33,14 +33,16 @@ func TestMain(m *testing.M) {
 }
 
 const helperServerEnv = "KK_STUDIO_MCP_STDIO_TEST_SERVER"
+const helperCloseStderrEnv = "KK_STUDIO_MCP_CLOSE_STDERR"
 const helperLoginEnv = "KK_STUDIO_MCP_LOGIN_ENV"
 const helperSampledEnv = "KK_STUDIO_MCP_SAMPLED_ENV"
 
-// TestMCPStdioServer runs inside CommandTransport's subprocess for stdio tests.
+// TestMCPStdioServer runs in a supervised subprocess for stdio tests.
 func TestMCPStdioServer(t *testing.T) {
 	if os.Getenv(helperServerEnv) != "1" {
 		return
 	}
+	closeStderr := os.Getenv(helperCloseStderrEnv) == "1"
 	var calls atomic.Int32
 	server := mcp.NewServer(&mcp.Implementation{Name: "hostmcp-test", Version: "1"}, nil)
 	server.AddTool(&mcp.Tool{
@@ -51,7 +53,13 @@ func TestMCPStdioServer(t *testing.T) {
 		if err := json.Unmarshal(request.Params.Arguments, &got); err != nil {
 			return nil, err
 		}
-		got["sequence"] = calls.Add(1)
+		sequence := calls.Add(1)
+		if closeStderr && sequence == 1 {
+			if err := os.Stderr.Close(); err != nil {
+				return nil, err
+			}
+		}
+		got["sequence"] = sequence
 		got["environment"] = os.Getenv(helperLoginEnv)
 		got["sampled"] = os.Getenv(helperSampledEnv)
 		got["cwd"], _ = os.Getwd()
