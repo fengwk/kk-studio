@@ -148,7 +148,7 @@ func TestHostMCPUsesCurrentCardProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 		directBefore, cardBefore := directRequests.Load(), cardRequests.Load()
-		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		result, err := manager.HandleAuthorized(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}}, func(context.Context) error { return nil })
 		var decoded struct {
 			Contents []struct{ Text string }
 		}

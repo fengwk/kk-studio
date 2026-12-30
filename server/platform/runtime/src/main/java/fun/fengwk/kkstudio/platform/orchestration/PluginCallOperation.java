@@ -9,10 +9,12 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
 import fun.fengwk.kkstudio.common.schema.EnumSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
@@ -22,15 +24,16 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Binding;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Entry;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Phase;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot.ConfiguredPlugin;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginResourceScope;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,7 +73,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
 
   @Override
   public String name() {
-    return "plugin.call";
+    return "mcp.call";
   }
 
   @Override
@@ -91,27 +94,47 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       Long executionId,
       PluginTransfer transfer,
       BooleanSupplier authorized) {
-    if (args.isEmpty()) {
+    if (args.size() < 3
+        || !"--tool".equals(args.get(1))
+        || args.get(2).isBlank()
+        || !args.getFirst().startsWith(PluginListOperation.USER_PREFIX)) {
       return invalid();
     }
-    String target = args.getFirst();
-    var parameters = args.subList(1, args.size());
+    if (!authorized.getAsBoolean()) {
+      return ExecutionOperations.forbidden();
+    }
+    String server = args.getFirst();
+    String toolName = args.get(2);
+    var parameters = args.subList(3, args.size());
     if (transfer == null) {
       String requestId = invocationId == null ? UUID.randomUUID().toString() : invocationId;
       return withTool(
           execution,
-          target,
-          (pluginId, tool) ->
-              invoke(pluginId, tool, execution, parameters, requestId, null, authorized).result());
+          server,
+          toolName,
+          (plugin, tool) ->
+              invoke(
+                      plugin.descriptor().pluginId(),
+                      tool,
+                      execution,
+                      parameters,
+                      requestId,
+                      null,
+                      () -> stillAuthorized(execution, plugin, authorized))
+                  .result());
     }
     var operation = UUID.fromString(transfer.getOperationId());
-    var binding = new Binding(executionId, execution, target);
+    var binding = new Binding(executionId, execution, server, toolName);
     return switch (transfer.getPhase()) {
       case PLUGIN_TRANSFER_RESERVE -> withTool(
           execution,
-          target,
-          (pluginId, tool) ->
-              reserve(operation, binding, tool.definition().inputSchema(), parameters));
+          server,
+          toolName,
+          (plugin, tool) ->
+              stillAuthorized(execution, plugin, authorized)
+                  ? reserve(
+                      operation, binding, plugin.config().revision(), tool.definition(), parameters)
+                  : ExecutionOperations.forbidden());
       case PLUGIN_TRANSFER_INVOKE -> invokeTransfer(operation, binding, parameters, authorized);
       case PLUGIN_TRANSFER_ABORT -> abort(operation, binding);
       case PLUGIN_TRANSFER_STATUS -> status(operation, binding);
@@ -120,7 +143,11 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
   }
 
   private ExecutionResult reserve(
-      UUID operation, Binding binding, InputSchema schema, List<String> args) {
+      UUID operation,
+      Binding binding,
+      long revision,
+      PluginTool.Definition definition,
+      List<String> args) {
     var files = new ArrayList<FileArgument>();
     var keys = new LinkedHashSet<String>();
     try {
@@ -132,7 +159,10 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
             json.readerFor(FileArgument.class)
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                 .readValue(arg);
-        if (file == null || !keys.add(file.key()) || !isFileArgument(schema, file.key())) {
+        if (file == null
+            || !keys.add(file.key())
+            || file.key() == null
+            || !definition.fileParameters().contains(file.key())) {
           return invalid();
         }
         files.add(file);
@@ -140,7 +170,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
     } catch (JacksonException failure) {
       return invalid();
     }
-    var entry = transfers.begin(operation, binding);
+    var entry = transfers.begin(operation, binding, revision, definition);
     if (entry == null) {
       return issue("plugin transfer is unavailable");
     }
@@ -183,17 +213,22 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
     var result =
         withTool(
             binding.execution(),
-            binding.target(),
-            (pluginId, tool) -> {
+            binding.server(),
+            binding.tool(),
+            (plugin, tool) -> {
+              if (plugin.config().revision() != entry.revision
+                  || !tool.definition().equals(entry.definition)) {
+                return ExecutionOperations.forbidden();
+              }
               Outcome outcome =
                   invoke(
-                      pluginId,
+                      plugin.descriptor().pluginId(),
                       tool,
                       binding.execution(),
                       args,
                       operation.toString(),
                       entry,
-                      authorized);
+                      () -> stillAuthorized(binding.execution(), plugin, authorized));
               retain[0] = outcome.unknown();
               return outcome.result();
             });
@@ -243,7 +278,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       var schema = tool.definition().inputSchema();
       var values = parseArguments(args, schema);
       for (String key : uploads.keySet()) {
-        if (!isFileArgument(schema, key) || values.containsKey(key)) {
+        if (!tool.definition().fileParameters().contains(key) || values.containsKey(key)) {
           return new Outcome(invalid(), false);
         }
       }
@@ -256,6 +291,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
             schema.properties().get(upload.getKey()) instanceof ArraySchema ? List.of(uri) : uri);
       }
       arguments = json.writeValueAsString(values);
+      InputValidator.validate(arguments, schema);
     } catch (IllegalArgumentException | JacksonException failure) {
       return new Outcome(invalid(), false);
     } catch (RuntimeException failure) {
@@ -333,63 +369,76 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
   }
 
   private ExecutionResult withTool(
-      Execution execution, String target, BiFunction<String, PluginTool, ExecutionResult> action) {
-    String pluginId =
-        plugins.plugins().stream()
-            .map(plugin -> plugin.descriptor().pluginId())
-            .filter(id -> target.startsWith(id + "."))
-            .max(Comparator.comparingInt(String::length))
-            .orElse(null);
-    if (pluginId == null) {
-      return issue("Plugin tool not found");
+      Execution execution,
+      String server,
+      String toolName,
+      BiFunction<ConfiguredPlugin, PluginTool, ExecutionResult> action) {
+    String pluginId = server.substring(PluginListOperation.USER_PREFIX.length());
+    if (plugins.find(pluginId).isEmpty()) {
+      return ExecutionOperations.unavailable();
     }
-    String toolName = target.substring(pluginId.length() + 1);
     try (var lease = runtime.acquire(execution.actor(), pluginId)) {
-      return lease.snapshot().pluginTools(pluginId).stream()
+      var snapshot = lease.snapshot();
+      var service = snapshot.mcpService(pluginId);
+      if (service.isEmpty()) {
+        return ExecutionOperations.unavailable();
+      }
+      var applied = snapshot.configuredPlugins().getFirst();
+      runtime.requireMcpAccess(execution.actor(), applied);
+      return service.orElseThrow().tools().stream()
           .filter(candidate -> candidate.definition().name().equals(toolName))
           .findFirst()
-          .map(tool -> action.apply(pluginId, tool))
-          .orElseGet(() -> issue("Plugin tool not found"));
+          .map(tool -> action.apply(applied, tool))
+          .orElseGet(ExecutionOperations::unavailable);
+    } catch (PluginCredentialUnavailableException unavailable) {
+      return issue("MCP service requires valid plugin credentials");
     } catch (DomainException error) {
       return error.code() == DomainErrorCode.NOT_FOUND
-          ? issue("Plugin tool not found")
+          ? ExecutionOperations.unavailable()
           : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FAILED);
     } catch (RuntimeException error) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FAILED);
     }
   }
 
-  private static boolean isFileArgument(InputSchema schema, String key) {
-    if (key == null || key.isBlank()) {
+  private boolean stillAuthorized(
+      Execution execution, ConfiguredPlugin applied, BooleanSupplier authorized) {
+    if (!authorized.getAsBoolean()) {
       return false;
     }
-    var element = schema.properties().get(key);
-    return element != null && !(element instanceof StringSchema || element instanceof EnumSchema);
+    try {
+      runtime.requireMcpAccess(execution.actor(), applied);
+      return true;
+    } catch (PluginCredentialUnavailableException | DomainException revoked) {
+      return false;
+    }
   }
 
   private Map<String, Object> parseArguments(List<String> args, InputSchema schema) {
     if (args.size() == 2 && "--args".equals(args.getFirst())) {
-      Map<String, Object> values =
-          json.readerFor(Map.class)
-              .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-              .readValue(args.get(1));
-      if (values == null) {
+      var object = JsonValues.readTree(args.get(1));
+      if (!object.isObject()) {
         throw new IllegalArgumentException("arguments must be an object");
       }
-      return values;
+      return json.convertValue(object, LinkedHashMap.class);
     }
     Map<String, Object> values = new LinkedHashMap<>();
-    for (String argument : args) {
-      int delimiter = argument.indexOf('=');
-      if (delimiter <= 0) {
-        throw new IllegalArgumentException("argument must be key=value");
+    if (args.size() % 2 != 0) {
+      throw new IllegalArgumentException("options require values");
+    }
+    for (int index = 0; index < args.size(); index += 2) {
+      String option = args.get(index);
+      if (!option.startsWith("--")
+          || option.length() == 2
+          || option.equals("--args")
+          || option.equals("--tool")) {
+        throw new IllegalArgumentException("invalid option");
       }
-      String key = argument.substring(0, delimiter);
+      String key = option.substring(2);
       if (values.containsKey(key)) {
         throw new IllegalArgumentException("duplicate argument");
       }
-      values.put(
-          key, convertCliScalar(argument.substring(delimiter + 1), schema.properties().get(key)));
+      values.put(key, convertCliScalar(args.get(index + 1), schema.properties().get(key)));
     }
     return values;
   }

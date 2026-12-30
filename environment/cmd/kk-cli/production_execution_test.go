@@ -24,7 +24,7 @@ func TestLocalOperationsRequireTheirCapability(t *testing.T) {
 			}, func(id string) bool { return id == enabled })
 			for family, operations := range families {
 				for _, operation := range operations {
-					result, err := handler(t.Context(), executionipc.Identity{}, executionipc.Request{Operation: operation})
+					result, err := handler(t.Context(), executionipc.Identity{}, executionipc.Request{Operation: operation, Args: []string{"local"}})
 					if family == enabled {
 						if err != nil || string(result) != `"`+string(operation)+`"` {
 							t.Errorf("%s: result=%s error=%v, want it served", operation, result, err)
@@ -34,8 +34,8 @@ func TestLocalOperationsRequireTheirCapability(t *testing.T) {
 					}
 				}
 			}
-			if result, err := handler(t.Context(), executionipc.Identity{}, executionipc.Request{Operation: executionipc.PluginList}); err != nil || string(result) != `"plugin.list"` {
-				t.Errorf("plugin.list: result=%s error=%v, want it forwarded", result, err)
+			if result, err := handler(t.Context(), executionipc.Identity{}, executionipc.Request{Operation: executionipc.MCPList}); err != nil || string(result) != `"mcp.list"` {
+				t.Errorf("mcp.list: result=%s error=%v, want it forwarded", result, err)
 			}
 		})
 	}

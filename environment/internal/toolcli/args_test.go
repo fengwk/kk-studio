@@ -27,11 +27,11 @@ func TestNormalizeArguments(t *testing.T) {
 }
 
 func TestNormalizePluginArgumentsPreservesFileReference(t *testing.T) {
-	got, files, err := NormalizePluginArguments([]string{"--file", "@upload.bin", "text=@literal"}, nil)
+	got, files, err := NormalizePluginArguments([]string{"--file", "@upload.bin", "--text=literal"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, []string{"file=@upload.bin", "text=@literal"}) {
+	if !reflect.DeepEqual(got, []string{"file=@upload.bin", "text=literal"}) {
 		t.Fatalf("canonical arguments = %#v", got)
 	}
 	if !filepath.IsAbs(files["file"]) || filepath.Base(files["file"]) != "upload.bin" || len(files) != 1 {
@@ -164,27 +164,6 @@ func TestArgumentsExplicitJSONRejectsDuplicateKeys(t *testing.T) {
 	want := map[string]any{"tool": "@literal", "value": []any{map[string]any{"args": nil}, map[string]any{"args": "001"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("explicit JSON from stdin = %#v, %v; want %#v", got, err, want)
-	}
-}
-
-func TestTargetTool(t *testing.T) {
-	for _, test := range []struct {
-		value  string
-		target string
-		tool   string
-	}{
-		{value: "server.search", target: "server", tool: "search"},
-		{value: "section.server.search", target: "section.server", tool: "search"},
-	} {
-		target, tool, err := TargetTool(test.value)
-		if err != nil || target != test.target || tool != test.tool {
-			t.Errorf("TargetTool(%q) = %q, %q, %v, want %q, %q", test.value, target, tool, err, test.target, test.tool)
-		}
-	}
-	for _, value := range []string{"", ".search", "server."} {
-		if _, _, err := TargetTool(value); err == nil {
-			t.Errorf("TargetTool(%q) should fail", value)
-		}
 	}
 }
 

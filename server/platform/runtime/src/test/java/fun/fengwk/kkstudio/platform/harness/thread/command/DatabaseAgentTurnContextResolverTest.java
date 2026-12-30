@@ -259,8 +259,8 @@ class DatabaseAgentTurnContextResolverTest {
             runtime(List.of("shell"), List.of()),
             preparation(collaboration(), HostAgentContext.EMPTY).toString());
 
-    assertTrue(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
-    assertTrue(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
+    assertFalse(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
+    assertFalse(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
     assertTrue(prompt(context).contains("<thread_id>" + THREAD_ID + "</thread_id>"));
   }
 

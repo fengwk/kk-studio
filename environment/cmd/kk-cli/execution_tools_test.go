@@ -57,9 +57,12 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 		t.Fatal(err)
 	}
 	var forwarded atomic.Int32
-	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+	handler := executionTools(func(_ context.Context, _ executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
+		if req.Operation != executionipc.MCPList || len(req.Args) != 1 || req.Args[0] != "local" {
+			t.Error("unexpected execution forward")
+		}
 		forwarded.Add(1)
-		return json.RawMessage(`{"forwarded":true}`), nil
+		return json.RawMessage(`{"server":"local"}`), nil
 	}, nil, nil, manager, nil, storage)
 
 	registry := &executionipc.Registry{}
@@ -75,12 +78,12 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	defer ipc.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.outputs"}})
+	result, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local", "--tool", "outputs"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if forwarded.Load() != 0 {
-		t.Fatal("MCP operation was forwarded instead of handled by host MCP")
+	if forwarded.Load() != 2 {
+		t.Fatal("missing discovery or call authorization")
 	}
 	var envelope struct {
 		Contents []struct {
@@ -110,7 +113,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 		t.Fatalf("managed binary output differs: %x, %v", gotBinary, err)
 	}
 
-	if _, err := executionipc.Call(ctx, ipc.Addr(), "", executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.outputs"}}); err != executionipc.ErrExecutionRequired {
+	if _, err := executionipc.Call(ctx, ipc.Addr(), "", executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local", "--tool", "outputs"}}); err != executionipc.ErrExecutionRequired {
 		t.Fatalf("MCP call without execution handle error = %v, want execution required", err)
 	}
 }
@@ -143,7 +146,9 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	bus := newExecutionAuthorityBus()
 	manager.SetAuthority(bus.Status)
-	handler := executionTools(nil, nil, nil, manager, nil, nil)
+	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+		return json.RawMessage(`{"server":"srv"}`), nil
+	}, nil, nil, manager, nil, nil)
 	registry := &executionipc.Registry{}
 	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()})
 	if err != nil {
@@ -158,13 +163,13 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	t.Setenv(executionipc.HandleEnv, handle)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}}
+	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}}
 
 	if _, err := executionipc.Call(ctx, ipc.Addr(), handle, request); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
 		t.Fatalf("MCP call without authority error = %v, want explicit authority unavailable", err)
 	}
 	bus.Set(hostmcp.AuthorityStatus{Epoch: 1, DisconnectedAt: time.Now().Add(-executionipc.AuthorityGracePeriod)})
-	err = run(ctx, []string{"mcp", "call", "srv.echo"}, io.Discard, nil)
+	err = run(ctx, []string{"mcp", "call", "srv", "--tool", "echo"}, io.Discard, nil)
 	var cliErr *toolcli.CLIError
 	if !errors.As(err, &cliErr) || !strings.Contains(cliErr.Issue, "tool was not executed") || strings.Contains(cliErr.Issue, "unknown") {
 		t.Errorf("expired authority diagnostic = %v, want definitely not executed", err)
@@ -175,7 +180,7 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 
 	bus.Set(hostmcp.AuthorityStatus{Epoch: 2, DisconnectedAt: time.Now()})
 	var out bytes.Buffer
-	err = run(ctx, []string{"mcp", "call", "srv.echo"}, &out, nil)
+	err = run(ctx, []string{"mcp", "call", "srv", "--tool", "echo"}, &out, nil)
 	if err != nil || out.String() != "authorized\n" || calls.Load() != 1 {
 		t.Fatalf("MCP result within grace = %q, error = %v, server calls = %d", out.String(), err, calls.Load())
 	}
@@ -248,7 +253,7 @@ func TestExecutionToolsReportsPluginDownloadFailureAsIssue(t *testing.T) {
 	}, nil, networks, nil, nil, storage)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := handler(ctx, executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})
+	result, err := handler(ctx, executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"user:demo", "--tool", "run"}})
 	if err != nil || string(result) != `{"issue":"the tool finished, but its result could not be saved; the call was not retried"}` {
 		t.Fatalf("download failure result = %s, %v", result, err)
 	}

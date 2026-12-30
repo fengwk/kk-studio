@@ -33,7 +33,9 @@ func requireCapabilities(next executionipc.Handler, enabled func(string) bool) e
 		var capability string
 		switch request.Operation {
 		case executionipc.MCPList, executionipc.MCPCall:
-			capability = "mcp"
+			if len(request.Args) != 0 && !personalMCP(request.Args[0]) {
+				capability = "mcp"
+			}
 		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
 			capability = "lsp"
 		case executionipc.EnvCopy, executionipc.ResourceDownload:

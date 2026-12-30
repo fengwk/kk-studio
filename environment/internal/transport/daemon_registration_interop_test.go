@@ -98,7 +98,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_LOCAL_TURN_CONTROL,
 						protocol.MessageType_LOCAL_TURN_RESULT, protocol.MessageType_IDE_COMMAND, protocol.MessageType_IDE_RESULT,
 					},
-					Operations: []string{"plugin.list", "plugin.call", "space.show", "thread.history", "session.export"},
+					Operations: []string{"mcp.list", "mcp.call", "space.show", "thread.history", "session.export"},
 					StudioStreams: map[string]capability.StudioStream{
 						"agent-turn": {Priority: 1, Serve: AgentTurnHandler(localTurns)},
 					},

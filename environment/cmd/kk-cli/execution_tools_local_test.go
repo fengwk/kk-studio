@@ -61,7 +61,7 @@ stream_epoch=$(printf '%%s' "$command" | sed -n 's/.*"streamEpoch":"\([^"]*\)".*
 if [ -z "$stream_epoch" ]; then exit 31; fi
 printf '{"type":"session","streamEpoch":"%%s","seq":1,"nativeSessionId":"shell-fixture"}\n' "$stream_epoch"
 cd %q
-%q mcp call workspace.large > %q
+%q mcp call workspace --tool large > %q
 if %q lsp goto-definition main.go --line 1 2> %q; then exit 32; fi
 touch %q
 while [ ! -f %q ]; do sleep 0.02; done
@@ -90,7 +90,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	defer unblockMCP()
 
 	const environmentID = 123
-	const environmentIDText = "123"
+	const deployment = "00000000-0000-4000-8000-000000000005"
 	const executionID int64 = 9007199254740993
 	const controlID int64 = 9007199254740994
 	storage, err := temp.Open(cardDir, e2eDeploymentID, environmentID)
@@ -365,7 +365,14 @@ func (c *localCwdRuntimeConnection) CapabilityEnabled(string) bool { return true
 func (c *localCwdRuntimeConnection) SendManagement(context.Context, *protocol.Envelope) error {
 	return nil
 }
-func (c *localCwdRuntimeConnection) SendBusiness(context.Context, *protocol.Envelope) error {
+func (c *localCwdRuntimeConnection) SendBusiness(ctx context.Context, message *protocol.Envelope) error {
+	if call := message.GetExecutionCall(); call != nil && call.GetOperation() == "mcp.list" && len(call.Args) == 1 && call.Args[0] == "workspace" {
+		select {
+		case c.in <- &protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_RESULT, EnvironmentId: message.EnvironmentId, InvocationId: message.InvocationId, Payload: &protocol.Envelope_ExecutionResult{ExecutionResult: &protocol.ExecutionResult{Outcome: &protocol.ExecutionResult_ResultJson{ResultJson: `{"server":"workspace"}`}}}}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	return nil
 }
 func (c *localCwdRuntimeConnection) Send(context.Context, *protocol.Envelope) error { return nil }

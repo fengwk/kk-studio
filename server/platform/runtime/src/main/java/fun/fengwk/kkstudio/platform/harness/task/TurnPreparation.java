@@ -8,7 +8,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
-import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -27,16 +26,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
-import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -55,10 +46,6 @@ public class TurnPreparation {
   private final EnvironmentHostQueries hostQueries;
   private final EnvironmentSkillSync skills;
   private final LocalTurnPreparation local;
-  private final PluginCatalogRuntime plugins;
-  private final PluginRegistry registry;
-  private final PluginConfigurationRepository pluginConfigurations;
-  private final PluginCredentialStore credentials;
 
   public TurnPreparation(
       SpaceRelations spaces,
@@ -66,21 +53,13 @@ public class TurnPreparation {
       EnvironmentRegistry connections,
       EnvironmentHostQueries hostQueries,
       EnvironmentSkillSync skills,
-      LocalTurnPreparation local,
-      PluginCatalogRuntime plugins,
-      PluginRegistry registry,
-      PluginConfigurationRepository pluginConfigurations,
-      PluginCredentialStore credentials) {
+      LocalTurnPreparation local) {
     this.spaces = spaces;
     this.environments = environments;
     this.connections = connections;
     this.hostQueries = hostQueries;
     this.skills = skills;
     this.local = local;
-    this.plugins = plugins;
-    this.registry = registry;
-    this.pluginConfigurations = pluginConfigurations;
-    this.credentials = credentials;
   }
 
   public enum Purpose {
@@ -113,8 +92,7 @@ public class TurnPreparation {
       long version,
       CurrentEnvironmentContext context,
       @Nullable String architecture,
-      List<String> builtinAgentsMdPaths,
-      List<String> mcpServers) {}
+      List<String> builtinAgentsMdPaths) {}
 
   /** Called after acquiring the product locks for this exact authorization and placement. */
   public Selection select(
@@ -154,17 +132,7 @@ public class TurnPreparation {
             host == null ? null : host.architecture(),
             config == null
                 ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
-                : config.getBuiltinAgentsMdPaths(),
-            config == null || config.getMcpServers() == null
-                ? List.of()
-                : config.getMcpServers().entrySet().stream()
-                    .filter(entry -> entry.getValue().isEnabled())
-                    .sorted(Map.Entry.comparingByKey())
-                    .map(
-                        entry ->
-                            CollaborationContext.mcpServer(
-                                entry.getKey(), entry.getValue().getDescription()))
-                    .toList());
+                : config.getBuiltinAgentsMdPaths());
     return new Selection(purpose, actorId, target, spaceId, placement, agent, title, facts);
   }
 
@@ -202,12 +170,11 @@ public class TurnPreparation {
     var placement = selected.placement();
     requireBoundEnvironment(agent, placement);
     return switch (agent.agent().config()) {
-      case AgentConfig.Builtin builtin -> {
+      case AgentConfig.Builtin ignored -> {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
           yield new Prepared(selected, null, null, null, cwdStamp, null);
         }
-        boolean shell = builtin.tools().contains(BuiltinTools.SHELL);
-        var context = collaboration(selected, shell);
+        var context = collaboration(selected);
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
         skills.sync(stamp, agent.agent().skillIds(), false);
         var host =
@@ -248,8 +215,7 @@ public class TurnPreparation {
         skills.sync(stamp, skillIds, false);
         String skillsPrompt =
             SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillIds, useProjectSkills));
-        yield new Prepared(
-            selected, collaboration(selected, false), null, evidence, stamp, skillsPrompt);
+        yield new Prepared(selected, collaboration(selected), null, evidence, stamp, skillsPrompt);
       }
     };
   }
@@ -337,7 +303,7 @@ public class TurnPreparation {
     }
   }
 
-  private CollaborationContext collaboration(Selection selection, boolean cli) {
+  private CollaborationContext collaboration(Selection selection) {
     var env = Objects.requireNonNull(selection.environment());
     var target = selection.target();
     return new CollaborationContext(
@@ -348,44 +314,8 @@ public class TurnPreparation {
         env.context(),
         env.architecture(),
         Objects.requireNonNull(selection.placement()).cwd(),
-        cli ? env.mcpServers() : List.of(),
-        cli ? availablePluginNames(selection.actorId()) : List.of());
-  }
-
-  private List<String> availablePluginNames(Long actor) {
-    List<String> names = new ArrayList<>();
-    try (var lease = plugins.acquire(actor)) {
-      var catalog = lease.snapshot();
-      for (var entry : catalog.configuredPlugins()) {
-        String id = entry.descriptor().pluginId();
-        if (catalog.pluginTools(id).isEmpty()
-            || pluginConfigurations
-                .find(actor, id)
-                .filter(row -> row.version() == entry.config().revision())
-                .isEmpty()) {
-          continue;
-        }
-        var plugin = registry.find(id).orElseThrow();
-        var auth = plugin.authenticationSpec();
-        if (!(auth instanceof PluginAuthSpec.None)) {
-          try {
-            var credential = credentials.scope(actor, plugin, entry.config()).resolve();
-            if (auth instanceof PluginAuthSpec.StaticKey key
-                && HarnessJson.STRICT
-                    .readTree(credential.payloadJson())
-                    .path(key.secretField())
-                    .asString("")
-                    .isBlank()) {
-              continue;
-            }
-          } catch (PluginCredentialUnavailableException unavailable) {
-            continue;
-          }
-        }
-        names.add(id);
-      }
-    }
-    return names.stream().sorted().toList();
+        List.of(),
+        List.of());
   }
 
   private static void requireTransaction(boolean active) {

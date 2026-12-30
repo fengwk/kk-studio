@@ -75,13 +75,13 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 
 func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
 	path := t.TempDir() + "/file"
-	if !validFiles(Request{Operation: PluginCall, Files: map[string]string{"upload": path}}) {
+	if !validFiles(Request{Operation: MCPCall, Args: []string{"user:demo", "--tool", "send"}, Files: map[string]string{"upload": path}}) {
 		t.Fatal("absolute plugin-call file reference should be accepted")
 	}
 	for _, request := range []Request{
 		{Operation: MCPCall, Files: map[string]string{"upload": path}},
-		{Operation: PluginCall, Files: map[string]string{"upload": "relative"}},
-		{Operation: PluginCall, Files: map[string]string{"": path}},
+		{Operation: MCPCall, Args: []string{"user:demo", "--tool", "send"}, Files: map[string]string{"upload": "relative"}},
+		{Operation: MCPCall, Args: []string{"user:demo", "--tool", "send"}, Files: map[string]string{"": path}},
 	} {
 		if validFiles(request) {
 			t.Errorf("invalid file request accepted: %+v", request)

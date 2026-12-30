@@ -53,12 +53,28 @@ func TestExecutionEnvelopeValidation(t *testing.T) {
 	}
 }
 
+func TestMCPExecutionBoundsAndCoordinates(t *testing.T) {
+	for _, invalid := range [][]string{
+		{"user:a.b.c"}, {"user:", "--tool", "c"},
+		{"user:a", "--tool", "b.c", "--tool", "other"},
+		{"user:a", "--tool", "b.c", "--args", "{}", "--x", "1"},
+		{"user:a", "--tool", "b.c", "--x", strings.Repeat("x", 4097)},
+	} {
+		if ValidateExecutionArguments("mcp.call", invalid) == nil {
+			t.Fatal("invalid MCP arguments accepted")
+		}
+	}
+	if err := ValidateExecutionArguments("mcp.call", []string{"user:a", "--tool", "b.c", "--x", strings.Repeat("x", 4096)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPluginTransferExecutionValidation(t *testing.T) {
 	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Cwd: "/workspace"}
 	transfer := &PluginTransfer{OperationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}
-	validArgs := []string{"team.server.send", `{"key":"file"}`}
+	validArgs := []string{"user:team.server", "--tool", "send", `{"key":"file"}`}
 	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{
-		Execution: identity, Operation: "plugin.call", Args: validArgs, PluginTransfer: transfer,
+		Execution: identity, Operation: "mcp.call", Args: validArgs, PluginTransfer: transfer,
 	}})
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatalf("valid plugin transfer rejected: %v", err)
@@ -69,9 +85,9 @@ func TestPluginTransferExecutionValidation(t *testing.T) {
 		operation string
 		args      []string
 	}{
-		{name: "invalid operation id", transfer: &PluginTransfer{OperationId: "not-a-uuid", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}, operation: "plugin.call", args: validArgs},
-		{name: "invalid phase", transfer: &PluginTransfer{OperationId: transfer.OperationId, Phase: PluginTransferPhase(99)}, operation: "plugin.call", args: validArgs},
-		{name: "missing reserve metadata", transfer: transfer, operation: "plugin.call", args: []string{"team.server.send"}},
+		{name: "invalid operation id", transfer: &PluginTransfer{OperationId: "not-a-uuid", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}, operation: "mcp.call", args: validArgs},
+		{name: "invalid phase", transfer: &PluginTransfer{OperationId: transfer.OperationId, Phase: PluginTransferPhase(99)}, operation: "mcp.call", args: validArgs},
+		{name: "missing reserve metadata", transfer: transfer, operation: "mcp.call", args: []string{"user:team.server", "--tool", "send"}},
 		{name: "non plugin operation", transfer: transfer, operation: "env.list", args: validArgs},
 	}
 	for _, tc := range cases {

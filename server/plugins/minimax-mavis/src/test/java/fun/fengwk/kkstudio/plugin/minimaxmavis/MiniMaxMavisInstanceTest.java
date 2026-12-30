@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginMcpServer;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,7 +30,9 @@ class MiniMaxMavisInstanceTest {
 
     PluginInstance instance =
         plugin.configure(new PluginConfig(0, plugin.configurationSchema().defaultsJson()), context);
-    var tools = instance.tools();
+    assertTrue(instance.tools().isEmpty());
+    assertEquals(1, instance.capabilities().size());
+    var tools = ((PluginMcpServer) instance.capabilities().getFirst()).tools();
 
     assertEquals(15, tools.size());
     for (int i = 0; i < MavisCapability.values().length; i++) {
@@ -49,7 +52,7 @@ class MiniMaxMavisInstanceTest {
     PluginInstance instance =
         plugin.configure(new PluginConfig(3, "{\"enabled\":false}"), context(credentials));
 
-    assertTrue(instance.tools().isEmpty());
+    assertTrue(instance.capabilities().isEmpty());
     assertEquals(0, credentials.resolveCount());
     verifyNoInteractions(client);
   }

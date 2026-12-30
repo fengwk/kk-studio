@@ -78,7 +78,7 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 			Env:     map[string]string{capabilityConfigMCPFixtureEnv: "1"},
 		}},
 	}})
-	if _, err := mcpManager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}); !errors.Is(err, executionipc.ErrUnavailable) {
+	if _, err := mcpManager.HandleAuthorized(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}, func(context.Context) error { return nil }); !errors.Is(err, executionipc.ErrUnavailable) {
 		t.Fatalf("MCP before login environment sample = %v, want unavailable", err)
 	}
 	manager, err := startEnvironmentConfig(initial, servers, networks, load, &loginPath, mcpManager)
@@ -100,7 +100,7 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	if err != nil || result.Kind != daemonruntime.ConfigApplied || !servers.Support("test.go").Supported {
 		t.Fatalf("foundation re-sample failed to restore LSP: %v, %v", result.Kind, err)
 	}
-	if _, err := mcpManager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}); err != nil {
+	if _, err := mcpManager.HandleAuthorized(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("MCP did not recover after login environment succeeded: %v", err)
 	}
 	if support := servers.Support("test.go"); support.Language == nil || *support.Language != "gopls" || support.Available {

@@ -274,22 +274,22 @@ func readInteropHandshake(t *testing.T, stream *mux.Stream, handshake *protocol.
 
 func assertMCPConfigurationApplied(t *testing.T, ctx context.Context, manager *hostmcp.Manager) {
 	t.Helper()
-	listed, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}})
+	listed, err := manager.HandleAuthorized(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}, func(context.Context) error { return nil })
 	if err != nil {
 		t.Fatalf("configured MCP list: %v", err)
 	}
 	var tools struct {
-		Tools []struct {
-			Target string `json:"target"`
-			Name   string `json:"name"`
+		Server string `json:"server"`
+		Tools  []struct {
+			Name string `json:"name"`
 		} `json:"tools"`
 	}
-	if err := json.Unmarshal(listed, &tools); err != nil || len(tools.Tools) != 1 || tools.Tools[0].Target != "fixture" || tools.Tools[0].Name != "echo" {
+	if err := json.Unmarshal(listed, &tools); err != nil || len(tools.Tools) != 1 || tools.Server != "fixture" || tools.Tools[0].Name != "echo" {
 		t.Fatalf("configured MCP tools = %s (%v)", listed, err)
 	}
-	result, err := manager.Handle(ctx, executionipc.Request{
-		Operation: executionipc.MCPCall, Args: []string{"fixture.echo", "label=from-java"},
-	})
+	result, err := manager.HandleAuthorized(ctx, executionipc.Request{
+		Operation: executionipc.MCPCall, Args: []string{"fixture", "--tool", "echo", "--label", "from-java"},
+	}, func(context.Context) error { return nil })
 	if err != nil {
 		t.Fatalf("configured MCP call: %v", err)
 	}

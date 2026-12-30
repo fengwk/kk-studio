@@ -111,8 +111,12 @@ class ExecutionControlInteropTest {
               assertEquals(execution.executionId(), call.getExecution().getExecutionId());
               assertEquals(execution.controlId(), call.getExecution().getControlId());
               assertEquals(execution.cwd(), call.getExecution().getCwd());
-              if ("plugin.call".equals(call.getOperation())) {
-                assertEquals(List.of("fixture.media"), call.getArgsList());
+              if ("mcp.list".equals(call.getOperation())) {
+                assertEquals(List.of("local"), call.getArgsList());
+                return ExecutionResult.newBuilder().setResultJson("{\"server\":\"local\"}").build();
+              }
+              if ("mcp.call".equals(call.getOperation())) {
+                assertEquals(List.of("user:fixture", "--tool", "media"), call.getArgsList());
                 return ExecutionResult.newBuilder().setResultJson(pluginResult).build();
               }
               assertEquals("env.list", call.getOperation());
@@ -162,8 +166,8 @@ class ExecutionControlInteropTest {
               "kk-cli env list || exit 2; "
                   + "if env -u KK_EXECUTION_HANDLE kk-cli env list; then exit 3; fi; "
                   + "if kk-cli env list; then exit 4; fi; "
-                  + "kk-cli mcp call local.outputs > mcp-paths || exit 5; "
-                  + "kk-cli plugin call fixture.media > plugin-path || exit 6; "
+                  + "kk-cli mcp call local --tool outputs > mcp-paths || exit 5; "
+                  + "kk-cli mcp call user:fixture --tool media > plugin-path || exit 6; "
                   // Force process.exec to spill independently of the CLI result files.
                   + "printf '%060000d\\n' 0";
           var arguments =

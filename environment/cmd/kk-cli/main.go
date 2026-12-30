@@ -90,7 +90,7 @@ func runCommand(ctx context.Context, args []string, jsonMode bool, out, stderr i
 	}
 	if op == executionipc.MCPCall || op == executionipc.MCPList {
 		// Dynamic tool arguments, invocation and rendering belong to MCP integration.
-		return runToolCommand(ctx, group, action, op, raw, out)
+		return runMCPCommand(ctx, op, raw, out, jsonMode)
 	}
 	var argv []string
 	if op == executionipc.EnvExec {

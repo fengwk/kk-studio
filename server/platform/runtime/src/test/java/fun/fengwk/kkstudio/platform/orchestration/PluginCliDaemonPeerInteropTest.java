@@ -57,11 +57,14 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -132,7 +135,6 @@ class PluginCliDaemonPeerInteropTest {
     PluginTool ownedTool = mock(PluginTool.class);
     PluginTool failingTool = mock(PluginTool.class);
     PluginTool hiddenTool = mock(PluginTool.class);
-    when(catalog.acquire(ACTOR)).thenReturn(lease);
     when(catalog.acquire(ACTOR, "owned-plugin")).thenReturn(lease);
     var actorDefaultLease = mock(Lease.class);
     var actorDefaultSnapshot = mock(PluginCatalogSnapshot.class);
@@ -140,14 +142,19 @@ class PluginCliDaemonPeerInteropTest {
     var otherSnapshot = mock(PluginCatalogSnapshot.class);
     when(catalog.acquire(ACTOR, "hidden-plugin")).thenReturn(actorDefaultLease);
     when(actorDefaultLease.snapshot()).thenReturn(actorDefaultSnapshot);
-    when(actorDefaultSnapshot.pluginTools("hidden-plugin")).thenReturn(List.of());
+    when(actorDefaultSnapshot.mcpService("hidden-plugin")).thenReturn(Optional.empty());
     when(catalog.acquire(OTHER_ACTOR, "hidden-plugin")).thenReturn(otherLease);
     when(otherLease.snapshot()).thenReturn(otherSnapshot);
-    when(otherSnapshot.pluginTools("hidden-plugin")).thenReturn(List.of(hiddenTool));
+    when(otherSnapshot.mcpService("hidden-plugin"))
+        .thenReturn(
+            Optional.of(new PluginCatalogSnapshot.McpService("Hidden", List.of(hiddenTool))));
     when(lease.snapshot()).thenReturn(snapshot);
     when(snapshot.configuredPlugins())
         .thenReturn(List.of(configured("owned-plugin", mock(PluginInstance.class))));
-    when(snapshot.pluginTools("owned-plugin")).thenReturn(List.of(ownedTool, failingTool));
+    when(snapshot.mcpService("owned-plugin"))
+        .thenReturn(
+            Optional.of(
+                new PluginCatalogSnapshot.McpService("Owned", List.of(ownedTool, failingTool))));
     when(ownedTool.definition()).thenReturn(definition("echo"));
     when(failingTool.definition()).thenReturn(definition("fail"));
     when(failingTool.execute(any())).thenReturn(PluginTool.Result.failure("sign in again"));
@@ -158,6 +165,8 @@ class PluginCliDaemonPeerInteropTest {
 
     Long sessionId = 936L;
     String cwd = workdir.toRealPath().toString();
+    var environments = mock(EnvironmentRepository.class);
+    when(environments.getById(ENVIRONMENT.value())).thenReturn(new Environment());
     var admittedExecution =
         new ExecutionLookup.Execution(
             TURN_ID,
@@ -247,7 +256,9 @@ class PluginCliDaemonPeerInteropTest {
     ExecutionCallHandler calls =
         new ExecutionOperations(
             ignored -> Optional.of(admittedExecution),
-            List.of(new PluginListOperation(catalog, pluginRegistry, json), pluginCall));
+            List.of(
+                new PluginListOperation(catalog, pluginRegistry, environments, null, json),
+                pluginCall));
     var leaseStore = new FakeLeaseStore();
     var server = environmentServer(calls, leaseStore);
     Path cli = buildGoArtifact("kk-cli", List.of("go", "build"));
@@ -290,15 +301,15 @@ class PluginCliDaemonPeerInteropTest {
           String command =
               "set +e; "
                   + quote(cli.toString())
-                  + " plugin list --all-parameters; list_status=$?; "
+                  + " mcp list user:owned-plugin --all-parameters; list_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call owned-plugin.echo --value @value.txt --files @upload.txt; owner_status=$?; "
+                  + " mcp call user:owned-plugin --tool echo --value @value.txt --files @upload.txt; owner_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call owned-plugin.echo --value @value.txt --files @bad.txt; verify_status=$?; "
+                  + " mcp call user:owned-plugin --tool echo --value @value.txt --files @bad.txt; verify_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call hidden-plugin.echo --args '{}'; hidden_status=$?; "
+                  + " mcp call user:hidden-plugin --tool echo --args '{}'; hidden_status=$?; "
                   + quote(cli.toString())
-                  + " plugin call owned-plugin.fail --args '{}' > fail.json; fail_status=$?; "
+                  + " --json mcp call user:owned-plugin --tool fail --args '{}' 2> fail.json; fail_status=$?; "
                   + "printf '\\nPLUGIN_STATUS=%s,%s,%s,%s,%s\\n' \"$list_status\" \"$owner_status\" \"$verify_status\" \"$hidden_status\" \"$fail_status\"";
           var arguments =
               json.writeValueAsString(
@@ -332,14 +343,14 @@ class PluginCliDaemonPeerInteropTest {
           var result = listenerResult.completed.get();
           assertNotNull(result);
           String output = text(result);
-          assertTrue(output.contains("owned-plugin.echo"), output);
+          assertTrue(output.contains("echo("), output);
           assertTrue(output.contains("owner-plugin-result"), output);
-          assertTrue(output.contains("\"target\":\"hidden-plugin\""), output);
+          assertTrue(output.contains("user:hidden-plugin"), output);
           assertTrue(output.contains("plugin file verification failed"), output);
-          assertTrue(output.contains("\"issue\":\"Plugin tool not found\""), output);
+          assertTrue(output.contains("tool operation is unavailable"), output);
           assertTrue(output.contains("PLUGIN_STATUS=0,0,1,1,1"), output);
           assertEquals(
-              "{\"target\":\"owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
+              "{\"target\":\"user:owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
               Files.readString(workdir.resolve("fail.json")));
           Matcher tempPath =
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);
@@ -365,8 +376,8 @@ class PluginCliDaemonPeerInteropTest {
           assertEquals(sessionId, request.getValue().sessionId());
           assertTrue(request.getValue().operationId().length() > 0);
           verify(hiddenTool, never()).execute(any());
-          verify(snapshot, never()).pluginTools("hidden-plugin");
-          verify(catalog, atLeastOnce()).acquire(ACTOR);
+          verify(snapshot, never()).mcpService("hidden-plugin");
+          verify(catalog, never()).acquire(ACTOR);
           verify(catalog, atLeastOnce()).acquire(ACTOR, "owned-plugin");
           verify(catalog).acquire(ACTOR, "hidden-plugin");
           verify(catalog, never()).acquire(OTHER_ACTOR);
@@ -564,13 +575,17 @@ class PluginCliDaemonPeerInteropTest {
                 "value", new StringSchema("Value"),
                 "files", new ArraySchema("Files", new StringSchema("File"))),
             Set.of(),
-            false));
+            false),
+        Set.of("files"));
   }
 
   private static PluginCatalogSnapshot.ConfiguredPlugin configured(
       String pluginId, PluginInstance instance) {
     return new PluginCatalogSnapshot.ConfiguredPlugin(
-        new PluginDescriptor(pluginId, "Plugin", "1"), new PluginConfig(1, "{}"), instance);
+        new PluginDescriptor(pluginId, "Plugin", "1"),
+        new PluginConfig(1, "{}"),
+        instance,
+        mock(PluginCredentialAccess.class));
   }
 
   private static String text(EnvironmentCapabilityResult result) {

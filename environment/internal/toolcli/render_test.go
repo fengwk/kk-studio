@@ -9,12 +9,12 @@ import (
 )
 
 func TestRenderListUsesDeterministicTypeScriptSignatures(t *testing.T) {
-	result := json.RawMessage(`{"tools":[{"target":"z","name":"last","description":"Last","inputSchema":{"type":"object","properties":{}}},{"target":"host","name":"search","description":"Search tools","inputSchema":{"type":"object","required":["query"],"properties":{"query":{"type":"string","description":"Search phrase"},"tags":{"type":"array","items":{"type":"string"}},"meta":{"type":"object","properties":{"rank":{"type":"integer"}}},"limit":{"type":"integer"},"mode":{"enum":["fast","safe"]},"filter":{"anyOf":[{"type":"string"},{"type":"null"}]}}}}]}`)
+	result := json.RawMessage(`{"tools":[{"name":"z.last","description":"Last","inputSchema":{"type":"object","properties":{}}},{"name":"search","description":"Search tools","inputSchema":{"type":"object","required":["query"],"properties":{"query":{"type":"string","description":"Search phrase"},"tags":{"type":"array","items":{"type":"string"}},"meta":{"type":"object","properties":{"rank":{"type":"integer"}}},"limit":{"type":"integer"},"mode":{"enum":["fast","safe"]},"filter":{"anyOf":[{"type":"string"},{"type":"null"}]}}}}]}`)
 	compact, err := RenderList(result, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantOrder := "host.search(query: string, options?: Record<string, unknown>): Promise<unknown>\n  Search tools\n  - query: string — Search phrase\n  Optional parameters folded (use --all-parameters): filter, limit, meta, mode, tags\n\nz.last(): Promise<unknown>\n  Last"
+	wantOrder := "search(query: string, options?: Record<string, unknown>): Promise<unknown>\n  Search tools\n  - query: string — Search phrase\n  Optional parameters folded (use --all-parameters): filter, limit, meta, mode, tags\n\nz.last(): Promise<unknown>\n  Last"
 	if compact != wantOrder {
 		t.Fatalf("compact listing:\n%s\nwant:\n%s", compact, wantOrder)
 	}
