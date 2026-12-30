@@ -1,12 +1,16 @@
 import { expect, test } from '@playwright/test'
 
 test('limits automatic directory requests and confirms a later match on the host', async ({ page }) => {
+  const spaceId = '101'
+  const userId = '102'
+  const environmentId = '103'
+  const agentId = '104'
   const folders = Array.from({ length: 640 }, (_, i) => `job-${String(i).padStart(3, '0')}`).concat('project')
   const cursors: (string | undefined)[] = []
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/environments')) return route.fulfill({ json: [{ id: 'host', name: 'Build', ownerId: 'me', status: 'READY', capabilities: [] }] })
-    if (path.endsWith('/agents')) return route.fulfill({ json: [{ id: 'builtin', name: 'Builtin', ownerId: 'me', driver: 'builtin' }] })
+    if (path.endsWith('/environments')) return route.fulfill({ json: [{ id: environmentId, name: 'Build', ownerId: userId, status: 'READY', capabilities: [] }] })
+    if (path.endsWith('/agents')) return route.fulfill({ json: [{ id: agentId, name: 'Builtin', ownerId: userId, driver: 'builtin' }] })
     if (path.endsWith('/workspace-capability')) return route.fulfill({ json: { available: true } })
     if (!path.endsWith('/directories')) return route.abort()
     const query = route.request().postDataJSON() as { path?: string; after?: string }
@@ -14,13 +18,13 @@ test('limits automatic directory requests and confirms a later match on the host
     if (paged) cursors.push(query.after)
     const start = query.after == null ? 0 : folders.indexOf(query.after) + 1
     return route.fulfill({ json: {
-      path: query.path ?? '/home/fixture', parent: '/', roots: ['/'],
+      path: query.path ?? '/srv/fixture', parent: '/', roots: ['/'],
       directories: paged ? folders.slice(start, start + 64) : [],
       hasMore: paged && start + 64 < folders.length,
     } })
   })
 
-  await page.goto('/browser-tests/agent-groups-harness.html?flow=session&locale=en-US')
+  await page.goto(`/browser-tests/agent-groups-harness.html?flow=session&locale=en-US&spaceId=${spaceId}&userId=${userId}`)
   await page.getByRole('textbox', { name: 'Title' }).fill('Design')
   await page.getByRole('button', { name: 'Directory type' }).click()
   await page.getByRole('option', { name: 'Use existing directory' }).click()
