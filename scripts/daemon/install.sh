@@ -260,6 +260,9 @@ restore_program() {
 install_lock_held() {
   [ "$HELPER_READY" = true ] && kill -0 "$HELPER_PID" 2>/dev/null
 }
+require_install_lock() {
+  install_lock_held || fail "安装操作锁已失效，已停止本次操作。"
+}
 read_transaction_line() {
   local LC_ALL=C file=$1 bytes line
   [ -f "$file" ] && [ ! -L "$file" ] || return 1
@@ -623,6 +626,7 @@ hold_install_lock() {
   for ((attempt = 0; attempt <= VERIFY_TIMEOUT_SECONDS * 10; attempt++)); do
     if grep -qx 'locked' "$ready" 2>/dev/null; then
       HELPER_READY=true
+      require_install_lock
       return 0
     fi
     if ! kill -0 "$HELPER_PID" 2>/dev/null; then
@@ -782,6 +786,7 @@ stage_publish_file() {
 # .work 是本卡片唯一暂存区。清理残留前必须在锁内恢复尚未被替换的旧程序。
 # 新旧 lib 位于同一文件系统，发布和恢复都使用 rename。
 stage_program() {
+  require_install_lock
   WORK_STARTED=true
   rm -rf "$WORK_DIR" || fail "无法清理旧暂存区。"
   mkdir -m 0700 "$WORK_DIR" || fail "无法在卡片目录创建暂存区。"
@@ -1537,6 +1542,7 @@ cmd_install_or_update() {
   ensure_private_root "$ENV_ROOT"
   check_managed_paths
   check_existing_program
+  require_install_lock
   recover_pending_transaction
   if needs_program_restore; then
     PHASE_CODE=restore
@@ -1554,6 +1560,7 @@ cmd_install_or_update() {
   if [ "$operation" = update ]; then
     prepare_upgrade_transaction
   fi
+  require_install_lock
   stop_service_and_wait '6/7 停止发布启动'
   if [ "$operation" = update ]; then
     rm -rf "$WORK_DIR/rollback-state" || fail "无法刷新已停止 Daemon 的事务快照。"
