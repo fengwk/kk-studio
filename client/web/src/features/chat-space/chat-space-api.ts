@@ -102,14 +102,6 @@ export const browseHostDirectories = (spaceId: string, environmentId: string, bo
   request('POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories', { path: { spaceId, environmentId }, body }, { signal })
 export const listChatSpaceAgents = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal })
-export const shareChatSpaceEnvironment = (spaceId: string, id: string) =>
-  request('PUT /api/chat-spaces/{spaceId}/environments/{id}', { path: { spaceId, id } })
-export const unshareChatSpaceEnvironment = (spaceId: string, id: string) =>
-  request('DELETE /api/chat-spaces/{spaceId}/environments/{id}', { path: { spaceId, id } })
-export const shareChatSpaceAgent = (spaceId: string, id: string) =>
-  request('PUT /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
-export const unshareChatSpaceAgent = (spaceId: string, id: string) =>
-  request('DELETE /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
 
 export const listTrash = (spaceId: string, from: string | undefined, signal: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/trash', { path: { spaceId }, query: { from, limit: 21 } }, { signal })

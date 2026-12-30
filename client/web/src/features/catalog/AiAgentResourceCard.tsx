@@ -4,7 +4,7 @@ import { agentPermissionMode } from '@/features/catalog/agent-permissions'
 import { useLocalPermissionMode } from '@/features/catalog/useLocalPermissionMode'
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Share2 } from 'lucide-react'
-import { AgentSpaceSharingDialog } from './AgentSpaceSharingDialog'
+import { SharingDialog } from '@/platform/DirectSharing'
 import { Button } from '@/shared/ui/controls/Button'
 import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiResourceCardLayout'
 import { formatModelLabel } from '@/features/catalog/model-labels'
@@ -62,7 +62,6 @@ export function AgentResourceCard({
       ? agent.model || t('ai.runtime.composer.localRuntimeDefault')
       : models == null && agent.defaultModelId ? PENDING_NAME
       : formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
-    [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
   if (agent.driver === 'local' && agentPermissionMode(agent.launchArgs, permission)) {
     rows.push([
@@ -93,6 +92,6 @@ export function AgentResourceCard({
       onDelete={onDelete}
       deletePending={deletePending}
     />
-    {sharing && <AgentSpaceSharingDialog agent={agent} environmentName={environment?.name} onClose={() => setSharing(false)} />}
+    {sharing && <SharingDialog kind="agents" id={agent.id} name={label} onClose={() => setSharing(false)} />}
   </>
 }

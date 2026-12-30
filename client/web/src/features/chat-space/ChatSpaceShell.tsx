@@ -52,7 +52,7 @@ export type ChatSpaceShellProps = {
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
   status: ComponentType<{ spaces: ChatSpaceDTO[]; onOpenThread: (spaceId: string, threadId: string) => void }>
-  environments: ComponentType<{ writable: boolean; spaceId: string; userId: string; open: OpenTarget }>
+  environments: ComponentType<{ spaceId: string; userId: string; open: OpenTarget }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
   link: { search: string; consume: () => void }
@@ -402,7 +402,7 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
           rename={row => setRenaming(row)} remove={remove} removeDisabled={row => row.kind === 'session' && isSessionMergeLocked(row.id)} move={move} reportDrag={report} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
-        environments: <Environments writable={writable} spaceId={space.id} userId={userId} open={open} />,
+        environments: <Environments spaceId={space.id} userId={userId} open={open} />,
         schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
           onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}

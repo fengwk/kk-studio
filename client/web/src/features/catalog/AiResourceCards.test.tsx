@@ -17,8 +17,8 @@ function render(ui: ReactElement) {
   })
 }
 
-vi.mock('@/features/catalog/AgentSpaceSharingDialog', () => ({
-  AgentSpaceSharingDialog: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close sharing</button>,
+vi.mock('@/platform/DirectSharing', () => ({
+  SharingDialog: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close sharing</button>,
 }))
 
 function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {

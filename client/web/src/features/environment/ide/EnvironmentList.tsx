@@ -18,12 +18,9 @@ export interface EnvironmentListProps {
   actions?: (environment: ChatSpaceEnvironmentDTO) => ReactNode
 }
 
-export function SpaceAssetOwnership({ owned, sharedInSpace }: { owned: boolean; sharedInSpace: boolean }) {
+export function SpaceAssetOwnership({ owned }: { owned: boolean }) {
   const { t } = useI18n()
-  return <>
-    <span>{t(owned ? 'chatSpace.owned' : 'chatSpace.shared')}</span>
-    {owned && <span>{t(sharedInSpace ? 'chatSpace.shared' : 'chatSpace.notShared')}</span>}
-  </>
+  return <span>{t(owned ? 'chatSpace.owned' : 'chatSpace.shared')}</span>
 }
 
 export function EnvironmentList({ environments, userId, spaceId, open, actions }: EnvironmentListProps) {
@@ -45,7 +42,7 @@ export function EnvironmentList({ environments, userId, spaceId, open, actions }
               </div>
               <div className="environment-list__meta">
                 <span>{connection}</span>
-                <SpaceAssetOwnership owned={owned} sharedInSpace={environment.sharedInSpace} />
+                <SpaceAssetOwnership owned={owned} />
               </div>
               {status === 'READY' && <ConnectionRouteLabel environmentId={environment.id} className="environment-list__route" testId="environment-connection-route" />}
             </div>

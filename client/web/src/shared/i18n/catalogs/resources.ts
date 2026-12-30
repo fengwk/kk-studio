@@ -834,14 +834,13 @@ export const resourcesCatalog = {
     'en-US': 'Model {{name}} will be deleted.',
     'zh-CN': '将删除模型 {{name}}。',
   },
-  'ai.catalog.card.sharedSpaces': { 'en-US': 'Shared spaces', 'zh-CN': '已共享空间数' },
   'ai.catalog.deleteAgentTitle': {
     'en-US': 'Delete Agent: {{name}}',
     'zh-CN': '删除 Agent：{{name}}',
   },
   'ai.catalog.deleteAgentDescription': {
-    'en-US': 'Agent {{name}} will be deleted, its space shares removed, and active executions stopped. Existing session history remains readable.',
-    'zh-CN': 'Agent {{name}} 将被删除，空间共享将被移除并停止在途执行；已有会话历史仍可查看。',
+    'en-US': 'Agent {{name}} will be deleted, its shares removed, and active executions stopped. Existing session history remains readable.',
+    'zh-CN': 'Agent {{name}} 将被删除，共享将被移除并停止在途执行；已有会话历史仍可查看。',
   },
   'ai.catalog.validation.saveForm': {
     'en-US': 'Save failed. Check the form and try again.',
