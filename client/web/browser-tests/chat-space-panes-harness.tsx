@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { initialPaneState } from '@/features/chat-space/panes/model'
 import { PaneLayout } from '@/features/chat-space/panes'
 import { Button } from '@/shared/ui/controls/Button'
+import { createUuid } from '@/shared/lib/uuid'
 import { setLocale } from '@/shared/i18n'
 import '@/styles.css'
 
@@ -51,12 +52,16 @@ export function Harness() {
 export function WorkbenchHarness() {
   const [notice, report] = useState('')
   const panes = useChatSpacePanes({
-    userId: '101', spaces: [{ id: '1', title: 'Fixture', version: '1' }],
-    renderers: {}, closeView: async () => true, report,
+    userId: '101', spaces: [],
+    renderers: { vscode: ({ target }) => <output data-view={target.viewId}>{target.directory}</output> },
+    closeView: async () => true, report,
   })
-  return <>{notice && <div role="alert">{notice}</div>}{panes.render(null)}{panes.confirmation}</>
+  const launch = location.search === '?tabs-live' && <button disabled={!panes.ready} onClick={() => panes.open({
+    kind: 'vscode', environmentId: '201', directory: '/fixture', viewId: createUuid(),
+  })}>Open IDE</button>
+  return <>{notice && <div role="alert">{notice}</div>}{panes.render(launch)}{panes.confirmation}</>
 }
 
-createRoot(document.getElementById('root')!).render(location.search === '?tabs'
-  ? <ApplicationEventProvider enabled={false}><QueryClientProvider client={client}><WorkbenchHarness /></QueryClientProvider></ApplicationEventProvider>
+createRoot(document.getElementById('root')!).render(location.search.startsWith('?tabs')
+  ? <ApplicationEventProvider enabled={location.search === '?tabs-live'}><QueryClientProvider client={client}><WorkbenchHarness /></QueryClientProvider></ApplicationEventProvider>
   : <Harness />)

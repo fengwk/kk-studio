@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import '@/test-support/deployment-fixture'
+import { request } from '@/shared/api/client'
 import { createRoot } from 'react-dom/client'
 import { useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -18,7 +19,10 @@ import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
 import '@/styles.css'
 
-const CHAT_SPACE_ID = '268435456000000001'
+async function listUsableEnvironments(signal: AbortSignal) {
+  return request('GET /api/workbench/environments', {}, { signal })
+}
+
 setLocale('zh-CN')
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
@@ -94,7 +98,7 @@ function PaneHarness() {
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
       <aside className="ide-harness-sidebar">
-        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="101" open={open} />
+        <EnvironmentList environments={environments} userId="101" open={open} />
       </aside>
       <div className="ide-harness-stage">
         <PaneLayout
@@ -160,7 +164,7 @@ createRoot(document.getElementById('root')!).render(
     <AccountContext.Provider value={{ user: { id: '101', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
       <ApplicationEventProvider>
         <IdeBrowserSessionProvider userId="101">
-          <IdeWorkspaceProvider userId="101" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
+          <IdeWorkspaceProvider userId="101" listUsableEnvironments={listUsableEnvironments}><PaneHarness /></IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
       </ApplicationEventProvider>
     </AccountContext.Provider>
