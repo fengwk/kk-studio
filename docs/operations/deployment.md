@@ -1,28 +1,31 @@
 # 部署与运行
 
-生产部署先准备 Studio Server、PostgreSQL 和 S3 兼容存储，再配置主站与独立 IDE 的访问地址（Origin）。已有镜像可从[运行配置与凭据](#运行配置与凭据)开始，再核对[生产部署与反向代理](#生产部署与反向代理)。下图展示双节点部署；单节点无需节点间连接。
+部署对外工作台时，先决定运行几个 Studio Server 实例（节点）。已有镜像可直接[准备数据和节点配置](#运行配置与凭据)，再[配置代理](#生产部署与反向代理)、[启动验收](#首次启动与验收)。已有业务数据先读[升级注意事项](#升级与跨协议注意)。
+
+哪些连接必须可达？箭头从发起方指向目标，主站和可选编辑器（IDE）入口都转发到 Studio。
 
 ```mermaid
 ---
 title: 生产部署
 ---
 flowchart TD
-  Browser["浏览器"] --> MainProxy["主站 Origin（HTTPS）"]
-  Browser --> IdeProxy["独立 IDE Origin"]
-  subgraph Cluster["Studio Server 集群"]
-    direction LR
-    NodeA["Studio A（:8080）"] <-->|"/ws/cluster<br>TLS + HMAC"| NodeB["Studio B（:8080）"]
-  end
-  MainProxy --> Cluster
-  IdeProxy --> Cluster
-  Daemon["宿主 Daemon"] -->|"/ws/daemon<br>Noise IK"| Cluster
-  Cluster --> PG[("PostgreSQL 17")]
-  Cluster --> S3[("S3 / MinIO")]
+  Daemon["执行机 Daemon"] -->|WebSocket| Main["主站入口"]
+  Browser["浏览器"] --> Main
+  Browser --> IDE["独立 IDE 入口"]
+  Main --> Studio["Studio 节点"]
+  IDE --> Studio
+  Studio --> PG[("PostgreSQL 17")]
+  Studio --> S3[("私有对象桶")]
+  Browser -->|预签名直传| S3
 ```
+
+数据库保存账号、会话和附件引用，兼容 S3 的对象桶保存文件。多节点共享这两处数据，另需[节点间专用连接](#多节点内部-tls)。浏览器直传不经过 Studio，不能只在服务端测桶。
 
 ## 构建与容器镜像
 
 ### 构建可运行产物
+
+在构建机仓库根目录执行，成功后核对下列 JAR。若要直接构建包含运行依赖的镜像，也可从同一目录执行 `docker build -f deploy/local/Dockerfile -t kk-studio:source .`。
 
 ```bash
 # 需 Maven、Node 24、npm 和 JDK 21
@@ -48,17 +51,26 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ### Profile 与必填参数
 
-生产必须使用 `SPRING_PROFILES_ACTIVE=prod`（仅加载唯一 Flyway 基线 `classpath:db/migration`、`server.forward-headers-strategy=framework`，严禁与 `dev` / `e2e` 混用）。所有必填参数无默认值，缺失即拒绝启动：
+首次部署先在数据库主机创建 PostgreSQL 17 空库并授权应用账号建表和读写，在对象存储端创建私有桶。确认每个节点能访问两者，凭据由密钥管理或受控环境文件注入。
 
-- **数据库**：PostgreSQL 17 必填 `KK_STUDIO_DB_URL`、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD`。
+在每台 Server 主机显式设置 `SPRING_PROFILES_ACTIVE=prod`。默认是 `dev`，生产严禁与 `dev` / `e2e` 混用。生产配置只从 `classpath:db/migration` 加载数据库初始化工具 Flyway 的基线，并设置 `server.forward-headers-strategy=framework`。缺少必填值将拒绝启动。
+
+- **数据库**：必填 `KK_STUDIO_DB_URL`（`jdbc:postgresql://<主机>:<端口>/<库名>`）、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD`。
 - **对象存储（S3）**：环境变量以 `KK_STUDIO_STORAGE_S3_` 开头。必填 `ENDPOINT`、`REGION`、`BUCKET`、`ACCESS_KEY`、`SECRET_KEY`；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint）。桶须事先建好并保持私有，Studio 不会自动创建，启动时访问不到桶会直接失败。
 - **首次管理员**：空库首次启动必填 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD`（8–128 字符，非全空白且禁止 `kkstudio`）。`KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 默认 `kkstudio`（1–32 字符，匹配 `^[a-z0-9][a-z0-9._-]*$`）。每个 prod 实例在数据库初始化后加锁检查：有启用的管理员即跳过；已有账号却无启用的管理员则拒绝启动。初始化成功后撤下首次密码，不能用它重置账号。
-- **IDE Origin**：`KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`）可选，无默认值，留空即不使用 IDE。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）。HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin。未配置或不满足规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`。
-- **退出确认卷**：`KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`）。**每节点独占持久卷**，归 UID `10001` 所有，目录权限 `0700`，`.lock` 权限 `0600`。
+
+### 每个节点的入口、卷和角色
+
+- **IDE 访问源（Origin）**：`KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`）可选，无默认值，留空即不使用 IDE。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）。HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin。未配置或不满足规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`。
+- **退出确认卷**：`KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` 默认 `${user.dir}/.kkstudio/execution-exits`。镜像预建了 `/app/execution-exits`，单独运行镜像时需显式将变量指向该挂载点。**每节点独占持久卷**，归运行用户（镜像 UID `10001`）所有，目录权限 `0700`，`.lock` 权限 `0600`。
+- **多节点角色**：`SPRING_FLYWAY_ENABLED` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED` 均默认开启。只让首节点执行 Flyway，其他节点设 `SPRING_FLYWAY_ENABLED=false`。关闭后台执行线程（Harness Worker）不等于只读。
+
+### 资源和停机预算
+
 - **优雅停止预算**：Harness 的总截止时间由 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（默认 60s）加系统设置 `advanced.processorLeaseDurationMillis`（默认 30000ms）计算，不使用 Dispatcher 的认领租约。空间排期停止另有最多 10s 的预算。调整时同步核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE`（默认 100s）及容器停止宽限（本地 Compose 为 120s）。
 - **并发与资源预算**：`KK_STUDIO_MODEL_MAX_CONCURRENCY` 默认 16，`KK_STUDIO_TOOL_MAX_CONCURRENCY` 默认 64。`KK_STUDIO_PLUGINS_RESOURCE_*` 控制插件远端资源，默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）。子代理的深度和并发由系统设置 `aiRuntime.subagentMaxDepth`、`subagentMaxConcurrency`、`subagentMaxTotalConcurrency` 控制，不设置按步骤提醒的软预算。
-- **后台任务调优**：下表参数通常保持默认值，修改后需重启节点。
-- **多节点角色**：`SPRING_FLYWAY_ENABLED` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED` 均默认开启。先启动唯一开启 Flyway 的节点完成初始化，再启动其余关闭 Flyway 的节点。关闭 Harness Worker 不等于只读。
+
+下表是任务调度器（Dispatcher）、存储维护和插件的部署参数，通常保持默认值，修改后需重启节点。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -78,7 +90,13 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 | `KK_STUDIO_PLUGINS_RESOURCE_MAX_BYTES` | `268435456` | 单个插件资源的字节上限，最大 1 GiB |
 | `KK_STUDIO_PLUGINS_RESOURCE_TEMP_DIRECTORY` | 空 | 暂存目录，须为绝对路径；空值使用 JVM 临时目录 |
 
-启动时的 `HeadBucket` 只检查桶是否可访问，不验证浏览器直传。`PUBLIC_ENDPOINT` 应能从浏览器访问，HTTPS 主站应使用 HTTPS 存储入口。跨域时为主站配置桶 CORS，允许预签名上传、下载及所需请求头。代理须保留签名中的主机、路径、查询参数和请求头；验收时验证带 SHA-256 校验和与 `If-None-Match: *` 的上传成功且重复写入被拒绝；若健康检查通过但直传失败，先查浏览器能否访问公开入口、CORS 和代理改写，再查存储权限。不要记录完整预签名 URL。`kk-studio.storage.s3.write-timeout` 默认 2 分钟，至少 1 毫秒。
+### 浏览器直传与附件保护
+
+启动时的 `HeadBucket` 只检查桶是否可访问，不验证浏览器直传。服务端写入超时 `kk-studio.storage.s3.write-timeout` 默认 2 分钟，至少 1 毫秒。
+
+- **存储端**：`PUBLIC_ENDPOINT` 应能从浏览器访问，HTTPS 主站应使用 HTTPS 存储入口。跨域时为主站配置桶的跨域资源共享（CORS），允许预签名上传、下载及所需请求头。
+- **代理端**：保留签名中的主机、路径、查询参数和请求头。不要记录完整预签名 URL。
+- **浏览器端**：验收时验证带 SHA-256 校验和与 `If-None-Match: *` 的上传成功且重复写入被拒绝。若健康检查通过但直传失败，先查浏览器能否访问公开入口、CORS 和代理改写，再查存储权限。
 
 正式附件链接 `resource://files/<UUID>` 中的 UUID 是读取凭据，不是数据库中的数字 Blob ID。不要把链接当作可公开的诊断编号。恢复附件需同时恢复数据库中的引用与对应桶对象，不能只恢复其中一边。
 
@@ -109,13 +127,13 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ### 反向代理路由与转发要求
 
-反向代理必须**剥离客户端伪造的 `Forwarded` / `X-Forwarded-*` 并注入可信头**，原样保留 `Origin` 与 `Host`：
+生产环境先让主站与启用的 IDE 域名解析到代理，在代理主机配置匹配的证书及到 Studio 的转发。限制后端端口只接受可信入口的流量。反向代理必须**剥离客户端伪造的 `Forwarded` / `X-Forwarded-*` 并注入可信头**，原样保留 `Origin` 与 `Host`：
 
 | 入口路径 | 协议要求 | 关键代理配置 |
 | --- | --- | --- |
 | 主站 UI / `/api/**` / SPA | HTTP/HTTPS | 正常反代；禁止缓存 `/index.html` 与 API 响应，`/assets/**` 可长缓存 |
 | `/ws/client?build=<version>` | WebSocket Upgrade | 保留版本参数，转发 Upgrade 并设置长连接读写超时 |
-| `/ws/daemon?environmentId=<ID>` | WebSocket Upgrade | `ID` 是规范正十进制环境编号，不是宿主机复合选择器；保留参数与 Upgrade，并设置长连接空闲超时 |
+| `/ws/daemon?environmentId=<ID>` | WebSocket Upgrade | 连接使用 Noise IK；`ID` 是规范正十进制环境编号，不是宿主机复合选择器；保留参数与 Upgrade，并设置长连接空闲超时 |
 | `/ide-static/<codeServerVersion>/lib/vscode/...` | HTTP GET / HEAD | 强缓存版本化静态资源（`immutable`），由 IDE Origin 提供 |
 | `/ide/{environmentId}/{viewId}/...` | 普通 HTTP/HTTPS | **无需 WebSocket Upgrade**（VS Code 数据连接走浏览器↔Daemon 端到端 `ide-data` Mux 流）；视图路径下的 `__ide/session` 依赖精确 `Origin` 与单源 CORS |
 
@@ -134,7 +152,18 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 同一集群共享 PostgreSQL、私有桶、集群密钥和完全相同的发行包；部署 UUID 随数据库身份保存，不是节点 ID，也不是凭据。业务 ID 在 HTTP/JSON 中是规范正十进制字符串。每个 Server 启动时从共享库领取发号槽位（基线预置 `0`–`255`），与 Harness Worker 开关无关；不要手改槽位或复用退出确认卷。独立部署使用不同数据库和桶，不要把复制同一数据库得到的实例当成新身份。
 
-先启动唯一开启 Flyway 的节点，确认 `/actuator/health` 正常，再启动其余节点。逐个检查内部地址的连通性、证书信任和版本；最后通过主站和 IDE 入口验证，并检查连接到不同节点的浏览器和 Daemon 能否协作。单个节点健康并不能证明集群路由正常。若启动时报 `No usable Snowflake worker window at startup`，检查各实例是否连接了预期数据库、基线是否已初始化以及是否还有可用槽位；不要通过清空槽位绕过。若仅跨节点失败，先核对内部 Origin 是否指到目标节点、所有节点的秘密是否一致，以及时钟和发行版本是否一致；不要把 `/ws/cluster` 临时暴露到公网。
+## 首次启动与验收
+
+1. **首台 Server 主机**：先只启动开启 Flyway 的节点。镜像入口已执行 `java -jar /app/app.jar`；直接运行发行包时，在已注入上述环境变量的服务账号下用 JDK 21 执行 `"$JAVA_HOME_21/bin/java" -jar "${STUDIO_JAR:?}"`，其中 `STUDIO_JAR` 指向发行 JAR。
+2. **该进程所在主机或容器内**：默认 HTTP 监听下执行 `curl -fsS -i http://127.0.0.1:8080/actuator/health`，应返回 HTTP 200，正文含 `"status":"UP"`。应用直接提供 HTTPS 时改用证书匹配的主机名、实际端口和可信证书链。未达标先查生产配置、数据库基线、私有桶和退出卷，不启动后续节点。
+3. **其余 Server 主机**：逐台启动并重复健康检查。从各节点确认能访问其他节点的内部地址，证书可信、版本一致，再加入代理转发池。单节点跳过此步。
+4. **管理员浏览器**：从主站登录，确认工作台加载、`/ws/client` 升级成功。确认首次管理员可用后从部署配置撤下首次密码。按需配置[出站网络](#出站网络策略在线设置)。
+5. **执行机与浏览器**：按 [Daemon 安装与运行](environment-daemon.md)绑定环境，确认卡片就绪。按[创建会话](../../README.md#创建会话)执行一次任务，验证[附件上传与下载](#浏览器直传与附件保护)；启用 IDE 时确认能打开并读取指定目录。多节点还要让浏览器和 Daemon 分别接入不同节点复测。
+
+### 节点故障定位
+
+- 若启动时报 `No usable Snowflake worker window at startup`，检查各实例是否连接了预期数据库、基线是否已初始化以及是否还有可用槽位；不要通过清空槽位绕过。
+- 若仅跨节点失败，先核对内部 Origin 是否指到目标节点、所有节点的秘密是否一致，以及时钟和发行版本是否一致；不要把 `/ws/cluster` 临时暴露到公网。
 
 ## 隔离栈与测试拓扑
 
@@ -157,21 +186,27 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ### 升级与跨协议注意
 
+在运维机比对当前和目标发行版的 [V1 基线](../../server/schema/src/main/resources/db/migration/V1__schema.sql)及 Daemon 协议。基线不变时也先[停写备份](#恢复与重建)，再在各 Server 主机替换发行包，保留原数据库、桶和节点卷，按[启动顺序](#首次启动与验收)复验后放流量。
+
 - 版本不一致的节点无法建立 `/ws/cluster`。多节点更换版本时，先停旧版本节点，再启动相同新版本的节点。
-- 涉及 Daemon 控制协议升级时，须在各目标主机同步手动升级匹配版本的 `kk-cli`。
-- **Schema 变化需要重建数据库**：`V1__schema.sql` 是唯一的[初始 Schema 基线](../server/schema.md)，直接原地修改，不提供增量迁移。新版本改动该文件后，已初始化的数据库不能直接升级：先导出用户与系统 YAML，停止写入并备份，再按下方「恢复与重建」用空库启动。
+- 涉及 Daemon 控制协议升级时，须在各目标主机[手动升级匹配版本的 `kk-cli`](environment-daemon.md#跨协议版本升级)。
+- **Schema 变化需要重建数据库**：`V1__schema.sql` 是唯一的[初始 Schema 基线](../server/schema.md)，直接原地修改，不提供增量迁移。新版本改动该文件后，已初始化的数据库不能直接升级：只有接受空库和配置迁移时才能按下方步骤重建。需要保留业务数据则停止升级，保留匹配版本和原数据。
 - **基线不一致时拒绝启动**：Flyway 启动时先核对已执行基线的 checksum，不一致则抛出 `FlywayValidateException`，应用停止启动，旧表不变。设置 `SPRING_FLYWAY_ENABLED=false` 只会跳过核对，缺失的表和列仍会让业务 SQL 失败，不能代替重建。
 
 ### 恢复与重建
 
 **先获得数据所有者授权，确认目标库、桶和恢复点。** 恢复业务数据与重建空库是两种不同操作。需要保留账号、会话或附件时，不要执行重置脚本。
 
-- **备份**：阻断新写入，排空并停止所有实例（包括共享预览），确认没有进行中的对象上传。保存同一停写时段的 PostgreSQL 全库备份、角色与授权、私有桶对象和部署配置；单独保护密钥与每节点退出确认卷。宿主工作目录和 IDE 草稿需在对应主机另行备份。
-- **恢复**：核验备份摘要，在隔离环境还原数据库及对应的对象存储，恢复必要权限，用匹配版本启动单节点。避免测试实例接入生产桶、Daemon 或外部任务。检查健康、管理员登录、会话记录、附件读写和退出确认记录，再开放流量。校验备份目录不能替代实际还原演练。
+- **备份**：在入口阻断新写入，在各主机[排空](#退出确认-journal-运维守则)并停止所有实例（包括共享预览），确认没有进行中的对象上传。由数据库与存储管理员保存同一停写时段的 PostgreSQL 全库备份、角色与授权、私有桶对象和部署配置；单独保护密钥与每节点退出确认卷。宿主工作目录和 IDE 草稿需在对应主机另行备份。
+- **恢复**：在隔离的恢复主机核验备份摘要，还原数据库及对应的对象存储，恢复必要权限，用匹配版本启动单节点。避免测试实例接入生产桶、Daemon 或外部任务。检查健康、管理员登录、会话记录、附件读写和退出确认记录，再开放流量。校验备份目录不能替代实际还原演练。
+
+### 独占重建空库
 
 **仅重建空库时**，先由各用户导出个人 YAML（`kk-studio-user-config-v1`），管理员导出系统设置 YAML（`kk-studio-system-settings-v1`），再按上述要求停写备份。Config Sync 不包含凭据、会话历史或整个 `backendNetwork` 配置。
 
-1. 断开目标库其他连接，全程禁止并发维护。准备 Node、`psql`、`pg_dump`、`pg_restore` 和 `createdb`。使用能读取全部数据并有 `CREATEDB` 的库所有者或超级用户，维护库（默认 `postgres`）须与目标库不同。模板库、禁连库、有自定义数据库 ACL 或库级角色设置的库不能重置。
+在能直连数据库的维护机操作。[重置脚本](../../scripts/ops/reset-database.sh)不管理服务，也不负责阻止新连接。
+
+1. 断开目标库其他连接，全程禁止并发维护、自动重连或拉起服务。准备 Node、`psql`、`pg_dump`、`pg_restore` 和 `createdb`。使用能读取全部数据并有 `CREATEDB` 的库所有者或超级用户，维护库（默认 `postgres`）须与目标库不同。模板库、禁连库、有自定义数据库 ACL 或库级角色设置的库不能重置。
 2. 配置单主机连接。`--host`、`--port`、`--username`、`--database` 优先于对应 `VPS_POSTGRES_*` 变量，后者优先于 libpq 设置。用私有 `PGPASSFILE` 提供密码，工具不交互询问。解析后的 `PGHOST`、`PGHOSTADDR`、`PGPORT` 不得含逗号；使用 `PGSERVICE` 须自行检查服务文件。
 3. 从仓库根目录预演（先设置 `TARGET_DB` 为实际库名），核对计划后才去掉 `--dry-run`，按提示输入目标库名确认。
 
@@ -179,9 +214,29 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
    ./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --dry-run
    ```
 
-   [重置脚本](../../scripts/ops/reset-database.sh) 在仓库外的私有目录（可用 `--work-dir` 指定，至少预留数据库大小加 64 MiB）生成 custom 格式 `.dump` 和 `.dump.sha256`，检查 `pg_restore --list` 与摘要后才改库。旧库改名为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁止连接，新库按原元数据用临时名创建后再改名。**切换不是单个事务**。改名出错时，脚本会检查各库的 OID。仅确认原库已改名但尚未切换时，才尝试移除本次创建的临时库并恢复原库。切换完成后不回滚；无法确认各库身份时停止自动恢复。失败时保持停写，核实目标库、快照库与临时库的身份、连接状态和备份位置，不要直接重跑。
-4. 用独立私有桶和新的节点卷启动唯一开启 Flyway 的实例，初始化 `V1__schema.sql` 与首个管理员。重建账号，核对网络策略，导入配置，补录凭据并重新绑定各环境。空库会生成新的部署 UUID 与传输身份；用新卡片的安装命令接入，不要复用原选择器或复制原卡片下的凭据。验证后再启动其余节点。
-5. **单独清理快照**：先运行 `./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --cleanup-snapshots --dry-run`。去掉 `--dry-run` 并确认会删除列表中全部符合命名规则的禁连快照，包括最新一份。须有快照所有权或超级用户权限；不强断连接，失败即停，已删除的库不能回滚。此操作不删除备份文件或桶对象。
+   预演显示 `Dry-run complete` 不代表已有备份。正式执行时脚本在仓库外的私有目录（可用 `--work-dir` 指定，至少预留数据库大小加 64 MiB）生成 custom 格式 `.dump` 和 `.dump.sha256`，检查 `pg_restore --list` 与摘要后才改库。旧库改名为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁止连接，新库按原元数据用临时名创建后再改名。**切换不是单个事务**。仅在脚本以状态码 0 退出、看到 `Database reset complete.` 并核对备份、摘要和冻结快照位置后继续；失败时[核查库身份](#切换失败时核查身份)，不要直接重跑。
+4. 回到首台 Server 主机，用独立私有桶和新的节点卷启动唯一开启 Flyway 的实例，初始化 `V1__schema.sql` 与首个管理员。重建账号，核对网络策略，导入配置，补录凭据并重新绑定各环境。空库会生成新的部署 UUID 与传输身份；用新卡片的安装命令接入，不要复用原选择器或复制原卡片下的凭据。验证后再启动其余节点。
+
+### 切换失败时核查身份
+
+保持停写，在维护机连接维护库，核实备份位置及 `pg_database` 中三个库名的 `oid`（数据库对象标识）和 `datallowconn`（是否允许连接）。改名不改变 OID，同名不代表同一个库。改名开始后若执行失败且尚未确认切换，脚本一次查询三个名称：
+
+| 目标名 / 快照名 / 临时名对应的身份 | 脚本行为 |
+| --- | --- |
+| 原库 / 空缺 / 空缺，尚未确认原库改名 | 不改动数据库 |
+| 空缺 / 原库 / 空缺或已确认是本次创建的新库 | 有临时库时先尝试强制删除该库，再尝试恢复原库名称和连接；核对恢复结果 |
+| 本次新库 / 原库 / 空缺 | 切换已完成，即使脚本报错也不回滚 |
+| 查询失败或身份不符 | 停止自动恢复，不凭库名删除或重试 |
+
+### 验收后单独清理快照
+
+**删除不可逆，范围包括最新一份。** 确认不再需要这些快照并获授权后，在维护机仓库根目录独占维护，先预演：
+
+```bash
+./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --cleanup-snapshots --dry-run
+```
+
+脚本匹配该库带时间戳的禁连、非模板快照，排除目标库和维护库。须有快照所有权或超级用户权限，且无活动连接。去掉 `--dry-run` 会重新列出候选，逐项核对后才输入目标库名确认删除全部。脚本按当次列表固定名称和 OID，确认后整体复核，逐库删除前再查，不强断连接。失败即停，已删除的库不能回滚。再次预演应无匹配项；清理不删除备份文件或桶对象。
 
 ### 配置、共享资产与回收
 
@@ -197,7 +252,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ## 清理
 
-回收本地隔离测试栈与数据卷（仅针对对应测试项目，**切勿对生产卷执行 `-v`**）：
+在测试机仓库根目录核对 Compose 项目和卷，**只选对应的一条**回收本地隔离栈。删除卷会丢失本地数据，**切勿对生产卷执行 `-v` 或 `--volumes`**。确认对应项目容器与卷已移除：
 
 ```bash
 docker compose -p kk-studio-local -f deploy/local/compose.yaml down --volumes --remove-orphans
