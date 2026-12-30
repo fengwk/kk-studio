@@ -1,4 +1,23 @@
-import { test, expect } from './fixture'
+import { test, expect, type Page } from './fixture'
+
+async function expectBindingPending(page: Page) {
+  const state = page.locator('#pane1-state')
+  await expect(state).toHaveAttribute('data-pending', 'true')
+  await expect(state).toHaveAttribute('data-disabled', 'true')
+  await expect(page.getByTestId('pane-1').locator('.composer-editor')).toHaveAttribute('contenteditable', 'false')
+}
+
+async function finishBinding(page: Page) {
+  const state = page.locator('#pane1-state')
+  await page.evaluate(() => window.dispatchEvent(new Event('bind-draft')))
+  await expect(state).toHaveAttribute('data-key', '1')
+  await expect(state).toHaveAttribute('data-pending', 'false')
+  await expect(state).toHaveAttribute('data-disabled', 'true')
+  // 不移动焦点。
+  await page.locator('#btn-toggle-pane1-disabled').dispatchEvent('click')
+  await expect(state).toHaveAttribute('data-disabled', 'false')
+  await expect(state).toHaveAttribute('data-intent', 'false')
+}
 
 test.describe('Composer Focus Menu Real React Browser Regression', () => {
   test.beforeEach(async ({ page }) => {
@@ -328,7 +347,6 @@ for (const vp of BROWSER_VIEWPORTS) {
       const editor = pane1.locator('.composer-editor')
       const sendBtn = pane1.locator('button[aria-label="发送消息"]')
       const firstSendCheck = page.locator('#chk-first-send-mode')
-      const pane1State = page.locator('#pane1-state')
 
       // 开启首次发送模拟模式（提交 -> pending/disabled -> remount 新 key -> disabled 降沿）
       await firstSendCheck.check()
@@ -342,9 +360,15 @@ for (const vp of BROWSER_VIEWPORTS) {
         await page.keyboard.press('Enter')
       }
 
-      // 等待首发绑定与重新挂载完成且 disabled 降为 false
-      await expect(pane1State).toHaveAttribute('data-disabled', 'false', { timeout: 5000 })
-      await expect(pane1State).toHaveAttribute('data-pending', 'false')
+      await expectBindingPending(page)
+      await pane1.evaluate((pane) => {
+        pane.addEventListener('focusin', (event) => {
+          if (event.target instanceof Element && event.target.matches('.composer-editor')) {
+            pane.setAttribute('data-focus-count', String(Number(pane.getAttribute('data-focus-count')) + 1))
+          }
+        })
+      })
+      await finishBinding(page)
 
       // 重新挂载后的 bound editor 成功恢复键入焦点
       await expect(editor).toBeFocused({ timeout: 5000 })
@@ -352,6 +376,7 @@ for (const vp of BROWSER_VIEWPORTS) {
       // 无需重新点击，直接继续键入第二句
       await page.keyboard.type('第二句键入')
       await expect(editor).toHaveText('第二句键入')
+      await expect(pane1).toHaveAttribute('data-focus-count', '1')
     })
 
     test('pending 降沿遭遇 temporary disabled 时不丢意图，disabled 解除时恢复焦点', async ({
@@ -398,13 +423,13 @@ for (const vp of BROWSER_VIEWPORTS) {
       const firstSendCheck = page.locator('#chk-first-send-mode')
       const openModalBtn = page.locator('#open-modal-btn')
       const modalCloseBtn = page.locator('#modal-close-btn')
-      const pane1State = page.locator('#pane1-state')
 
       await firstSendCheck.check()
       await editor.click()
       await editor.fill('模态测试草稿')
       await sendBtn.click()
 
+      await expectBindingPending(page)
       // 在首发 acceptance 完成前打开 blocking modal
       await openModalBtn.click()
       await expect(modalCloseBtn).toBeVisible()
@@ -412,7 +437,7 @@ for (const vp of BROWSER_VIEWPORTS) {
       await expect(modalCloseBtn).toBeFocused()
 
       // 等待首发绑定流程结束且 disabled 恢复为 false
-      await expect(pane1State).toHaveAttribute('data-disabled', 'false', { timeout: 5000 })
+      await finishBinding(page)
 
       // 验证模态框按钮依然保有焦点，底层的 Pane 1 没有抢占焦点
       await expect(modalCloseBtn).toBeFocused()
@@ -428,19 +453,19 @@ for (const vp of BROWSER_VIEWPORTS) {
       const editor2 = pane2.locator('.composer-editor')
       const sendBtn1 = pane1.locator('button[aria-label="发送消息"]')
       const firstSendCheck = page.locator('#chk-first-send-mode')
-      const pane1State = page.locator('#pane1-state')
 
       await firstSendCheck.check()
       await editor1.click()
       await editor1.fill('Pane 1 首次发送')
       await sendBtn1.click()
 
+      await expectBindingPending(page)
       // 在 Pane 1 响应返回前，用户切换到 Pane 2 键入
       await editor2.click()
       await expect(editor2).toBeFocused()
 
       // 等待 Pane 1 绑定流程完成
-      await expect(pane1State).toHaveAttribute('data-disabled', 'false', { timeout: 5000 })
+      await finishBinding(page)
 
       // Pane 2 保持聚焦，Pane 1 不得夺走焦点
       await expect(editor2).toBeFocused()

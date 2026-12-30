@@ -541,8 +541,30 @@ describe('ThreadPaneRenderer', () => {
     first.unmount()
 
     renderThreadPane({ focusIntent: { token: 1 }, onConsumeFocusIntent: onConsume })
-    await waitFor(() => expect(onConsume).toHaveBeenCalledWith(1))
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
+    expect(onConsume).toHaveBeenCalledExactlyOnceWith(1)
+  })
+
+  it('consumes focusIntent without stealing modal focus when the thread becomes editable', async () => {
+    let release!: (snapshot: HarnessThreadSnapshotDTO) => void
+    const pending = new Promise<HarnessThreadSnapshotDTO>((resolve) => { release = resolve })
+    vi.mocked(harnessService.getThreadSnapshot).mockReturnValue(pending)
+    const onConsume = vi.fn()
+    const modal = render(<div role="dialog"><button>Close</button></div>)
+    const close = screen.getByRole('button', { name: 'Close' })
+    close.focus()
+    try {
+      renderThreadPane({ seedSnapshot: false, focusIntent: { token: 2 }, onConsumeFocusIntent: onConsume })
+      await waitFor(() => expect(harnessService.getThreadSnapshot).toHaveBeenCalled())
+      expect(onConsume).not.toHaveBeenCalled()
+      modal.rerender(<div role="dialog" aria-modal="true"><button>Close</button></div>)
+      expect(close).toHaveFocus()
+    } finally {
+      release(idleThreadWithSentMessage())
+    }
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'true'))
+    expect(onConsume).toHaveBeenCalledExactlyOnceWith(2)
+    expect(close).toHaveFocus()
   })
 
   it('invokes /compact with authoritative expectedHeadEntryId and renders ConflictPresenter on 409', async () => {

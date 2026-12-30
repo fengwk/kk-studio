@@ -297,6 +297,18 @@ export function serializeSelectionText(root: HTMLElement): string | null {
   if (!root.contains(range.commonAncestorContainer)) {
     return null
   }
+  // 同一文本节点内 cloneContents 不会保留 slot 外壳；按原始偏移区分占位与用户字符。
+  const node = range.commonAncestorContainer
+  if (node.nodeType === Node.TEXT_NODE && isCaretSlot(node.parentNode)) {
+    const marker = (node as Text).data.indexOf(CARET_SLOT_PLACEHOLDER)
+    const text = range.toString()
+    return marker >= range.startOffset && marker < range.endOffset
+      ? stripSlotPlaceholder(text)
+      : text
+  }
+  if (isCaretSlot(node)) {
+    return stripSlotPlaceholder(range.toString())
+  }
   return logicalTextOf(range.cloneContents())
 }
 
@@ -310,8 +322,6 @@ export function selectionTouchesCaretSlot(root: HTMLElement): boolean {
     return false
   }
   const range = selection.getRangeAt(0)
-  if (!root.contains(range.commonAncestorContainer)) {
-    return false
-  }
-  return logicalTextOf(range.cloneContents()) !== range.toString()
+  const text = serializeSelectionText(root)
+  return text !== null && text !== range.toString()
 }

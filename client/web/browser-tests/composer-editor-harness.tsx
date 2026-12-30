@@ -21,7 +21,7 @@ declare global {
 }
 window.imageUploadTestResult = { uploaded: null }
 
-/** 可控失败开关：下一次上传在延迟后失败，便于在异步失败前发起 IME 组合。 */
+/** 可控失败开关：下一次上传在显式释放后失败，便于在异步失败前发起 IME 组合。 */
 let failNextUpload = false
 let uploadCounter = 0
 
@@ -33,8 +33,9 @@ function createFakeTempUpload(): TempAttachmentUpload {
     onProgress(0.3)
     if (failNextUpload) {
       failNextUpload = false
-      // 与组合输入并发：失败刻意慢于 IME 组合建立。
-      await new Promise((resolve) => setTimeout(resolve, 800))
+      await new Promise<void>((resolve) => {
+        window.addEventListener('release-upload-failure', () => resolve(), { once: true })
+      })
       throw new TempFileError('OFFLINE')
     }
     onProgress(1)

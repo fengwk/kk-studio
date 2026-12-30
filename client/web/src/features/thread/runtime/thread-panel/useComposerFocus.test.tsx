@@ -588,18 +588,20 @@ describe('useComposerFocus', () => {
       const { rerender } = render(<Harness active onLeaveRegion={onLeaveRegion} />)
       const editor = screen.getByLabelText('给 AI 发送消息')
 
-      // 切换为 inactive
+      // 在监听器仍挂载时排入 focusout 微任务，同栈停用。
+      editor.focus()
+      expect(document.activeElement).toBe(editor)
+      editor.blur()
+      expect(document.activeElement).toBe(document.body)
+      expect(onLeaveRegion).not.toHaveBeenCalled()
       rerender(<Harness active={false} onLeaveRegion={onLeaveRegion} />)
-
-      // 模拟 inactive 导致的 focusout，relatedTarget 为 null
-      const focusOutEvent = new FocusEvent('focusout', {
-        bubbles: true,
-        cancelable: true,
-        relatedTarget: null,
-      })
-      editor.dispatchEvent(focusOutEvent)
+      expect(editor.isConnected).toBe(true)
+      expect(onLeaveRegion).toHaveBeenCalledTimes(1)
       await Promise.resolve()
+      expect(onLeaveRegion).toHaveBeenCalledTimes(1)
 
+      vi.advanceTimersByTime(0)
+      expect(document.activeElement).toBe(document.body)
       // 重新切回 active=true，应自动恢复焦点
       rerender(<Harness active onLeaveRegion={onLeaveRegion} />)
       expect(vi.getTimerCount()).toBe(1)

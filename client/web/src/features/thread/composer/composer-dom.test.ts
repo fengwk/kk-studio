@@ -723,6 +723,25 @@ describe('insertPillsAtCaret with a live selection', () => {
     }
   })
 
+  it('preserves selected text and allows typing after the appended pill', () => {
+    const root = mountRoot(document.createElement('div'))
+    try {
+      const text = textNode('abcd')
+      root.append(text)
+      document.getSelection()!.setBaseAndExtent(text, 1, text, 3)
+      insertPillsAtCaret(root, [createAttachmentPart('1', 'a.txt')])
+      expect(document.getSelection()?.isCollapsed).toBe(true)
+      insertTextAtCaret(root, '!')
+      expect(extractPartsFromEditor(root)).toMatchObject([
+        { type: 'text', text: 'abcd' },
+        { type: 'attachment', localId: '1' },
+        { type: 'text', text: '!' },
+      ])
+    } finally {
+      unmountRoot(root)
+    }
+  })
+
   it('appends pills at the end when the selection is outside the editor', () => {
     // selection 指向编辑器之外时退化为追加到末尾。
     const root = mountRoot(document.createElement('div'))
