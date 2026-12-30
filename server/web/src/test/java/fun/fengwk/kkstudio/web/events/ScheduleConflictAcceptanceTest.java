@@ -55,7 +55,7 @@ class ScheduleConflictAcceptanceTest extends StudioNodeTestSupport {
           ) values (?::bigint, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
               gen_random_uuid(), decode(repeat('01', 32), 'hex'), 'READY',
               '{"daemonVersion":"fixture","hostInfo":{"operatingSystem":"linux","timeZone":"UTC",
-              "userName":"fixture","homeDirectory":"/home/fixture","tempDirectory":"/tmp",
+              "userName":"fixture","homeDirectory":"/tmp/fixture","tempDirectory":"/tmp",
               "architecture":"amd64"}}'::jsonb, now(), now() + interval '5 minutes')
           """,
           environmentId);
