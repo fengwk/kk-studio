@@ -555,20 +555,31 @@ describe('useAgentThreadController', () => {
     )
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
-    const localPart = createTextPart('/tmp/a')
-    const submit = async (text: string) => {
-      const parts = [{ ...localPart, text }]
-      act(() => result.current.setDraft(parts))
-      await act(() => result.current.submitMessage(parts, [localPart]))
-    }
-    await submit('/tmp/a  ')
-    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
-    await submit('  /tmp/a  ')
-    expect(harnessService.sendThreadTurn).toHaveBeenCalledExactlyOnceWith(
-      THREAD_ID,
-      expect.objectContaining({ contents: [{ type: 'TEXT', text: '/tmp/a' }] }),
-      expect.any(String),
-    )
+    const send = vi.mocked(harnessService.sendThreadTurn)
+    const part = createTextPart('/tmp/a  ')
+    const command = [part]
+    act(() => result.current.setDraft(command))
+    await act(() => result.current.submitMessage(command, command))
+    expect(send).not.toHaveBeenCalled()
+
+    const original = '  /tmp/a  '
+    const parts = [{ ...part, text: original }]
+    const request = expect.objectContaining({ contents: [{ type: 'TEXT', text: '/tmp/a' }] })
+    send.mockRejectedValueOnce(new ApiError('rejected', 400))
+    act(() => result.current.setDraft(parts))
+    await act(() => result.current.submitMessage(parts, parts))
+    expect(send).toHaveBeenCalledExactlyOnceWith(THREAD_ID, request, expect.any(String))
+    expect(result.current.pendingMessage).toBeNull()
+    expect(result.current.draft).toEqual(parts)
+    expect(await readDraftText(THREAD_ID)).toBe(original)
+
+    // 不改动恢复的草稿，直接重发；明确拒绝后的提交不是原请求的幂等重放。
+    await act(() => result.current.submitMessage())
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenNthCalledWith(2, THREAD_ID, request, expect.any(String))
+    expect(send.mock.calls[1]![2]).not.toBe(send.mock.calls[0]![2])
+    expect(result.current.draft).toEqual([])
+    expect(await readDraftText(THREAD_ID)).toBe('')
   })
 
   it('sends a pure USER_MESSAGE without cursor and never auto-retries a stale response', async () => {

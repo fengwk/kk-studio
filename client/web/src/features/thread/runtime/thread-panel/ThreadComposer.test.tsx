@@ -173,9 +173,7 @@ describe('ThreadComposer and commands', () => {
       />,
     )
     await user.click(screen.getByRole('button', { name: '发送消息' }))
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(parts, [
-      expect.objectContaining({ type: 'text', text: '/tmp/a  world' }),
-    ])
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(parts, parts)
 
     rerender(
       <ThreadComposer
@@ -189,7 +187,8 @@ describe('ThreadComposer and commands', () => {
     )
     expect(await screen.findByLabelText('命令表')).toBeInTheDocument()
     await user.click(screen.getByRole('option', { name: /^stop/ }))
-    expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ id: 'stop' }))
+    expect(onCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'stop' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(onPartsChange).toHaveBeenCalledWith([])
 
     onCommand.mockClear()

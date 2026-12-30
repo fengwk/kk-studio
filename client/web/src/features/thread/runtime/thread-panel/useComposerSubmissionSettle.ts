@@ -59,7 +59,7 @@ export function useComposerSubmissionSettle({
   markDetached,
   releaseUpload,
 }: SubmissionSettleOptions): SubmissionSettle {
-  // 提交时的本地草稿快照（客户端 localId parts，trim 后）：发送失败恢复（相同
+  // 提交时的本地草稿快照（原始客户端 localId parts）：发送失败恢复（相同
   // partsKey）时重新挂载上传条目；草稿被清空或编辑时隐藏已移出的提交附件，等待结果。
   // 与提交 payload（附带 tempReceiptId）分开保存——恢复
   // 比对只可能命中本地草稿。
