@@ -143,7 +143,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
 
   BrowserDriver browserDriver;
 
-  final Map<Long, String> daemonInstances = new ConcurrentHashMap<>();
+  final Map<UUID, String> daemonInstances = new ConcurrentHashMap<>();
 
   private final Map<UUID, Long> bindingEpochs = new ConcurrentHashMap<>();
 

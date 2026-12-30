@@ -84,6 +84,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 import fun.fengwk.kkstudio.platform.orchestration.relay.NodeRelayWssAssertions;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.events.RealtimePayloadRpcHandler;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -574,11 +575,12 @@ class NodeMuxConnectionsJettyTest {
       try (RealtimePayloadBuffer payloads = new RealtimePayloadBuffer()) {
         new RealtimePayloadRpcHandler(server, payloads);
         var realtimeClient = new ClusterRealtimePayloadClient(client);
-        UUID payloadId = payloads.put(NODE_A, "{\"event\":\"payload\"}").orElseThrow();
-        assertEquals("{\"event\":\"payload\"}", realtimeClient.fetch(NODE_B, NODE_A, payloadId));
+        Long threadId = WebTestIds.nextId();
+        UUID payloadId = payloads.put(threadId, "{\"event\":\"payload\"}").orElseThrow();
+        assertEquals("{\"event\":\"payload\"}", realtimeClient.fetch(NODE_B, threadId, payloadId));
         assertThrows(
             RealtimePayloadUnavailableException.class,
-            () -> realtimeClient.fetch(NODE_B, NODE_A, UUID.randomUUID()));
+            () -> realtimeClient.fetch(NODE_B, threadId, UUID.randomUUID()));
       }
 
       assertEquals("reply:hello", client.call(NODE_B, RPC_ECHO, "hello", OPEN_TIMEOUT));
@@ -625,7 +627,7 @@ class NodeMuxConnectionsJettyTest {
   void daemonGrantProceduresReachTheRemoteOwnerOverTypedNodeRpc() throws Exception {
     Long environmentId = 9007199254740993L;
     Long userId = 9007199254741211L;
-    Long sessionId = 9007199254741210L;
+    UUID sessionId = UUID.fromString("77777777-7777-4777-8777-777777777777");
     UUID holderId = UUID.fromString("66666666-6666-4666-8666-666666666666");
     Long operationId = 9007199254741212L;
     String daemonInstanceId = "88888888-8888-4888-8888-888888888888";
