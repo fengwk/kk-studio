@@ -90,7 +90,9 @@ func (s *Service) load() error {
 			return errors.New("invalid event segment name")
 		}
 		record := s.records[runID]
-		if record == nil || segment < record.Floor/eventSegmentFrames || record.Last == 0 || segment > (record.Last-1)/eventSegmentFrames {
+		// An empty range may still have unpublished bytes at Last+1. Remove
+		// even the partial final segment before recovery appends at that cursor.
+		if record == nil || record.Floor == record.Last || segment < record.Floor/eventSegmentFrames || segment > (record.Last-1)/eventSegmentFrames {
 			path := filepath.Join(s.dir, entry.Name())
 			if err := native.VerifyPrivateFile(path); err != nil {
 				return err

@@ -95,7 +95,7 @@ func (r *journalRecord) removeObsolete(dir string, id int64) error {
 func (r *journalRecord) loadEvents(dir string, id int64) error {
 	r.Events = nil
 	r.bodyBytes = 0
-	for segment := r.Floor / eventSegmentFrames; r.Last > 0 && segment <= (r.Last-1)/eventSegmentFrames; segment++ {
+	for segment := r.Floor / eventSegmentFrames; r.Floor < r.Last && segment <= (r.Last-1)/eventSegmentFrames; segment++ {
 		path := eventPath(dir, id, segment*eventSegmentFrames+1)
 		if err := native.VerifyPrivateFile(path); err != nil {
 			if errors.Is(err, os.ErrNotExist) {

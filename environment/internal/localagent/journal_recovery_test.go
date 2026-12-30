@@ -3,6 +3,8 @@ package localagent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 
 	"google.golang.org/protobuf/proto"
 )
@@ -115,6 +118,106 @@ func TestRestartTruncatesUnpublishedTailAfterFullyAcknowledgedSave(t *testing.T)
 		if len(r.Events) == 0 || proto.Unmarshal(r.Events[len(r.Events)-1], &event) != nil || event.GetTerminal() == nil {
 			t.Fatalf("restart %d: last frame is not terminal: floor=%d last=%d %v", restart+1, r.Floor, r.Last, &event)
 		}
+	}
+}
+
+func TestRestartAfterEarlySegmentTruncationDoesNotReplayUnpublishedTail(t *testing.T) {
+	dir := t.TempDir()
+	openService := func() *Service {
+		t.Helper()
+		s, err := NewService(t.Context(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.StopAdmission(); s.Wait() })
+		return s
+	}
+	s := openService()
+	id, execution := nextTestID(), nextTestID()
+	route := Route{uuid.New(), uuid.New()}
+	auth := &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	const epoch = "epoch"
+	const last = eventSegmentFrames + 1 // the final segment still has room for the restart's terminal
+	const receipt = `{"kind":"accepted"}`
+	steer := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "steer:1", ReceiptOnly: true, Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "fixture"}}}
+	r := &journalRecord{Authorization: auth, State: accepted, Epoch: epoch, Requests: map[string]requestReceipt{steer.RequestId: {Digest: interactionDigest(steer), Result: receipt}}, Expires: time.Now().Add(time.Hour)}
+	s.records[id] = r
+	s.observe(id, r, Event{Type: "session", StreamEpoch: epoch, Seq: 1, NativeSessionID: "session"})
+	open := &p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: epoch}
+	stream, err := s.Subscribe(open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Next(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.Ack(&p.AgentTurnAck{RunId: id, StreamEpoch: epoch, CommittedCursor: 1}, 1); err != nil {
+		t.Fatal(err)
+	}
+	for seq := uint64(2); seq <= last; seq++ {
+		raw := json.RawMessage(fmt.Sprintf(`{"type":"text","streamEpoch":%q,"seq":%d,"step":1,"text":"fixture"}`, epoch, seq))
+		s.observe(id, r, Event{Type: "text", StreamEpoch: epoch, Seq: seq, Raw: raw})
+	}
+	if s.failed != nil || r.Last != last {
+		t.Fatalf("could not persist the promised range: last=%d, err=%v", r.Last, s.failed)
+	}
+	crash := errors.New("interrupted before publishing the tail")
+	s.journalCheckpoint = func(stage string) error {
+		if stage == "event-closed" {
+			return crash
+		}
+		return nil
+	}
+	const question = `{"questions":[{"id":"q","question":"Continue?","header":"Choice","allowOther":false,"multiSelect":false,"secret":false,"options":[{"label":"Yes","description":"Continue"}]}]}`
+	raw := json.RawMessage(fmt.Sprintf(`{"type":"question","streamEpoch":%q,"seq":%d,"requestId":"unpublished-question","question":%s}`, epoch, last+1, question))
+	s.observe(id, r, Event{Type: "question", StreamEpoch: epoch, Seq: last + 1, RequestID: "unpublished-question", Raw: raw})
+	if !errors.Is(s.failed, crash) {
+		t.Fatalf("unpublished tail not staged: %v", s.failed)
+	}
+	s.StopAdmission()
+	s.Wait()
+	path := eventPath(dir, id, 1)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, info.Size()-1); err != nil {
+		t.Fatal(err)
+	}
+
+	attach := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: epoch, CommittedCursor: 1}}}
+	open.CommittedCursor = last
+	for restart := 1; restart <= 2; restart++ {
+		recovered := openService()
+		got := recovered.Control(t.Context(), route, attach, false)
+		if got.ErrorCode != "" || got.History != trimmed || got.AckedCursor != 1 || got.LastCursor != last+1 || got.State != logicalEnd || got.QuestionId != "" || got.Exit != nil || !strings.Contains(got.Terminal.GetEventJson(), "runtime_exited") {
+			t.Fatalf("restart %d: incorrect gap or recovery facts: %v", restart, got)
+		}
+		if replay := recovered.Control(t.Context(), route, steer, false); replay.ErrorCode != "" || replay.ControlReceiptJson != receipt {
+			t.Fatalf("restart %d: durable receipt changed: %v", restart, replay)
+		}
+		beforeFloor := proto.CloneOf(open)
+		beforeFloor.CommittedCursor = last - 1
+		if _, err := recovered.Subscribe(beforeFloor); !errors.Is(err, ErrJournalGap) {
+			t.Fatalf("restart %d: stream crossed a missing cursor: %v", restart, err)
+		}
+		stream, err := recovered.Subscribe(open)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := stream.Next(t.Context(), last)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frame p.AgentTurnEvent
+		if err := proto.Unmarshal(data, &frame); err != nil || frame.Cursor != last+1 || !proto.Equal(frame.GetTerminal(), got.Terminal) {
+			t.Fatalf("restart %d: replay is not the recorded terminal: %v, %v", restart, &frame, err)
+		}
+		if _, err := stream.Next(t.Context(), last+1); !errors.Is(err, io.EOF) {
+			t.Fatalf("restart %d: unexpected frame after terminal: %v", restart, err)
+		}
+		recovered.StopAdmission()
+		recovered.Wait()
 	}
 }
 
