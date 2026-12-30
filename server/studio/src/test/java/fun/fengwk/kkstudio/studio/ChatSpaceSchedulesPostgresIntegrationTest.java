@@ -92,12 +92,18 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
+import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
@@ -201,7 +207,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         StudioUserLock.class,
         PostCommitDispatcher.class,
         AgentAccessQuery.class,
+        AgentShareRepository.class,
+        AgentShareService.class,
         EnvironmentAccessQuery.class,
+        EnvironmentShareRepository.class,
+        EnvironmentShareService.class,
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
@@ -215,7 +225,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ChatSpaceService.class,
         ChatSpaceSessionCreation.class,
         ChatSpaceSessions.class,
-        ChatSpaceShares.class,
         ChatSpaceThreadOperations.class,
         ChatSpaceThreadWorkspaces.class,
         ChatSpaceTreeProjection.class,
@@ -325,8 +334,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     BranchSettings branch = new BranchSettings(nextId(), BuiltinExecution.of(nextId(), null));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
-            "insert into space_session(workspace_mode, space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " values('EXISTING',:space,(select id from space_folder where space_id=:space and kind='ROOT'),0,:session,:environment,'/schedule-work',:actor)")
+            "insert into space_session(workspace_mode, space_id,folder_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values('EXISTING',:space,null,0,:session,:environment,'/schedule-work',:actor)")
         .param("space", space)
         .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
         .param("environment", environment)
@@ -546,7 +555,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var member =
         new Execution(
             nextId(),
-            addMember("MEMBER"),
+            addMember(),
             session,
             session,
             thread,
@@ -1227,7 +1236,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void onlyCreatorMayEditRegardlessOfTargetAvailability() {
     var created = create(once("2099-01-01"));
-    Long editor = addMember("OWNER");
+    Long editor = transferToMember();
     Long editorAgent = agent(editor);
     var available =
         new ChatSpaceScheduleTargetDTO(
@@ -1283,7 +1292,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void schedulesArePrivateEvenToSpaceOwners() {
     var created = create(once("2099-01-01"));
-    for (Long other : List.of(user("outsider"), addMember("MEMBER"), addMember("OWNER"))) {
+    for (Long other : List.of(user("outsider"), addMember(), transferToMember())) {
       assertTrue(schedules.list(other).isEmpty());
       assertThrows(DomainException.class, () -> schedules.patch(other, created.id(), pause("1")));
       assertThrows(
@@ -1327,9 +1336,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .single());
     assertEquals(other, moved.target().spaceId());
     assertNull(moved.target().threadId());
-    var tx = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
-    tx.executeWithoutResult(
-        status -> context.getBean(ChatSpaceRevocations.class).beforeSpaceDelete(other));
+    spaces.delete(actor, other, spaces.requireMember(actor, other).version(), "Other");
     var detached = schedules.info(actor, row.id());
     assertFalse(detached.enabled());
     assertNull(detached.target().spaceId());
@@ -1383,15 +1390,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             null,
             WorkspaceMode.MANAGED);
     var row = schedules.create(actor, UUID.randomUUID(), draft("input", everyMinute(), target));
-    var tx = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
-    var revocations = context.getBean(ChatSpaceRevocations.class);
-    tx.executeWithoutResult(
-        status -> revocations.removedMember(space, actor, List.of(), List.of()));
+    Long owner = transferToMember();
+    spaces.removeMember(owner, space, actor);
     var suspended = schedules.info(actor, row.id());
     assertFalse(suspended.enabled());
     assertEquals(target, suspended.target());
     assertNull(workDue(row.id()));
-    tx.executeWithoutResult(status -> revocations.beforeFolderDelete(folder));
+    context.getBean(ChatSpaceDirectory.class).deleteGroup(owner, space, folder);
     var detached = schedules.info(actor, row.id());
     assertEquals(3, detached.version());
     assertNull(detached.target().groupId());
@@ -1720,6 +1725,46 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(created.id(), dispatcher.claim().orElseThrow().targetId());
     assertTrue(schedules.runs(actor, created.id(), null).items().isEmpty());
     assertNoTurn();
+  }
+
+  @Test
+  void unrelatedNotFoundDoesNotRevokeCurrentScheduleAccess() {
+    var created = create(everyMinute());
+    when(agentRuntimes.resolve(agent, null)).thenThrow(DomainException.notFound("model"));
+    assertThrows(
+        DomainException.class, () -> dispatcher.run(actor, created.id(), UUID.randomUUID()));
+    assertEquals(created, schedules.info(actor, created.id()));
+    assertNotNull(workDue(created.id()));
+    assertNoTurn();
+  }
+
+  @Test
+  void delayedDirectRevocationRechecksPersonalAssetsAndOnlyAffectsRecipient() {
+    var created = create(everyMinute());
+    Long other = addMember();
+    var shares = context.getBean(AgentShareService.class);
+    shares.share(actor, agent, other);
+    shares.unshare(actor, agent, other);
+    context.publishEvent(new DirectShareRevoked(AssetType.ENVIRONMENT, environment, other, actor));
+    context.getBean(PostCommitDispatcher.class).stop();
+    assertEquals(created, schedules.info(actor, created.id()));
+    assertNotNull(workDue(created.id()));
+  }
+
+  @Test
+  void revocationPausesAScheduleWhosePlacementNoLongerUsesAPersonalEnvironment() {
+    var created = create(everyMinute());
+    Long other = user("environment-owner");
+    Long borrowed = environment(other);
+    var shares = context.getBean(EnvironmentShareService.class);
+    shares.share(other, borrowed, actor);
+    jdbc.sql("update space_session set environment_id=? where space_id=?")
+        .param(borrowed)
+        .param(space)
+        .update();
+    shares.unshare(other, borrowed, actor);
+    context.getBean(PostCommitDispatcher.class).stop();
+    assertPausedWithoutRun(created.id());
   }
 
   /** Dispatch fails closed when eligibility disappears without the normal suspension path. */
@@ -2065,23 +2110,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void rejectsSharedAgentOrEnvironmentAlreadyBoundToThread(boolean agentOwner) {
-    Long assetOwner = addMember("MEMBER");
+    Long assetOwner = user("direct-owner");
     if (agentOwner) {
       agent = agent(assetOwner);
-      jdbc.sql(
-              "insert into space_agent(space_id, agent_id, shared_by_user_id) values(:space,:asset,:owner)")
-          .param("space", space)
-          .param("asset", agent)
-          .param("owner", assetOwner)
-          .update();
+      context.getBean(AgentShareService.class).share(assetOwner, agent, actor);
     } else {
       environment = environment(assetOwner);
-      jdbc.sql(
-              "insert into space_environment(space_id, environment_id, shared_by_user_id) values(:space,:asset,:owner)")
-          .param("space", space)
-          .param("asset", environment)
-          .param("owner", assetOwner)
-          .update();
+      context.getBean(EnvironmentShareService.class).share(assetOwner, environment, actor);
       jdbc.sql(
               "update space_session set updated_at = current_timestamp, environment_id=:asset where space_id=:space")
           .param("space", space)
@@ -2637,8 +2672,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     seedRoot(managedThread, rootHead, settings);
     Long sessionId = harness.findThreadState(managedThread).orElseThrow().sessionId();
     jdbc.sql(
-            "insert into space_session(workspace_mode,space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " select 'MANAGED',:space,(select id from space_folder where space_id=:space and kind='ROOT'),coalesce(max(position)+1,0),:session,:environment,null,:actor"
+            "insert into space_session(workspace_mode,space_id,folder_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " select 'MANAGED',:space,null,coalesce(max(position)+1,0),:session,:environment,null,:actor"
                 + " from space_session where space_id=:space")
         .param("space", space)
         .param("session", sessionId)
@@ -2895,13 +2930,15 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     return new ChatSpaceSchedulePatchDTO(version, null, null, false, null, null, null, null);
   }
 
-  private Long addMember(String role) {
+  private Long addMember() {
     Long id = user("extra-member");
-    jdbc.sql("insert into space_member(space_id,user_id,role) values(:space,:user,:role)")
-        .param("space", space)
-        .param("user", id)
-        .param("role", role)
-        .update();
+    spaces.putMember(actor, space, id);
+    return id;
+  }
+
+  private Long transferToMember() {
+    Long id = addMember();
+    spaces.transfer(actor, space, id, spaces.requireMember(actor, space).version());
     return id;
   }
 

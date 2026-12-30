@@ -66,7 +66,7 @@ class ChatSpaceRevocationsDelegationTest {
   }
 
   @Test
-  void archivingAnAgentMatchesAnyAgentInItsFrozenChain() {
+  void deletingAnAgentMatchesAnyAgentInItsFrozenChain() {
     var child = childIdentity();
     assertTrue(RevokedDependencies.asset(false, ROOT_AGENT_ID).matches(child));
     assertTrue(RevokedDependencies.asset(false, PARENT_AGENT_ID).matches(child));
@@ -77,78 +77,18 @@ class ChatSpaceRevocationsDelegationTest {
   }
 
   @Test
-  void sharedRevocationMatchesOnlySharedUseAndOwnedUseIsUnaffected() {
-    var sharedActor =
-        new TurnIdentity(
-            nextId(),
-            OTHER_USER_ID,
-            SPACE_ID,
-            new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
-            placement(OWNER_ID),
-            List.of());
-    var ownerActor =
-        new TurnIdentity(
-            nextId(),
-            OWNER_ID,
-            SPACE_ID,
-            new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
-            placement(OWNER_ID),
-            List.of());
-    var sharedAgent =
-        RevokedDependencies.space(SPACE_ID, null, OWNER_ID, List.of(ROOT_AGENT_ID), List.of());
-    var sharedEnvironment =
-        RevokedDependencies.space(SPACE_ID, null, OWNER_ID, List.of(), List.of(ENVIRONMENT_ID));
-
-    assertTrue(sharedAgent.matches(sharedActor));
-    assertTrue(sharedAgent.matches(childIdentity()));
-    assertFalse(sharedAgent.matches(ownerActor));
-    assertTrue(sharedEnvironment.matches(sharedActor));
-    assertTrue(sharedEnvironment.matches(childIdentity()));
-    assertFalse(sharedEnvironment.matches(ownerActor));
-    assertFalse(
-        RevokedDependencies.space(
-                SPACE_ID, null, OTHER_USER_ID, List.of(ROOT_AGENT_ID), List.of(ENVIRONMENT_ID))
-            .matches(sharedActor));
+  void remoteEnvironmentDeletionMatchesTheAffectedEnvironment() {
+    var deleted = RevokedDependencies.asset(true, ENVIRONMENT_ID);
+    assertTrue(deleted.matchesRemoteEnvironment(childIdentity(), ENVIRONMENT_ID));
+    assertFalse(deleted.matchesRemoteEnvironment(childIdentity(), OTHER_AGENT_ID));
   }
 
   @Test
-  void remoteEnvironmentRevocationMatchesSharedUseInTheFrozenSpace() {
-    var identity = childIdentity();
-    assertTrue(
-        RevokedDependencies.asset(true, ENVIRONMENT_ID)
-            .matchesRemoteEnvironment(identity, ENVIRONMENT_ID));
-    var share =
-        RevokedDependencies.space(SPACE_ID, null, OWNER_ID, List.of(), List.of(ENVIRONMENT_ID));
-    assertTrue(share.matchesRemoteEnvironment(identity, ENVIRONMENT_ID));
-    assertFalse(share.matchesRemoteEnvironment(ownerActor(), ENVIRONMENT_ID));
-    assertFalse(share.matchesRemoteEnvironment(identity, OTHER_AGENT_ID));
-    assertFalse(
-        RevokedDependencies.space(nextId(), null, OWNER_ID, List.of(), List.of(ENVIRONMENT_ID))
-            .matchesRemoteEnvironment(identity, ENVIRONMENT_ID));
-  }
-
-  @Test
-  void accountAndMemberRevocationMatchCurrentIdentityFields() {
+  void accountRevocationMatchCurrentIdentityFields() {
     var child = childIdentity();
     assertTrue(RevokedDependencies.account(ACTOR_ID, List.of()).matches(child));
     assertTrue(RevokedDependencies.account(OWNER_ID, List.of()).matches(child));
     assertFalse(RevokedDependencies.account(OTHER_USER_ID, List.of()).matches(child));
-    assertTrue(
-        RevokedDependencies.space(SPACE_ID, ACTOR_ID, OWNER_ID, List.of(), List.of())
-            .matches(child));
-    assertFalse(
-        RevokedDependencies.space(nextId(), ACTOR_ID, OWNER_ID, List.of(), List.of())
-            .matches(child));
-  }
-
-  private static TurnIdentity ownerActor() {
-    return new TurnIdentity(
-        nextId(),
-        OWNER_ID,
-        SPACE_ID,
-        new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
-        placement(OWNER_ID),
-        List.of());
   }
 
   private static TurnIdentity rootIdentity() {

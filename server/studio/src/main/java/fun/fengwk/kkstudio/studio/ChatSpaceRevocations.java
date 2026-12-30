@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.studio;
 
-import org.springframework.context.ApplicationEventPublisher;
+import org.jspecify.annotations.Nullable;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -12,12 +13,14 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh.SharingChanged;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.util.List;
@@ -32,7 +35,8 @@ public class ChatSpaceRevocations {
   private final SpaceDirectoryInputs assets;
   private final DurableWorkStore scheduleWork;
   private final NotificationBus notifications;
-  private final ApplicationEventPublisher events;
+  private final AgentAccessQuery agents;
+  private final EnvironmentAccessQuery environments;
   private final PostCommitDispatcher dispatcher;
   private final TransactionTemplate transactions;
 
@@ -41,12 +45,14 @@ public class ChatSpaceRevocations {
       SpaceDirectoryInputs assets,
       PlatformTransactionManager transactions,
       NotificationBus notifications,
-      ApplicationEventPublisher events,
+      AgentAccessQuery agents,
+      EnvironmentAccessQuery environments,
       PostCommitDispatcher dispatcher) {
     this.jdbc = jdbc;
     this.assets = assets;
     this.notifications = notifications;
-    this.events = events;
+    this.agents = agents;
+    this.environments = environments;
     this.dispatcher = dispatcher;
     this.transactions = new TransactionTemplate(transactions);
     this.scheduleWork = new DurableWorkStore(SCHEDULE_WORK_TYPE, jdbc, transactions, notifications);
@@ -66,17 +72,37 @@ public class ChatSpaceRevocations {
   private void revokeAsset(
       PlatformAccessRevokedEvent.AssetUnavailable event, boolean reconciliation) {
     boolean environment = event.type() == AssetType.ENVIRONMENT;
-    List<Long> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
-    int deleted = deleteShare(environment, event.assetId());
-    List<Dependency> schedules = lockAssetSchedules(environment, event.assetId());
-    // Another node or the post-commit listener may already have removed every dependency.
-    if (reconciliation && deleted == 0 && schedules.isEmpty()) {
+    List<Dependency> schedules = lockAssetSchedules(environment, event.assetId(), null);
+    if ((reconciliation && schedules.isEmpty())
+        || assets.deletedAssets(event.type(), List.of(event.assetId())).isEmpty()) {
       return;
     }
     suspend(schedules);
     notifications.publish(
         ACCESS_TOPIC, "delete:" + (environment ? "environment" : "agent") + ":" + event.assetId());
-    publishChanged(spaces);
+    publishChanged(discoverAccountSpaces(event.ownerId()));
+  }
+
+  @Order(20)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  public void onDirectShareRevoked(DirectShareRevoked event) {
+    submit(
+        "ChatSpace.onDirectShareRevoked",
+        () -> {
+          boolean environment = event.type() == AssetType.ENVIRONMENT;
+          var rows = lockAssetSchedules(environment, event.assetId(), event.userId());
+          // A direct grant never qualifies a personal schedule. Check current ownership, not
+          // the owner in a potentially delayed event, before pausing the recipient's rows.
+          if (!rows.isEmpty()) {
+            var ids = List.of(event.assetId());
+            var owners = environment ? environments.activeOwners(ids) : agents.activeOwners(ids);
+            if (!event.userId().equals(owners.get(event.assetId()))) {
+              suspend(rows);
+            }
+          }
+          // Platform already publishes the space_access hint for direct grant changes.
+          publishChanged(memberSpaces(event.userId()));
+        });
   }
 
   @Order(20)
@@ -85,9 +111,8 @@ public class ChatSpaceRevocations {
     submit(
         "ChatSpace.onAgentDelegationRemoved",
         () -> {
-          List<Long> spaces = discoverAssetSpaces(event.ownerId(), false, event.parentAgentId());
           notifications.publish(ACCESS_TOPIC, "agent-delegation:" + event.parentAgentId());
-          publishChanged(spaces);
+          publishChanged(memberSpaces(event.ownerId()));
         });
   }
 
@@ -113,14 +138,9 @@ public class ChatSpaceRevocations {
     dispatcher.submit(listener, () -> transactions.executeWithoutResult(status -> action.run()));
   }
 
-  void sharingChanged(Long spaceId) {
-    events.publishEvent(new SharingChanged(spaceId));
-  }
-
-  /** Caller holds the single space lock; share IDs must be captured before member cascade. */
+  /** Caller holds the space lock and has removed the member. */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void removedMember(
-      Long spaceId, Long memberId, List<Long> environments, List<Long> agents) {
+  public void removedMember(Long spaceId, Long memberId) {
     suspend(
         jdbc.sql(
                 """
@@ -135,41 +155,11 @@ public class ChatSpaceRevocations {
             .query(Dependency.class)
             .list());
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
-    events.publishEvent(
-        new PlatformAccessRevokedEvent.ScopeAccessChanged(
-            spaceId, memberId, memberId, agents, environments));
   }
 
-  /** Caller holds the single space lock and has deleted the selected sharing row. */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void unshared(Long spaceId, boolean environment, Long assetId, Long ownerId) {
-    notifications.publish(
-        ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
-    events.publishEvent(
-        new PlatformAccessRevokedEvent.ScopeAccessChanged(
-            spaceId,
-            null,
-            ownerId,
-            environment ? List.of() : List.of(assetId),
-            environment ? List.of(assetId) : List.of()));
-  }
-
-  private List<Long> discoverAssetSpaces(Long ownerId, boolean environment, Long assetId) {
-    String relation = environment ? "space_environment" : "space_agent";
-    return jdbc.sql(
-            "select distinct space_id from ("
-                + "select space_id as space_id from "
-                + relation
-                + " where "
-                + (environment ? "environment_id" : "agent_id")
-                + "=:asset"
-                + " union select space_id from space_member where user_id=:owner"
-                + (environment
-                    ? " union select space_id from space_session where environment_id=:asset"
-                    : "")
-                + ") affected order by space_id")
-        .param("asset", assetId)
-        .param("owner", ownerId)
+  private List<Long> memberSpaces(Long userId) {
+    return jdbc.sql("select space_id from space_member where user_id=:user order by space_id")
+        .param("user", userId)
         .query(Long.class)
         .list();
   }
@@ -182,19 +172,22 @@ public class ChatSpaceRevocations {
         : "s.agent_id=:asset";
   }
 
-  private List<Dependency> lockAssetSchedules(boolean environment, Long assetId) {
-    String dependency = assetDependency(environment);
-    return jdbc.sql(
-            "select s.id,c.owner_user_id from schedule s join schedule_creation c on c.schedule_id=s.id where s.enabled and ("
-                + dependency
-                + ") order by s.id for update of s")
-        .param("asset", assetId)
-        .query(Dependency.class)
-        .list();
+  private List<Dependency> lockAssetSchedules(
+      boolean environment, Long assetId, @Nullable Long recipient) {
+    var query =
+        jdbc.sql(
+                "select s.id,c.owner_user_id from schedule s join schedule_creation c on c.schedule_id=s.id where s.enabled and "
+                    + assetDependency(environment)
+                    + (recipient == null ? "" : " and c.owner_user_id=:recipient")
+                    + " order by s.id for update of s")
+            .param("asset", assetId);
+    if (recipient != null) {
+      query = query.param("recipient", recipient);
+    }
+    return query.query(Dependency.class).list();
   }
 
   private List<Long> discoverAccountSpaces(Long userId) {
-    // Both share tables require membership. Only placements can outlive that membership.
     List<Long> environments = assets.ownedEnvironments(userId);
     var query =
         jdbc.sql(
@@ -210,29 +203,21 @@ public class ChatSpaceRevocations {
     return query.query(Long.class).list();
   }
 
-  private int deleteShare(boolean environment, Long assetId) {
-    String table = environment ? "space_environment" : "space_agent";
-    String column = environment ? "environment_id" : "agent_id";
-    return jdbc.sql("delete from " + table + " where " + column + "=:asset")
-        .param("asset", assetId)
-        .update();
-  }
-
   private void publishChanged(List<Long> spaces) {
     for (Long spaceId : spaces) {
       notifications.publish(ChatSpaceService.CHANGED_TOPIC, spaceId.toString());
     }
   }
 
-  /** Caller holds the space structure lock, before deleting the referenced object. */
+  /** Synchronous: drop references before the publisher deletes the locked target. */
+  @EventListener
   @Transactional(propagation = Propagation.MANDATORY)
-  public void beforeSpaceDelete(Long spaceId) {
-    detach("root_space_id", spaceId);
-  }
-
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void beforeFolderDelete(Long folderId) {
-    detach("folder_id", folderId);
+  public void onSpaceTargetDeleting(SpaceTargetDeleting event) {
+    if (event.folderId() == null) {
+      detach("root_space_id", event.spaceId());
+    } else {
+      detach("folder_id", event.folderId());
+    }
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
