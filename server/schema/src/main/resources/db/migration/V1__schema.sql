@@ -2529,7 +2529,7 @@ create table chat_space_session (
         (workspace_mode = 'EXISTING' and cwd is not null and btrim(cwd) <> '')
     ),
     constraint ck_chat_space_session_workspace_mode check (workspace_mode in ('MANAGED', 'EXISTING')),
-    constraint ck_chat_space_session_position check (position >= 0),
+    constraint ck_chat_space_session_position check (position >= 0)
 );
 
 create index idx_chat_space_session_environment
