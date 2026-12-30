@@ -73,11 +73,15 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -235,6 +239,10 @@ class ChatSpaceCreationReplayPostgresTest {
         StudioUserLock.class,
         PostCommitDispatcher.class,
         AgentAccessQuery.class,
+        AgentShareRepository.class,
+        AgentShareService.class,
+        EnvironmentShareRepository.class,
+        EnvironmentShareService.class,
         AgentRepository.class,
         ModelRepository.class,
         ProviderRepository.class,
@@ -381,6 +389,32 @@ class ChatSpaceCreationReplayPostgresTest {
       assertNotFound(() -> sessions.create(actor, space, key, request));
       verify(workspace).prepare(reserved);
     }
+  }
+
+  @Test
+  void acceptedSessionReplayRequiresBothCurrentDirectShares() {
+    Long borrower = nextId();
+    jdbc.sql(
+            "insert into user_account (id, username, password_hash, role) values (?, ?, 'test-fixture', 'USER')")
+        .params(borrower, "borrower-" + borrower)
+        .update();
+    Long targetSpace = context.getBean(ChatSpaceService.class).create(borrower, "Borrowed").id();
+    var agents = context.getBean(AgentShareService.class);
+    var environments = context.getBean(EnvironmentShareService.class);
+    agents.share(actor, agent, borrower);
+    environments.share(actor, environment, borrower);
+    var key = UUID.randomUUID();
+    var request = empty(WorkspaceMode.MANAGED, "Shared");
+    var original = sessions.create(borrower, targetSpace, key, request);
+
+    agents.unshare(actor, agent, borrower);
+    assertNotFound(() -> sessions.create(borrower, targetSpace, key, request));
+    agents.share(actor, agent, borrower);
+    environments.unshare(actor, environment, borrower);
+    assertNotFound(() -> sessions.create(borrower, targetSpace, key, request));
+    environments.share(actor, environment, borrower);
+    assertEquals(original, sessions.create(borrower, targetSpace, key, request));
+    verify(workspace).prepare(any());
   }
 
   @Test
