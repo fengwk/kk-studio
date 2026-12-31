@@ -322,7 +322,7 @@ describe('AI resource cards', () => {
         deletePending={false}
       />,
     )
-    // provider 已删除：仍保留全局唯一逻辑名
+    // provider 已删除：仍保留账号内唯一的逻辑名
     expect(screen.getAllByText('MiniMax').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3)
   })

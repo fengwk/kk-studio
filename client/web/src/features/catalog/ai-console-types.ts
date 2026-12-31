@@ -48,7 +48,7 @@ type ModelPricingDraft = PricingPlanDraft
 
 /** 单 Model 的表单草稿。输入保持字符串类型以获得可预测的编辑体验。 */
 export interface ModelDraft {
-  /** 全局唯一逻辑名。 */
+  /** 账号内唯一的逻辑名。 */
   name: string
   /** 发往上游 Provider 的真实模型标识；可编辑且必填。 */
   modelId: string

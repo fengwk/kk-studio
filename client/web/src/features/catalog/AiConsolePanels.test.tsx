@@ -104,7 +104,7 @@ describe('AiConsolePanels', () => {
     expect(screen.getByText('assistant')).toBeInTheDocument()
     expect(screen.getAllByText('CLI 权限')).toHaveLength(1)
     expect(screen.getByText('读取')).toBeInTheDocument()
-    // Model 卡片使用全局唯一逻辑名。
+    // Model 卡片使用账号内唯一的逻辑名。
     expect(screen.getAllByText('MiniMax').length).toBeGreaterThan(0)
     expect(screen.getByText('上下文 128000 · 输出 8192')).toBeInTheDocument()
     const targets = [{ id: '2', name: 'assistant' }, model, { id: '3', name: 'minimax' }]

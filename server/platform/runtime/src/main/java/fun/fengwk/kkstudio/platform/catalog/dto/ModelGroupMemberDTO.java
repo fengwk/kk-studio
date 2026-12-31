@@ -6,7 +6,7 @@ import lombok.Data;
 @Data
 public class ModelGroupMemberDTO {
 
-  /** 必填单 Model 的全局逻辑名称；不得引用 GROUP。 */
+  /** 必填本人单模型的逻辑名称；不得引用 GROUP。 */
   private String modelName;
 
   /** 必填该 Model config 中声明的 Variant id；模型组没有组级 Variant。 */

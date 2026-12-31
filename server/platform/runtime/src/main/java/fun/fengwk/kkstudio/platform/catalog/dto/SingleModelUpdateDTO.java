@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 @Data
 public non-sealed class SingleModelUpdateDTO implements ModelUpdateDTO {
 
-  /** 必填更新后的全局逻辑名；改名时同步 Agent 与组成员引用。 */
+  /** 必填更新后的逻辑名；改名不改变模型 ID 或已有引用。 */
   private String name;
 
   /** 可空描述（text，无长度上限）；null/空白视为清除。 */

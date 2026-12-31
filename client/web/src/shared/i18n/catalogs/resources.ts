@@ -174,8 +174,8 @@ export const resourcesCatalog = {
     'zh-CN': '名称',
   },
   'ai.catalog.form.groupNameHint': {
-    'en-US': 'Globally unique logical name shared with Models.',
-    'zh-CN': '与模型共用的全局唯一逻辑名。',
+    'en-US': 'Use a name that is unique among your models and model groups.',
+    'zh-CN': '不能与自己的模型或模型组重名。',
   },
   'ai.catalog.form.modelKind': {
     'en-US': 'Resource type',

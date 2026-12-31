@@ -349,7 +349,7 @@ describe('catalog utils', () => {
     expect(filterAgents(agents, 'cloud')).toHaveLength(0)
     expect(filterModels(models, 'MiniMax-M2.7').map((item) => item.name)).toEqual(['MiniMax-M2.7'])
     expect(filterModels(models, 'default')).toHaveLength(0)
-    // 按全局唯一逻辑名排序。
+    // 按账号内唯一的逻辑名排序。
     expect(filterModels(models, '').map((item) => item.name)).toEqual(['gpt-5.4', 'MiniMax-M2.7'])
     expect(filterProviders(providers, 'minimax').map((item) => item.name)).toEqual(['minimax'])
     expect(filterProviders(providers, 'endpoint')).toHaveLength(0)

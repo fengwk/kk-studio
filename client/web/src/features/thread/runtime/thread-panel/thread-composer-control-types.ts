@@ -10,7 +10,7 @@ import type { SelectOption } from '@/shared/lib/select-option'
 export interface ThreadComposerModelSelection {
   /** 另选模型的 ID；展示当前生效模型但无显式覆盖时缺省。 */
   modelId?: string | null
-  /** 全局唯一逻辑模型名（单 Model 或组）。 */
+  /** 账号内唯一的逻辑模型名（单 Model 或组）。 */
   modelName: string
   /** 单 Model 的可选 Variant；组为空。 */
   variant?: string | null

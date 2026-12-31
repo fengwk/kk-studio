@@ -28,7 +28,7 @@ const AGENT_DEFAULT_ITEM_ID = '__agent_default__'
 /**
  * Composer 底栏的轻量 anchored menus。
  *
- * Agent 菜单来自当前可选项；Model 菜单直接使用全局唯一逻辑名。单 Model 存在多个
+ * Agent 菜单来自当前可选项；Model 菜单直接使用账号内唯一的逻辑名。单 Model 存在多个
  * Variant 时进入第二级列表；组选择即完成，不提供组级 Variant 或伪造默认值。
  *
  * 本组件负责菜单的开合与选择分派；条目计算在 composer-control-menus.ts，listbox 的

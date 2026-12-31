@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 @Data
 public non-sealed class SingleModelCreateDTO implements ModelCreateDTO {
 
-  /** 必填全局逻辑名：trim 后非空白、无环绕空白、≤128 字符。 */
+  /** 必填账号内唯一的逻辑名：trim 后非空白、无环绕空白、≤128 字符。 */
   private String name;
 
   /** 可空描述（text，无长度上限）；null/空白视为清除。 */
