@@ -86,6 +86,10 @@ flowchart TD
 
 进入 HTTP 模式后忽略增量。读取期间再收到提示就不采用该次响应，多次提示合并为一次后续读取。`resync` 或非 HTTP 模式下增量缺少基线时重新订阅。断线、重订阅或组件卸载时废弃旧读取，迟到结果不能覆盖新目录。
 
+资产变化也可能影响目录中的分支比较入口。收到 `assets` 的 `changed` 时，已挂载的目录重新订阅 `space-tree`，以新的 `canCompare` 为准。首次确认资产订阅时不重复订阅目录。放弃借用后，[共享弹窗](../../../client/web/src/platform/DirectSharing.tsx)还会主动使账号和各空间对应的资产列表失效。放弃环境也会刷新 Agent 列表，因为本地 Agent 可能绑定了该环境。
+
+回读目录收到 `401 NOT_AUTHENTICATED` 时清除旧树，同账号重新登录后，等成员资格复核通过再展示新快照。`403`、`404` 等访问被拒的响应按目录失权处理。可用[重新登录回归测试](../../../client/web/src/app/App.test.tsx)核对两次登录之间显示的内容。
+
 换空间不一定取消订阅：[工作台](../../../client/web/src/features/space/SpaceShell.tsx)还为已挂载窗格绑定的可见空间维护各自的目录。对照[目录同步测试](../../../client/web/src/features/space/useSpaceRealtime.test.tsx)检查乱序响应和重复提示。
 
 ## 端到端 Mux 与临时文件传输
