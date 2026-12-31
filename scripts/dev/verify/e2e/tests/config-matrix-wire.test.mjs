@@ -146,6 +146,10 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         assert.equal(defaultModelId, modelId)
         assert.deepEqual(body.launchArgs, [])
         assert.ok(!('config' in body) && !('execution' in body) && !('skills' in body))
+        if (subagentIds.includes(null)) {
+          assert.deepEqual(subagentIds, [null])
+          throw new HttpError(400, JSON.stringify({ code: 'validation', detail: 'subagentIds[0] is required' }), path)
+        }
         const permissionError = rejectedPermissions(body)
         if (permissionError) {
           rejections.push(permissionError)
@@ -184,6 +188,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   for (const id of ['blank_cli', 'lowercase_cli', 'preset_cli', 'duplicate_cli', 'unknown_cli']) {
     await run(`config.agent.invalid.${id}`, ctx)
   }
+  await run('config.agent.invalid.null_subagent', ctx)
   failRoundTrip = true
   await assert.rejects(run('config.agent.valid.empty_lists', ctx), /must round-trip/)
   agents.get(failedId).version = '5'

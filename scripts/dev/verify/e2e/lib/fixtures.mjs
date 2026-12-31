@@ -506,7 +506,7 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /subagentIds must contain positive IDs/,
+      messageIncludes: /subagentIds\[0\] is required/,
       title: '子 Agent ID 不能为 null',
       build: () => ({
         subagentIds: [null],

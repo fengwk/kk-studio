@@ -571,6 +571,38 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.cliPermissions").isEmpty());
   }
 
+  @Test
+  void shouldRejectNullSubagentId() throws Exception {
+    String suffix = Long.toString(System.nanoTime());
+    String provider = "null-child-provider-" + suffix;
+    createProvider(provider, null);
+    SingleModelCreateDTO model = new SingleModelCreateDTO();
+    model.setProviderName(provider);
+    model.setName("null-child-model-" + suffix);
+    configureExecutableModel(model);
+    JsonNode created =
+        data(
+            mockMvc
+                .perform(
+                    post("/api/platform/models")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(model)))
+                .andExpect(status().isCreated())
+                .andReturn());
+    String body =
+        """
+        {"name":"ag-invalid.null_subagent-1234","description":"子 Agent ID 不能为 null",
+         "systemPrompt":"e2e","driver":"builtin","defaultModelId":"%s","variant":"default",
+         "tools":[],"cliPermissions":["READ"],"subagentIds":[null],"launchArgs":[]}
+        """
+            .formatted(created.path("id").asText());
+    mockMvc
+        .perform(post("/api/platform/agents").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("validation"))
+        .andExpect(jsonPath("$.detail").value("subagentIds[0] is required"));
+  }
+
   /** A local Agent accepts an explicit null variant and leaves it out of the response. */
   @Test
   public void shouldRoundTripFlatAgentWithNullVariant() throws Exception {
