@@ -112,6 +112,8 @@ function recordCardConfig({ unexpectedReadField = false } = {}) {
         return { json: { id: environmentId, name: body.name, note, relayOnly: false, daemonConfig: saved, version } }
       }
       if (method === 'PUT' && path === `/api/platform/environments/${environmentId}`) {
+        assert.deepEqual(body.mcpServerIds, [], 'every PUT must specify the MCP selection')
+        assert.deepEqual(body.skillPackageIds, [], 'every PUT must specify the skill package selection')
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
         assert.equal(body.relayOnly, false, 'Environment PUT must carry relayOnly')
         const config = body.daemonConfig
@@ -119,7 +121,7 @@ function recordCardConfig({ unexpectedReadField = false } = {}) {
           !Object.hasOwn(body, 'daemonConfig')
           || !Object.hasOwn(body, 'note')
           || !Object.hasOwn(body, 'relayOnly')
-          || Object.keys(body).some((key) => !['expectedVersion', 'note', 'relayOnly', 'daemonConfig'].includes(key))
+          || Object.keys(body).some((key) => !['expectedVersion', 'note', 'relayOnly', 'daemonConfig', 'mcpServerIds', 'skillPackageIds'].includes(key))
           || config == null
           || typeof config !== 'object'
           || Array.isArray(config)
@@ -129,7 +131,7 @@ function recordCardConfig({ unexpectedReadField = false } = {}) {
         ) {
           throw problemError(400, 'validation', 'environment daemonConfig is invalid', path)
         }
-        assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'expectedVersion', 'note', 'relayOnly'])
+        assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'expectedVersion', 'mcpServerIds', 'note', 'relayOnly', 'skillPackageIds'])
         note = body.note
         saved = config
         version = String(BigInt(version) + 1n)

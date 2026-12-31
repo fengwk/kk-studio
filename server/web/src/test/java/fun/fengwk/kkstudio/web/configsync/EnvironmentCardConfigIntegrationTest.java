@@ -106,6 +106,53 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   }
 
   @Test
+  void identicalPutAdvancesVersionAndEmptyGlobalRulesRoundTrip() throws Exception {
+    String note = "e2e environment note";
+    Map<String, Object> daemon = new LinkedHashMap<>(config());
+    daemon.put("builtinAgentsMdPaths", List.of("~/.agents/AGENTS.md", "/etc/kk-e2e/AGENTS.md"));
+    daemon.put("localAgent", Map.of("maxConcurrentSessions", 3));
+    JsonNode created =
+        postData(
+            "/api/platform/environments",
+            Map.of("name", "card-cas", "note", note, "daemonConfig", daemon));
+    String id = created.required("id").asText();
+    String path = "/api/platform/environments/" + id;
+    assertEquals(objectMapper.valueToTree(daemon), created.required("daemonConfig"));
+    Map<String, Object> body = update("999999", note, daemon);
+    for (String selection : List.of("mcpServerIds", "skillPackageIds")) {
+      var incomplete = new LinkedHashMap<>(body);
+      incomplete.remove(selection);
+      mockMvc
+          .perform(
+              put(path)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(incomplete)))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("validation"))
+          .andExpect(jsonPath("$.detail").value(selection + " is required"));
+    }
+    mockMvc
+        .perform(
+            put(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("version_conflict"));
+    body.put("expectedVersion", "0");
+    JsonNode saved = putData(path, body);
+    assertEquals(created.required("id"), saved.required("id"));
+    assertEquals(created.required("daemonConfig"), saved.required("daemonConfig"));
+    assertEquals("1", saved.required("version").asText());
+    body.put("expectedVersion", "1");
+    daemon.put("builtinAgentsMdPaths", List.of());
+    JsonNode repeated = putData(path, body);
+    assertEquals("2", repeated.required("version").asText());
+    assertEquals(objectMapper.valueToTree(daemon), repeated.required("daemonConfig"));
+    assertEquals(repeated.required("daemonConfig"), getData(path).required("daemonConfig"));
+    assertEquals(2, storedVersion(id));
+  }
+
+  @Test
   void invalidBodiesAndUnknownFieldsFailWithoutMutation() throws Exception {
     JsonNode created = create("invalid-env", "initial note");
     String id = created.path("id").asText();
