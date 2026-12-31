@@ -69,6 +69,7 @@ sequenceDiagram
 - 每次订阅（包括首连、重连和资源 `resync` 后）使用新的 `subscriptionId`。`subscribed`、`event`、`snapshot-ref`、`resync` 及该订阅的资源错误原样回传 ID。客户端丢弃不匹配当前代次的帧。目录无版本或游标，不提交追帧字段。
 - Server 先注册监听和缓冲提示，再读取当前成员可见的完整快照，快照入队后处理缓冲提示。断开、取消、替换订阅时释放对应监听句柄，旧投影不能向新订阅交付。
 - `snapshot.data` 为 `{folders, sessions}`；`folders` 元素为 `{id, parentId, name, position}`；`sessions` 元素为 `{id, folderId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`。`threads` 可为空数组，元素为 `{id, title, cwd, headEntryId, canCompare}`。根层的 `parentId` / `folderId` 为空，`workspaceMode` 为 `EXISTING` 或 `MANAGED`，前者提供会话共享 `cwd`，后者的会话 `cwd` 为空，实际目录看各 Thread。
+- `canCompare` 是[目录投影](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceTreeProjection.java)计算时的提示。会话须为 `MANAGED`、有多个公开分支且用户可使用环境；该分支当前 Agent 还须对用户可用、为启用 `shell` 的 Builtin 且用户有有效的 `READ` 权限。不能把另一成员的快照用作自己的授权依据。
 - `delta.data` 为 `{folders, sessions, removedFolderIds, removedSessionIds}`。只在同一订阅内基于已入队投影按 ID 更新或删除；通知合并后读取当前目录，无差异不发帧。监听中断、在线投影失败或重算入队被拒会解除该订阅并发送 `resync`；首份投影失败返回 `TREE_SNAPSHOT_FAILED`，失权则返回 `RESOURCE_NOT_FOUND`。快照或增量过大改发 `snapshot-ref` 并清除增量基线；该订阅余下期间目录变化只发 HTTP 回读提示，权威入口是 `GET /api/spaces/{spaceId}/tree`。
 
 [目录消费者](../../../client/web/src/features/space/useSpaceRealtime.ts)只在本代 `subscribed` 后处理数据。增量缺基线时重订；HTTP 模式忽略增量，回读途中再收到提示则标记一次后续读取。失权报告访问丢失，其他订阅错误清空目录并标记失败，手动重试从重订开始。
@@ -93,7 +94,13 @@ sequenceDiagram
 | **大快照降级** | `thread` 快照或 `thread-tree`、`space-tree` 的快照或增量超过单帧预算时发 `snapshot-ref`，客户端通过 HTTP 回读。`thread` 的 `snapshot-ref` 帧必带顶层 `version`（取快照 `thread.version` 的规范十进制字符串），和 `fingerprint`（快照投影 JSON 的 SHA-256，64 位小写十六进制）。同一订阅按指纹去重；正常快照、显式刷新或取消订阅清除去重记录。两种树均不带这两个字段 |
 | **跨节点实时租约** | 启用跨节点路由时，首个本地 `thread` 订阅在 `realtime_subscription` 登记租约，默认有效 45 秒、每 15 秒续租，由 `kk-studio.cluster` 配置 |
 | **IDE 使用证明** | `events` 流传输 `ide-use` / `ide-use-accepted`；连接注销时向曾获准环境发布瞬时 `ide_connection_ended` 触发旧代次数据流释放 |
-| **文件授权与 P2P 信令** | `events` 流传输 `file-grant`（`upload` / `read`）→ `file-grant-result` 与 WebRTC `p2p-offer` / `p2p-answer` 信令帧；空间权限变更或环境删除通知触发异步复核，活动文件授权另按 **30 秒**固定延迟复核。失权或账号停用触发撤销，Daemon 按撤销消息或本地租约到期关闭活动流 |
+| **文件授权与 P2P 信令** | `events` 流传输 `file-grant`（`upload` / `read`）→ `file-grant-result` 与 WebRTC `p2p-offer` / `p2p-answer` 信令帧；`space_access` 或环境删除通知触发异步复核，活动文件授权另按 **30 秒**固定延迟复核。失权或账号停用触发撤销，Daemon 按撤销消息或本地租约到期关闭活动流 |
+
+### 直授变化后该刷新什么？
+
+[直授服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/DirectShareService.java)在授予、撤销、退出或受领人更新 Agent CLI 选择时通知双方回读 `assets`。这不是 `workbench-tabs` 布局变更，也不携带目录增量。检查[工作台资产刷新](../../../client/web/src/app/SpaceRoute.tsx)时，区分列表里的配置上限和[本人有效权限](http-boundary-spec.md#工作台可用资产与-agent-权限)。
+
+同一次变化还发布 Server 内部的 `space_access`，触发订阅、文件授权和 IDE 使用权复核。收到通知不等于失权：例如退出空间本身不会撤销本人获授的环境。
 
 ### 排队期间失权怎么办？
 
