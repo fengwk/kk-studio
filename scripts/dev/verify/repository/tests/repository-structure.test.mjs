@@ -70,11 +70,13 @@ test('documented reactor and Daemon golden counts match the repository', () => {
   // The old docs omitted mux and counted only 28 of the golden .bin files.
   const pom = readFileSync(path.join(REPOSITORY_ROOT, 'server/pom.xml'), 'utf8')
   const dev = readFileSync(path.join(REPOSITORY_ROOT, 'docs/dev/README.md'), 'utf8')
-  const reactor = dev.split('Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：')[1]?.split('。')[0]
-  assert.ok(reactor)
-  for (const [, module] of pom.matchAll(/<module>([^<]+)<\/module>/gu)) {
-    assert.ok(reactor.includes(`(../../server/${module})`), `undocumented root reactor module: ${module}`)
-  }
+  const rootPomLink = '[根 POM](../../server/pom.xml)'
+  const reactor = dev.split(/\r?\n[ \t]*\r?\n/u).find((paragraph) => paragraph.includes(rootPomLink))
+  assert.ok(reactor, `missing reactor paragraph with ${rootPomLink}`)
+  const modules = [...pom.matchAll(/<module>([^<]+)<\/module>/gu)].map(([, module]) => module)
+  const links = reactor.replace(rootPomLink, '').matchAll(/\[[^\]\n]+\]\(\.\.\/\.\.\/server\/([^)]+)\)/gu)
+  const documented = [...links].map(([, module]) => module)
+  assert.deepEqual(documented.sort(), modules.sort(), 'documented root reactor modules must match server/pom.xml')
   const readme = readFileSync(path.join(REPOSITORY_ROOT, 'environment/README.md'), 'utf8')
   const golden = readdirSync(path.join(REPOSITORY_ROOT, 'server/platform/daemon-server/src/main/protocol/golden'), { recursive: true })
   assert.equal(Number(readme.match(/\[(\d+) 个二进制样例\]\(\.\.\/server\/platform\/daemon-server\/src\/main\/protocol\/golden\/\)/u)?.[1]), golden.filter((file) => file.endsWith('.bin')).length)
