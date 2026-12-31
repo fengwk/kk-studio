@@ -6,11 +6,13 @@
 
 以下 HTTP 路径均相对 `/api/spaces/{spaceId}`。`GET /tree` 返回 `{folders, sessions}`。空间、会话、分支、目录、环境等业务 ID 在 JSON 中是规范正十进制字符串；`position` 是从零开始的整数。根目录在 JSON 中用 `null` 表示，数据库对应父级列为 `NULL`。
 
-`folders` 的条目为 `{id, parentId, name, position}`。`sessions` 的条目为 `{id, folderId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`，其中 `id` 是会话 ID，`threads` 只列公开分支，可为空数组。每个公开分支包含 `id`、`title` 和实际工作目录 `cwd`；托管会话的会话级 `cwd` 为 `null`。
+`folders` 的条目为 `{id, parentId, name, position}`。`sessions` 的条目为 `{id, folderId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`，其中 `id` 是会话 ID，`threads` 只列公开分支，可为空数组。每个公开分支包含 `id`、`title`、实际工作目录 `cwd`、历史头 `headEntryId` 和 `canCompare`；托管会话的会话级 `cwd` 为 `null`。
 
-同级文件夹和会话各自连续排序，界面先列文件夹。数据库延迟校验两套位置唯一约束，允许在一个事务里互换位置。同级文件夹名按 Unicode NFKC 规范化、去首尾空格并转小写后比较，创建、改名和跨组移动均不允许重名。
+[目录投影](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceTreeProjection.java)用 `canCompare` 提示该分支能否作为比较目标：托管会话至少有两个公开分支，本人可用其环境，目标分支当前 Agent 对本人可用、为启用 Shell 的内置 Agent 且具有 CLI `READ` 权限。该提示不保证源分支空闲或历史头未变。
 
-[目录写入](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceDirectory.java)在 `READ_COMMITTED` 短事务内锁定启用账号，再以 `space` 行作根锁（`FOR UPDATE`）并复核成员资格。移动文件夹时沿目标父链检查，移到自己或后代之下返回 `409 GROUP_CYCLE`。同一空间的并发移动不能分别依据旧树形成环。
+同级文件夹和会话各自连续排序，界面先列文件夹。数据库延迟校验两套位置唯一约束，允许在一个事务里互换位置。同级文件夹名按 Unicode NFKC 规范化、去首尾空格并转小写后比较，创建、改名和移到其他父目录时均不允许重名。
+
+[目录写入](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceDirectory.java)在 `READ_COMMITTED` 短事务内锁定启用账号，再以 `space` 行作根锁（`FOR UPDATE`）并复核成员资格。移动文件夹时沿目标父链检查，移到自己或后代之下返回 `409 FOLDER_CYCLE`。同一空间的并发移动不能分别依据旧树形成环。
 
 ### 目录实时同步
 
@@ -52,11 +54,11 @@ sequenceDiagram
 
 ### 删除公开分支
 
-仅空间所有者可 `DELETE /threads/{threadId}`。正文必传布尔值 `lastBranch`（是否连同会话删除）和 `confirmation`（再次输入当前会话名、斜杠、当前分支名，即 `sessionName/branchName`）。不区分首个和后建分支，也没有单独删除会话的操作。
+仅空间所有者可 `DELETE /threads/{threadId}`，其他成员返回 `403 SPACE_OWNER_REQUIRED`。正文必传布尔值 `lastBranch`（是否连同会话删除）和 `confirmation`（再次输入当前会话名、斜杠、当前分支名，即 `sessionName/branchName`）。不区分首个和后建分支，也没有单独删除会话的操作。
 
 [删除服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/BranchDeletion.java)锁空间并检查所有权、公开根与放置。会话存在 `PREPARING` 预约或工作区操作冲突时返回 `409 THREAD_OPERATION_CONFLICT`。[执行内核](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/SessionDeletion.java)锁执行树、相关会话和线程，复核删除范围。执行未收敛、仍有排队命令、未消费通知、未完成汇合或遗留放弃记录时返回 `409 EXECUTION_NOT_SETTLED`。锁内判定与 `lastBranch` 不符报 `409 BRANCH_SCOPE_CHANGED`；确认文字不完全相同则校验失败，均须刷新再确认。
 
-同事务停用并解除直接指向该分支的定时任务，标记创建结果已删，深删该根及内部子树、命令和工具记录。保留其他公开根可达历史和独立 Fork；最后一个公开根删除时才移除所属会话、正式 Blob 引用与放置，重排同级会话。
+同一事务内，Studio 停用直接指向该分支的定时任务并解除目标引用，把该分支的创建回执标为 `DELETED`。Harness 删除该公开根、内部子树、命令和工具记录，释放被清空会话的正式 Blob 引用。若原会话还有其他公开根，只裁剪不再可达的历史；若这是最后一个公开根，则连同原会话及其放置一起删除，重排同级会话。独立 Fork 不受影响。
 
 `EXISTING` 不删除宿主文件。`MANAGED` 在删除事务内保存环境、会话、分支、目录和是否最后分支的证据，登记 `WS_CLEANUP`。[清理执行器](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ManagedWorkspaceCleanup.java)核对有效认领、残留放置及路径共用情况，最后分支还要等待同会话其他清理。路径只用于否决删除，不作为任意删除参数。宿主按身份清理，未确认则保留任务，间隔一分钟重试；数据库删除成功不代表宿主已完成。
 
@@ -95,7 +97,7 @@ sequenceDiagram
 | `GET /environments/{environmentId}/workspace-capability` | 返回 `available`；不可用时由用户选择其他环境或已有目录 |
 | `GET /threads/{threadId}/workspace` | 返回 `mode`、`cwd`、`commit`、`unavailableReason` 与 `rebuildable`。只有托管版本明确失效时才提示重建；离线、超时或无法验证归属不表示可重建 |
 | `GET /threads/{threadId}/workspace/checkpoints/{turnEndEntryId}` | 先确认回合结束位置在当前分支历史路径上，再读取该检查点的提交或不可用原因 |
-| `POST /threads/{threadId}/workspace/rebuild-confirmation` | 仅空间所有者 可预览。返回目标会话、分支、环境、目录、原因、受占用的分支及 UUID `confirmation`；凭据有效期 5 分钟 |
+| `POST /threads/{threadId}/workspace/rebuild-confirmation` | 仅空间所有者可预览。返回目标会话、分支、环境、目录、原因、受占用的分支及 UUID `confirmation`；凭据有效期 5 分钟 |
 | `POST /threads/{threadId}/workspace/rebuild` | 用户确认后在正文传 `confirmation`。Server 重新验证所有权和环境使用权，把凭据与当前范围、分支历史头和宿主实例比对，在占用事务内消费。过期或范围变化返回 `409 WORKSPACE_CONFIRMATION_REQUIRED` 时重新预览 |
 
 `rebuildable` 不是写入许可。重建从现有文件建立新的基线，不重建丢失的工作目录，不恢复历史版本或重指向旧检查点。Git 对象库由会话共享，所以重建要占用该会话的全部公开分支；若存在忙碌分支或待保存检查点（`409 WORKSPACE_THREAD_BUSY`），等执行与保存收敛后再预览。只缺分支时可保留完好的暂存区；共用仓库丢失时，只存在于暂存区的数据不能从工作文件找回，其他分支也可能需要各自重建。
@@ -116,7 +118,7 @@ Server 在占用事务内按目标分支登记 `WS_REBUILD` 恢复任务，2 分
 
 目录写操作沿用业务权限；`space session create` 只建会话和首个公开分支，不发消息。`thread workspace` 下的 `show`、`checkpoint`、`diff` 只读，历史检查点使用 `TURN_END` ID，不接受任意 Git 提交。`thread workspace rebuild` 不带凭据时预览，需用户确认范围再提交。`thread branch delete` 必须由本人在 Web 确认，不能用执行身份自行批准。
 
-跨会话委派使用 `thread message send` 或 `thread branch create`，不会赋予目标超出用户权限的访问。用 `thread branch show` 获取历史头或活动控制 ID：启动要求头与 Agent，追加要求匹配活动控制；`thread branch create` 从指定回合末尾以源 Agent 提交首轮输入。`thread execution wait` 按源控制、目标分支及原请求键查询派发的接纳进度（0–15 秒，默认 10 秒），不是等待模型回复。`thread execution stop` 仍按用户原有停止权限请求停止指定控制，不表示进程已经退出。
+跨会话委派使用 `thread message send` 或 `thread branch create`，不会赋予目标超出用户权限的访问。用 `thread branch show` 获取历史头或活动控制 ID：启动要求头与 Agent，追加要求匹配活动控制；`thread branch create` 从指定回合末尾以源 Agent 提交首轮输入。`thread execution wait` 按源控制、目标分支及原请求键等待目标命令离开 `QUEUED` 状态（0–15 秒，默认 10 秒），不是等待模型回复。`thread execution stop` 仍按用户原有停止权限请求停止指定控制，不表示进程已经退出。
 
 ## 参考文档
 

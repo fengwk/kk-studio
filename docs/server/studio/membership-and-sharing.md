@@ -19,6 +19,13 @@
 
 空间仍有文件夹、会话放置或非 `ABORTED`、非 `DELETED` 的创建预约时返回 `409 SPACE_NOT_EMPTY`。其他成员与以空间根为目标的定时任务不阻止删除。同一事务先停用这些任务并解除目标引用，再清除终止和已删预约、删除空间，成员关系级联删除。
 
+## 跨空间恢复分窗
+
+标签属于账号，不属于当前选中的空间。比如左窗打开空间 A 的分支，右窗打开空间 B 的分支，退出 B 后，标签布局仍在，但不能再凭右窗保存的 `threadId` 读取 B 的历史。
+
+- `GET /api/workbench/tabs` 按顺序返回本人标签。写入时校验布局和绑定格式，不把引用当作访问凭证。移动或关闭标签会改变其他标签的位置和版本；收到 `workbench-tabs` 的 `changed` 通知或遇到版本冲突时，重读列表。字段、限额与版本规则见[标签接口规格](../web/http-boundary-spec.md#用户工作台标签)。
+- `GET /api/workbench/threads/{threadId}` [按分支定位](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchThreads.java)，不要求先选空间。只有当前可见的公开根返回 `{spaceId, sessionId}`，内部线程、已删除或不可见的分支均返回 404，见[定位测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchThreadsTest.java)。
+
 ## 成员与停用账号规则
 
 以下路径相对 `/api/spaces/{spaceId}`。非成员返回 `404 RESOURCE_NOT_FOUND`；成员越权管理返回 `403 SPACE_OWNER_REQUIRED`。成员行没有角色字段。
@@ -43,12 +50,12 @@
 
 - 所有者用 `GET` 查授权列表，`PUT /{userId}` 授予另一启用账号。按 ID 升序锁账号，再核对资产归属；账号不可用返回 `403 ACCOUNT_UNAVAILABLE`，非自有资产返回 404，不能授给自己，重复授权返回 `409 ALREADY_SHARED`。不要求环境在线。
 - 所有者用 `DELETE /{userId}` 撤回，受领人用 `DELETE /me` 放弃。撤回不要求受领人启用；关系不存在返回 404（`share`）。删除关系发出 `DirectShareRevoked`，不删除会话历史。
-- 仅 Agent 受领人用 `GET` / `PUT /me/cli-permissions` 查询或设置自己的 `cliPermissions`。权限不得重复，默认 `READ`，实际取个人选择与 Agent 上限的交集；无当前授权或超出上限返回 `403 CLI_NOT_GRANTED`。
+- Agent 的 `GET /me/cli-permissions` 返回当前有效的 `cliPermissions`：所有者取 Agent 上限，受领人取本人选择（默认 `READ`）与上限的交集，无有效授权则为空列表。只有受领人可以 `PUT /me/cli-permissions` 修改自己的选择，权限不得重复。双方账号启用且资产有效时，写入找不到直授行或超出上限返回 `403 CLI_NOT_GRANTED`。
 
-[工作台投影](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceResourceProjection.java)先检查空间成员资格，再按当前用户合并自有和有效借用资源。两端账号须启用且资产未删。个人配置列表只管理自有资源。
+[工作台资源入口](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchResourceController.java)提供 `GET /api/workbench/environments` 和 `GET /api/workbench/agents`，即使未加入任何空间也能查询。下列空间接口先检查成员资格，再复用同一份[资源投影](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceResourceProjection.java)：合并当前用户自有和有效借用资源，两端账号须启用且资产未删。个人配置列表只管理自有资源。
 
 - `GET /api/spaces/{spaceId}/environments` 返回 ID、名称、所有者、连接状态、过期时间及能力，不含凭据和宿主配置。`READY` 仅表示连接就绪，具体能力看协商结果。
-- `GET /api/spaces/{spaceId}/agents` 排除本人无权使用其绑定环境的 Agent，返回身份、所有者、CLI 可用性和上限、名称、描述、Driver、运行时及绑定环境的 ID、名称和就绪状态，不含模型配置、系统提示词或密钥。CLI 可用性要求内置 Agent 启用 Shell，不代表每条命令都已授权。
+- `GET /api/spaces/{spaceId}/agents` 排除本人无权使用其绑定环境的 Agent，返回身份、所有者、CLI 可用性和上限、名称、描述、Driver、运行时及绑定环境的 ID、名称和就绪状态，不含模型配置、系统提示词或密钥。这里的 `cliAvailable` 仅对启用 Shell 的内置 Agent 为真，`cliPermissions` 是 Agent 上限，不是受领人的实际权限。
 
 ## 参考文档
 
