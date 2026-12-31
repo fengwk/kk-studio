@@ -101,15 +101,6 @@ export function EnvironmentConfigModal({
   const [failure, setFailure] = useState<{ field: string } | null>(null)
   const errorField = failure?.field ?? null
   const formRef = useRef<HTMLFormElement>(null)
-  useEffect(() => {
-    if (!failure) return
-    const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not([readonly])')
-      ?? formRef.current?.querySelector<HTMLElement>('[data-environment-form-error]')
-    target?.focus({ preventScroll: true })
-    target?.scrollIntoView?.({ block: 'nearest' })
-    const description = target?.getAttribute('aria-describedby')
-    if (description) document.getElementById(description)?.scrollIntoView?.({ block: 'nearest' })
-  }, [failure])
   const message = errorField ? fieldMessage(t, errorField) : undefined
   const messageFor = (field: string) => errorField === field ? message : undefined
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
@@ -170,6 +161,17 @@ export function EnvironmentConfigModal({
       setError(err instanceof Error ? err.message : String(err))
     },
   })
+
+  useEffect(() => {
+    // onError can run before the pending fieldset stops being inert.
+    if (!failure || saveMutation.isPending) return
+    const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not([readonly])')
+      ?? formRef.current?.querySelector<HTMLElement>('[data-environment-form-error]')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest' })
+    const description = target?.getAttribute('aria-describedby')
+    if (description) document.getElementById(description)?.scrollIntoView?.({ block: 'nearest' })
+  }, [failure, saveMutation.isPending])
 
   async function refreshVersion() {
     if (!baseline || refreshing.current) return
