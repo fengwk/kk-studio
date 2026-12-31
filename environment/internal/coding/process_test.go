@@ -473,34 +473,37 @@ func TestProcessTerminateBeforeStart(t *testing.T) {
 
 // A deadline during Start is propagated and the returned process is converged.
 func TestProcessTimeoutDuringStartConvergesLateHandle(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	startContext := make(chan context.Context, 1)
-	resumeStart := make(chan struct{})
+	provider := testProvider(t)
+	workdir, dataDir := t.TempDir(), t.TempDir()
 	process := &fakeProcess{
 		stdout: io.NopCloser(strings.NewReader("")),
 		stderr: io.NopCloser(strings.NewReader("")),
 		wait:   func(ctx context.Context) (native.ProcessExit, error) { return native.ProcessExit{}, ctx.Err() },
 	}
-	supervisor := startSupervisor{start: func(ctx context.Context, _ native.ProcessSpec) (native.ManagedProcess, error) {
-		startContext <- ctx
-		<-resumeStart
-		return process, nil
-	}}
 	confirmed := 0
-	provider := testProvider(t)
-	workdir, dataDir := t.TempDir(), t.TempDir()
-	resultCh := make(chan runtime.CapabilityResult, 1)
-	go func() {
-		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "start-await-timeout", TimeoutMillis: 5000}, runtime.CapabilityContext{
+	var result runtime.CapabilityResult
+	synctest.Test(t, func(t *testing.T) {
+		supervisor := startSupervisor{start: func(ctx context.Context, _ native.ProcessSpec) (native.ManagedProcess, error) {
+			if ctx.Err() != nil {
+				t.Fatal("deadline expired before Start")
+			}
+			// Return the late handle only after the deadline expires inside Start.
+			<-ctx.Done()
+			if ctx.Err() != context.DeadlineExceeded {
+				t.Fatalf("Start context error = %v, want deadline exceeded", ctx.Err())
+			}
+			return process, nil
+		}}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		defer cancel()
+		var err error
+		result, err = provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "start-await-timeout", TimeoutMillis: 5000}, runtime.CapabilityContext{
 			Config: config.DaemonConfig{DataDir: dataDir}, Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
 		}, "sleep 10", workdir)
-		resultCh <- result
-	}()
-	startedCtx := <-startContext
-	<-startedCtx.Done()
-	close(resumeStart)
-	result := <-resultCh
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 	var details struct {
 		Process struct {
 			Outcome string `json:"outcome"`
