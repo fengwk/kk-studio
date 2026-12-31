@@ -105,7 +105,7 @@ env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/ci/distributed-e2e.sh \
 | `z0_cli_env_exec_cp` | 跨两个 READY 环境执行真实命令与复制 | 命令只执行一次，复制 `COMPLETE`，目标字节相同且源保留；不从 CLI 成功反推传输路径 |
 | `graceful_drain_handover` | 工具进入 `RUNNING` 后向持有节点发 `SIGTERM` | 对端挂接并交付 `SUCCEEDED`，`attempt=1`，无 `UNKNOWN`，未确认执行最终为空 |
 | `crash_failover` | 相同阶段向持有节点发 `SIGKILL` | 租约到期后对端接管并成功，原节点未确认的 TOOL 退出事实不能被伪造为已确认 |
-| `daemon_restart_unknown` | REMOTE 代次未确认时强杀并重启 Daemon，保留日志而进程不可恢复 | `RECOVER_NOT_FOUND` 后工具为 `UNKNOWN`，REMOTE 仍为 `UNCONFIRMED`，分支为 `EXIT_PENDING`；不能另起进程重做 |
+| `daemon_restart_unknown` | REMOTE 代次未确认时强杀并重启 Daemon，保留日志而进程不可恢复 | `RECOVER_NOT_FOUND` 后工具为 `UNKNOWN`，REMOTE 仍为 `UNCONFIRMED`，分支为 `EXIT_PENDING`；不能另起进程重做。删除分支返回 `409 EXECUTION_NOT_SETTLED`，回读仍有同一退出记录，随本次临时栈销毁 |
 
 ## 编辑、文件与平台边界
 

@@ -1270,14 +1270,13 @@ registerCase({
   level: 'L5',
   title: '双节点远端 Daemon 重启崩溃恢复收敛为 UNKNOWN',
   requires: ['distributed'],
-  docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；确认同一调用的 REMOTE 代次未确认后，SIGKILL 并重启 daemon-c（保留 journal，但不能恢复进程）；验证 RECOVER_NOT_FOUND 使工具收敛为 UNKNOWN，REMOTE 事实保持 UNCONFIRMED 且 Thread 为 EXIT_PENDING',
+  docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；确认同一调用的 REMOTE 代次未确认后，SIGKILL 并重启 daemon-c（保留 journal，但不能恢复进程）；验证 RECOVER_NOT_FOUND 使工具收敛为 UNKNOWN，REMOTE 事实保持 UNCONFIRMED、分支为 EXIT_PENDING，删除返回 409 且证据仍在',
   async run(ctx) {
     assertDistributedContext(ctx)
     const ownerNode = await ensureDistributedCRouteOwner(ctx, 'a')
 
     const suffix = randomUUID().slice(0, 8)
     let harness = null
-    let session = null
     let runError = null
     let originalAllowedPrivateDestinations
     let allowlistCaptured = false
@@ -1285,7 +1284,7 @@ registerCase({
       originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
       allowlistCaptured = true
       harness = await setupDistributedHarness(ctx, suffix)
-      session = await createDistributedSession(
+      const session = await createDistributedSession(
         ctx,
         `restart-${suffix}`,
         harness.agent,
@@ -1357,6 +1356,16 @@ registerCase({
         `expected thread to remain EXIT_PENDING while unconfirmed facts exist, got ${finalSnapshot.thread.status}`,
       )
 
+      // The disposable stack owns this unsettled branch until teardown. Deletion must not erase evidence.
+      await expectHttpError(
+        () => deleteSpaceSession(ctx, session.spaceId, session.sessionId),
+        { status: 409, code: 'conflict', reason: 'EXECUTION_NOT_SETTLED' },
+      )
+      const retained = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
+      assert(retained.thread.status === 'EXIT_PENDING' && retained.unconfirmedExecutions.some(
+        exit => exit.kind === 'REMOTE' && exit.executionId === remoteExecutionId,
+      ), 'failed deletion must preserve the unconfirmed remote execution')
+
       ctx.writeArtifact(
         'daemon-restart-unknown.json',
         JSON.stringify(
@@ -1386,7 +1395,6 @@ registerCase({
         }
         throw restoreErr
       } finally {
-        await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
         if (allowlistCaptured) {
           await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
