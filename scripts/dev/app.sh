@@ -453,7 +453,7 @@ start_all() {
     --host "$FRONTEND_HOST" \
     --port "$FRONTEND_PORT"
   echo "$DETACHED_PID" > "$FRONTEND_PID_FILE"
-  if ! wait_http "$FRONTEND_URL/threads" frontend "$FRONTEND_PID_FILE"; then
+  if ! wait_http "$FRONTEND_URL/" frontend "$FRONTEND_PID_FILE"; then
     print_logs all >&2
     stop_all
     return 1
