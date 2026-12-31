@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 import { request } from '@/shared/api/client'
@@ -10,8 +10,9 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
+import { assetPrefix, workbenchAssets, WorkbenchClients, type AssetKind } from './workbench-assets'
 
-type Asset = { kind: 'agents' | 'environments'; id: string; name: string }
+type Asset = { kind: AssetKind; id: string; name: string }
 
 export function SharingDialog({ kind, id, name, onClose }: Asset & { onClose: () => void }) {
   const { t } = useI18n()
@@ -55,7 +56,7 @@ export function SharingDialog({ kind, id, name, onClose }: Asset & { onClose: ()
       <Button danger loading={change.isPending} onClick={() => change.mutate({ grant: true, userId })}>{t('shared.confirm')}</Button>
     </div>
   </Dialog>
-  return <Dialog title={t('space.agentSharingTitle', { name })} pending={change.isPending} onClose={onClose}>
+  return <Dialog title={t('space.assetSharingTitle', { name })} pending={change.isPending} onClose={onClose}>
     <div className="modal-body">
       {recipients.isPending && <LoadingIndicator label={t('space.loading')} />}
       {recipients.isError && <Button onClick={() => void recipients.refetch()}>{t('shared.retry')}</Button>}
@@ -92,6 +93,7 @@ export function BorrowedAsset(props: Borrowed) {
 function BorrowedDialog({ kind, id, name, ownerId, ceiling, onClose }: Borrowed & { onClose: () => void }) {
   const { t } = useI18n()
   const client = useQueryClient()
+  const clients = useContext(WorkbenchClients)
   const [leave, setLeave] = useState(false)
   const [draft, setDraft] = useState<string[]>()
   const permissions = useQuery({
@@ -107,9 +109,10 @@ function BorrowedDialog({ kind, id, name, ownerId, ceiling, onClose }: Borrowed 
         : request('DELETE /api/platform/environments/{id}/shares/me', { path: { id } })
     },
     onSuccess: async () => {
-      if (leave) await client.invalidateQueries({ predicate: ({ queryKey }) =>
-        queryKey[0] === 'spaces' && queryKey[1] === 'space' && queryKey[3] === kind })
-      else await permissions.refetch()
+      if (leave) {
+        const queryKey = kind === 'environments' ? workbenchAssets : assetPrefix(kind)
+        await Promise.all((clients?.() ?? [client]).map(cache => cache.invalidateQueries({ queryKey })))
+      } else await permissions.refetch()
       onClose()
     },
   })

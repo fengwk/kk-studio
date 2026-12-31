@@ -70,6 +70,18 @@ function connect(channels: FakeApplicationEventChannelHarness) {
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
+it('refreshes the directory on asset changes but not the initial assets ACK', () => {
+  const { channels, query } = setup()
+  const socket = connect(channels)
+  const resource = { kind: 'assets' } as const
+  act(() => socket.emitServer({ type: 'subscribed', resource, cursor: '0' }))
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('2') })
+  act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('3') })
+  act(() => { ack(socket, '3'); snapshot(socket, '3', named('Updated projection')) })
+  expect(query.getQueryData(treeKey)).toEqual(named('Updated projection'))
+})
+
 it('keeps an idle baseline and applies active ID deltas without HTTP', async () => {
   vi.useFakeTimers()
   const { channels, fetchMock, query } = setup()
