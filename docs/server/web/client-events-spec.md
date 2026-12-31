@@ -98,7 +98,7 @@ sequenceDiagram
 
 ### 直授变化后该刷新什么？
 
-[直授服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/DirectShareService.java)在授予、撤销、退出或受领人更新 Agent CLI 选择时通知双方回读 `assets`。这不是 `workbench-tabs` 布局变更，也不携带目录增量。浏览器收到 `assets` 的 `changed` 后重新订阅已打开的空间目录，从新快照取得分支的 `canCompare`。检查[工作台资产刷新](../../../client/web/src/app/SpaceRoute.tsx)时，区分列表里的配置上限和[本人有效权限](http-boundary-spec.md#工作台可用资产与-agent-权限)。
+[直授服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/DirectShareService.java)在授予、撤销、退出或受领人更新 Agent CLI 选择时通知双方回读 `assets`。这不是 `workbench-tabs` 布局变更，也不携带目录增量。每次建立 `assets` 订阅时，Server 在确认帧后立即发送一次 `changed`。浏览器先订阅资产、再订阅目录，随后建立的目录基线已覆盖这次初始提示。后续收到资产变更提示或 `resync` 时，浏览器重新订阅已打开的空间目录，从新快照取得分支的 `canCompare`。检查[工作台资产刷新](../../../client/web/src/app/SpaceRoute.tsx)时，区分列表里的配置上限和[本人有效权限](http-boundary-spec.md#工作台可用资产与-agent-权限)。
 
 同一次变化还发布 Server 内部的 `space_access`，触发订阅、文件授权和 IDE 使用权复核。收到通知不等于失权：例如退出空间本身不会撤销本人获授的环境。
 
