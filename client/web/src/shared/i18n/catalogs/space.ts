@@ -45,7 +45,7 @@ export const spaceCatalog = {
   'space.agents': { 'en-US': 'Agents', 'zh-CN': 'Agent' },
   'space.noAgents': { 'en-US': 'No Agents in this space', 'zh-CN': '此空间暂无 Agent' },
   'space.agentSharing': { 'en-US': 'Manage sharing', 'zh-CN': '管理共享' },
-  'space.agentSharingTitle': { 'en-US': 'Sharing: {{name}}', 'zh-CN': '管理共享：{{name}}' },
+  'space.assetSharingTitle': { 'en-US': 'Sharing: {{name}}', 'zh-CN': '管理共享：{{name}}' },
   'space.recipient': { 'en-US': 'Recipient user ID', 'zh-CN': '接收用户 ID' },
   'space.disabledUser': { 'en-US': '(disabled)', 'zh-CN': '（已停用）' },
   'space.shareAgentPrompt': { 'en-US': 'This user can run the Agent as themselves. Model calls use your provider and quota.', 'zh-CN': '该用户可以自己的身份运行此 Agent。模型调用使用你的提供商和配额。' },

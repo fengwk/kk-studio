@@ -18,6 +18,7 @@ import { SpaceNameDialog } from '@/features/space/SpaceNameDialog'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { spaceKeys, spacesQuery } from '@/features/space/queries'
 import { createSpace, listUsableEnvironments } from '@/features/space/space-api'
+import { WorkbenchClients } from '@/platform/workbench-assets'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -53,10 +54,11 @@ function SpacePage(props: Omit<SpaceShellProps, 'renderers' | 'account' | 'statu
   // Space-scoped caches survive directory navigation, but never revocation.
   const [client] = useState(() => new QueryClient({ defaultOptions: parent.getDefaultOptions() }))
   const [clients] = useState(() => new Map<string, QueryClient>())
+  const workbenchClients = useCallback(() => [client, ...clients.values()], [client, clients])
   useResourceSync({ kind: 'assets' }, {
     syncOn: name => name === 'changed',
     sync: async () => {
-      await Promise.all([client, ...clients.values()].map(cache => cache.invalidateQueries({
+      await Promise.all(workbenchClients().map(cache => cache.invalidateQueries({
         predicate: ({ queryKey: [root, , , resource] }) =>
           root === 'workbench-assets' || root === 'ide-environments' || root === 'agents' || root === 'environments'
           || (root === 'spaces' && resource === 'environments'),
@@ -66,7 +68,7 @@ function SpacePage(props: Omit<SpaceShellProps, 'renderers' | 'account' | 'statu
   useResourceSync({ kind: 'schedules' }, {
     syncOn: name => name === 'changed',
     sync: async () => {
-      await Promise.all([client, ...clients.values()].map(cache => cache.invalidateQueries({ queryKey: spaceKeys.schedules(props.userId) })))
+      await Promise.all(workbenchClients().map(cache => cache.invalidateQueries({ queryKey: spaceKeys.schedules(props.userId) })))
     },
   })
   const spaceClient = (id: string) => {
@@ -93,8 +95,10 @@ function SpacePage(props: Omit<SpaceShellProps, 'renderers' | 'account' | 'statu
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
     <IdeWorkspaceProvider listUsableEnvironments={listUsableEnvironments} userId={props.userId} verifyingAccess={props.verifyingAccess}>
-      <SpaceShell {...props} spaceClient={spaceClient} initialIdePane={initialIdePane} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
-        wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
+      <WorkbenchClients value={workbenchClients}>
+        <SpaceShell {...props} spaceClient={spaceClient} initialIdePane={initialIdePane} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
+          wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
+      </WorkbenchClients>
     </IdeWorkspaceProvider>
   </QueryClientProvider>
 }

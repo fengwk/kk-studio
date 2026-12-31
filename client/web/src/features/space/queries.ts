@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import { assetPrefix } from '@/platform/workbench-assets'
 import { request } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { listUsableAgents, listUsableEnvironments, listSpaceMembers, listSpaces } from './space-api'
@@ -10,8 +11,8 @@ export const spaceKeys = {
   tree: (spaceId: string) => [...spaceKeys.space(spaceId), 'tree'] as const,
   members: (spaceId: string) => [...spaceKeys.space(spaceId), 'members'] as const,
   schedules: (userId: string) => ['schedules', userId] as const,
-  agents: (spaceId?: string) => ['workbench-assets', 'agents', spaceId] as const,
-  environments: (spaceId?: string) => ['workbench-assets', 'environments', spaceId] as const,
+  agents: (spaceId?: string) => [...assetPrefix('agents'), spaceId] as const,
+  environments: (spaceId?: string) => [...assetPrefix('environments'), spaceId] as const,
   workspaceCapability: (spaceId: string, environmentId: string) => [...spaceKeys.space(spaceId), 'environments', environmentId, 'workspace-capability'] as const,
   threadWorkspace: (spaceId: string, threadId: string) => [...spaceKeys.space(spaceId), 'threads', threadId, 'workspace'] as const,
   workspaceCheckpoint: (spaceId: string, threadId: string, turnEndEntryId: string) => [...spaceKeys.threadWorkspace(spaceId, threadId), 'checkpoints', turnEndEntryId] as const,
