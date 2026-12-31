@@ -11,7 +11,7 @@ registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
   title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 以 name、note 与 daemonConfig 创建卡片；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，精确往返 Bash、代理、LocalAgent 并发数及全局 AGENTS.md 路径（空列表禁用全局规则）；stale 版本 409，成功 PUT（含相同内容）推进版本；卡片不接受 LSP 配置，非法/缺失 daemonConfig 与未知字段返回 400 且不写入、不回显提交值；离线卡片按当前版本直接删除',
+  docs: 'POST /api/platform/environments 以 name、note 与 daemonConfig 创建卡片；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig 并显式提交空的 MCP 与 Skill 包选择，精确往返 Bash、代理、LocalAgent 并发数及全局 AGENTS.md 路径（空列表禁用全局规则）；stale 版本 409，成功 PUT（含相同内容）推进版本；卡片不接受 LSP 配置，非法/缺失 daemonConfig 与未知字段返回 400 且不写入、不回显提交值；离线卡片按当前版本直接删除',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -29,14 +29,14 @@ registerCase({
       assert(created.note === note, 'created environment must retain note')
       assert(created.relayOnly === false, 'created environment must default to relayOnly=false')
       deepStrictEqual(created.daemonConfig, daemonConfig)
+      const fields = { note, relayOnly: false, mcpServerIds: [], skillPackageIds: [] }
       await expectHttpError(
-        () => ctx.call('PUT', path, { expectedVersion: '999999', note, relayOnly: false, daemonConfig }),
+        () => ctx.call('PUT', path, { ...fields, expectedVersion: '999999', daemonConfig }),
         { status: 409, code: 'version_conflict' },
       )
       const { json: saved } = await ctx.call('PUT', path, {
+        ...fields,
         expectedVersion: version,
-        note,
-        relayOnly: false,
         daemonConfig,
       })
       assert(saved.id === environmentId, 'PUT must keep the card identity')
@@ -47,9 +47,8 @@ registerCase({
 
       const noGlobalRules = { ...daemonConfig, builtinAgentsMdPaths: [] }
       const { json: repeated } = await ctx.call('PUT', path, {
+        ...fields,
         expectedVersion: version,
-        note,
-        relayOnly: false,
         daemonConfig: noGlobalRules,
       })
       assert(repeated.relayOnly === false, 'repeated PUT must preserve relayOnly')
@@ -62,7 +61,7 @@ registerCase({
       assert(detail.note === note, 'note must round-trip')
       assert(detail.relayOnly === false, 'relayOnly must round-trip')
 
-      const update = { expectedVersion: version, note, relayOnly: false }
+      const update = { ...fields, expectedVersion: version }
       const lsp = { servers: { jdtls: { command: ['/opt/jdk/bin/jdtls'], extensions: ['.java'] } } }
       const invalidBodies = [
         { ...update, daemonConfig: { ...daemonConfig, lsp } },
