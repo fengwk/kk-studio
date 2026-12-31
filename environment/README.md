@@ -16,7 +16,7 @@ flowchart TD
   D --> L["工具、语言服务器、IDE"]
 ```
 
-`daemon check` 不需要执行句柄。异常视图备份由用户在 Web 的[环境列表恢复](../docs/operations/environment-daemon.md#本地-ide-草稿恢复)。`kk-cli lsp` 则要从内置 Agent 的 Bash 或 Local Agent 执行中通过本机进程间通信（IPC）调用，不能在普通管理终端模拟，也不是直接请求 Studio。远程 `environment exec` 接收参数向量，不把整行当 Shell 命令解释。
+`daemon check` 不需要执行句柄。异常视图备份由用户在 Web 的[环境列表恢复](../docs/operations/environment-daemon.md#本地-ide-草稿恢复)。`kk-cli lsp list` 则要从内置 Agent 的 Bash 或 Local Agent 执行中通过本机进程间通信（IPC）调用，不能在普通管理终端模拟，也不是直接请求 Studio。远程 `environment exec` 接收参数向量，不把整行当 Shell 命令解释。
 
 ## Development
 
@@ -25,6 +25,7 @@ flowchart TD
 | 改动 | 从哪里跟进 | 在 `environment/` 下验证 |
 | --- | --- | --- |
 | 绑定、检查和启动 | [命令定义](cmd/kk-cli/cli_arguments.go) → [命令分派](cmd/kk-cli/main.go) → [启动过程](cmd/kk-cli/daemon.go) → [卡片与锁](internal/card/store.go) | `go test ./internal/card ./cmd/kk-cli`，关注[独占运行和中断恢复](internal/card/store_test.go) |
+| 执行期命令与帮助 | 以 `kk-cli thread history list --help` 为例，从[公开路径与操作名](internal/executionipc/studio_operations.go)查 `thread.history`，再对照[服务端权限表](../server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ExecutionCallOperations.java) | `go test ./cmd/kk-cli -run Help`，区分离线语法和执行期授权 |
 | 语言服务器（LSP） | [查询](cmd/kk-cli/lsp_query.go)和[受管包状态](internal/lsp/packages.go) | `go test ./internal/lsp ./cmd/kk-cli`，核对[平台矩阵](internal/lsp/releases_test.go) |
 | Local Agent 会话 | [Go 宿主](internal/localagent/turn.go)与 [Bridge 联调](localagent-bridge/README.md) | `go test ./internal/localagent`，桥接端另按联调说明运行 Node 测试 |
 | Git 快照 | [引用与索引发布](internal/workspace/snapshot.go) | `go test ./internal/workspace`，关注[索引发布中断](internal/workspace/publication_test.go) |
@@ -62,7 +63,7 @@ Linux 和 macOS 还运行 `go test -race ./...`。交叉编译覆盖 Linux、mac
 
 ### Managed language servers
 
-在活跃执行内用 `kk-cli lsp list` 查看本卡片和平台可用的服务器。环境使用者可用 `kk-cli lsp install SERVER` 安装受支持的发行包，只有所有者能用 `kk-cli lsp uninstall SERVER` 卸载。Studio 不下发语言服务器配置；Daemon 按固定摘要校验归档并按卡片管理。查询读取磁盘文件，不读取工作台未保存的草稿。
+在有 `READ` 的活跃执行内用 `kk-cli lsp list` 查看本卡片和平台可用的服务器。安装和卸载都要求 `MANAGE_RESOURCE`。环境使用者可用 `kk-cli lsp install SERVER` 安装受支持的发行包，只有所有者能用 `kk-cli lsp uninstall SERVER` 卸载。Studio 不下发语言服务器配置；Daemon 按固定摘要校验归档并按卡片管理。查询读取磁盘文件，不读取工作台未保存的草稿。
 
 [Linux amd64 互操作检查](../scripts/dev/verify/linux-lsp-interop.sh) 在临时 HOME 中测试真实 TypeScript、Pyright、gopls 和 clangd 包，需要 Node 24 或更高版本及 Go。将 `KK_LSP_TEST_ARCHIVES` 设为已下载归档所在的绝对目录可复用下载，摘要校验仍生效。
 

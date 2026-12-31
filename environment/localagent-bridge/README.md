@@ -98,11 +98,13 @@ Codex 子会话没有任务事件时，以子会话自己的开始与结束事�
 
 `--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.159.1 源码确定：依次判断：带显式权限参数为 `native`；运行时支持宿主审批为 `approval`；Claude 为 `bypass`；pi RPC 为 `prompts_denied`；其他为 `native`。
 
+`permissionMode` 描述原生工具如何审批，不授予 `kk-cli` 业务权限。Go 宿主把会话变量（含 `KK_CLI`、`KK_CLI_SKILL`）放在首命令的 `sessionEnv`，与 `plan` 同级。[打开会话](runtime.mjs)时使用桥接进程的 `PATH`、`KK_IPC_ADDR` 和 `KK_EXECUTION_HANDLE`，不允许 `sessionEnv` 覆盖这三项。
+
 安装检查移除 `KK_IPC_ADDR` 和 `KK_EXECUTION_HANDLE`，只有打开原生会话才显式传入。未安装时报告 `installed:false`；可执行文件存在也要检查 `supported`。除 OAR 的版本要求外，pi、Antigravity 和 Qoder 排除预发布版；OpenCode 仅接受 1.x ≥ 1.18.30 或 2.x ≥ 2.0.27。探测时仅 Muse、Claude ≥ 2.1.274、Codex ≥ 0.107.0 在版本受支持时报告问卷能力。若 OAR 未声明支持追加输入，OpenCode 2.x ≥ 2.2.7 报告 `steer:handshake`，要以实际 `session` 帧为准。
 
 pi 的 `extension_ui_request` 只有 UI 请求 ID，没有工具调用 ID；OAR 对 select/confirm/input/editor 自动回复 `cancelled:true`。pi-base 权限拦截返回 `block:true,reason`，拒绝原因进入工具结果正文，没有专用的结构化权限原因。因此 bridge 不通过标题、正文或时间邻近关系猜测对应工具，也不伪造 `cancelled`；工具失败仍按原生 `isError` / OAR 结果展示。
 
-`--list-models <runtime> <cwd>` 使用绝对工作目录查询模型，给 OAR 8 秒时限，结果为 `OK`（含 `models`）、`UNAUTHENTICATED` 或 `UNSUPPORTED`。`--inventory <runtime> <cwd> <kind>` 查询原生目录。目录读取可能加载扩展或访问配置的服务，不能把它当作纯安装探测。
+`--list-models <runtime> <cwd>` 使用绝对工作目录查询模型，给 OAR 8 秒时限，结果为 `OK`（含 `models`）、`UNAUTHENTICATED` 或 `UNSUPPORTED`。`--inventory <runtime> <cwd> <kind>` 查询原生目录。`skills` 和 `mcpServers` 反映原生运行时的发现结果；要核对卡片上已安装的技能包或执行期可用的 MCP 服务，在有 `READ` 的回合中分别用 `kk-cli skill list` 和 `kk-cli mcp list`。目录读取可能加载扩展或访问配置的服务，不能把它当作纯安装探测。
 
 ## 构建与验证
 

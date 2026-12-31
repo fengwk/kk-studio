@@ -50,7 +50,7 @@ kk-cli thread history list --limit 1 --detail
 
 CLI 以仅驻留内存的短期句柄作为 Bearer 凭据调用回环 `POST /v1/call`，其中 `environment exec` 走 `POST /v1/exec` 流。句柄绑定当前执行、控制目标、冻结的分支工作目录（`cwd`）及本机环境所有者标记。执行结束、取消、超时或撤销后失效，不跨 Daemon 重启。正在处理的本机请求也受执行上下文取消约束；取消不等于撤回服务端已接纳的操作。
 
-服务端操作经当前 `READY` 连接的 `capabilities` 流发送 `EXECUTION_CALL`，不转发本机 Bearer。Server 按来源环境、执行 ID、控制 ID、冻结目录重新查找执行，并按**实际执行用户**和当前 Agent 复核权限，再查成员资格、资源可见性和业务约束。共享 Agent 不借用所有者身份；受领人在用户工作台（Workbench）为自己设置的授权受 Agent 权限上限约束。默认权限为 `READ`，写权限不含读。空权限拒绝授权查询。Daemon 本地工具也须通过操作授权。YOLO 不扩权。
+服务端操作经当前 `READY` 连接的 `capabilities` 流发送 `EXECUTION_CALL`，不转发本机 Bearer。Server 按来源环境、执行 ID、控制 ID、冻结目录重新查找执行，并按**实际执行用户**和当前 Agent 复核权限，再查成员资格、资源可见性和业务约束。共享 Agent 不借用所有者身份；受领人在用户工作台（Workbench）为自己设置的授权受 Agent 权限上限约束。默认权限为 `READ`，写权限不含读。有效权限为空时，`cli.capabilities` 返回空列表，总帮助显示 `No commands available for this execution.`，业务调用被拒绝。Daemon 本地工具也须通过操作授权。YOLO 不扩权。
 
 | 权限 | 必须具备该权限的命令 |
 | --- | --- |
@@ -133,8 +133,8 @@ Daemon 不在断连重连后重放服务端调用。只有提供幂等键并有�
 | `space folder show F` / `space session show S` | 取指定目录项；展开会话用 `thread branch list S`。 |
 | `space folder create --name NAME [--parent PARENT]` | 创建文件夹，默认 `root`。 |
 | `space folder rename F --name NAME --expect-name OLD` | 原名称仍匹配才改名。 |
-| `space folder move F --to PARENT --expect-parent OLD_PARENT [--before F2] [--after F2]` | 禁止移到自身或后代下（`GROUP_CYCLE`）。 |
-| `space folder delete F [--confirmation UUID]` | 仅限空文件夹，否则 `GROUP_NOT_EMPTY`。 |
+| `space folder move F --to PARENT --expect-parent OLD_PARENT [--before F2] [--after F2]` | 禁止移到自身或后代下（`FOLDER_CYCLE`）。 |
+| `space folder delete F [--confirmation UUID]` | 仅限空文件夹，否则 `FOLDER_NOT_EMPTY`。 |
 | `space session create --title TITLE --agent A --environment E --workspace-mode MODE [--cwd PATH] [--parent PARENT] [--key K]` | 创建会话和首个公开分支，不发消息；默认父级 `root`。Agent 与环境须可用且符合绑定关系。 |
 | `space session rename S --title TITLE --expect-title OLD` | 原标题仍匹配才改名。 |
 | `space session move S --to PARENT --expect-parent OLD_PARENT [--before S2] [--after S2]` | 移动或重排会话。 |
@@ -153,6 +153,17 @@ Daemon 不在断连重连后重放服务端调用。只有提供幂等键并有�
 远程目录和参数不能含 NUL，`ExecOpen` 最多 8 KiB；源端每 2 秒发心跳，目标端租约 5 秒，执行最长 24 小时。收到退出码时按远端退出码退出：Windows 原样传递，其他平台大于 255 时诊断并退出 `1`。未启动、被终止但没有退出码或结果未知同样退出 `1`，可知时附数字 `operationId`；若准入回执丢失且未查到操作 ID，可能只带内部请求键。远端退出 `1` 本身不代表 CLI 拒绝请求。
 
 ### 1.5 `mcp` 与 `resource` — 工具和文件原件
+
+先区分配置和运行：`user skill-package list`、`user mcp list` 查本人配置；以下命令在有 `READ` 的执行中查看当前可用内容，即使环境是借用的也从这里开始：
+
+```sh
+kk-cli skill list
+kk-cli skill list builtin
+kk-cli mcp list
+kk-cli mcp list "$SERVER" --all-parameters
+```
+
+第二条应列出 `kk-cli` 技能及 `SKILL.md` 绝对路径。最后一条先把 `SERVER` 设为上一条列出的完整服务名；没有服务就跳过。列出签名不等于能调用，`mcp call` 另需 `COLLABORATE`。
 
 受管 Temp 位于 `<cwd>/.kk-studio/temp/<deploymentUUID>/<environmentId>/<tempId>/`，路径属于执行环境所在宿主，不是浏览器或 Server 的本地路径。
 
@@ -287,7 +298,9 @@ Daemon 不在断连重连后重放服务端调用。只有提供幂等键并有�
 
 ## 二、宿主机守护与运维命令簇
 
-已经绑定的卡片先用 `daemon check` 离线检查，再用 `daemon start` 启动。检查成功只说明本地文件通过校验，不表示 Server 已接受注册。IDE 草稿恢复在 Web 内置异常视图操作。
+在宿主机服务账号终端执行 `kk-cli daemon check CARD`，用下方选择器替换 `CARD`。成功无输出只说明本地文件通过校验；到 Web 确认卡片为 `READY`。需要前台启动时，先停止该卡片的受管服务，再运行 `kk-cli daemon start CARD`，避免争用运行锁。
+
+恢复异常视图的草稿备份不使用 CLI。保持原环境 `READY`，用原账号在 Web 的 IDE 环境列表选择该环境的**恢复备份**，无需重开原视图。
 
 ### 2.1 `daemon` — 卡片绑定、检查与常驻启动
 
