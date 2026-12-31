@@ -4,7 +4,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RES
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.requireObject;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.catalog.skill.AgentSkillNames;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillNames;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.EnvironmentSpec;
@@ -40,7 +40,7 @@ final class ConfigSyncPlatformEntries {
         throw DomainException.validation(RESOURCE, "builtin is reserved");
       }
       try {
-        AgentSkillNames.require(packageName);
+        SkillNames.require(packageName);
       } catch (IllegalArgumentException error) {
         throw DomainException.validation(RESOURCE, "invalid skill package name");
       }

@@ -1,20 +1,15 @@
 package fun.fengwk.kkstudio.platform.catalog.skill;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
 /**
  * Canonical shape of a skill name; this does not check whether the skill exists.
  *
  * <p>Names are compared exactly: internal spaces, punctuation, case, and Unicode are preserved.
  */
-public final class AgentSkillNames {
+public final class SkillNames {
 
-  public static final int MAX_CODE_POINTS = 128;
-  public static final int MAX_NAMES = 128;
+  private static final int MAX_CODE_POINTS = 128;
 
-  private AgentSkillNames() {}
+  private SkillNames() {}
 
   public static String require(String value) {
     if (value == null) {
@@ -38,29 +33,6 @@ public final class AgentSkillNames {
               }
             });
     return value;
-  }
-
-  /** Validates a canonical, ordered, duplicate-free skill name list. */
-  public static void validateAll(List<String> skills) {
-    if (skills == null) {
-      throw new IllegalArgumentException("agent skills is required");
-    }
-    if (skills.size() > MAX_NAMES) {
-      throw new IllegalArgumentException(
-          "agent skills must contain at most " + MAX_NAMES + " names");
-    }
-    Set<String> seen = new HashSet<>();
-    for (String skill : skills) {
-      try {
-        require(skill);
-      } catch (IllegalArgumentException error) {
-        throw new IllegalArgumentException(
-            "agent skills must contain canonical names: " + skill, error);
-      }
-      if (!seen.add(skill)) {
-        throw new IllegalArgumentException("agent skills must not contain duplicates: " + skill);
-      }
-    }
   }
 
   private static boolean isForbidden(int codePoint) {

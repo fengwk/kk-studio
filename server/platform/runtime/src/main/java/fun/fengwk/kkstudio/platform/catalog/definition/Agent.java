@@ -43,11 +43,15 @@ public record Agent(
           "SHARE",
           "DELETE");
 
+  static boolean validCliPermissions(List<String> values) {
+    return values != null
+        && values.size() <= ALLOWED.size()
+        && values.stream().allMatch(value -> value != null && ALLOWED.contains(value))
+        && new HashSet<>(values).size() == values.size();
+  }
+
   static List<String> permissions(List<String> values) {
-    if (values == null
-        || values.size() > ALLOWED.size()
-        || values.stream().anyMatch(value -> value == null || !ALLOWED.contains(value))
-        || new HashSet<>(values).size() != values.size()) {
+    if (!validCliPermissions(values)) {
       throw DomainException.validation(
           "agent", "cliPermissions must contain distinct supported permissions");
     }

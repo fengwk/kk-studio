@@ -170,7 +170,7 @@ public class SkillPackageService {
       throw DomainException.validation("name", "builtin is reserved");
     }
     try {
-      AgentSkillNames.require(name);
+      SkillNames.require(name);
     } catch (IllegalArgumentException e) {
       throw DomainException.validation("name", e.getMessage());
     }
