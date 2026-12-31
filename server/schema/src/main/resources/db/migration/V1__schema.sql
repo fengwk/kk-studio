@@ -1393,9 +1393,9 @@ create table harness_env_operation_exit (
             and outcome in ('EXITED', 'TERMINATED') and exit_code between 0 and 4294967295)
     ),
     constraint ck_harness_env_operation_exit_probe check (probe_attempt between 0 and 4),
-    -- 语句末检查：源执行与级联操作在同一删除语句移除
+    -- 语句末检查可能先于远端退出的级联删除；整支删除时延迟至事务提交核对剩余引用。
     constraint fk_harness_env_operation_exit_source_execution foreign key (source_execution_id)
-        references harness_execution_exit (execution_id) on delete no action,
+        references harness_execution_exit (execution_id) on delete no action deferrable initially deferred,
     constraint fk_harness_env_operation_exit_copy_from_environment foreign key (copy_from_environment_id)
         references environment (id) on delete restrict,
     constraint fk_harness_env_operation_exit_receipt_environment foreign key (receipt_environment_id)

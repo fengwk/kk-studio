@@ -980,6 +980,19 @@ values ('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where execution_id=112) and
     exists (select from harness_env_operation_exit where execution_id=113));
 
+-- A settled thread is removed as a set. The source fact may be visited before its remote child.
+update harness_execution_exit set status='REMOTE_ACKNOWLEDGED', confirmed_at=now()
+    where execution_id=113;
+set constraints all deferred;
+values ('an operation cannot keep a missing source execution',
+    $$update harness_env_operation_exit set source_execution_id=999 where execution_id=113$$,
+    '23503', 'fk_harness_env_operation_exit_source_execution');
+delete from harness_execution_exit where thread_id=81;
+set constraints all immediate;
+values ('deleting the source and its remote exit also removes the operation',
+    not exists (select from harness_execution_exit where execution_id in (110,113)) and
+    not exists (select from harness_env_operation_exit where execution_id=113));
+
 values ('plugin authorization cannot retain a verifier without bound state',
     $$update plugin_auth_attempt set verifier=repeat('v',43)
       where owner_user_id=1 and plugin_id='probe.plugin'$$,

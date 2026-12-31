@@ -829,7 +829,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `execution_id` | `bigint` | PK，`NOT NULL`，FK `harness_execution_exit`，正数 | 稳定操作 ID，与通用 REMOTE 退出事实共用主键 |
 | `kind` | `varchar(8)` | `NOT NULL` | 受管命令 EXEC 或文件发布 COPY |
-| `source_execution_id` | `bigint` | `NOT NULL`，FK `harness_execution_exit`，正数 | 发起操作的原受管执行 ID，不从父退出事实推断 |
+| `source_execution_id` | `bigint` | `NOT NULL`，正数，FK `harness_execution_exit`，默认提交时检查 | 发起操作的原受管执行 ID，不从父退出事实推断 |
 | `request_key` | `uuid` | `NOT NULL`，与 `source_execution_id` 联合唯一 | 发起宿主生成的请求键，已接纳请求重放仅核对原操作 |
 | `request_hash` | `char(64)` | `NOT NULL`，`CHECK (request_hash ~ '^[0-9a-f]{64}$')` | 规范请求内容摘要，用于拒绝同键不同参数 |
 | `control_id` | `bigint` | `NOT NULL`，正数 | 无外键：源执行的控制目标 ID，跨回合保持不变，不是历史条目 ID |
@@ -843,6 +843,8 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `exit_code` | `bigint` | 可空 | 存在时仅为原生进程真实退出码，无符号 32 位 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 记录创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 记录最后更新时间（毫秒精度） |
+
+删除已结束的分支时，来源执行和远端执行的退出记录会一起删除。远端退出记录按 `execution_id` 级联删除操作记录；`source_execution_id` 在事务提交时校验，避免依赖两行的删除顺序。如果仍有操作引用该来源，事务不能提交。
 
 #### `realtime_subscription`
 
