@@ -52,7 +52,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl studio \
 
 ### 启动与打包回归
 
-- **Compose 健康检查**：本机已缓存 `node:24.21.0-bookworm-slim` 时，执行 `node --test deploy/local/test-wait.mjs`。独立测试栈先返回 503，确认 `up --wait` 超时，再放行并确认健康。它不启动真实部署，也不验证发行镜像的探针继承。
+- **Compose 健康检查**：用 `docker compose version --short` 核对版本。本项 CI 单独使用 Compose 5.8.1，避免旧版在[等待超时时误报成功](https://github.com/docker/compose/pull/14105)。本机缓存 `node:24.21.0-bookworm-slim` 后执行 `node --test deploy/local/test-wait.mjs`。独立测试栈先返回 503，确认 `up --wait` 超时，再放行并确认健康。它不启动真实部署，也不验证发行镜像的探针继承。
 - **发行包资源**：全量 CI 在启动验证后，将同一提交解到临时目录，再执行 `node --test server/web/src/test/distribution.test.mjs`。本机也要在独立检出中运行，设置 `JAVA_HOME` 为 JDK 21，并预先备齐离线 Maven 依赖。测试会替换该目录下的打包产物，不能与交付 JAR 共用目录。即使命中缓存戳，当前 IDE 版本缺少非空的 `workbench.js`、`workbench.css` 或 `nls.messages.js`，Maven 也会拒绝打包。
 
 ### 跨语言与真实 IDE 验收

@@ -151,7 +151,18 @@ jobs:
           GO_BIN: go
       - name: Verify Compose waits for App health
         run: |
+          set -euo pipefail
           docker pull node:24.21.0-bookworm-slim
+          # Runner Compose 5.1.3 can report success on deadline expiry (docker/compose#14105).
+          version=5.8.1
+          sha256=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+          export DOCKER_CONFIG="$RUNNER_TEMP/compose-wait"
+          plugin="$DOCKER_CONFIG/cli-plugins/docker-compose"
+          mkdir -p "$DOCKER_CONFIG/cli-plugins"
+          curl -fsSL --proto '=https' -o "$plugin" "https://github.com/docker/compose/releases/download/v$version/docker-compose-linux-x86_64"
+          printf '%s  %s\n' "$sha256" "$plugin" | sha256sum -c -
+          chmod 700 "$plugin"
+          test "$(docker compose version --short)" = "$version"
           node --test deploy/local/test-wait.mjs
 
   # Daemon 静态构建、跨平台测试与安装脚本门禁由可复用工作流提供。
