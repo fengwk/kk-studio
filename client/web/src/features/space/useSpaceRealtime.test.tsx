@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SpaceTreeSnapshot } from '@/platform/app-events/space-protocol'
 import { ApplicationEventProvider } from '@/platform/app-events'
+import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { spaceKeys } from './queries'
 import { useSpaceRealtime } from './useSpaceRealtime'
@@ -23,7 +24,8 @@ const response = (body: unknown) => new Response(JSON.stringify(body), { headers
 
 type Channel = ReturnType<FakeApplicationEventChannelHarness['openLatest']>
 
-function setup(onAccessLost = vi.fn()) {
+function setup(sharedAssets = false) {
+  const onAccessLost = vi.fn()
   let sequence = 0
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => clientId(++sequence) as ReturnType<Crypto['randomUUID']>)
   const channels = new FakeApplicationEventChannelHarness()
@@ -35,7 +37,14 @@ function setup(onAccessLost = vi.fn()) {
     const tree = useQuery(spaceTreeQuery(activeSpaceId))
     return <><div>{tree.data?.folders[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" aria-busy={realtime.snapshotRecoveryLoading || undefined} onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
   }
-  const view = (activeSpaceId: string) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={channels.factory}><Space activeSpaceId={activeSpaceId} /></ApplicationEventProvider></QueryClientProvider>
+  function Page({ activeSpaceId }: { activeSpaceId: string }) {
+    useResourceSync({ kind: 'assets' }, { sync: () => undefined })
+    return <Space key={activeSpaceId} activeSpaceId={activeSpaceId} />
+  }
+  const Target = sharedAssets ? Page : Space
+  const view = (activeSpaceId: string) => <QueryClientProvider client={query}>
+    <ApplicationEventProvider channelFactory={channels.factory}><Target activeSpaceId={activeSpaceId} /></ApplicationEventProvider>
+  </QueryClientProvider>
   const { rerender } = render(view(spaceId))
   return { channels, fetchMock, onAccessLost, query, switchSpace: (nextSpaceId: string) => rerender(view(nextSpaceId)) }
 }
@@ -80,6 +89,59 @@ it('refreshes the directory on asset changes but not the initial assets ACK', ()
   expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('3') })
   act(() => { ack(socket, '3'); snapshot(socket, '3', named('Updated projection')) })
   expect(query.getQueryData(treeKey)).toEqual(named('Updated projection'))
+})
+
+it('keeps the reconnect subscription through the initial assets hint and refreshes on later changes', async () => {
+  vi.useFakeTimers()
+  const { channels, fetchMock, query } = setup()
+  const first = connect(channels)
+  act(() => first.fail())
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+  const socket = open(channels)
+  const resource = { kind: 'assets' } as const
+  const changed = () => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} })
+  const order = socket.sentMessages().flatMap(message => message.type === 'subscribe' ? [message.resource.kind] : [])
+  act(() => {
+    for (const kind of order) {
+      if (kind === 'assets') {
+        socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
+        changed()
+      } else if (kind === 'space-tree') {
+        ack(socket, '3')
+        snapshot(socket, '3')
+      }
+    }
+    delta(socket, '3', 'After recovery')
+  })
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('3') })
+  expect(query.getQueryData(treeKey)).toEqual(named('After recovery'))
+  expect(fetchMock).not.toHaveBeenCalled()
+  act(changed)
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('4') })
+})
+
+it('does not drop the first live change after a shared assets ACK without an initial hint', () => {
+  const { channels, switchSpace } = setup(true)
+  const socket = open(channels)
+  const resource = { kind: 'assets' } as const
+  act(() => {
+    socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
+    socket.emitServer({ type: 'event', resource, name: 'changed', data: {} })
+  })
+  switchSpace(id(3))
+  // A grant can change while the new directory projection is in flight.
+  act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
+  expect(subscription(socket)).toEqual({ type: 'subscribe', resource: { kind: 'space-tree', id: id(3) }, subscriptionId: clientId(4) })
+})
+
+it('only restarts the directory for assets resync, not an assets error', () => {
+  const { channels } = setup()
+  const socket = connect(channels)
+  const resource = { kind: 'assets' } as const
+  act(() => socket.emitServer({ type: 'error', resource, code: 'RESOURCE_NOT_SUBSCRIBED', message: 'Not subscribed' }))
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('2') })
+  act(() => socket.emitServer({ type: 'resync', resource }))
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('3') })
 })
 
 it('keeps an idle baseline and applies active ID deltas without HTTP', async () => {

@@ -93,6 +93,23 @@ export function useSpaceRealtime(spaceId: string, onAccessLost?: () => void) {
     restartTree()
   }, [restartTree])
 
+  // Subscribe before the directory: the server sends changed immediately after each
+  // assets ACK, so the following tree projection already includes that hint.
+  const initialAssetHint = useRef(false)
+  useResourceSync({ kind: 'assets' }, {
+    sync: () => undefined,
+    onSubscribed: () => { initialAssetHint.current = true },
+    onEvent: name => {
+      if (name !== 'changed') return
+      const coveredByBaseline = initialAssetHint.current && mode.current === 'awaiting'
+      initialAssetHint.current = false
+      if (!coveredByBaseline) restartTree()
+    },
+    onResync: restartTree,
+  })
+  // A shared subscription replays only its ACK synchronously during registration.
+  // Clear that marker before any wire events, even while the tree is still pending.
+  useEffect(() => { initialAssetHint.current = false }, [events])
   useResourceSync(treeResource, {
     sync: () => undefined,
     syncOnSubscribed: false,
@@ -130,12 +147,6 @@ export function useSpaceRealtime(spaceId: string, onAccessLost?: () => void) {
         setRecoveryStatus('failed')
       }
     },
-  })
-  // canCompare depends on usable environments and the current Agent's CLI READ grant.
-  useResourceSync({ kind: 'assets' }, {
-    sync: restartTree,
-    syncOnSubscribed: false,
-    syncOn: name => name === 'changed',
   })
   return {
     snapshotRecoveryFailed: recoveryStatus !== 'idle',
