@@ -9,6 +9,7 @@ import io.micrometer.context.ContextSnapshotFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.ssl.DefaultSslBundleRegistry;
 import org.springframework.boot.ssl.SslBundles;
+import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -65,6 +66,7 @@ class ClusterEnvironmentIdeConfigurationTest {
           ContextSnapshotFactory.class,
           () -> ContextSnapshotFactory.builder().clearMissing(true).build());
       context.register(
+          TransactionAutoConfiguration.class,
           EnvironmentIdeConfiguration.class,
           ClusterEnvironmentIdeConfiguration.class,
           ClusterConfiguration.class,
