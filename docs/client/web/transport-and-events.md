@@ -69,7 +69,7 @@ flowchart TD
 
 ### 为什么目录有时不发 HTTP 请求
 
-[目录同步](../../../client/web/src/features/space/useSpaceRealtime.ts)按订阅选择更新方式。`snapshot-ref` 是回读提示，不是可以直接合并的快照。
+`spaces` 提示复核成员空间列表（`GET /api/spaces`）。单个 `space` 的 `changed` 使该空间下的元数据查询失效，不重读目录。[目录同步](../../../client/web/src/features/space/useSpaceRealtime.ts)单独订阅 `space-tree`，收到 `snapshot-ref` 才转用 `GET /api/spaces/{spaceId}/tree`。
 
 ```mermaid
 ---
@@ -84,7 +84,9 @@ flowchart TD
   D --> E["替换目录，不合并增量"]
 ```
 
-进入 HTTP 模式后，读取期间的多次提示合并成一次后续读取。`resync` 或增量缺少基线时重新订阅；断线、重订阅或换空间时废弃旧读取，迟到结果不能覆盖新目录。对照[目录同步测试](../../../client/web/src/features/space/useSpaceRealtime.test.tsx)检查乱序响应和重复提示。
+进入 HTTP 模式后忽略增量。读取期间再收到提示就不采用该次响应，多次提示合并为一次后续读取。`resync` 或非 HTTP 模式下增量缺少基线时重新订阅。断线、重订阅或组件卸载时废弃旧读取，迟到结果不能覆盖新目录。
+
+换空间不一定取消订阅：[工作台](../../../client/web/src/features/space/SpaceShell.tsx)还为已挂载窗格绑定的可见空间维护各自的目录。对照[目录同步测试](../../../client/web/src/features/space/useSpaceRealtime.test.tsx)检查乱序响应和重复提示。
 
 ## 端到端 Mux 与临时文件传输
 
