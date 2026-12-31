@@ -23,12 +23,6 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 	defer release()
 	status := NewStatusTracker()
 	manager := runtimeEnvironmentConfigForTest(t, testEnvironmentID, status)
-	secondConfigApplied := make(chan struct{})
-	manager.AddSessionHooks(nil, nil, func(_, next config.DaemonConfig) {
-		if next.ConfigVersion == 2 {
-			close(secondConfigApplied)
-		}
-	})
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: manager.Current().ProtocolConfiguration()}}})
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: &firstID, Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(firstBudget), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}})
 	observed := make(chan string, 2)
@@ -55,6 +49,13 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Register after NewRuntime so its hook updates r.config before we signal.
+	secondConfigApplied := make(chan struct{})
+	manager.AddSessionHooks(nil, nil, func(_, next config.DaemonConfig) {
+		if next.ConfigVersion == 2 {
+			close(secondConfigApplied)
+		}
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
