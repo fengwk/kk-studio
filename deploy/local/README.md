@@ -4,6 +4,8 @@
 
 要发出第一条消息，还需要 Agent 和已就绪的执行环境。可以让 Studio 在环境中自动创建托管目录，也可以使用已有目录。没有共享环境时，另在目标机器上安装[守护进程（Daemon）](../../docs/operations/environment-daemon.md)。它以启动账号的权限操作真实文件，工作目录不是沙箱。
 
+准备在本机安装 Daemon 时，先核对[目标平台和对应版本的发行包](../../docs/operations/environment-daemon.md#前置条件与平台)。Compose 从源码构建应用，不会构建或发布安装命令所需的 Daemon。
+
 隔离测试栈、双节点部署和反向代理见[部署与运行](../../docs/operations/deployment.md)。
 
 ## 前置条件
@@ -16,6 +18,8 @@ MinIO 镜像的平台限制与源码许可见
 [开发栈 MinIO 依赖](../dependencies/minio/README.md)；ARM 宿主需要 amd64 模拟能力。
 
 ## 启动并验证
+
+**先确认本机没有要保留的同名项目。** 默认项目名固定为 `kk-studio-local`，换源码目录或宿主端口不会隔离已有容器和卷。已有数据时先看[更新与数据保护](#更新与数据保护)。
 
 以下命令均在仓库根目录执行，宿主侧示例使用默认地址和端口；改过映射时同步调整浏览器地址、`curl` 和监听检查。
 
@@ -44,7 +48,9 @@ docker compose -f deploy/local/compose.yaml ps -a
 curl -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-浏览器访问 <http://127.0.0.1:8080/>。默认新库的用户名和密码均为 `kkstudio`。登录后按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境。
+浏览器访问 <http://127.0.0.1:8080/>。默认新库的用户名和密码均为 `kkstudio`。
+
+默认 `dev` 的测试管理员由 SQL 直接写入，没有预建空间。首次登录看到「No spaces assigned」（尚未分配空间）是正常的。点侧栏「New space」（新建空间），在「Name」填写名称，点「Save」。确认侧栏显示该空间后，按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境。
 
 状态异常时，先看对应服务的日志，再对照[常见问题](#常见问题)。下面第二条命令持续跟踪应用日志，按 `Ctrl+C` 只退出跟踪，不停止服务。
 
@@ -121,8 +127,7 @@ Compose 卷键为 `kk-studio-postgres`、`kk-studio-minio` 与
 
 ## 更新与数据保护
 
-更新前先停止写入，备份数据库、对象存储、退出确认卷和运行配置，确认待运行镜像与 schema 兼容。
-使用同一 Compose project 重新构建并启动 App：
+更新前先比对两个版本的 `V1__schema.sql`。**基线有变化时没有增量迁移，重新构建镜像不会升级旧库。** 要保留业务数据就停在原版本，切勿跳过 Flyway 校验或删卷。基线一致时也要先停止写入，备份数据库、对象存储、退出确认卷和运行配置，再使用同一 Compose project 重新构建并启动 App：
 
 ```bash
 docker compose -f deploy/local/compose.yaml up -d --build --wait

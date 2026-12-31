@@ -46,6 +46,10 @@ flowchart TD
 
 ## 前置条件与平台
 
+**先核对发行版本。** 一键安装按运行中的 Studio 构建版本，从 `raw.githubusercontent.com` 获取 `v<version>` 标签下的安装脚本，再从 [GitHub Releases](https://github.com/fengwk/kk-studio/releases) 下载同版平台归档 `kk-cli-v<version>-<os>-<arch>.tar.gz` 和对应的 `.tar.gz.sha256` 校验文件。源码能启动、镜像已发布或已有标签，都不代表这些文件已可用。
+
+如果该版本尚未[正式发布](deployment.md#发布产物与凭据边界)，请等待发布，或在隔离的新栈使用已有完整发行包的对应版本源码。不要改安装命令去取其他版本，也不要让旧版应用连接新版数据库。
+
 官方归档支持 Linux 和 macOS 的 amd64、arm64，以及 Windows 的 amd64。解包 `.tar.gz` 需要 `tar`（Windows 为 `tar.exe`）。主机须提供 **Bash** 与平台服务管理器，并能直接或经代理访问 Studio 与 GitHub（下载官方安装器与 Release 归档）。
 
 | 平台 | 额外要求 | 每张卡片的常驻服务与管理标记 |
@@ -66,9 +70,9 @@ flowchart TD
 
 ### Web 一键安装步骤
 
-1. 在 Studio 设置中创建环境卡片，按需设置 Bash、代理、MCP 和 Local Agent。语言服务器在目标机的 [Daemon 本地目录](#可选-lsp)管理。
+1. 在 Studio「设置 → 环境」点「新建环境」创建卡片，按需设置 Bash、代理、MCP 和 Local Agent。语言服务器在目标机的 [Daemon 本地目录](#可选-lsp)管理。
 2. 打开卡片安装弹窗，选择目标 OS 并点击「复制安装命令」。命令中的复合选择器用于本地安装；绑定码只能使用一次、30 分钟内有效，重签立即作废旧码。
-3. 在目标机 Bash（Linux/macOS）或 PowerShell（Windows）粘贴执行，等待 Studio 卡片显示「已连接（READY）」。
+3. 在目标机 Bash（Linux/macOS）或 PowerShell（Windows）粘贴执行。同机试用时在宿主机运行，不进 `app` 容器。等安装弹窗显示「已连接」，再确认环境就绪（`READY`）。
 
 ### 安装器安全契约
 

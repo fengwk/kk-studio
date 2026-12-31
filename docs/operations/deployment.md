@@ -159,7 +159,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 1. **首台 Server 主机**：先只启动开启 Flyway 的节点。镜像入口已执行 `java -jar /app/app.jar`；直接运行发行包时，在已注入上述环境变量的服务账号下用 JDK 21 执行 `"$JAVA_HOME_21/bin/java" -jar "${STUDIO_JAR:?}"`，其中 `STUDIO_JAR` 指向发行 JAR。
 2. **该进程所在主机或容器内**：默认 HTTP 监听下执行 `curl -fsS -i http://127.0.0.1:8080/actuator/health`，应返回 HTTP 200，正文含 `"status":"UP"`。应用直接提供 HTTPS 时改用证书匹配的主机名、实际端口和可信证书链。未达标先查生产配置、数据库基线、私有桶和退出卷，不启动后续节点。
 3. **其余 Server 主机**：逐台启动并重复健康检查。从各节点确认能访问其他节点的内部地址，证书可信、版本一致，再加入代理转发池。单节点跳过此步。
-4. **管理员浏览器**：从主站登录，确认工作台加载、`/ws/client` 升级成功。确认首次管理员可用后从部署配置撤下首次密码。按需配置[出站网络](#出站网络策略在线设置)。
+4. **管理员浏览器**：从主站登录，确认工作台加载、`/ws/client` 升级成功。`prod` 空库首次创建管理员时会同时创建普通空间 `My Space`，在侧栏核对。空间可以删除，后续登录不会补建。确认首次管理员可用后从部署配置撤下首次密码。按需配置[出站网络](#出站网络策略在线设置)。
 5. **执行机与浏览器**：按 [Daemon 安装与运行](environment-daemon.md)绑定环境，确认卡片就绪。新库没有预置 Agent，先在实际主站按[准备 Agent](../../README.md#准备-agent)配置一个可用的 Agent。按[创建会话](../../README.md#创建会话)执行一次任务，验证[附件上传与下载](#浏览器直传与附件保护)；启用 IDE 时确认能打开并读取指定目录。多节点还要让浏览器和 Daemon 分别接入不同节点复测。
 
 ### 节点故障定位
@@ -204,7 +204,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ### 独占重建空库
 
-**仅重建空库时**，先由各用户导出个人 YAML（`kk-studio-user-config-v1`），管理员导出系统设置 YAML（`kk-studio-system-settings-v1`），再按上述要求停写备份。Config Sync 不包含凭据、会话历史或整个 `backendNetwork` 配置。
+**仅重建空库时**，先由各用户导出个人 YAML（`kk-studio-user-config-v1`），管理员导出系统设置 YAML（`kk-studio-system-settings-v1`），再按上述要求停写备份。配置导入不会恢复空间、成员关系、会话历史或附件引用，也不包含凭据和 `backendNetwork` 配置。仅保留原桶不能恢复附件。
 
 在能直连数据库的维护机操作。[重置脚本](../../scripts/ops/reset-database.sh)不管理服务，也不负责阻止新连接。
 
@@ -254,7 +254,7 @@ psql -X --no-password -c '\conninfo'
 ### 发布产物与凭据边界
 
 - **镜像标签语义**：推送 `dev` 触发基础 preflight 并以 `source` stage 发布 `:dev`（及 commit SHA 标签）；推送 `main` 通过全量 CI 门禁后以 `verified-artifact` stage 发布 `:main` 与 commit SHA 标签（`linux/amd64`），同时留存应用验收归档（1 天）与 5 平台 Daemon 归档（30 天）。
-- **Daemon Release 前置**：发布 `v<version>` tag 触发 Daemon Release 前，同一提交在 `main` 上的 `docker-publish` 工作流必须已完整通过。
+- **Daemon Release 前置**：提交必须在 `main` 历史上，同一提交的 `main` push 必须通过 `docker-publish`（含镜像构建与推送），且该次验收的五平台归档仍可下载。推送与项目版本一致的 `v<version>` 标签才触发[正式发布](../../.github/workflows/daemon-release.yml)，手动触发只核对。发布后逐平台确认 GitHub Release 上的归档与 `.sha256` 文件齐全，不能用镜像标签或 CI 临时归档替代，也不覆盖已发布资产。
 - **凭据最小暴露**：镜像、日志、Config Sync 导出文件与运行报告绝不写入数据库密码、S3 密钥或第三方 API Key；生产凭据由外部密钥管理或受控环境文件注入。
 
 ## 清理
