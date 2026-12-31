@@ -14,7 +14,9 @@ flowchart TD
   H --> I
 ```
 
-从请求进入系统开始，先查 L2 的身份与资源，再看 L3 如何执行。涉及多节点或提交后的状态传播时，沿依赖往下查 L1。
+**同事共享了 Agent，为什么个人设置里找不到？** 个人设置只列自有资产。先在工作台（Workbench）查本人可用的资源，再检查目标空间的成员资格。共享给个人不要求双方同处一个空间；加入空间也不会获得其他成员的资产。
+
+[工作台资源入口](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchResourceController.java)不需要空间 ID。空间内的选择器先检查成员资格，再使用[同一份资源查询逻辑](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceResourceProjection.java)。如果看不到共享的本地 Agent，先确认绑定环境也已共享；能看到但无法执行，再查环境是否就绪。
 
 ## L2 · 账号与资产服务
 
@@ -45,7 +47,7 @@ Server 在取得数据库发号资格后才分配业务 ID；发号资格与跨�
 | --- | --- |
 | 账号是否启用、登录是否有效 | 账号域的 `user_account` 和 `user_login_session` |
 | 部署设置是否保存、运行时是否采用 | `system_setting` 的版本与各节点的本地快照 |
-| 共享 Agent 是否可用 | 目录中的定义、双方账号状态与所有者对发起人的直接共享 |
+| 共享 Agent 的授权是否有效 | Agent 定义、双方账号状态与 `agent_share`；本地 Agent 还要查绑定环境及 `environment_share` |
 | 任务能否送到宿主 | 数据库中的节点和连接租约，以及持有节点内存中的连接句柄 |
 
 执行进度持久化，并发槽位留在节点内存中，宿主进程是否退出还要看退出证据。各层的写入归属、字段和索引见 [Platform 数据模型](data-model.md)。

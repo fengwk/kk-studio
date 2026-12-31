@@ -8,7 +8,7 @@
 
 每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改。环境号是部署内稳定的正整数，以正十进制字符串对外传输，用于连接路由和任务亲和性；宿主机按 `<deploymentId>.<environmentId>` 区分不同部署的卡片。部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
 
-**并发修改怎么处理？** [卡片服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentService.java)更新配置、签发绑定码或删除时先锁定本人名下未删除的卡片（找不到返回 `404`），再比较 `expectedVersion`。不匹配时[错误响应](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/advice/ProblemAdvice.java)为 `409`，`code` 是 `version_conflict`，`errors` 包含 `expectedVersion` 和 `actualVersion`。应重新读取卡片并核对变更。
+**并发修改怎么处理？** [卡片服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentService.java)更新配置时先锁定所选的 MCP 服务和技能包，再锁卡片；签发绑定码或删除不需要先锁所选资产。三者都只锁本人名下未删除的卡片（找不到返回 `404`），再比较 `expectedVersion`。不匹配时[错误响应](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/advice/ProblemAdvice.java)为 `409`，`code` 是 `version_conflict`，`errors` 包含 `expectedVersion` 和 `actualVersion`。应重新读取卡片并核对变更。
 
 配置更新和成功兑换绑定码都会增加版本；仅签发不增加，因此同版本连续签发时只有最后一次的码有效。
 
@@ -29,7 +29,7 @@ flowchart TD
 
 租约有效的 `CONNECTING` 和 `READY` 都返回 `409`（`reason = ENVIRONMENT_ONLINE`），须先断开。离线后，[删除事务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java)先通过 Work 只读接口查 `durable_work.route_key`，因为它没有环境外键。尝试物理删除时，只有历史会话、定时任务、临时上传等导致的外键冲突（`23503`）才转软删除。
 
-两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；同一事务清除直接共享。提交后断开残留连接、通知 IDE，监听器暂停定时任务并停止失权运行。
+两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；尝试删除前在同一事务清除直接共享、MCP 与技能包绑定，软删除也不保留这些关系。提交后断开残留连接、通知 IDE，监听器暂停定时任务并停止失权运行。
 
 ## 在线路由租约、账号停用与宿主配置
 
@@ -56,11 +56,13 @@ flowchart TD
 
 ### 配置与跨节点调用
 
-卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly`：非所有者使用该卡片时，受此策略检查的文件直连和环境间直连禁用，仍可使用中继；涉及两张卡片的直连分别检查源和目标。它不改变执行权、管理权或连接租约。
+卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者调用 `PUT /api/platform/environments/{id}` 时必须提交 `expectedVersion`、`daemonConfig`、`relayOnly`、`mcpServerIds` 和 `skillPackageIds`。后两项创建时可省略，更新时传 `[]` 表示清空对应绑定，不能省略。先通过[请求校验](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/configsync/EnvironmentCardConfigIntegrationTest.java)才检查版本。
+
+`relayOnly` 为 `true` 时，非所有者不能使用受此策略检查的文件直连和环境间直连，仍可使用中继；涉及两张卡片的直连分别检查源和目标。它不改变执行权、管理权或连接租约。
 
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、普通变量与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。`variables` 按键提交 `KEEP`、`SET`、`CLEAR`，读取只返回配置状态。
 - **有序绑定**：创建和更新以 `mcpServerIds`、`skillPackageIds` 提交完整列表，分别按 ID 升序共享锁定本人的 MCP 服务和技能包，再写卡片与选择顺序。拒绝重复或非正十进制 ID，找不到本人资产报 `404`。普通变量可被包变量覆盖，同名时后选的包优先，系统保留变量优先级最高。MCP 进程不继承技能包变量或其他服务的私有变量。
-- **个人 MCP 目录**：`/api/platform/mcp-servers` 支持 `GET` 列表、`POST {name,config,secretPatch?}` 创建；`/{mcpServerId}` 支持 `GET`、`PUT`（另带 `expectedVersion`）和 `DELETE ?expectedVersion=`。`secretPatch` 单独修改环境变量与请求头，读取只给出 `env.<key>`、`headers.<key>` 配置状态。更新同步刷新引用环境的配置，仍有引用时删除报 `409 MCP_SERVER_IN_USE`。借用环境可运行其服务，但不获得目录管理权。
+- **环境 MCP 服务目录**：`/api/platform/mcp-servers` 支持 `GET` 列表、`POST {name,config,secretPatch?}` 创建；`/{mcpServerId}` 支持 `GET`、`PUT`（另带 `expectedVersion`）和 `DELETE ?expectedVersion=`。`secretPatch` 单独修改环境变量与请求头，读取只给出 `env.<key>`、`headers.<key>` 配置状态。更新同步刷新引用环境的配置，仍有引用时删除报 `409 MCP_SERVER_IN_USE`。借用环境可运行其服务，但不获得目录管理权。这些服务由 Daemon 执行；`kk-cli mcp` 列表中以 `user:` 开头的服务来自执行人自己的插件，由 Server 执行。
 - **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
