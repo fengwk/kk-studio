@@ -17,6 +17,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,36 +41,43 @@ class EnvironmentRelayOnlyHttpPostgresIntegrationTest extends WebPostgresTestSup
     String nonOwnerToken = accounts.login(nonOwnerName, PASSWORD).token();
 
     JsonNode created =
-        json.readTree(
+        environment(
+            201,
             send(
-                    "POST",
-                    "/api/platform/environments",
-                    ownerToken,
-                    Map.of("name", "relay-only-test", "daemonConfig", Map.of()))
-                .body());
-    assertFalse(created.path("relayOnly").asBoolean());
+                "POST",
+                "/api/platform/environments",
+                ownerToken,
+                Map.of("name", "relay-only-test", "daemonConfig", Map.of())));
+    assertFalse(created.required("relayOnly").asBoolean());
     String path = "/api/platform/environments/" + created.path("id").asText();
 
-    JsonNode enabled = json.readTree(send("PUT", path, ownerToken, update("0", true)).body());
-    assertTrue(enabled.path("relayOnly").asBoolean());
+    JsonNode enabled = environment(200, send("PUT", path, ownerToken, update("0", true)));
+    assertTrue(enabled.required("relayOnly").asBoolean());
     assertTrue(
-        json.readTree(send("GET", path, ownerToken, null).body()).path("relayOnly").asBoolean());
+        environment(200, send("GET", path, ownerToken, null)).required("relayOnly").asBoolean());
 
-    JsonNode disabled = json.readTree(send("PUT", path, ownerToken, update("1", false)).body());
-    assertFalse(disabled.path("relayOnly").asBoolean());
+    JsonNode disabled = environment(200, send("PUT", path, ownerToken, update("1", false)));
+    assertFalse(disabled.required("relayOnly").asBoolean());
     assertFalse(
-        json.readTree(send("GET", path, ownerToken, null).body()).path("relayOnly").asBoolean());
+        environment(200, send("GET", path, ownerToken, null)).required("relayOnly").asBoolean());
 
     assertEquals(404, send("GET", path, nonOwnerToken, null).statusCode());
     assertEquals(404, send("PUT", path, nonOwnerToken, update("2", true)).statusCode());
     assertFalse(
-        json.readTree(send("GET", path, ownerToken, null).body()).path("relayOnly").asBoolean());
+        environment(200, send("GET", path, ownerToken, null)).required("relayOnly").asBoolean());
+  }
+
+  private JsonNode environment(int status, HttpResponse<String> response) throws Exception {
+    assertEquals(status, response.statusCode());
+    return json.readTree(response.body());
   }
 
   private Map<String, Object> update(String expectedVersion, boolean relayOnly) {
     return Map.of(
         "expectedVersion", expectedVersion,
         "relayOnly", relayOnly,
+        "mcpServerIds", List.of(),
+        "skillPackageIds", List.of(),
         "daemonConfig", Map.of());
   }
 
