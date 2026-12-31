@@ -845,37 +845,31 @@ async function observe(context, config, lines) {
   await report(refreshedSecond)
 
   // Exercise real workbench commands only after the top-level reload created fresh views.
-  const focusCommand = async (workbench, title, label) => {
-    // The Studio pane header owns focus after activation. Click inside the workbench before F1.
+  const runCommand = async (workbench, title, label) => {
     recordTrace('native-command-step', { command: title, step: 'click-editor' })
     await workbench.locator('.part.editor').click({ position: { x: 12, y: 40 } })
+    const focusedEditor = title === 'Open Folder' ? '.gettingStartedContainer:focus' : '.part.editor:focus-within'
+    await workbench.locator(focusedEditor).waitFor({ state: 'visible' })
     recordTrace('native-command-step', { command: title, step: 'press-f1' })
     await page.keyboard.press('F1')
-    const commandInput = workbench.locator('.quick-input-widget input')
+    const commandInput = workbench.locator('.quick-input-widget input:focus')
     recordTrace('native-command-step', { command: title, step: 'wait-for-input' })
     await commandInput.waitFor({ state: 'visible', timeout: 10_000 })
     await commandInput.fill(`>${title}`, { timeout: 10_000 })
     recordTrace('native-command-step', { command: title, step: 'wait-for-focused-command' })
     await workbench.locator('.quick-input-widget .monaco-list-row.focused a')
       .filter({ hasText: label }).waitFor({ state: 'visible', timeout: 10_000 })
-    return commandInput
-  }
-  const runCommand = async (workbench, title, label) => {
-    let commandInput
-    try {
-      commandInput = await focusCommand(workbench, title, label)
-    } catch (error) {
-      // Another IDE pane that finishes starting takes focus, which closes this palette. Nothing has
-      // run yet, so reopen it once; a palette that is still open failed for another reason.
-      if (await workbench.locator('.quick-input-widget input').isVisible()) throw error
-      recordTrace('native-command-step', { command: title, step: 'reopen-closed-palette' })
-      commandInput = await focusCommand(workbench, title, label)
-    }
+    // A closing palette can still show a focused row after its input has lost focus.
+    check(await commandInput.isVisible(), 'CommandInputLostFocus')
     recordTrace('native-command-step', { command: title, step: 'press-enter' })
     await commandInput.press('Enter')
   }
 
   at('native-open-folder-activate-pane')
+  // T4 and the editor shell can precede Welcome. Finish startup in both fresh panes before
+  // activating A; the directory change below need not reopen the Welcome editor.
+  await Promise.all([refreshedFirst, refreshedSecond].map(({ viewId }) =>
+    readyFrame(viewId).contentFrame().locator('.gettingStartedContainer').waitFor({ state: 'visible' })))
   await activatePane(refreshedFirst.viewId)
   const originalIframe = `iframe[data-testid="ide-iframe"][data-ide-view="${refreshedFirst.viewId}"]`
   const originalWorkbench = page.frameLocator(originalIframe)
