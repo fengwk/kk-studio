@@ -100,7 +100,7 @@ block-beta
 
 | 分层与归属域 | 表清单 | 关键约束与索引要点 |
 | --- | --- | --- |
-| **L2 账号**（2） | `user_account`、`user_login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
+| **L2 账号**（3） | `user_account`、`user_login_session`、`user_cli_confirmation` | 用户名归一化唯一；停用写 `disabled_at`；登录令牌与 CLI 一次性确认码只存摘要，预览请求号不是确认码 |
 | **L2 设置**（2） | `system_setting`、`system_identity` | 全局配置按版本更新；传输身份独立初始化，多个节点只认同一条记录 |
 | **L2 目录**（8） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_package`、`agent_share` | 除直授和冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（6） | `environment`、`environment_connection`、`environment_share`、`mcp_server`、`environment_mcp_server`、`environment_skill_package` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |

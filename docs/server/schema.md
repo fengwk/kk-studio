@@ -55,9 +55,9 @@ flowchart TD
 
 1. **外键沿模块依赖方向**：每张表只有一个写入模块。外键只能指向本模块或其 Maven 依赖模块拥有的表：Work 只引用 Work；Platform Runtime 引用 Platform Runtime 与 Work；Studio 可以引用自身、Platform Runtime 和 Work。下层表记录上层实体时只保存 ID，例如 Platform Runtime 表中的 `space_id`。
 2. **引用列与无外键说明**：引用列命名为 `[<角色>_]<实体>_id`，指向允许引用的表时必须建外键。不建外键的 `_id` 列，注释以「无外键：」开头并写明原因。只有以下几类可以不建外键：不在 PostgreSQL 中的身份（Daemon 实例、原生会话、类路径插件、上游模型、没有独立表的请求或回合、预分配的 Blob）；方向规则禁止的引用；多态目标；由租约联查校验的租约持有节点；有意比目标保留更久的历史身份。
-3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不另行删除它们；`set null` 只用于有意保留的历史行，例如定时任务运行记录的产出分支；`no action` 用于空间所有者的提交时成员检查，或需要语句末检查的场景，如一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。同一关系只有一条删除路径：数据库级联或应用删除，二者不并存。
+3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不另行删除它们；`set null` 只用于有意保留的历史行，例如定时任务运行记录的产出分支；`no action` 用于空间所有者的提交时成员检查，或需要语句末检查的场景，如一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。Agent、环境的直授及环境的技能包、MCP 绑定是例外：外键声明 `cascade`，但资产可能只做软删除，服务在尝试物理删除前就清除这些关系。
 4. **时间列**：每张表都有 `created_at timestamptz(3) not null default current_timestamp`，插入通常依赖默认值，台账等需要固定时刻的写入显式提供。原地更新（UPDATE 或 upsert）的表有同样定义的 `updated_at`，每条生产 UPDATE 都维护它；只插入的表没有 `updated_at`。业务判断使用语义时间列，不读取 `updated_at`；列表按最近更新排序除外。
-5. **命名**：同一含义在全库使用同一列名（见[命名词典](#命名词典)），列名不重复所在表名，`_id` 后缀只用于身份。JSON 一律使用 `jsonb`，列名不带 `_json` 后缀；SHA-256 摘要使用小写十六进制，类型和数据库格式检查以各列定义为准。
+5. **命名**：同一含义在全库使用同一列名（见[命名词典](#命名词典)），列名不重复所在表名，`_id` 后缀只用于身份。JSON 使用 `jsonb`，但 `plugin_configuration.config` 与 `plugin_credential.payload` 用 `json` 保留原文并检查键唯一性，列名不带 `_json` 后缀；SHA-256 摘要使用小写十六进制，类型和数据库格式检查以各列定义为准。
 6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。父表行会被生产代码物理删除的外键必须有以该外键列开头的索引；可空列用 `where <列> is not null` 的部分索引，`user_account` 只停用不删除，指向它的外键不要求；由查询 `pg_constraint` / `pg_index` 的测试保证，不维护手写清单。
 7. **注释与字段文档**：每张表和每一列都有中文注释。各模块字段表的「类型」与 SQL 类型一致，「说明」与列注释逐字一致。
 
@@ -65,12 +65,12 @@ flowchart TD
 
 | 含义 | 列名 |
 | --- | --- |
-| 账号 | `user_id`、`<角色>_user_id`（`owner_`、`actor_`、`created_by_`、`submitted_by_`、`yolo_enabled_by_`）；重建确认表使用 `actor_id` |
+| 账号 | `user_id`、`<角色>_user_id`（`owner_`、`actor_`、`created_by_`、`submitted_by_`、`yolo_enabled_by_`）；执行授权、停止回执与重建确认使用 `actor_id`，CLI 确认的接收者用 `recipient_id` |
 | 会话、对话分支、条目 | `session_id`；`thread_id`、`<角色>_thread_id`；`<角色>_entry_id` |
 | 执行环境 | `environment_id`、`<角色>_environment_id` |
 | 集群节点（App 实例） | `cluster_node.id`；引用列 `cluster_node_id` |
 | Daemon 进程实例 | `daemon_instance_id`、`<角色>_daemon_instance_id` |
-| 协作空间（`space.id`） | `space_id` |
+| 协作空间（`space.id`） | `space_id`；定时任务直接指向空间根目录时用 `root_space_id` |
 | 空间文件夹 | `folder_id`、`parent_id` |
 | Blob、临时上传 | `blob_id`、`<角色>_blob_id`；`temp_upload_id` |
 | 模型、Provider、Agent | `<角色>_model_id`、`provider_id`、`agent_id`、`subagent_id`；上游模型标识 `upstream_model_id` |
@@ -80,7 +80,7 @@ flowchart TD
 | 原因码、失败详情、成功结果 | `reason`；`error`；`result` |
 | 乐观并发与变更计数 | `version`、`<范围>_version`；另一行版本的快照 `<实体>_version` |
 | 时刻、窗口结束、租约 | `<事件>_at`；`<用途>_until`；`<用途>_lease_token` 与 `<用途>_lease_until`（行本身是租约时为 `lease_token`、`lease_until`） |
-| 幂等 | `idempotency_key`（如空间内合并）、`request_key`（会话创建按空间、操作者、种类、作用域去重，定时任务创建按操作者、空间去重）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（同时标识请求实体的客户端 ID） |
+| 幂等 | `idempotency_key`（分支命令按分支、键种类去重）、`request_key`（会话创建按空间、操作者、种类、作用域去重，定时任务创建按所有者去重，跨环境操作按源执行去重）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（CLI 确认的预览请求号） |
 | 摘要 | 内容摘要 `sha256`；用途摘要 `<内容>_hash` |
 | JSON 内容 | 实体配置 `config`；类型化内容 `payload` |
 | 名称 | `name`（被引用的标识名）、`title`（不用于引用的标题）、`description`（自由文本） |
@@ -107,6 +107,7 @@ flowchart TD
 - `user_cli_confirmation` 将请求号和一次性验证码分开。用户只能以本人身份查看未确认请求并逐字确认，确认后仅存验证码摘要。有效期自请求起 5 分钟，重复请求替换旧请求号及验证码。同一事务内按执行、目标、名称、版本、接收者和范围核对并消费，业务回滚则消费也回滚。
 - `space.owner_user_id` 必须引用同一空间内的成员。账号创建时一并建立普通空间，之后允许既不拥有也不加入任何空间。
 - `schedule_creation` 以 `(owner_user_id, request_key)` 去重。任务删除后仍保留原 ID 和请求摘要。线程目标用 `(session_id, thread_id)` 复合外键绑定实际会话。
+- `workbench_tab` 按用户而非空间保存标签顺序、布局和内容引用。标签可跨空间，保存分支或环境引用不授予访问权。焦点、滚动、草稿与连接租约不写入 `layout`。
 - `agent_share` 和 `environment_share` 只记录用户直授。空间成员变化不增减直授。环境按位置关联同主技能包和 MCP 服务；同主校验由服务执行。
 - `account_disable_sequence` 仅用于账号停用。`user_account.authorization_epoch` 初始为 0，只在启用转停用时更新。`environment_connection.owner_authorization_epoch` 与所有者当前值不符时，连接租约失效。
 - `temp_upload_archive` 以 `(session_id, temp_upload_id)` 为主键，不引用有期限的 `temp_upload` 行。存档通过 `(session_id, blob_id)` 引用 `session_blob_ref`，随会话的 Blob 引用级联删除。
@@ -117,7 +118,7 @@ flowchart TD
 
 `harness_job_wait` 单独保存等待提醒的回合预约，不是 Thread 或 Join 的状态。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程检索未冻结结果使用仅覆盖这些记录的部分索引，按子线程检索使用完整索引。每条 Join 都有父线程，`final_answer_entry_id` 和 `delivery_command_sequence` 仅随 `terminal_entry_id` 出现。Join 不保存请求指纹；`harness_thread.request_hash` 仅 `USER` Thread 非空。
 
-本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希，Runtime 类型只在准备结果中保存一份。
+本地原生会话绑定保存准备结果（含运行时类型、版本、能力）和配置指纹；[本地驱动](../../server/harness/agent-local/src/main/java/fun/fengwk/kkstudio/harness/local/LocalAgentDriver.java)用规范化的准备结果（含平台提示）和本次执行的覆盖配置计算指纹，不另存技能清单或上下文哈希。Runtime 类型只在准备结果中保存一份。
 
 ### 插件授权时钟
 

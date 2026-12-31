@@ -11,7 +11,7 @@
 | 分组 | 核心表 | 职责 |
 | --- | --- | --- |
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
-| **冻结执行授权** | `harness_control_authorization` | 接纳事务按 `control_id` 一次写入发起人、空间、Agent 与所有者、Driver、有效放置、委派链；Entry 与命令只保存引用。以原 Session／Thread 为锚，同根压缩子 Thread 可复用，不得跨 Session 或执行根借用。随锚定 Thread 删除 |
+| **冻结执行授权** | `harness_control_authorization` | 接纳事务按 `control_id` 一次写入发起人、空间、Agent 与所有者、Driver、有效放置、委派链；Entry 与命令只保存引用。以原 Session／Thread 为锚，同根压缩子 Thread 可复用，不得跨 Session 或执行根借用。删除分支时，仍被同会话历史引用的记录只保留历史身份 |
 | **工作区检查点** | `workspace_checkpoint` | 以 `turn_end_entry_id` 标识一次采集，记录提交或不可用原因；两者均空时仍待处理 |
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为子代理工具调用或压缩分支的发起身份，无外键）、跨节点实时订阅租约 |
 | **后台任务与等待** | `harness_shell_job`、`harness_job_wait` | Shell 任务登记、期限、取消意图与终态，结果已投递且远端退出已确认后删除；Builtin 等待预约按父 Thread 保存，不是运行状态 |
@@ -80,7 +80,7 @@ flowchart TD
 
 **按会话删除 Entry（`delete(sessionId)`）**：先驱逐当前事务中属于该根 Session 的路径缓存项，再执行单条 `delete from harness_entry where session_id = ?` 删除该 Session 全部分支的 Entry 并返回删除行数。自引用外键 `fk_harness_entry_parent` 为 `ON DELETE NO ACTION`，由 PostgreSQL 在语句结束时检查。调用方须先清理引用这些 Entry 的外部行（Thread `head_entry_id`、命令、工具调用、模型调用与 Join 等）。
 
-`SessionDeletion.deleteBranch` 以公开分支为入口，锁定执行树和涉及的 Session，复核删除范围，再删除关联的 Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行。保留其他分支的 Session 只裁剪不再可达的历史；最后一个公开分支删除时才释放该会话引用、删除全部 Entry 和 `harness_session`。独立 Fork 的历史不随来源删除。外键冲突回滚整个事务。
+`SessionDeletion.deleteBranch` 以公开分支为入口，锁定执行树和涉及的 Session，复核删除范围，再删除关联的 Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行。同一 Session 还有其他执行根时，[删除分支行前](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlThreadStore.java)将原 `thread_id` 移至 `history_thread_id`，只供解析历史作者，不能再作为执行授权。[历史裁剪](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlEntryStore.java)清除不再可达的条目及失去引用的历史身份；最后一个公开分支删除时才释放该会话引用、删除全部 Entry 和 `harness_session`。独立 Fork 的历史不随来源删除。外键冲突回滚整个事务。
 
 ## 执行准备与任务分发
 

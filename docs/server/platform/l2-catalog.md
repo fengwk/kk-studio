@@ -51,11 +51,13 @@ Provider 仍绑定模型、模型仍被 Agent 或模型组引用时，删除返�
 - `builtin` 指定本人名下的 `defaultModelId`（单模型或模型组），可配置变体、系统提示词、工具和子 Agent。
 - `local` 绑定本人的 `environmentId` 与主机上的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs`，没有目录默认模型或系统提示词。`pi`、`dsh`、`bottega` 不接受非空 `launchArgs`。绑定不授予环境使用权。环境软删除后保留绑定，所有者需重新绑定才能继续使用。即使 Agent 已软删除，外键仍阻止物理删除其绑定的环境。
 
-**共享只给指定用户。** `/api/platform/agents/{id}/shares` 与 `/api/platform/environments/{id}/shares` 由所有者 `GET` 列出受领人、`PUT /{userId}` 共享、`DELETE /{userId}` 撤销。受领人用 `DELETE /me` 退出。ID 必须为正，不能共享给自己；新增要求双方启用（否则 `ACCOUNT_UNAVAILABLE`），重复共享报 `409 ALREADY_SHARED`，删除不存在的关系报 `404`。用户工作台（Workbench）可选择借用资产，不能修改或转授。借用 Agent 使用其所有者的模型，不改变执行用户，也不附送环境资格。
+**共享只给指定用户。** `/api/platform/agents/{id}/shares` 与 `/api/platform/environments/{id}/shares` 由所有者 `GET` 列出受领人、`PUT /{userId}` 共享、`DELETE /{userId}` 撤销。受领人用 `DELETE /me` 放弃共享，不退出空间。ID 必须为正，不能共享给自己；新增要求双方启用（否则 `ACCOUNT_UNAVAILABLE`），重复共享报 `409 ALREADY_SHARED`，删除不存在的关系报 `404`。所有者可撤回对已停用账号的共享；所有者停用也不妨碍受领人放弃共享。
 
-**CLI 权限分别设置。** `cliPermissions` 是不重复的 `READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE` 子集。创建 Agent 时省略该字段默认仅 `READ`，显式 `[]` 表示不授权，`null` 非法。HTTP 整体更新必须显式提交该字段，避免遗漏时重新授予 `READ`。Agent 所有者设置上限；受领人在工作台用 Agent 共享路径下的 `GET /me/cli-permissions` 查有效集合，`PUT` 提交 `{cliPermissions}`。没有当前共享或超出上限不能写入（`CLI_NOT_GRANTED`）。运行时取两者交集，不从写权限推导读权限。
+**借用与配置分开。** 用 `GET /api/workbench/agents` 和 `GET /api/workbench/environments` 核对自有及借用资产。借用者不能修改或转授资产。借用内置 Agent 使用所有者的模型，不改变执行用户，也不附送环境资格。个人定时任务只能使用自有 Agent 和自有环境，包括已有分支绑定的环境。
 
-**技能由环境选择。** Agent 只配置自身工具或原生运行时，不选择个人技能。内置 Agent 从宿主上下文取得技能清单，本地 Agent 保留原生发现。
+**CLI 权限分别设置。** `cliPermissions` 是不重复的 `READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE` 子集。创建 Agent 时省略该字段默认仅 `READ`，显式 `[]` 表示不授权，`null` 非法。HTTP 整体更新必须显式提交该字段，避免遗漏时重新授予 `READ`。Agent 所有者设置上限；受领人在工作台用 Agent 共享路径下的 `GET /me/cli-permissions` 查有效集合，`PUT` 提交 `{cliPermissions}`。没有当前共享或超出上限不能写入（`CLI_NOT_GRANTED`）。运行时取两者交集，不从写权限推导读权限。[直授集成测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/DirectShareIntegrationTest.java)验证受领人放弃后重新获得共享时，受领人的选择重置为 `READ`，仍受当前上限限制。
+
+**环境技能包与项目技能分开。** 环境所有者选择安装哪些包，Agent 不选包。执行期间有有效的 CLI 句柄和 `READ` 权限时可用 `kk-cli skill list` 查看技能。内置 Agent [写入提示词](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/AgentPromptComposer.java)的是宿主返回的项目技能，不是环境安装清单；本地 Agent 保留原生发现。
 
 **委派按 ID 执行。** 父 Agent 只能选择同一所有者的子 Agent，不能引用自身，模型可见的子 Agent 名称必须唯一。保存时检查可确定的环境冲突，实际委派时再次检查本地子 Agent 的绑定与父执行环境是否一致，不一致返回 `LOCAL_ENVIRONMENT_MISMATCH`。模型从冻结的名称列表选择，执行目标由冻结的 Agent ID 确定。更新时只增删变化的关系，仅对移除的关系发布 `AgentDelegationRemoved`。
 

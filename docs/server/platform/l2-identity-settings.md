@@ -96,7 +96,7 @@ Builtin 回合结束且分支进入 `WAITING` 时，内核按进入等待时的�
 
 - 内置 Agent 用名称标识。本地 Agent 的选择、排序和冲突判断使用「环境名/Agent 名称」，定义中的 `environmentName` 在导入环境后解析为 ID。子代理引用写裸名称只匹配内置 Agent，本地 Agent 必须写 `{name, environment}`。缺少子代理时，引用它的条目列入 `skipped`，`reason` 指明缺失名称。
 - 已删除环境上的本地 Agent 及直接或间接依赖它的父 Agent 不进入可选清单，全选也不会导出。显式请求这些条目返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定环境。不会改用同名内置 Agent。
-- 两种 Agent 均导出 `cliPermissions`，省略默认 `READ`。不交换共享关系或受领人的权限选择。
+- 两种 Agent [导出时](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncExporter.java)都写入 `cliPermissions`，即使只有 `READ`。导入新 Agent 时，省略该字段默认仅 `READ`，`[]` 表示无权限。共享关系与受领人的选择不随文件迁移；[保留同名 Agent](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncAssetsPostgresIntegrationTest.java)也不会用文件里的权限覆盖现值。
 - 环境以 `mcpServerNames` 和 `skillPackageNames` 有序引用本人资产，名称不能重复、空白或带首尾空白。导出环境一并纳入这些依赖。`variablesRequired` 标识需要补配普通变量，不传变量值。`mcpServers` 只带 `name` 与公开 `config`。
 - `skillPackages` 交换 `name`、`description`、`repository`、`branch`、`commitId` 和 `includePatterns`，不含令牌、包变量和文件。实际导入在事务外重新读取并暂存待创建的包；仓库不可读或提交不一致不能以部分导入绕过。环境、MCP 和包定义拒绝不支持的字段。
 
