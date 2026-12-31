@@ -4,7 +4,9 @@ KK Studio 是一个面向个人和团队的 Agent 工作台。你可以用协作
 
 例如，你可以让 Agent 在自己的机器上修复失败的测试，在托管 IDE 里核对改动。需要协作时，可以把可信的同事加入同一空间，一起查看执行过程，按需共享 Agent 和执行环境。
 
-第一次使用，先读[产品概览](docs/product/README.md)，了解怎样在 [Space](docs/product/concepts/space.md) 里组织个人工作、与同事协作。想直接试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
+- **已有工作台地址**：直接[登录并发送第一条消息](docs/product/README.md#第一次使用)。不用再启动服务，也不用重复安装同事已共享的环境。
+- **想在本机试用**：按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
+- **准备改代码**：先[跟踪一条消息](docs/dev/README.md#跟踪一条消息)。只跑这个例子的服务层测试，不需要模型账号或执行机器。
 
 > Studio 使用内置用户登录与资源授权。默认本地栈只监听 `127.0.0.1`；部署到局域网或公网前，必须配置 TLS 和访问控制。
 
@@ -25,7 +27,7 @@ Messages 和 Google Gemini。
 | 目标 | 入口 | 适合场景 |
 | --- | --- | --- |
 | 先运行起来 | [`deploy/local`](deploy/local/README.md) | 推荐给首次使用者；Docker Compose 启动 App、PostgreSQL 和 MinIO |
-| 修改源码 | [`scripts/dev/app.sh`](scripts/dev/app.sh) | Backend + Vite 开发；需要 JDK 21、Maven、Node/npm、curl、jq、lsof 和已配置的数据服务 |
+| 修改源码 | [`scripts/dev/app.sh`](scripts/dev/app.sh) | Backend + Vite 开发；先准备[工具链](docs/dev/README.md#前置条件与工具链)和独立的数据服务 |
 | 部署到服务器 | [部署与运行](docs/operations/deployment.md) | Fat JAR、容器、多节点、外部 PostgreSQL/S3 与反向代理 |
 
 **为什么能登录却还不能对话？** Compose 只启动 Studio 服务。下图按首次使用内置 Agent 的准备顺序，列出新建会话需要的两项资源。
@@ -50,15 +52,22 @@ flowchart TD
 
 在一台隔离的电脑上安装 Git、Docker Engine 和支持 `--wait` 的 Docker Compose v2，启动 Docker。确认 `8080`、`8081`、`5432`、`9000` 端口空闲；ARM 电脑需能模拟运行 amd64 镜像。首次构建需要联网，详见[前置条件](deploy/local/README.md#前置条件)。
 
-在本机终端进入准备存放项目的目录，执行以下命令。已有源码时，在仓库根目录只执行最后一行：
+启动前先确认两件事：
+
+- **有没有要保留的数据？** 默认 Compose 项目名为 `kk-studio-local`。换目录或端口不会隔离已有卷。有旧数据时先看[更新与数据保护](deploy/local/README.md#更新与数据保护)，不要直接用新源码启动旧库。
+- **要不要安装 Daemon？** 只看工作台不需要安装。要在本机对话，先确认[同版本的安装脚本和发行包](docs/operations/environment-daemon.md#前置条件与平台)可用。Compose 构建应用不会生成这些文件。
+
+以下以 `dev` 分支为例。按其他分支或发行标签的文档操作时，将 `--branch dev` 换成对应分支或标签。已有匹配的源码时，在仓库根目录只执行最后一行：
 
 ```bash
-git clone https://github.com/fengwk/kk-studio.git
+git clone --branch dev https://github.com/fengwk/kk-studio.git
 cd kk-studio
 docker compose -f deploy/local/compose.yaml up -d --build --wait
 ```
 
-命令成功返回后，用同一台电脑的浏览器打开 <http://127.0.0.1:8080/>。默认 `dev` 新库的用户名和密码均为 `kkstudio`，仅供隔离试用。登录后应能进入协作空间。启动失败或页面打不开，先[核对容器状态和健康检查](deploy/local/README.md#启动并验证)。
+命令成功返回后，用同一台电脑的浏览器打开 <http://127.0.0.1:8080/>。默认 `dev` 新库的用户名和密码均为 `kkstudio`，仅供隔离试用。启动失败或页面打不开，先[核对容器状态和健康检查](deploy/local/README.md#启动并验证)。
+
+**首次登录看到「No spaces assigned」是正常的。** 本地测试账号没有预建空间。点侧栏「New space」，输入名称，点「Save」。在侧栏看到刚建的空间，说明登录和创建都成功了。
 
 本地 HTTP 模式下，主站与托管 IDE 必须使用相同主机名和不同端口。请统一使用 `127.0.0.1`，不要混用 `localhost`。下文链接使用默认主站端口，改过端口请从页面内进入设置。
 
@@ -66,7 +75,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 界面默认英文。以下步骤使用中文名称，可先到 [Settings → Preferences](http://127.0.0.1:8080/settings/preferences) 切换语言。
 
-登录后选择账号创建时获得的空间，或选择团队邀请你加入的空间。Studio 管理员身份不代替空间成员资格。已有可用的共享 Agent 和就绪环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
+从侧栏选中刚建的空间或同事已将你加入的项目空间。打开「环境」检查 Agent 和环境两个列表。**加入空间不自动获得资源使用权。** 已有可用的 Agent 和就绪环境时，直接跳到[创建会话](#创建会话)。以下以自己配置内置 Agent 为例。
 
 ### 准备 Agent
 
@@ -102,7 +111,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ### 创建会话
 
-1. 回到协作空间，选择「新建会话」，填写标题，选择 Agent 和已就绪的环境。
+1. 回到协作空间，在侧栏「目录」点「新建目录项」的加号，选「新建会话」，填写标题，选择 Agent 和已就绪的环境。
 2. 选择「目录方式」：
    - **自动创建（托管）**：默认选项。执行环境需要 Git，检查通过后无需填写路径。
    - **使用已有目录**：想直接操作已有项目，或托管能力不可用、检查失败时，手动选这一项。浏览执行环境中的目录，或输入该机器上已有目录的绝对路径。同一路径上的修改会直接影响原文件。
@@ -118,10 +127,19 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ## 开发与验证
 
-源码开发使用 JDK 21。先按[开发者手册](docs/dev/README.md#准备本机数据服务)启动 PostgreSQL、MinIO 并设置环境变量，再通过统一脚本管理
-Backend 与 Vite：
+**先跑一个测试。** 准备 JDK 21 和 Maven，将 `JAVA_HOME_21` 设为 JDK 目录。在仓库根目录执行：
 
 ```bash
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime -am test \
+  -Dtest=HarnessTurnSubmissionServiceTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+确认输出中 `HarnessTurnSubmissionServiceTest` 确实执行且通过。这个测试能回答一个常见问题：同一条消息重发时，Server 怎样返回原回执而不重复启动任务？[沿请求读源码](docs/dev/README.md#跟踪一条消息)后，可以试试[第一个改动](docs/dev/first-change.md)。
+
+**需要调试页面时**，按[开发者手册](docs/dev/README.md#准备本机数据服务)准备独立的 PostgreSQL 和 MinIO 并设置环境变量。在同一终端用 Bash 4.4 或更高版本执行：
+
+```bash
+export SPRING_PROFILES_ACTIVE=dev DEV_KILL_PORTS=false
 ./scripts/dev/app.sh start
 ./scripts/dev/app.sh status
 ./scripts/dev/app.sh logs all
@@ -129,7 +147,7 @@ Backend 与 Vite：
 ```
 
 脚本默认启动 Vite `http://127.0.0.1:5173`、Backend
-`http://127.0.0.1:18080`，与上文监听 `8080` 的本地 Compose 栈独立。默认使用 `e2e` profile，后端就绪后会把配置完整的 Provider 凭据写入对应的预置记录，请使用隔离数据库。
+`http://127.0.0.1:18080`。端口不同不代表数据库和桶已隔离。上面的设置让脚本使用 `dev`，并避免清理占用端口的进程。不指定时脚本默认使用 `e2e`，可能把配置完整的 Provider 凭据写入预置记录。
 
 要把本机预览指向远端部署已有的 PostgreSQL/S3，改用
 [`scripts/dev/shared-preview.sh`](scripts/dev/shared-preview.sh)：它读一份 owner-only 配置文件里的
@@ -138,20 +156,7 @@ endpoint 与凭据，设置 `prod` profile 并关闭本机 Flyway 与 Harness wo
 [`scripts/dev/shared-preview.env.example`](scripts/dev/shared-preview.env.example)。依赖服务和环境变量
 配置见[开发者手册](docs/dev/README.md)。
 
-按改动选择检查，Java 命令假设 `JAVA_HOME_21` 指向 JDK 21：
-
-```bash
-env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp test
-npm --prefix client/web run test
-npm --prefix client/web run lint
-npm --prefix client/web run build
-(cd environment && CGO_ENABLED=0 go test ./...)
-node scripts/dev/verify/repository/check.mjs
-node scripts/dev/verify/repository/check-sensitive-data.mjs
-```
-
-完整的本地测试、E2E、覆盖率、可靠性、性能和供应链入口见
-[测试、E2E 与 CI](docs/dev/testing-and-ci.md)。
+本地按改动范围选择测试，完整验收由 CI 执行。各模块的命令和通过标准见[测试、E2E 与 CI](docs/dev/testing-and-ci.md)。
 
 ## 文档
 
