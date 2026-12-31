@@ -270,7 +270,7 @@ registerCase({
         { status: 400, code: 'validation' },
       )
       assert(!(await agentList()).some((agent) => agent.name === agentName),
-        'missing skills without explicit authorization must not write')
+        'missing skill packages must block Agent import when allowPartial is false')
 
       const { json: result } = await owner.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: true })
       assert(result.imported.some((item) => item.kind === 'agents' && item.name === key),

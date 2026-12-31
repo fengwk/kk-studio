@@ -56,7 +56,7 @@ registerCase({
   id: 'seed.structured_model_config',
   level: 'L1',
   title: 'Model 公开契约与 Pi 默认目录一致',
-  docs: 'GET /api/platform/models：按全局逻辑名完整匹配 Pi 0.82.1 快照与公开字段集合；种子持久化形态的 variant 省略 protocolOptionsJson，公开契约返回 canonical 字符串（null/空 ≡ "{}"）',
+  docs: 'GET /api/platform/models：按当前用户的模型名称完整匹配 Pi 0.82.1 快照与公开字段集合；种子持久化形态的 variant 省略 protocolOptionsJson，公开契约返回 canonical 字符串（null/空 ≡ "{}"）',
   async run(ctx) {
     const { json } = await ctx.call('GET', '/api/platform/models')
     const models = listResults(json)
@@ -124,7 +124,7 @@ registerCase({
   id: 'seed.agent_and_provider',
   level: 'L1',
   title: 'Agent/Provider seed 可用',
-  docs: 'seed Agent 返回扁平 Builtin 配置，以十进制字符串 defaultModelId 关联种子 Model；Provider 返回数字 ID、名称、八种协议映射及 nullable baseUrl',
+  docs: '种子 Agent 使用 Builtin 配置，CLI 权限仅为 READ，以十进制字符串 defaultModelId 关联种子 Model；核对八个种子 Provider 的十进制字符串 ID、名称、协议类型和可选 baseUrl',
   async run(ctx) {
     const { json: agentsJson } = await ctx.call('GET', '/api/platform/agents')
     const agents = listResults(agentsJson)
