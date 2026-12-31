@@ -44,7 +44,7 @@ export const spaceCatalog = {
   'space.shareEnvironmentPrompt': { 'en-US': 'This user can exercise all permissions of the host account running this environment, including its MCP servers and skill packages. Only share with someone you trust.', 'zh-CN': '该用户可以使用运行此环境的宿主机账号的全部权限，包括运行其 MCP 服务和技能包。请仅与可信用户共享。' },
   'space.agents': { 'en-US': 'Agents', 'zh-CN': 'Agent' },
   'space.noAgents': { 'en-US': 'No Agents in this space', 'zh-CN': '此空间暂无 Agent' },
-  'space.agentSharing': { 'en-US': 'Manage sharing', 'zh-CN': '管理共享' },
+  'space.assetSharing': { 'en-US': 'Manage sharing', 'zh-CN': '管理共享' },
   'space.assetSharingTitle': { 'en-US': 'Sharing: {{name}}', 'zh-CN': '管理共享：{{name}}' },
   'space.recipient': { 'en-US': 'Recipient user ID', 'zh-CN': '接收用户 ID' },
   'space.disabledUser': { 'en-US': '(disabled)', 'zh-CN': '（已停用）' },

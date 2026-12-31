@@ -10,7 +10,7 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { assetPrefix, WorkbenchClients, type AssetKind } from './workbench-assets'
+import { assetPrefix, workbenchAssets, WorkbenchClients, type AssetKind } from './workbench-assets'
 
 type Asset = { kind: AssetKind; id: string; name: string }
 
@@ -110,7 +110,7 @@ function BorrowedDialog({ kind, id, name, ownerId, ceiling, onClose }: Borrowed 
     },
     onSuccess: async () => {
       if (leave) {
-        const queryKey = assetPrefix(kind)
+        const queryKey = kind === 'environments' ? workbenchAssets : assetPrefix(kind)
         await Promise.all((clients?.() ?? [client]).map(cache => cache.invalidateQueries({ queryKey })))
       } else await permissions.refetch()
       onClose()

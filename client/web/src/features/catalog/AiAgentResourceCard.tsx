@@ -85,7 +85,7 @@ export function AgentResourceCard({
       rows={rows}
       extraAction={<Button variant="secondary" size="compact"
         aria-label={t('space.assetSharingTitle', { name: label })} onClick={() => setSharing(true)}>
-        <Share2 aria-hidden="true" />{t('space.agentSharing')}
+        <Share2 aria-hidden="true" />{t('space.assetSharing')}
       </Button>}
       onEdit={onEdit}
       onDelete={onDelete}

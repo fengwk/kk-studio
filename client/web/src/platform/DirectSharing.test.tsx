@@ -82,5 +82,6 @@ it.each(['agents', 'environments'] as const)('leaves borrowed %s only after conf
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
   expect(scoped.getQueryState(scopedKey)?.isInvalidated).toBe(true)
-  expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+  // A Local Agent can become unusable when its borrowed environment disappears.
+  expect(client.getQueryState(other)?.isInvalidated).toBe(kind === 'environments')
 })

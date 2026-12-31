@@ -239,6 +239,40 @@ describe('Space routes', () => {
     expect(fetch).not.toHaveBeenCalledWith('/api/spaces', expect.anything())
   })
 
+  it('restores the directory after snapshot-ref expires the same account session', async () => {
+    const sockets = fakeChannels()
+    tree = { folders: [{ id: '6', parentId: null, name: 'Before expiry', position: 0 }], sessions: [] }
+    renderApp(`/spaces/${first}`, sockets)
+    const old = await screen.findByText('Before expiry')
+    const socket = sockets.latest!
+    const sub = socket.sentMessages().find(message => message.type === 'subscribe' && message.resource.kind === 'space-tree')
+    if (sub?.type !== 'subscribe' || !sub.subscriptionId) throw new Error('missing directory subscription')
+    const base = vi.mocked(fetch).getMockImplementation()!
+    let verify!: () => void
+    const membership = new Promise<void>(resolve => { verify = resolve })
+    vi.mocked(fetch).mockImplementation((path, init) => {
+      if (path === `/api/spaces/${first}/tree`) return Promise.resolve(new Response(JSON.stringify({ reason: 'NOT_AUTHENTICATED' }),
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } }))
+      if (path === '/api/auth/login') return Promise.resolve(json({ id: '11', username: 'member', role }))
+      if (path === '/api/spaces') return membership.then(() => json(spaces))
+      return base(path, init)
+    })
+    const { subscriptionId } = sub
+    act(() => socket.emitServer({ type: 'snapshot-ref', resource: spaceTreeResource, subscriptionId }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Session expired' }))
+    expect(old).not.toBeVisible()
+    const user = userEvent.setup()
+    await user.type(dialog.getByLabelText('Password'), 'password123')
+    await user.click(dialog.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(sockets.channels).toHaveLength(2))
+    tree = { folders: [{ id: '6', parentId: null, name: 'After login', position: 0 }], sessions: [] }
+    connect(sockets.latest!, clientId(3))
+    expect(old).not.toBeVisible()
+    await act(async () => verify())
+    expect(await screen.findByText('After login')).toBeVisible()
+    expect(screen.queryByText('Before expiry')).toBeNull()
+  })
+
   it('refreshes usable assets and personal schedules without a space', async () => {
     spaces = []
     const sockets = fakeChannels()

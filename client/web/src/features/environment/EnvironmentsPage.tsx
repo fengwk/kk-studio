@@ -285,7 +285,7 @@ export function EnvironmentsPage() {
                         {t('ai.environment.manage')}
                       </Button>
                       <Button variant="secondary" size="compact" aria-label={t('space.assetSharingTitle', { name: environment.name })}
-                        onClick={() => setSharing(environment)}>{t('space.agentSharing')}</Button>
+                        onClick={() => setSharing(environment)}>{t('space.assetSharing')}</Button>
                       <Button variant="secondary" size="compact" aria-label={`${t('ai.environment.form.edit')} ${environment.name}`}
                         onClick={() => setEditor({ mode: 'edit', environment })}>
                         <Pencil aria-hidden="true" />{t('ai.environment.form.edit')}

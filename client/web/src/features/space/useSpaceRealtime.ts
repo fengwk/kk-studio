@@ -72,8 +72,13 @@ export function useSpaceRealtime(spaceId: string, onAccessLost?: () => void) {
       }
     }, error => {
       if (snapshotRecoveryRef.current !== recovery) return
-      if (isNotFoundError(error) || (error instanceof ApiError && (error.status === 401 || error.status === 403))) reportAccessLost()
-      else {
+      if (error instanceof ApiError && error.status === 401 && error.reason === 'NOT_AUTHENTICATED') {
+        // Re-login and membership verification gate the workbench; this is not a revocation.
+        resetSubscription()
+        void clearTree()
+      } else if (isNotFoundError(error) || (error instanceof ApiError && (error.status === 401 || error.status === 403))) {
+        reportAccessLost()
+      } else {
         void clearTree()
         setRecoveryStatus('failed')
       }
@@ -125,6 +130,12 @@ export function useSpaceRealtime(spaceId: string, onAccessLost?: () => void) {
         setRecoveryStatus('failed')
       }
     },
+  })
+  // canCompare depends on usable environments and the current Agent's CLI READ grant.
+  useResourceSync({ kind: 'assets' }, {
+    sync: restartTree,
+    syncOnSubscribed: false,
+    syncOn: name => name === 'changed',
   })
   return {
     snapshotRecoveryFailed: recoveryStatus !== 'idle',
