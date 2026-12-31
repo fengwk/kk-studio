@@ -119,7 +119,7 @@ func TestAgentContextBuiltinRuleResolutionOrderAndDuplicates(t *testing.T) {
 	}
 }
 
-func TestAgentContextSelection(t *testing.T) {
+func TestAgentContextProjectSkillsAndConfiguredRules(t *testing.T) {
 	fixture := newAgentContextFixture(t)
 	writeContextFile(t, contextSkillPath(fixture.home, "host-global"), "---\nname: host-only\ndescription: Host skill\n---\n")
 	projectShared := contextSkillPath(fixture.cwd, "local-shared")
@@ -423,6 +423,9 @@ func TestAgentContextLimitsAndReadFailures(t *testing.T) {
 		}},
 		{"removed selection", "unknown agent.context argument", func(_ *testing.T, _ agentContextFixture, args map[string]any) {
 			args["skillIds"] = nil
+		}},
+		{"removed project skill toggle", "unknown agent.context argument", func(_ *testing.T, _ agentContextFixture, args map[string]any) {
+			args["useProjectSkills"] = false
 		}},
 		{"relative cwd", "cwd must be an absolute path", func(_ *testing.T, _ agentContextFixture, args map[string]any) {
 			args["cwd"] = "."

@@ -48,12 +48,12 @@ type agentContextArguments struct {
 // Parsed metadata is cached by content digest inside skillset; the filesystem is
 // traversed and files are read on every call, so replacements, additions,
 // deletions and same-mtime edits are visible.
-func (p Provider) agentContext(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+func agentContext(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	args, err := decodeAgentContextArguments(call.Arguments)
 	if err != nil {
 		return toCapabilityErrorResult(call.InvocationID, err), nil
 	}
-	result, err := p.readAgentContext(ctx, args)
+	result, err := readAgentContext(ctx, args)
 	if err != nil {
 		if ctx.Err() != nil {
 			return toCapabilityErrorResult(call.InvocationID, ctx.Err()), nil
@@ -163,7 +163,7 @@ func resolveAgentRulePath(home, path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-func (p Provider) readAgentContext(ctx context.Context, args agentContextArguments) (agentContextResult, error) {
+func readAgentContext(ctx context.Context, args agentContextArguments) (agentContextResult, error) {
 	result := agentContextResult{Skills: []agentSkill{}, Rules: []agentRule{}}
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -182,12 +182,12 @@ func (p Provider) readAgentContext(ctx context.Context, args agentContextArgumen
 	}
 	defer project.Close()
 
-	files, err := scanSkillRoot(ctx, project, ".agents", "skills")
+	files, err := scanProjectSkills(ctx, project)
 	if err != nil {
 		return result, err
 	}
 	for _, file := range files {
-		result.Skills = append(result.Skills, describeSkill(file))
+		result.Skills = append(result.Skills, agentSkill{Name: file.Name, Description: file.Description, Path: file.Location})
 	}
 	if args.skillsOnly {
 		return result, nil
@@ -222,28 +222,22 @@ func (p Provider) readAgentContext(ctx context.Context, args agentContextArgumen
 	return result, nil
 }
 
-// scanSkillRoot walks a skill directory below owner, treating an absent
-// directory as empty. skillset.ScanRoot owns per-entry parsing and limits.
-func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) ([]skillset.File, error) {
-	current := owner
-	var opened []*os.Root
-	defer func() {
-		for index := len(opened) - 1; index >= 0; index-- {
-			opened[index].Close()
-		}
-	}()
-	for _, name := range path {
-		next, err := openAgentDirectory(current, name)
-		if err != nil || next == nil {
-			return nil, err
-		}
-		opened = append(opened, next)
-		current = next
+// Open each directory under its own root so a symlink cannot escape its parent.
+func scanProjectSkills(ctx context.Context, project *os.Root) ([]skillset.File, error) {
+	agents, err := openAgentDirectory(project, ".agents")
+	if err != nil || agents == nil {
+		return nil, err
 	}
+	defer agents.Close()
+	skills, err := openAgentDirectory(agents, "skills")
+	if err != nil || skills == nil {
+		return nil, err
+	}
+	defer skills.Close()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	files, err := skillset.ScanRoot(current)
+	files, err := skillset.ScanRoot(skills)
 	if err != nil {
 		return nil, err
 	}
@@ -251,10 +245,6 @@ func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) ([]skill
 		return nil, err
 	}
 	return files, nil
-}
-
-func describeSkill(file skillset.File) agentSkill {
-	return agentSkill{Name: file.Name, Description: file.Description, Path: file.Location}
 }
 
 func openAgentDirectory(parent *os.Root, name string) (*os.Root, error) {
