@@ -53,8 +53,8 @@ import fun.fengwk.kkstudio.studio.SpaceResourceProjection;
 import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
 import fun.fengwk.kkstudio.studio.SpaceSessions;
-import fun.fengwk.kkstudio.studio.SpaceShares;
 import fun.fengwk.kkstudio.studio.SpaceTreeProjection;
+import fun.fengwk.kkstudio.studio.WorkbenchAssets;
 import fun.fengwk.kkstudio.studio.dto.SpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreatedDTO;
@@ -111,13 +111,13 @@ class SpaceControllerTest {
     when(agent.config()).thenReturn(mock(AgentConfig.Local.class));
     when(agent.cliPermissions()).thenReturn(List.of("READ"));
     when(catalog.getById(ACTOR_ID, AGENT_ID)).thenReturn(agent);
-    var shares = new SpaceShares(directoryInputs, agentShares, environmentShares, catalog);
+    var assets = new WorkbenchAssets(directoryInputs, agentShares, environmentShares, catalog);
     SpaceController controller =
         new SpaceController(
             spaces,
             directory,
             new SpaceResourceProjection(
-                spaces, shares, directoryInputs, environmentService, agentService),
+                spaces, assets, directoryInputs, environmentService, agentService),
             sessions,
             sessionCreation,
             treeProjection);

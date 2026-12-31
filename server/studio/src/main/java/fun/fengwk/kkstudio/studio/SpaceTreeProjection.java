@@ -28,7 +28,7 @@ public class SpaceTreeProjection {
   private final SpaceThreadWorkspaces workspaces;
   private final WorkspaceThreadHeads heads;
   private final HarnessThreadTreeActorQuery agents;
-  private final SpaceShares shares;
+  private final WorkbenchAssets assets;
 
   public SpaceTreeProjection(
       SpaceDirectory directory,
@@ -36,10 +36,10 @@ public class SpaceTreeProjection {
       SpaceThreadWorkspaces workspaces,
       WorkspaceThreadHeads heads,
       HarnessThreadTreeActorQuery agents,
-      SpaceShares shares) {
+      WorkbenchAssets assets) {
     this.heads = heads;
     this.agents = agents;
-    this.shares = shares;
+    this.assets = assets;
     this.directory = directory;
     this.harness = harness;
     this.workspaces = workspaces;
@@ -111,7 +111,7 @@ public class SpaceTreeProjection {
   private Set<Long> comparableTargets(
       Long actor, List<SpaceDirectory.Session> sessions, Map<Long, List<PublicThread>> roots) {
     var environments =
-        shares.environments(actor).stream()
+        assets.environments(actor).stream()
             .map(SpaceDirectoryInputs.Environment::id)
             .collect(Collectors.toSet());
     var ids =
@@ -131,9 +131,9 @@ public class SpaceTreeProjection {
     var current = agents.currentAgentIds(ids);
     var referenced = Set.copyOf(current.values());
     var readable =
-        shares.agents(actor).stream()
+        assets.agents(actor).stream()
             .filter(key -> referenced.contains(key.id()))
-            .filter(key -> shares.canReadWithCli(actor, key))
+            .filter(key -> assets.canReadWithCli(actor, key))
             .map(key -> key.id())
             .collect(Collectors.toSet());
     return ids.stream()

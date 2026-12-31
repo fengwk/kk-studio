@@ -235,7 +235,7 @@ class SchedulesPostgresIntegrationTest {
         SpaceThreadOperations.class,
         SpaceThreadWorkspaces.class,
         AgentRepository.class,
-        SpaceShares.class,
+        WorkbenchAssets.class,
         WorkspaceThreadHeads.class,
         HarnessThreadTreeActorQuery.class,
         SpaceTreeProjection.class,

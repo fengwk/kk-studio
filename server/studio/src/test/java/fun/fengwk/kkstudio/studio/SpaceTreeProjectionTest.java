@@ -91,21 +91,21 @@ class SpaceTreeProjectionTest {
 
     var heads = mock(WorkspaceThreadHeads.class);
     var agents = mock(HarnessThreadTreeActorQuery.class);
-    var shares = mock(SpaceShares.class);
+    var assets = mock(WorkbenchAssets.class);
     var roots = List.of(firstRoot, firstBranch, secondRoot, secondBranch, sharedBranch);
     when(heads.findThreads(roots))
         .thenReturn(roots.stream().map(id -> new Head(id, id + 1)).toList());
     when(agents.currentAgentIds(List.of(firstRoot, firstBranch, secondRoot, secondBranch)))
         .thenReturn(Map.of(firstRoot, 1L, firstBranch, 2L, secondRoot, 3L));
-    when(shares.environments(actor))
+    when(assets.environments(actor))
         .thenReturn(List.of(new Environment(environment, "test", creator)));
     var shell = new Key(actor, 1L);
     var noRead = new Key(creator, 2L);
     var noShell = new Key(actor, 3L);
-    when(shares.agents(actor)).thenReturn(List.of(shell, noRead, noShell));
-    when(shares.canReadWithCli(actor, shell)).thenReturn(true);
+    when(assets.agents(actor)).thenReturn(List.of(shell, noRead, noShell));
+    when(assets.canReadWithCli(actor, shell)).thenReturn(true);
     var tree =
-        new SpaceTreeProjection(directory, harness, workspaces, heads, agents, shares)
+        new SpaceTreeProjection(directory, harness, workspaces, heads, agents, assets)
             .project(actor, space);
 
     assertEquals(List.of(new SpaceTreeDTO.Folder(folder, null, "Project", 0)), tree.folders());

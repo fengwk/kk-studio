@@ -34,10 +34,10 @@ class SpaceResourceProjectionTest {
   private final SpaceDirectoryInputs inputs = mock(SpaceDirectoryInputs.class);
   private final EnvironmentService environments = mock(EnvironmentService.class);
   private final AgentService agents = mock(AgentService.class);
-  private final SpaceShares shares =
-      new SpaceShares(inputs, agentShares, environmentShares, catalog);
+  private final WorkbenchAssets assets =
+      new WorkbenchAssets(inputs, agentShares, environmentShares, catalog);
   private final SpaceResourceProjection resources =
-      new SpaceResourceProjection(spaces, shares, inputs, environments, agents);
+      new SpaceResourceProjection(spaces, assets, inputs, environments, agents);
 
   @Test
   void usesCurrentRecipientsGrantsAndHidesLocalBindingsWithoutEnvironmentAccess() {
@@ -78,9 +78,9 @@ class SpaceResourceProjectionTest {
     assertEquals(3L, borrowed.ownerId());
     assertEquals(true, borrowed.cliAvailable());
     assertEquals(List.of("READ", "SHARE"), borrowed.cliPermissions());
-    assertEquals(false, shares.canReadWithCli(1L, keys.getFirst()));
-    assertEquals(false, shares.canReadWithCli(1L, keys.get(1)));
-    assertEquals(true, shares.canReadWithCli(1L, keys.get(1)));
+    assertEquals(false, assets.canReadWithCli(1L, keys.getFirst()));
+    assertEquals(false, assets.canReadWithCli(1L, keys.get(1)));
+    assertEquals(true, assets.canReadWithCli(1L, keys.get(1)));
   }
 
   @Test

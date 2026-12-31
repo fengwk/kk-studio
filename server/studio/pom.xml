@@ -122,7 +122,7 @@
                                         <include>fun.fengwk.kkstudio.studio.SpaceService</include>
                                         <include>fun.fengwk.kkstudio.studio.SpaceInput</include>
                                         <include>fun.fengwk.kkstudio.studio.SpaceDirectory</include>
-                                        <include>fun.fengwk.kkstudio.studio.SpaceShares</include>
+                                        <include>fun.fengwk.kkstudio.studio.WorkbenchAssets</include>
                                         <include>fun.fengwk.kkstudio.studio.SpaceJdbcRelations</include>
                                         <include>fun.fengwk.kkstudio.studio.SpaceSessions</include>
                                         <include>fun.fengwk.kkstudio.studio.SpaceSessionCreation</include>

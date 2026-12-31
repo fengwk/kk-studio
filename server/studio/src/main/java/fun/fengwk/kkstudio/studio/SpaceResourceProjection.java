@@ -23,19 +23,19 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class SpaceResourceProjection {
   private final SpaceService spaces;
-  private final SpaceShares shares;
+  private final WorkbenchAssets assets;
   private final SpaceDirectoryInputs directoryInputs;
   private final EnvironmentService environmentService;
   private final AgentService agentService;
 
   public SpaceResourceProjection(
       SpaceService spaces,
-      SpaceShares shares,
+      WorkbenchAssets assets,
       SpaceDirectoryInputs directoryInputs,
       EnvironmentService environmentService,
       AgentService agentService) {
     this.spaces = spaces;
-    this.shares = shares;
+    this.assets = assets;
     this.directoryInputs = directoryInputs;
     this.environmentService = environmentService;
     this.agentService = agentService;
@@ -66,7 +66,7 @@ public class SpaceResourceProjection {
   }
 
   public List<SpaceEnvironmentDTO> environments(Long actor) {
-    return shares.environments(actor).stream()
+    return assets.environments(actor).stream()
         .map(
             environment -> {
               var summary =
@@ -90,15 +90,15 @@ public class SpaceResourceProjection {
 
   public List<SpaceAgentDTO> agents(Long actor) {
     Set<Long> environments =
-        shares.environments(actor).stream()
+        assets.environments(actor).stream()
             .map(SpaceDirectoryInputs.Environment::id)
             .collect(Collectors.toSet());
-    return agentService.sharedProjections(shares.agents(actor)).stream()
+    return agentService.sharedProjections(assets.agents(actor)).stream()
         .filter(
             agent -> agent.environmentId() == null || environments.contains(agent.environmentId()))
         .map(
             agent -> {
-              var cli = shares.cli(new AgentSharedProjection.Key(agent.ownerId(), agent.id()));
+              var cli = assets.cli(new AgentSharedProjection.Key(agent.ownerId(), agent.id()));
               return new SpaceAgentDTO(
                   agent.id(),
                   agent.ownerId(),

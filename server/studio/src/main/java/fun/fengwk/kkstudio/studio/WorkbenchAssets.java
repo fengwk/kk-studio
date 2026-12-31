@@ -12,9 +12,9 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.util.List;
 
-/** Actor-scoped inputs for the workbench, read within the caller's membership snapshot. */
+/** Owned and directly shared assets for one user, independent of the selected space. */
 @Service
-public class SpaceShares {
+public class WorkbenchAssets {
   record Cli(boolean available, List<String> limit) {}
 
   private final SpaceDirectoryInputs inputs;
@@ -22,7 +22,7 @@ public class SpaceShares {
   private final EnvironmentShareService environments;
   private final AgentRepository catalog;
 
-  public SpaceShares(
+  public WorkbenchAssets(
       SpaceDirectoryInputs inputs,
       AgentShareService agents,
       EnvironmentShareService environments,

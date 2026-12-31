@@ -892,7 +892,7 @@ comment on index idx_harness_control_authorization_agent is '按执行 Agent 撤
 comment on index idx_harness_control_authorization_agent_owner is '按 Agent 所有者账号撤权短名单索引';
 comment on index idx_harness_control_authorization_delegation is '按委派链数组重叠撤权短名单 GIN 索引';
 comment on index idx_harness_control_authorization_environment is '按目标 Environment 撤权短名单部分索引';
-comment on index idx_harness_control_authorization_space is '按空间共享或成员撤权短名单索引';
+comment on index idx_harness_control_authorization_space is '按空间筛选成员失权后需要复核的执行';
 
 create table harness_tool_invocation (
     id                   bigint          primary key check (id > 0),

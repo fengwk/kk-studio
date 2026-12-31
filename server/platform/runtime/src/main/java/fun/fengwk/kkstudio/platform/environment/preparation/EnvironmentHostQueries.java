@@ -62,10 +62,10 @@ public interface EnvironmentHostQueries {
   /** Probe a runtime; explicit unsupported is distinct from host/query unavailability. */
   RuntimeProbe runtime(HostStamp stamp, String runtime);
 
-  /** List a runtime's current models in the Session working directory. */
+  /** List a runtime's current models in the requested working directory. */
   LocalModelList localModels(HostStamp stamp, String runtime, String cwd);
 
-  /** Read one native inventory kind in the Session working directory. */
+  /** Read one native inventory kind in the requested working directory. */
   LocalInventoryResult inventory(HostStamp stamp, String runtime, String cwd, String kind);
 
   /** Probe every supported Local runtime on the stamped host in stable order. */

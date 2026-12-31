@@ -116,7 +116,7 @@ func (h *host) spec(args ...string) native.ProcessSpec {
 		path += string(os.PathListSeparator) + loginPath
 	}
 	// Discover from the same cwd for every operation. The adapter gets the
-	// authorized session cwd separately in the plan.
+	// authorized working directory for this execution separately in the plan.
 	return native.ProcessSpec{
 		Executable:               h.node,
 		Args:                     append([]string{h.bundle}, args...),
