@@ -214,6 +214,7 @@ async function api(
   page: Page,
   configurationProblems: EnvironmentDTO['configurationProblems'] = [],
   daemonConfig = savedConfig,
+  editAssets = false,
 ) {
   let card: EnvironmentDTO = testEnvironment({
     id: '30',
@@ -233,7 +234,7 @@ async function api(
   const updateBodies: Record<string, unknown>[] = []
   const createBodies: Record<string, unknown>[] = []
   await page.route('**/api/platform/mcp-servers', route => route.fulfill({ json: [{ id: '9', name: 'search' }] }))
-  await page.route('**/api/platform/skill-packages', route => route.fulfill({ json: [] }))
+  await page.route('**/api/platform/skill-packages', route => route.fulfill({ json: [{ id: '12', name: 'docs' }] }))
   await page.route('**/api/platform/environments**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -242,7 +243,12 @@ async function api(
     if (method === 'PUT') {
       const body = request.postDataJSON()
       updateBodies.push(body)
-      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'expectedVersion', 'mcpServerIds', 'note', 'relayOnly', 'skillPackageIds'])
+      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'expectedVersion', 'mcpServerIds', 'note', 'relayOnly', 'skillPackageIds', ...(editAssets ? ['variables'] : [])])
+      if (editAssets) {
+        expect(body.mcpServerIds).toEqual(['9'])
+        expect(body.skillPackageIds).toEqual(['12'])
+        expect(body.variables).toEqual({ REGION: { operation: 'SET', value: 'test' } })
+      }
       if (conflict || body.expectedVersion !== card.version) {
         conflict = false
         card = { ...card, version: String(BigInt(card.version) + 1n) }
@@ -254,6 +260,9 @@ async function api(
       }
       card = {
         ...card,
+        mcpServerIds: body.mcpServerIds,
+        skillPackageIds: body.skillPackageIds,
+        variables: editAssets ? { REGION: true } : card.variables,
         note: body.note,
         daemonConfig: body.daemonConfig,
         version: String(BigInt(card.version) + 1n),
@@ -383,11 +392,11 @@ for (const width of [1440, 390, 320]) {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
-    const mock = await api(page)
+    const mock = await api(page, [], savedConfig, true)
     await page.goto(HARNESS_URL)
     await expect(manageButton(page, 'host-one')).toBeVisible({ timeout: 15000 })
     const card = page.locator('.environment-card')
-    await expect(card.locator('.resource-card-actions button')).toHaveText(['安装 / 覆盖', '管理', '编辑配置', '删除环境'])
+    await expect(card.locator('.resource-card-actions button')).toHaveText(['安装 / 覆盖', '管理', '管理共享', '编辑配置', '删除环境'])
     await expect(card.getByText('Daemon 版本', { exact: true })).toBeVisible()
     await expect(card).not.toContainText('已应用')
     await page.screenshot({ path: testInfo.outputPath(`cards-${width}.png`), fullPage: true })
@@ -422,6 +431,11 @@ for (const width of [1440, 390, 320]) {
     await edit
       .getByRole('textbox', { name: 'Daemon 代理' })
       .fill('http://127.0.0.1:7890')
+    await edit.getByRole('checkbox', { name: 'search', exact: true }).press('Space')
+    await edit.getByRole('checkbox', { name: 'docs', exact: true }).press('Space')
+    await edit.getByRole('button', { name: '添加环境变量' }).click()
+    await edit.getByLabel('变量名', { exact: true }).fill('REGION')
+    await edit.getByLabel('变量值', { exact: true }).fill('test')
     const longAgentsPath = `~/rules/${'workspace-'.repeat(12)}AGENTS.md`
     if (width === 320) {
       const paths = edit.getByRole('textbox', { name: '全局 AGENTS.md 路径' })
@@ -449,6 +463,8 @@ for (const width of [1440, 390, 320]) {
     await expect(edit.getByRole('textbox', { name: '备注' })).toHaveValue("draft 汉字 '$`")
     await conflict.getByRole('button', { name: '刷新', exact: true }).click()
     await expect(conflict).toHaveCount(0)
+    await expect(save).toBeDisabled()
+    await edit.getByRole('checkbox', { name: /已核对.*环境变量/ }).press('Space')
     await expect(edit.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue(
       'http://127.0.0.1:7890',
     )
