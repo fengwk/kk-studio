@@ -1,6 +1,6 @@
 # 开发者手册
 
-第一次接触仓库，可以先不装模型、不接入真实机器。先看一条消息怎样变成任务，再启动本机服务，最后改一个能在页面上看见的字段。以下命令在仓库根目录执行，使用 Bash。
+第一次接触仓库，只用 JDK 21 和 Maven 就能[跟踪一条消息](#跟踪一条消息)并跑服务层测试，不需要启动服务、配置模型或接入 Daemon。准备在页面上验证改动时，再搭建本机开发栈。以下命令在仓库根目录执行。
 
 ## 第一次读这个仓库
 
@@ -36,7 +36,7 @@ flowchart TD
 
 Server 提交事务后，回执传输和后台执行可以独立推进。浏览器没收到回执时，后台可能已开始执行。用这个问题检查自己的理解：用户点重试时，怎样避免执行两次？
 
-1. **找请求。** 从 [`submitMessage`](../../client/web/src/features/thread/runtime/controllers/useAgentThreadController.ts) 跟到 [`sendThreadTurn`](../../client/web/src/shared/api/harness-service.ts)。对比路径中的 `threadId` 与请求头 `Idempotency-Key`：前者定位分支，后者区分操作。重放同一次提交，要复用原请求标识和内容。
+1. **找请求。** 从 [`submitMessage`](../../client/web/src/features/thread/runtime/controllers/useAgentThreadController.ts) 跟到 [`sendThreadTurn`](../../client/web/src/shared/api/harness-service.ts)。对比 `POST /api/harness/threads/{threadId}/turns` 中的 `threadId` 与 [HTTP 客户端](../../client/web/src/shared/api/client.ts)写入的请求头 `Idempotency-Key`：前者定位分支，后者区分操作。重放同一次提交，要复用原请求标识和内容。
 2. **找业务判断。** [`HarnessTurnController`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnController.java) 从已登录身份取得用户号，转换请求。进入 [`HarnessTurnSubmissionService`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionService.java) 后，分清新启动、向当前执行追加输入、取回已有回执三种情况。重放也要检查权限。
 3. **找执行和展示。** 持久任务由 [Work 模块](../../server/work) 管理。[`ThreadProcessor`](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/processor/ThreadProcessor.java) 根据已保存的状态推进分支。内置 Agent 的工具从 [`ToolExecutionGateway`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/ToolExecutionGateway.java) 进入；本地 Agent 由宿主的原生程序管理模型和工具循环。浏览器用 [`useThreadProjection`](../../client/web/src/features/thread/runtime/useThreadProjection.ts) 组织可显示的分支状态。
 
@@ -47,7 +47,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime
   -Dtest=HarnessTurnSubmissionServiceTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-这一步没有验证网络重连。需要证明两个节点和两个登录同时操作时的行为，再按[端到端验收矩阵](distributed-e2e.md)检查。要沿三端继续深入，从页尾的「系统设计」进入对应模块。
+例如，`replayReturnsAcceptanceReceiptWithoutPreparingHost` 验证重放返回已有回执、不再准备宿主；`changedAppendRequestRejectsBeforeResolvingCurrentModel` 验证改了追加内容会被拒绝。这一步没有验证网络重连。需要证明两个节点和两个登录同时操作时的行为，再按[端到端验收矩阵](distributed-e2e.md)检查。要沿三端继续深入，从页尾的「系统设计」进入对应模块。
 
 ## 前置条件与工具链
 
@@ -58,6 +58,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime
 | **Go** | `1.27.4`（[`environment/go.mod`](../../environment/go.mod)），逐字节校验 Go 协议代码需使用与 CI 相同版本的 [`protoc`](../../.github/actions/protoc/action.yml) 和 [`protoc-gen-go`](../../.github/workflows/daemon-ci.yml) |
 | **Node / npm** | [`client/web/package-lock.json`](../../client/web/package-lock.json) 锁定依赖；CI 与容器构建统一使用 Node `v24.21.0`；运行 E2E（含分布式/UI 用例）前执行 `npm --prefix client/web ci` |
 | **Git** | Server 读取技能仓库需要支持 `http.curloptResolve` 的 HTTPS Git（可用 `git help --config` 确认）；技能来源集成测试还需要 `git http-backend`。 |
+| **Bash** | `app.sh` 和单实例 E2E 使用 `mapfile -d`，需 Bash 4.4 或更高。用 `bash --version` 检查，确保新版在 `PATH` 中排在系统旧版之前 |
 | **Docker 和命令行工具** | Docker + Compose v2、`curl`、`jq`、`lsof`；可靠性回归解析测试报告需要 Python 3；数据库维护脚本需要 PostgreSQL 客户端工具；其测试要求 PostgreSQL 17 或更高且各工具主版本一致的客户端 |
 | **宿主媒体探针** | 运行媒体探针/上传测试时 `PATH` 须包含 `ffprobe` 与编译自 [`kk-studio-heif-probe.c`](../../deploy/local/media/kk-studio-heif-probe.c) 的 `kk-studio-heif-probe` |
 
@@ -67,7 +68,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime
 
 三端源码分别位于 [`server/`](../../server/pom.xml)（Java/Maven）、[`client/web/`](../../client/web/package.json)（浏览器）和 [`environment/`](../../environment/README.md)（Go 守护进程与 CLI）。
 
-Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：[common](../../server/common)、[mux](../../server/mux)、[schema](../../server/schema)、[work](../../server/work)、[harness](../../server/harness)、[platform](../../server/platform)、[Studio](../../server/studio)、[IDE](../../server/ide)、[plugins](../../server/plugins)、[web](../../server/web)。
+Maven 的 `-pl` 填相对[根 POM](../../server/pom.xml) 所在目录的模块路径，例如 `platform/runtime`（目录查询）或 `web`（HTTP 集成测试），不加 `server/` 前缀。顶层模块有：[common](../../server/common)、[mux](../../server/mux)、[schema](../../server/schema)、[work](../../server/work)、[harness](../../server/harness)、[platform](../../server/platform)、[Studio](../../server/studio)、[IDE](../../server/ide)、[plugins](../../server/plugins)、[web](../../server/web)。
 
 ### 准备本机数据服务
 
@@ -77,7 +78,7 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 docker compose -f deploy/local/compose.yaml ps
 ```
 
-如果 Compose 的 App 已在运行，先执行 `docker compose -f deploy/local/compose.yaml stop app`，避免它和源码启动的 Backend 同时处理同一个库的任务。然后启动数据服务：
+如果 Compose 的 App 已在运行，不要让源码启动的 Backend 和它同时处理同一个库的任务。只有确认这是你可停用的开发实例时，才执行 `docker compose -f deploy/local/compose.yaml stop app`；否则另备独立数据库和桶。使用本地 Compose 时，启动数据服务：
 
 ```bash
 docker compose -f deploy/local/compose.yaml up -d --wait postgres minio
@@ -161,7 +162,7 @@ curl -fsS http://127.0.0.1:18080/actuator/health
 
 ### Java 格式与 Checkstyle
 
-- **Spotless 格式**：统一使用 Google Java Format `1.18.0`（`GOOGLE`）+ `removeUnusedImports` + `importOrder`（`#,,fun.fengwk.kkstudio,javax,java`），`validate` 阶段自动全仓检查；
+- **Spotless 格式**：统一使用 Google Java Format `1.18.0`（`GOOGLE`）+ `removeUnusedImports` + `importOrder`（`#,,fun.fengwk.kkstudio,javax,java`），`validate` 阶段自动检查本次构建的模块；
 - **Checkstyle 规则**：Java 代码体内禁止全限定类名（优先 import），控制流分支体（`if` / `else` / `for` / `while` / `do`）必须显式使用 `{}`（含 test 源码）；
 - **代码风格与依赖**：DTO / DO / 配置对象优先用 Lombok，日志优先 `@Slf4j`；仅声明直接使用的依赖。
 
@@ -195,7 +196,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 3. 提交前运行 `node scripts/dev/verify/repository/check.mjs` 和 `node scripts/dev/verify/repository/check-sensitive-data.mjs`。
 4. 提交说明用英文祈使句概括结果，例如 `Show read-only tools in the Agent editor`。
 5. 向 `dev` 发起 Pull Request，写明解决的问题、行为变化和已运行的检查；界面改动附截图。PR 会触发 Java、前端和仓库检查。
-6. 维护者验证 `dev` 后再合入 `main`。`main` 运行全部检查并发布镜像，Daemon 发布规则见下一节。
+6. `dev` 推送触发的镜像工作流只做基础检查、npm 审计和镜像构建发布。维护者按[CI 触发规则](testing-and-ci.md#ci-流水线与报告目录)手动验证 `dev` 后再合入 `main`。`main` 还要求 Daemon 五平台验收和双节点测试通过才发布镜像，Daemon 发布规则见下一节。
 
 安全漏洞按 [Security Policy](../../SECURITY.md) 私密报告，不要写进公开 Issue 或 PR。
 
@@ -217,7 +218,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 
 在「设置 → 同步」操作。导出文件不包含会话和工作区数据，不能替代数据库备份。
 
-- **个人配置（`kk-studio-user-config-v1`）**：导出 Provider / Model / Agent / Environment / Plugin 依赖闭包，不导出 Provider 凭据和环境注册令牌，但可能包含启动参数、插件配置和提示词，分享前须检查内容；两步导入先预检再确认，同名冲突不覆盖，硬错误整份拒绝。
+- **个人配置（`kk-studio-user-config-v1`）**：导出所选配置及其依赖，例如环境引用的 MCP 服务和技能包；插件单独选择。不导出 Provider 凭据、环境注册令牌、MCP 秘密和插件凭据，但可能包含启动参数、插件配置和提示词，分享前须检查内容；两步导入先预检再确认，同名冲突不覆盖，硬错误整份拒绝。
 - **系统设置（`kk-studio-system-settings-v1`）**：仅管理员可单独导入、导出，非管理员收到 `403 ADMIN_REQUIRED`。导出省略 `backendNetwork` 与 `mux_static_key`。导入拒绝包含 `backendNetwork` 的文件，按目标实例当前版本更新，保留其完整网络设置。
 
 ### 备份与重建脚本

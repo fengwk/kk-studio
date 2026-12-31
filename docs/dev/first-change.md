@@ -22,9 +22,9 @@ flowchart TD
 ## 准备练习环境
 
 1. 在干净的本地工作树执行 `git status --short`，确认没有要保留的改动。以下命令均在仓库根目录执行。
-2. 按开发者手册准备工具链，确保 `JAVA_HOME_21` 指向 JDK 21、Docker 可用。控制器测试用临时 PostgreSQL，不使用开发库。
-3. 按手册准备本机 PostgreSQL、对象存储和已有的桶。脚本默认使用 `e2e` 且会清理占用端口的进程。**启动前**在同一终端保留连接配置，执行 `export DEV_KILL_PORTS=false SPRING_PROFILES_ACTIVE=dev`，再运行 `./scripts/dev/app.sh start`。端口冲突时换用空闲端口，下一步的地址也要相应调整。
-4. 登录本机开发站点，打开 <http://127.0.0.1:5173/settings/agents>，新建内置（`builtin`）Agent，找到工具列表。只需查看，不必保存或连接 Daemon。
+2. 按开发者手册准备 JDK 21（设置 `JAVA_HOME_21`）、Maven、Node 24、npm、Bash 4.4+、`curl`、`jq`、`lsof` 和 Docker Compose v2。控制器测试由 Testcontainers 启动 `postgres:17-alpine`，不使用开发库。
+3. 按手册「准备本机数据服务」和「启动本机开发栈」依次操作。保留同一终端的数据库和对象存储配置、`DEV_KILL_PORTS=false` 和 `SPRING_PROFILES_ACTIVE=dev`，重启时还要用。若改了前端端口，同步调整下一步的地址。
+4. 登录后打开 <http://127.0.0.1:5173/settings/agents>，点击「New Agent」（新建 Agent），选择「Built-in」（内置），在「Tools」（工具）下看「All」（全部）。空库提示缺少模型不影响查看，不必保存、配置模型或连接 Daemon。
 
 ## 定位代码
 
@@ -32,7 +32,7 @@ flowchart TD
 
 ```bash
 git grep -n '"/api/platform/tools"' -- server
-git grep -n 'ToolCatalogEntryDTO' -- client/web/src
+git grep -n 'ToolCatalogEntryDTO' -- client/web/src client/web/browser-tests
 ```
 
 | 职责 | 文件 |
@@ -44,7 +44,7 @@ git grep -n 'ToolCatalogEntryDTO' -- client/web/src
 | 前端候选项 | [`agent-capability-candidates.ts`](../../client/web/src/features/catalog/agent-capability-candidates.ts) |
 | 前端列表 | [`CapabilitySelectionPanels.tsx`](../../client/web/src/features/catalog/CapabilitySelectionPanels.tsx) |
 
-Controller 只负责接收请求，业务逻辑放在 Service。Web 层检查登录和管理员规则，新增路径要核对默认规则。查询服务还会按当前用户合并可选内置工具和可用的插件工具。
+Controller 只负责接收请求，业务逻辑放在 Service。[Web 过滤器](../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)允许普通登录用户读取工具目录。查询服务先列出可选内置工具，再追加当前用户可用的插件 Direct Tool。环境中的 MCP 工具不在这个列表里。
 
 ## 修改服务端
 
@@ -61,14 +61,16 @@ private boolean readOnly;
 dto.setReadOnly(descriptor.sideEffect() == ToolSideEffect.READ_ONLY);
 ```
 
-运行两个相关测试：
+Maven 在测试前就检查格式。先只格式化本练习的 Java 文件，再运行两个相关测试：
 
 ```bash
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime,web spotless:apply \
+  '-DspotlessFiles=.*ToolCatalog(EntryDTO|QueryService|QueryServiceTest|ControllerTest)\.java'
 env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dtest=ToolCatalogControllerTest,ToolCatalogQueryServiceTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-`-am` 同时构建上游模块，避免使用本地旧包。`failIfNoSpecifiedTests=false` 允许部分模块没有指定测试，所以要确认两个测试类确实执行了。
+控制器测试在 `web`，查询测试在其依赖 `platform/runtime`，`-am` 同时构建上游模块。`failIfNoSpecifiedTests=false` 允许部分模块没有指定测试，所以要确认两个测试类确实执行了。
 
 - [控制器测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/controller/ToolCatalogControllerTest.java)应在字段集合断言处失败。把期望改为 `Set.of("name", "description", "readOnly")`，同步方法名和注释，保留名称顺序、非空描述、排除内部工具和插件前缀的检查。
 - [查询测试](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryServiceTest.java)的 `contribution` 目前把 **所有** 样例都设为 `READ_ONLY`。给它加 `ToolSideEffect` 参数并传入描述对象，`read` 和内部样例传 `READ_ONLY`，`write` 传 `IDEMPOTENT`（与 [FileTool](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/tool/builtin/environment/FileTool.java) 一致，幂等写入不等于只读；均用 `ToolSideEffect` 限定）。在原断言后增加 `assertEquals(true, dtos.get(0).isReadOnly())` 和 `assertEquals(false, dtos.get(1).isReadOnly())`，防止实现恒为真或漏赋值。
@@ -121,14 +123,24 @@ npm --prefix client/web run lint
 
 [工具目录用例](../../scripts/dev/verify/e2e/cases/seed-and-harness.mjs) `catalog.internal_tools_hidden` 也严格检查字段。将用例说明和 `assertExactFields` 的预期同步为 `name`、`description`、`readOnly`，按下表逐项断言布尔值。保留内置工具名单和内部工具排除检查。
 
-同步[测试夹具](../../scripts/dev/verify/e2e/tests/api-contract-cases.test.mjs)，为每个条目设置正确的 `readOnly`，保留额外字段反例，补一个布尔值相反的反例。先运行 `node --test scripts/dev/verify/e2e/tests/api-contract-cases.test.mjs`。准备好隔离栈后，在开发服务未占用测试端口时执行 `./scripts/dev/verify/e2e/run.sh --rebuild --only catalog.internal_tools_hidden`，确认用例执行且通过。
+同步[测试夹具](../../scripts/dev/verify/e2e/tests/api-contract-cases.test.mjs)，为每个条目设置正确的 `readOnly`，保留额外字段反例，补一个布尔值相反的反例。先运行 `node --test scripts/dev/verify/e2e/tests/api-contract-cases.test.mjs`。
+
+即使只跑 API，单实例脚本也会启动自己的后端和 Vite，`--rebuild` 还会清理并重建同一份 JAR。在原终端停止本练习的开发进程，确认 `18081` 和 `5173` 空闲。仅为这次测试把 `dev` 切换为 `e2e`，脚本会创建独立的数据库和对象存储：
+
+```bash
+./scripts/dev/app.sh stop
+SPRING_PROFILES_ACTIVE=e2e BACKEND_PORT=18081 FRONTEND_PORT=5173 \
+  ./scripts/dev/verify/e2e/run.sh --rebuild --only catalog.internal_tools_hidden
+```
+
+在本次输出的报告目录中确认 `catalog.internal_tools_hidden` 执行且通过。
 
 ## 在浏览器中核对
 
-Vite 会自动刷新前端改动，Java 改动需要重新打包：
+在原终端确认仍使用 `dev`，重新打包并启动开发站点：
 
 ```bash
-DEV_SKIP_PACKAGE=false ./scripts/dev/app.sh restart
+DEV_SKIP_PACKAGE=false ./scripts/dev/app.sh start
 ```
 
 回到内置 Agent 的工具列表，刷新后先比响应，再比页面：
