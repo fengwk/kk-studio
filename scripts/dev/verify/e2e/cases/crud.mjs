@@ -132,7 +132,7 @@ registerCase({
   id: 'crud.model.invalid_update_config',
   level: 'L1',
   title: 'Model 非法更新不破坏原配置',
-  docs: 'path 以全局逻辑名定位既有 Model；PUT body 的 name 是目标逻辑名（支持重命名，本 case 保持同名）；PUT 非法 defaultVariant => 400，随后 GET 原配置不变',
+  docs: '路径中的名称定位当前用户已有的 Model；PUT body 的 name 是目标逻辑名（支持重命名，本 case 保持同名）；PUT 非法 defaultVariant => 400，随后 GET 原配置不变',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const provider = (await ctx.call('POST', '/api/platform/providers', providerCreateBody(suffix))).json
@@ -303,8 +303,8 @@ registerCase({
 registerCase({
   id: 'crud.model.lifecycle',
   level: 'L1',
-  title: 'Model 全局逻辑名 identity 创建/更新/硬删除/同名重建',
-  docs: 'path 以全局逻辑名定位；Model 返回 规范十进制字符串 id，更新保持 id 不变；PUT 不改 providerName；protocolOptionsJson 在创建/读取/更新时保留数值文本；DELETE 后同名可重建且新 id 不同、version 从 0 开始；Provider 最后删除',
+  title: 'Model 创建、更新、硬删除与同名重建',
+  docs: '按名称定位当前用户的 Model；返回规范十进制字符串 id，更新保持 id 不变；PUT 不改 providerName；protocolOptionsJson 在创建/读取/更新时保留数值文本；DELETE 后同名可重建且新 id 不同、version 从 0 开始；Provider 最后删除',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const provider = (await ctx.call('POST', '/api/platform/providers', providerCreateBody(suffix))).json
@@ -394,7 +394,7 @@ registerCase({
   id: 'crud.model_group.lifecycle',
   level: 'L1',
   title: 'Model Group 创建/更新/硬删除 roundtrip',
-  docs: 'GROUP 与 MODEL 共用全局逻辑名：GROUP 返回 规范十进制字符串 id 且 PUT 更新保持 id 不变；创建有序 Fill First 成员、fallbackStatusCodes 与 cooldownSeconds；读取只暴露 group 与派生能力摘要（无组级 pricing/variants/defaultVariant）；PUT 可重排成员并清空状态码/冷却为 0；DELETE 后列表不再包含该组',
+  docs: '同一用户的 GROUP 与 MODEL 不能重名；GROUP 返回规范十进制字符串 id 且 PUT 更新保持 id 不变；创建有序 Fill First 成员、fallbackStatusCodes 与 cooldownSeconds；读取只暴露 group 与派生能力摘要（无组级 pricing/variants/defaultVariant）；PUT 可重排成员并清空状态码/冷却为 0；DELETE 后列表不再包含该组',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     let provider = null
@@ -513,7 +513,7 @@ registerCase({
 registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
-  title: 'Agent name identity 创建/更新/直接删除/同名重建',
+  title: 'Agent 创建、按 ID 更新和删除、同名重建',
   docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/cliPermissions/subagentIds；返回 规范十进制字符串 id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
@@ -706,7 +706,7 @@ registerCase({
   id: 'crud.model.delete_unknown_rejected',
   level: 'L1',
   title: '删除不存在 Model 被拒绝',
-  docs: 'DELETE 使用全局逻辑名 path；未知 Model name => 404',
+  docs: 'DELETE 按名称删除当前用户的 Model；名称不存在时返回 404',
   async run(ctx) {
     await expectHttpError(
       () => ctx.call('DELETE', '/api/platform/models/missing-model?expectedVersion=0'),
