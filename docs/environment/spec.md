@@ -95,7 +95,7 @@ Linux 和 macOS 安装器在停服等待、归档暂存、发布和恢复等步�
 - 同一控制连接的 `GrantUpdate.sequence` 必须严格递增。先处理过期和显式撤销，再应用新授权。相同授权键的 `bindingEpoch` 改变时先撤销原授权。每次授予或续期从本机接收时起有效 10 分钟。
 - Execution IPC 只接受 `POST /v1/call` 和 `POST /v1/exec`，其他路径或方法返回 404。句柄无效返回 401。请求体只能有一个符合结构的 JSON 值，未知字段或超限返回 400。`/v1/call` 参数错误返回 400，禁止操作 403，不支持 501，MCP 授权不可用 503，可展示诊断（含响应超限）422，其他内部错误 500。
 - `/v1/exec` 要求非空 `target`、`workdir` 和首项非空的 `argv`。HTTP 200 仅表示开始返回 NDJSON，`stdout` 和 `stderr` 分块使用无填充标准 Base64，最后用 `done` 报告结果。单帧写入限时 10 秒，撤权后不再交付已取得的退出证据。
-- 转发的 `EXECUTION_CALL` 使用 `group.command`；通用 CLI 参数为可选主体（如有，必在首位），其后是 `--name` 和值成对出现。`--json` 只影响本地输出；内部传输、跨环境控制和 MCP 有各自参数校验。Server 按活跃执行查找并复核来源环境、控制 ID、cwd，再用执行主体的业务权限处理；内部 `env.cp` / `env.exec` 的 `not-started` 回执按来源执行和原操作对账，不重新发起操作。
+- [ExecutionCall.operation](../../server/platform/daemon-server/src/main/protocol/host.proto) 使用固定操作名，不能从命令路径直接拼接。例如 [Go 命令表](../../environment/internal/executionipc/studio_operations.go) 将 `kk-cli thread history list` 映射为 `thread.history`，[Java 协议表](../../server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ExecutionCallOperations.java) 要求 `READ`。通用 CLI 参数为可选主体（如有，必在首位），其后是 `--name` 和值成对出现。`--json` 只影响本地输出；内部传输、跨环境控制和 MCP 有各自参数校验。Server 按活跃执行查找并复核来源环境、控制 ID、cwd，再用执行主体的业务权限处理；内部 `env.cp` / `env.exec` 的 `not-started` 回执按来源执行和原操作对账，不重新发起操作。
 
 ### 原子调用回放
 
@@ -120,7 +120,7 @@ Linux 和 macOS 安装器在停服等待、归档暂存、发布和恢复等步�
 
 `lsp` 能力只控制本机调用准入。`kk-cli lsp list` 无需参数，返回语言服务器 ID、后缀、来源、版本、状态和原因；状态为 `AVAILABLE`、`NOT_INSTALLED` 或 `UNAVAILABLE`。`install`、`uninstall` 接受目录中的单个服务 ID，不接受可执行文件或下载 URL。Daemon 选择当前平台在本机清单中固定的资产，校验散列后原子发布到 `<card>/lsp/<serverId>/<sha256>/`。没有安装计划或可信运行时依赖时不会任意选择 PATH 中的语言服务器。已可用时安装不作更改；受管安装损坏时报告错误，不静默回退。卸载要求 `environment_owner`，不删除系统工具；查询、启动或旧池仍在使用时可能返回 `LSP_IN_USE`。
 
-`goto-definition`、`workspace-symbols`、`java-decompile` 用宿主文件路径定位语言服务器。CLI 把相对路径按调用者的当前目录转成绝对路径；Java 反编译目标可以是 `jdt://` URI，文件目标同样在 CLI 端解析。定位的行列从 1 开始。查询不访问 Server，也不读取 IDE 草稿。
+`goto-definition`、`workspace-symbols`、`java-decompile` 用宿主文件路径定位语言服务器。CLI 把相对路径按调用者的当前目录转成绝对路径；Java 反编译目标可以是 `jdt://` URI，文件目标同样在 CLI 端解析。定位的行列从 1 开始。列表和查询要求 `READ`，安装和卸载要求 `MANAGE_RESOURCE`。Daemon 每次通过 Server 的 `cli.capabilities` 核验操作权限，实际查询在本机执行，不读取 IDE 草稿。
 
 受管 TypeScript 服务固定使用发行包内的 SDK，设置 `tsserver.useSyntaxServer="never"`。首次跨文件定位由完整语义进程处理，无需先打开被引用文件；大项目首次查询可能需要等待项目加载，仍受查询时限约束。
 
@@ -198,7 +198,7 @@ flowchart TD
 `agent.context` 与 `file` 的能力版本均为 6。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
-2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
+2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空同步的技能包，不删除内置技能**。不完整的消息不是 FIN。
 3. Daemon 删除不保留的目录，按包校验长度、摘要、路径、文件类型和清单。在临时目录解压后整目录替换 `<card>/skills/<packageId>/`（包 ID 为规范正十进制编号）。不同包不组成原子事务。失败清理临时目录，启动时再清理上次中断的暂存目录。更新和删除不等待任务停止，也不保留技能目录里的自建文件。
 4. 同步结束返回当前清单和 FIN，失败时通过 `error_code` 及可确定的 `failed_id` 标识原因与包。Server 不接受未授权的安装项，要求本次需要的全部包大小和摘要匹配。
 
