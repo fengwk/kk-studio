@@ -208,7 +208,10 @@ Builtin 步骤闭合并进入 `WAITING` 时，Runtime 按该步骤记录等待�
 
 ### 物理退出账本
 
-停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_EXECUTION`）和后台 shell（`JOB`）每次执行的退出记录。
+停止回执说明 Server 已处理停止请求。要判断能否继续，按执行位置核对[退出记录](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/execution/ExecutionExitState.java)：
+
+- Builtin 的模型调用（`DRIVER`）和工具执行（`TOOL`）在 Server 端记账。工具另有远端调用（`REMOTE`）时，[每次远端调用都要独立确认](../../../server/harness/agent-builtin/src/test/java/fun/fengwk/kkstudio/harness/builtin/runtime/processor/HarnessRuntimeStopExitContractTest.java)。后台 shell 单独记为 `JOB`。
+- Local 的原生进程范围记为 `LOCAL_EXECUTION`。[中止回执和逻辑结束都不是进程退出证明](../../../server/harness/agent-local/src/test/java/fun/fengwk/kkstudio/harness/local/LocalTurnWorkerTest.java)，以它为父的 `REMOTE` 也要单独核对。
 
 | 记录 | 确认范围 |
 | --- | --- |
@@ -230,7 +233,7 @@ Builtin 步骤闭合并进入 `WAITING` 时，Runtime 按该步骤记录等待�
 
 ### 退出确认与停止后恢复
 
-Worker 在逻辑步骤已关闭但 `LOCAL_EXECUTION` 或以它为父的 `REMOTE` 退出尚未确认时结束本次认领，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
+分支 Worker（`THREAD`）在逻辑步骤已关闭但 `LOCAL_EXECUTION` 或以它为父的 `REMOTE` 退出尚未确认时结束本次认领，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
 
 本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
 

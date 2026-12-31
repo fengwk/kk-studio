@@ -56,9 +56,13 @@ sequenceDiagram
 
 ### 受管工作区比较与清理
 
-`kk-cli workspace compare <source> --head <sourceHead>` 需要 `READ`，目标为当前活跃执行根。[Studio 比较入口](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/WorkspaceCompareOperation.java)要求非空调用 ID，源不能是目标自身。双方必须是同一 Session、同一环境下可见的不同 `MANAGED` 公开分支，目标目录须匹配当前执行，否则不支持比较（`WORKSPACE_COMPARE_UNSUPPORTED`）。两侧都检查操作占用。源历史头不匹配报 `TURN_HEAD_CHANGED`，源有待处理检查点或执行树未收敛报 `WORKSPACE_THREAD_BUSY`。
+在持有 `READ` 的活跃执行中运行 `kk-cli thread workspace compare <sourceThreadId> --head <sourceHeadEntryId>`。目标是当前执行的根分支；`--head` 填源分支的历史节点 ID，不是 Git 提交。成功时从 `manifestPath` 读取比较清单，命令本身不合并文件。
 
-分别固定源、目标的历史头和工作树版本。宿主采集按源、目标先后执行，不是两棵目录的原子快照。两次采集后、材料发布后均复核当前资格、位置、宿主和历史切点，比较范围变化报 `WORKSPACE_PLACEMENT_CHANGED`；宿主 I/O 不跨数据库事务持锁。
+- [Studio 比较入口](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/WorkspaceCompareOperation.java)拒绝参数无效、调用 ID 为空白或源与目标相同的请求（`EXECUTION_INVALID_ARGUMENTS`）。
+- [工作区检查](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceWorkspaces.java)先核对两侧公开分支的可见性。两侧须同属当前 Session 和环境、均为 `MANAGED`，且目标目录与当前执行一致，否则报 `WORKSPACE_COMPARE_UNSUPPORTED`。
+- 两侧都检查操作占用。源历史头不匹配报 `TURN_HEAD_CHANGED`，源有待处理检查点或执行树未收敛报 `WORKSPACE_THREAD_BUSY`。目标没有历史头或执行授权失效报 `EXECUTION_FORBIDDEN`。
+
+分别固定源、目标的历史头和工作树版本。宿主采集按源、目标先后执行，不是两棵目录的原子快照。两次采集后、材料发布后均复核当前资格、位置、宿主和历史切点，复核通过但得到的比较范围与首次不同报 `WORKSPACE_PLACEMENT_CHANGED`；宿主 I/O 不跨数据库事务持锁。
 
 [宿主协议](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/host.workspace.schema.json)按 `op` 校验参数。下列操作都要求 `sessionId`，ID 使用正十进制字符串，提交使用完整 40 或 64 位小写十六进制。结果详情最多 768 KiB，调用另设更小输出预算时取更小值；超限报 `WORKSPACE_TOO_LARGE`。
 
