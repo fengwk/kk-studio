@@ -19,11 +19,21 @@ flowchart TD
   P --> E[执行环境]
 ```
 
+## 从一次操作找到服务与测试
+
+| 操作 | 先看哪里 | 用什么验证 |
+| --- | --- | --- |
+| 把同事移出空间 | [成员服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceService.java)的 `removeMember` | [空间集成测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/SpacePostgresIntegrationTest.java)：停用该成员的相关任务，保留运行历史 |
+| 撤回借出的 Agent | Platform 的[直授服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/DirectShareService.java) | [直授测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/DirectShareIntegrationTest.java)：检查受领人当前权限和通知对象 |
+| 在另一台设备拖动标签 | [标签服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchTabs.java)的 `patch` | [标签并发测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchTabsPostgresTest.java)：同版本竞争只有一次成功，移位标签也更新版本 |
+| 删除最先创建的分支 | [分支删除服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/BranchDeletion.java) | 上述空间集成测试的 `deletingOriginalManagedBranchKeepsSiblingAndSharedHistory`：保留其他分支及共用历史 |
+| 给已有分支安排巡检 | [任务目标校验](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ScheduleTargets.java) | [任务集成测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/SchedulesPostgresIntegrationTest.java)：即使分支可见，也拒绝借用的 Agent 或环境 |
+
 ## 目录与授权
 
 每个空间有唯一所有者。成员可以整理文件夹和会话，文件夹不划分可见范围。资产所有者直接授权给其他用户；使用者还需要有权使用会话绑定的执行环境。边界见[成员与资产授权](membership-and-sharing.md)。
 
-登录用户可以在同一个标签中打开来自不同空间的分支和 IDE。Studio 保存标签顺序、分窗结构和内容引用；Web 客户端保留自己的选中位置、焦点和草稿。引用失效时按当前权限重新解析，不把布局当作授权。
+登录用户可以在同一个标签中打开来自不同空间的分支和 IDE。Studio 保存标签顺序、分窗结构和内容引用；Web 客户端保留自己的选中位置、焦点和草稿。关闭标签不删除分支；[恢复分窗](membership-and-sharing.md#跨空间恢复分窗)时重新检查当前权限。
 
 ## 创建与删除
 
