@@ -261,7 +261,8 @@ class BuiltinToolCatalogTest {
     assertTrue(capability.inputSchema().required().contains("workdir"));
     assertFalse(descriptor.inputSchema().required().contains("workdir"));
     String workdir = descriptor.inputSchema().properties().get("workdir").description();
-    assertTrue(workdir.contains("Defaults to the session cwd."), workdir);
+    assertTrue(workdir.contains("Defaults to the current execution working directory."), workdir);
+    assertTrue(workdir.contains("Relative paths resolve against that directory."), workdir);
     assertEquals(capability, envCapabilityTool.capability());
   }
 

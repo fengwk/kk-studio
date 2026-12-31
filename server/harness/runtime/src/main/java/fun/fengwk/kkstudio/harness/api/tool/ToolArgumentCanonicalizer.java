@@ -41,7 +41,7 @@ public final class ToolArgumentCanonicalizer {
     properties.put(
         "workdir",
         new StringSchema(
-            "Working directory for this call, absolute or relative to the session cwd. Defaults to the session cwd."));
+            "Absolute or relative working directory for this call. Defaults to the current execution working directory. Relative paths resolve against that directory."));
     if (properties.containsKey("path")) {
       properties.put("path", new StringSchema(pathDescription(name)));
     }

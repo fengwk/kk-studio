@@ -15,7 +15,7 @@ record SkillSelection(List<String> patterns) {
     }
     for (String pattern : patterns) {
       try {
-        AgentSkillNames.require(pattern);
+        SkillNames.require(pattern);
       } catch (IllegalArgumentException e) {
         throw DomainException.validation("includePatterns", e.getMessage());
       }

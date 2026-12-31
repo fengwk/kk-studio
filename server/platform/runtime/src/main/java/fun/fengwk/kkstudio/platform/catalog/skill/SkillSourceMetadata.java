@@ -47,7 +47,7 @@ record SkillSourceMetadata(String name, String description) {
     }
     String name = requireText(root, "name");
     String description = NullCharacters.replace(requireText(root, "description"));
-    AgentSkillNames.require(name);
+    SkillNames.require(name);
     return new SkillSourceMetadata(name, description);
   }
 
