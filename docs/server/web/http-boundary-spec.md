@@ -75,6 +75,7 @@
 
 | 接口 | 并发条件 |
 | --- | --- |
+| `POST /folders` | 提交 `name` 和可选 `parentId`，返回 `{id}`；不传父级则建在根层 |
 | `PATCH /folders/{folderId}`、`PATCH /sessions/{id}` | 分别提交 `name` 与 `expectedName`、`title` 与 `expectedTitle`。已是目标名称时视为成功；否则核对原值 |
 | `PUT /folders/{folderId}/position`、`PUT /sessions/{id}/position` | 分别提交 `parentId` 与 `expectedParentId`、`folderId` 与 `expectedFolderId`；`beforeId` / `afterId` 至多一个且必须是目标父级下的同类兄弟；不指定则放到末尾 |
 | `DELETE /folders/{folderId}` | 有子文件夹或会话时返回 409 `FOLDER_NOT_EMPTY`；删除空文件夹时同事务停用指向它的任务并清除目标引用 |
@@ -91,6 +92,16 @@
 - `DELETE /{id}?expectedVersion=…` 成功返回 204。修改和删除锁定用户后检查版本；他人或不存在的标签返回 404，版本冲突返回 409 `version_conflict`。移动或删除使其他标签移位时，同事务递增这些标签的版本。
 - [布局校验](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/TabInput.java)：`layout` 为 `{layout, bindings}`，重新序列化后 UTF-8 不超过 32 KiB。内层布局树从深度 1 开始，最深 8 层，最多 8 个 `{paneId}` 叶子。分割节点为 `{splitId, axis, ratio, first, second}`，轴为 `X` 或 `Y`，比例严格在 0 与 1 之间。节点 UUID 在树内唯一。
 - `bindings` 键集必须恰为全部 `paneId`，值按 `kind` 选择：`empty` 无其他字段，`thread` 必带 `threadId`，`vscode` 必带 `environmentId`、可带 `directory`。标题与目录字符串分别最多 128、4096 个 UTF-16 代码单元，不能全为空白、含 ISO 控制字符或无法编码为 UTF-8。
+
+保存布局不代表能打开目标。恢复 `thread` 窗格时，用 [GET /api/workbench/threads/{threadId}](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchThreads.java) 定位 `{spaceId, sessionId}`；仅返回当前账号可见的 `USER` 根分支，内部子分支或已失权返回 404。`vscode` 绑定不保存视图身份，打开时另查环境使用权。
+
+### 工作台可用资产与 Agent 权限
+
+`GET /api/workbench/agents` 和 `GET /api/workbench/environments` 列出自有和直接借用的资产，不需要先加入空间。`GET /api/spaces/{spaceId}/agents` 和 `GET /api/spaces/{spaceId}/environments` 先检查成员资格，再用[同一套投影](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceResourceProjection.java)。借到 Local Agent 却找不到它时，先核对是否也获准使用它绑定的环境；没有环境使用权时列表会过滤该 Agent。
+
+- **配置上限**：列表的 `cliPermissions` 是 Agent 允许的权限，不是借用者已选权限。`cliAvailable` 标记 Builtin Agent 是否配置了 `shell`，不能用它判断 Local Agent 的执行权限。
+- **本人有效权限**：`GET /api/platform/agents/{id}/shares/me/cli-permissions` 返回 `{cliPermissions}`。所有者取当前上限，借用者取本人选择与当前上限的交集。新直授默认选择 `READ`，上限不含它时结果为空。空列表不能证明直授仍有效。
+- **修改本人选择**：仅受领人可 `PUT` 同一路径，以 `{cliPermissions}` 整体替换，成功返回 204。可选 `READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE`，允许空数组。未知或重复项返回 400，合法项超出当前上限返回 403 `CLI_NOT_GRANTED`。退出直授用 `DELETE /api/platform/agents/{id}/shares/me`，再获授时从默认选择开始。见[直授与权限测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/DirectShareIntegrationTest.java)。
 
 ### 人工确认与 IDE 异常恢复
 
@@ -113,7 +124,7 @@
 
 [严格 JSON 转换器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StrictJsonHttpMessageConverter.java)先检查声明的 `Content-Length`，再用有界输入流一次解析为 JSON 树。声明长度或实际读取超过 **32 MiB** 时返回 **413 `validation`**，`detail` 为 `request body is too large`。树解析成功后先查空字符，再查字段是否必填，最后绑定到目标类型。
 
-- **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳统一 epoch 毫秒，`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。仅用于请求、显式标记 `isRequired = FALSE` 的非空字段允许省略，不接受 `null`，TypeScript 生成 `field?: T`。
+- **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳通常为 epoch 毫秒（[IDE 备份](../ide/spec.md#视图备份恢复)的 `createdAt` 为 UTC RFC3339Nano 字符串），`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。仅用于请求、显式标记 `isRequired = FALSE` 的非空字段允许省略，不接受 `null`，TypeScript 生成 `field?: T`。
 - **NUL 拒绝**：请求体 JSON 树中任意字符串值或对象键含 `U+0000` 时返回 **400 `validation`**，`detail` 为完整字段路径加 `must not contain NUL`（与必填校验同一路径格式，例如 `contents[0].text must not contain NUL`、`answer.response.note must not contain NUL`），不静默修改提交内容。`/api/**` 的查询参数值含 `U+0000` 时同样返回 400，`detail` 为参数名加 `must not contain NUL`；路径中的 `%00` 由 Jetty 直接返回 400。内部节点通道不经过这些检查。
 - **并发与前置条件**：有版本的平台与协作空间资源写接口使用 `expectedVersion`，版本冲突返回 **409 `version_conflict`**；空间目录按上述实体前置条件处理，不使用树版本。
 

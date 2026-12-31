@@ -141,6 +141,8 @@ Daemon 只读核对共享草稿是否仍为允许访问的同一路径、同一�
 
 `POST /api/ide/environments/{environmentId}/recovery` 使用主站登录态，不需要视图 Cookie、事件连接或活跃视图。每次请求由 [Owner](../../../server/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewService.java)检查环境使用权，以登录用户为 `actorId`。事务内锁定使用资格并投递 `RECOVERY`，事务外等 Daemon 回执，成功返回数据前再次检查使用权。失权返回 **404 `RESOURCE_NOT_FOUND`**，不撤销已执行的删除。
 
+[控制协议测试](../../../server/platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolIdeRecoveryTest.java)区分备份和视图命令：`RECOVERY` 必带正数 `actor_id` 和 `recovery`，不能带视图绑定或 `discard`。成功回执的 `recovery` 不与错误或视图状态混用。协议内 `content` 是原始字节，Server 返回 HTTP JSON 时才转为 Base64。
+
 [Daemon](../../../environment/internal/ide/recovery.go)在同一互斥锁下处理备份发布、列举、分块读取和比较后删除。备份的 `ActorID` 必须匹配调用者，`Environment` 必须匹配当前 Daemon 配置的 `Selector()`。每次发布生成新 UUID `version`，不使用绑定代次。强关只尽力抢救，可能没有备份；有工作目录时允许写入不完整记录，但不能用它替换已有完整记录。
 
 请求体 `{cursor,key,version,document,offset,delete}`，前三项为非 null 字符串，中间两项为非负 int32，末项为布尔值。`key` 和非空 `cursor` 使用返回的目录项名 `<viewId>.json` 或 `.<viewId>.prior`（回滚副本），不接受宿主路径。响应 **200** `{entries,cursor,path,content,more}`。
@@ -150,6 +152,8 @@ Daemon 只读核对共享草稿是否仍为允许访问的同一路径、同一�
 | 列举 | `key=version=""`，`document=offset=0`，`delete=false`，首页 `cursor=""` | 按键名升序取严格大于游标的至多 64 条 `entries[{key,version,createdAt,complete,documents}]`。时间为 UTC RFC3339Nano，`documents` 为文档数。跳过不可读、归属不符或版本无效的记录。满页返回末键，续查直到游标为空；目录不存在按空页处理 |
 | 读取 | `cursor=""`，带原 `key`、`version`，`delete=false`；`document` 从 0 起，小于文档数且 ≤ 255；`offset` 不超过正文总字节数 | `path` 为原路径，`content` 为至多 256 KiB 原始字节的标准 Base64。`more=true` 时按解码字节数推进偏移，沿用同一版本。Web 流式解码 UTF-8，累计超过 16 MiB 或非末块为空时报错 |
 | 删除 | `cursor=""`，带原 `key`、`version`，`delete=true`，`document=offset=0` | 只移除匹配的整条目录项，不动原工作区文件和共享草稿；结果不明时重查列表 |
+
+首次列举可提交 `{"cursor":"","key":"","version":"","document":0,"offset":0,"delete":false}`。空页且游标为空表示没有更多可见记录，不说明其他账号是否有备份。
 
 Server 对非空键和游标中的 ID 及非空版本检查 `[0-9a-f-]{36}`，格式或操作组合不合法返回 **400**。Daemon 读取和删除还要求规范 UUID。记录不存在、非本人、环境或版本不符、读取越界均返回 **409 `IDE_UNAVAILABLE`**。重新列举核对，不拼接不同版本的内容。
 
